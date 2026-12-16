@@ -886,8 +886,7 @@ unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const Colo
                 if wp.is_null() {
                     return None;
                 }
-                let mut defaults = GRID_DEFAULT_CELL;
-                let dim = tty_default_colours(&raw mut defaults, wp);
+                let (defaults, dim) = tty_default_colours(wp);
                 Some((defaults, &raw const (*wp).term.palette, dim))
             }
             WriteTarget::Popup(cid) => {
@@ -1609,23 +1608,25 @@ pub(crate) unsafe fn tty_out_style<'a>(
 }
 
 
-pub unsafe fn tty_window_default_style(gc: *mut GridCell, wp: *mut WindowPane) {
+/// The default cell with the colours of pane `wp`'s palette
+/// (`tty_window_default_style`).
+pub unsafe fn tty_window_default_style(wp: *mut WindowPane) -> GridCell {
     unsafe {
-        *gc = GRID_DEFAULT_CELL;
-        (*gc).fg = (*wp).term.palette.fg;
-        (*gc).bg = (*wp).term.palette.bg;
+        let mut gc = GRID_DEFAULT_CELL;
+        gc.fg = (*wp).term.palette.fg;
+        gc.bg = (*wp).term.palette.bg;
+        gc
     }
 }
 
-/// Sets `gc` to the default colours of pane `wp`
-/// (`tty_default_colours`): its active or other window style over its
-/// palette. Returns the style's `dim=`.
+/// The default colours of pane `wp` (`tty_default_colours`): its active
+/// or other window style over its palette, and the style's `dim=`.
 ///
 /// # Safety
-/// `gc` must be valid to write and `wp` a valid pane of a valid window.
-pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut WindowPane) -> u32 {
+/// `wp` must be a valid pane of a valid window.
+pub unsafe fn tty_default_colours(wp: *mut WindowPane) -> (GridCell, u32) {
     unsafe {
-        *gc = GRID_DEFAULT_CELL;
+        let mut gc = GRID_DEFAULT_CELL;
 
         if (*wp).flags.intersects(WindowPaneFlags::PANE_STYLECHANGED) {
             // log_debug("%%%u: style changed", (*wp).id);
@@ -1637,27 +1638,28 @@ pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut WindowPane) -> u32
             (*wp).cached_dim = dim;
         }
 
-        if (*gc).fg == Colour::DEFAULT {
+        if gc.fg == Colour::DEFAULT {
             if wp == window_active_pane(window_pane_window(wp)) && (*wp).cached_active_gc.fg != Colour::DEFAULT {
-                (*gc).fg = (*wp).cached_active_gc.fg;
+                gc.fg = (*wp).cached_active_gc.fg;
             } else {
-                (*gc).fg = (*wp).cached_gc.fg;
+                gc.fg = (*wp).cached_gc.fg;
             }
         }
 
-        if (*gc).bg == Colour::DEFAULT {
+        if gc.bg == Colour::DEFAULT {
             if wp == window_active_pane(window_pane_window(wp)) && (*wp).cached_active_gc.bg != Colour::DEFAULT {
-                (*gc).bg = (*wp).cached_active_gc.bg;
+                gc.bg = (*wp).cached_active_gc.bg;
             } else {
-                (*gc).bg = (*wp).cached_gc.bg;
+                gc.bg = (*wp).cached_gc.bg;
             }
         }
 
-        if wp == window_active_pane(window_pane_window(wp)) {
+        let dim = if wp == window_active_pane(window_pane_window(wp)) {
             (*wp).cached_active_dim
         } else {
             (*wp).cached_dim
-        }
+        };
+        (gc, dim)
     }
 }
 

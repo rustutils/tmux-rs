@@ -13,7 +13,6 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::{CStr, CString};
 use std::mem::MaybeUninit;
-use std::ptr::null_mut;
 
 use tmux_utf8::{Utf8Data, Utf8State};
 
@@ -159,13 +158,14 @@ pub unsafe fn key_string_search_table(string: *const u8) -> KeyCode {
     KEYC_UNKNOWN
 }
 
-/// Find modifiers.
-pub unsafe fn key_string_get_modifiers(string: *mut *const u8) -> KeyCode {
+/// Find modifiers: those `string` starts with and the rest of it after
+/// them, or None if it starts with an unknown modifier.
+pub unsafe fn key_string_get_modifiers(mut string: *const u8) -> Option<(KeyCode, *const u8)> {
     unsafe {
         let mut modifiers: KeyCode = 0;
 
-        while **string != b'\0' && *(*string).add(1) == b'-' {
-            match **string {
+        while *string != b'\0' && *string.add(1) == b'-' {
+            match *string {
                 b'C' | b'c' => {
                     modifiers |= KEYC_CTRL;
                 }
@@ -175,15 +175,12 @@ pub unsafe fn key_string_get_modifiers(string: *mut *const u8) -> KeyCode {
                 b'S' | b's' => {
                     modifiers |= KEYC_SHIFT;
                 }
-                _ => {
-                    *string = null_mut();
-                    return 0;
-                }
+                _ => return None,
             }
-            (*string) = (*string).add(2);
+            string = string.add(2);
         }
 
-        modifiers
+        Some((modifiers, string))
     }
 }
 
@@ -259,8 +256,12 @@ pub unsafe fn key_string_lookup_string(mut string: *const u8) -> KeyCode {
         }
 
         // Check for modifiers.
-        modifiers |= key_string_get_modifiers(&raw mut string);
-        if string.is_null() || *string == b'\0' {
+        let Some((mods, rest)) = key_string_get_modifiers(string) else {
+            return KEYC_UNKNOWN;
+        };
+        modifiers |= mods;
+        string = rest;
+        if *string == b'\0' {
             return KEYC_UNKNOWN;
         }
 
@@ -623,8 +624,7 @@ mod tests {
     fn get_modifiers_ctrl() {
         unsafe {
             let input = c"C-x".as_ptr().cast::<u8>();
-            let mut ptr = input;
-            let mods = key_string_get_modifiers(&raw mut ptr);
+            let (mods, ptr) = key_string_get_modifiers(input).unwrap();
             assert_eq!(mods, KEYC_CTRL);
             assert_eq!(*ptr, b'x');
         }
@@ -634,8 +634,7 @@ mod tests {
     fn get_modifiers_meta() {
         unsafe {
             let input = c"M-x".as_ptr().cast::<u8>();
-            let mut ptr = input;
-            let mods = key_string_get_modifiers(&raw mut ptr);
+            let (mods, ptr) = key_string_get_modifiers(input).unwrap();
             assert_eq!(mods, KEYC_META);
             assert_eq!(*ptr, b'x');
         }
@@ -645,8 +644,7 @@ mod tests {
     fn get_modifiers_meta_ctrl() {
         unsafe {
             let input = c"M-C-x".as_ptr().cast::<u8>();
-            let mut ptr = input;
-            let mods = key_string_get_modifiers(&raw mut ptr);
+            let (mods, ptr) = key_string_get_modifiers(input).unwrap();
             assert_eq!(mods, KEYC_META | KEYC_CTRL);
             assert_eq!(*ptr, b'x');
         }
@@ -656,8 +654,7 @@ mod tests {
     fn get_modifiers_shift() {
         unsafe {
             let input = c"S-x".as_ptr().cast::<u8>();
-            let mut ptr = input;
-            let mods = key_string_get_modifiers(&raw mut ptr);
+            let (mods, ptr) = key_string_get_modifiers(input).unwrap();
             assert_eq!(mods, KEYC_SHIFT);
             assert_eq!(*ptr, b'x');
         }
@@ -667,8 +664,7 @@ mod tests {
     fn get_modifiers_none() {
         unsafe {
             let input = c"x".as_ptr().cast::<u8>();
-            let mut ptr = input;
-            let mods = key_string_get_modifiers(&raw mut ptr);
+            let (mods, ptr) = key_string_get_modifiers(input).unwrap();
             assert_eq!(mods, 0);
             assert_eq!(*ptr, b'x');
         }

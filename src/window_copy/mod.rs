@@ -18,7 +18,7 @@ use tmux_event::{TimerHandle, timer_add};
 use crate::arguments::{
     Args, args_count, args_has, args_parse, args_string, args_values,
 };
-use crate::cmd::{cmd_mouse_at, cmd_mouse_pane};
+use crate::cmd::{MousePane, cmd_mouse_at, cmd_mouse_pane};
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add, format_add_cb, format_create,
     format_defaults, format_single_bytes, format_word_separators,
@@ -1193,7 +1193,7 @@ pub unsafe fn window_copy_set_selection(
 
 pub unsafe fn window_copy_move_mouse(m: &MouseEvent) {
     unsafe {
-        let Some(wp) = cmd_mouse_pane(m, null_mut(), null_mut()) else {
+        let Some(MousePane { wp, .. }) = cmd_mouse_pane(m) else {
             return;
         };
         let wme = (*wp.as_ptr()).modes.first().copied().unwrap_or(null_mut());
@@ -1204,11 +1204,9 @@ pub unsafe fn window_copy_move_mouse(m: &MouseEvent) {
             return;
         }
 
-        let mut x = 0;
-        let mut y = 0;
-        if cmd_mouse_at(wp.as_ptr(), m, &raw mut x, &raw mut y, 0) != 0 {
+        let Some((x, y)) = cmd_mouse_at(wp.as_ptr(), m, false) else {
             return;
-        }
+        };
 
         let data: *mut WindowCopyModeData = (*wme).data.cast();
         let x = (*data).mode.unoffset(window_copy_line_numbers_option(wme), x);
@@ -1222,7 +1220,7 @@ pub unsafe fn window_copy_start_drag(c: *mut Client, m: &MouseEvent) {
             return;
         }
 
-        let Some(wp) = cmd_mouse_pane(m, null_mut(), null_mut()) else {
+        let Some(MousePane { wp, .. }) = cmd_mouse_pane(m) else {
             return;
         };
         let wme = (*wp.as_ptr()).modes.first().copied().unwrap_or(null_mut());
@@ -1233,11 +1231,9 @@ pub unsafe fn window_copy_start_drag(c: *mut Client, m: &MouseEvent) {
             return;
         }
 
-        let mut x = 0;
-        let mut y = 0;
-        if cmd_mouse_at(wp.as_ptr(), m, &raw mut x, &raw mut y, 1) != 0 {
+        let Some((x, y)) = cmd_mouse_at(wp.as_ptr(), m, true) else {
             return;
-        }
+        };
         (*c).mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
 
         window_copy_draw(wme, |mode, sink, look, host| mode.start_drag(sink, look, host, x, y));
@@ -1247,14 +1243,11 @@ pub unsafe fn window_copy_start_drag(c: *mut Client, m: &MouseEvent) {
 
 pub unsafe fn window_copy_drag_update(c: *mut Client, m: &MouseEvent) {
     unsafe {
-        let mut x: u32 = 0;
-        let mut y: u32 = 0;
-
         if c.is_null() {
             return;
         }
 
-        let Some(wp) = cmd_mouse_pane(m, null_mut(), null_mut()) else {
+        let Some(MousePane { wp, .. }) = cmd_mouse_pane(m) else {
             return;
         };
         let wme: *mut WindowModeEntry = (*wp.as_ptr()).modes.first().copied().unwrap_or(null_mut());
@@ -1268,9 +1261,9 @@ pub unsafe fn window_copy_drag_update(c: *mut Client, m: &MouseEvent) {
         let data: *mut WindowCopyModeData = (*wme).data.cast();
         (*data).dragtimer = None;
 
-        if cmd_mouse_at(wp.as_ptr(), m, &raw mut x, &raw mut y, 0) != 0 {
+        let Some((x, y)) = cmd_mouse_at(wp.as_ptr(), m, false) else {
             return;
-        }
+        };
         if window_copy_draw(wme, |mode, sink, look, host| mode.drag_update(sink, look, host, x, y)) {
             window_copy_drag_arm(data, (*wme).wp.unwrap());
         }
@@ -1283,7 +1276,7 @@ pub unsafe fn window_copy_drag_release(c: *mut Client, m: &MouseEvent) {
             return;
         }
 
-        let Some(wp) = cmd_mouse_pane(m, null_mut(), null_mut()) else {
+        let Some(MousePane { wp, .. }) = cmd_mouse_pane(m) else {
             return;
         };
         let wme = (*wp.as_ptr()).modes.first().copied().unwrap_or(null_mut());
@@ -1296,9 +1289,7 @@ pub unsafe fn window_copy_drag_release(c: *mut Client, m: &MouseEvent) {
         }
 
         let data: *mut WindowCopyModeData = (*wme).data.cast();
-        let mut x = 0;
-        let mut y = 0;
-        if cmd_mouse_at(wp.as_ptr(), m, &raw mut x, &raw mut y, 0) == 0 {
+        if let Some((x, y)) = cmd_mouse_at(wp.as_ptr(), m, false) {
             window_copy_draw(wme, |mode, sink, look, host| mode.drag_release(sink, look, host, x, y));
         }
         (*data).dragtimer = None;

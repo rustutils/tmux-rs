@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::{CString, c_void};
-use std::ptr::{null_mut};
+use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
 
@@ -110,7 +110,6 @@ pub unsafe fn start_cfg() {
                 null_mut(),
                 null_mut(),
                 flags,
-                null_mut(),
             );
         }
 
@@ -121,19 +120,18 @@ pub unsafe fn start_cfg() {
     }
 }
 
+/// Loads configuration file `path`, queueing its commands after `item` or
+/// on the global queue. Returns the item that was queued: None if the file
+/// was missing (with -q), only parsed (with -n), or failed, when the cause
+/// is kept for later.
 pub unsafe fn load_cfg(
     path: &str,
     c: *mut Client,
     item: *mut CmdqItem,
     current: *mut CmdFindState,
     flags: CmdParseInputFlags,
-    new_item: *mut *mut CmdqItem,
-) -> i32 {
+) -> Option<NonNull<CmdqItem>> {
     unsafe {
-        if !new_item.is_null() {
-            *new_item = null_mut();
-        }
-
         log_debug!("loading {}", path);
         let mut f = match std::fs::OpenOptions::new().read(true).open(path) {
             Ok(f) => std::io::BufReader::new(f),
@@ -141,10 +139,10 @@ pub unsafe fn load_cfg(
                 if matches!(err.kind(), std::io::ErrorKind::NotFound)
                     && flags.intersects(CmdParseInputFlags::CMD_PARSE_QUIET)
                 {
-                    return 0;
+                    return None;
                 }
                 cfg_add_cause!("{path}: {err}");
-                return -1;
+                return None;
             }
         };
 
@@ -162,12 +160,12 @@ pub unsafe fn load_cfg(
         let cmdlist = match pr {
             Err(error) => {
                 cfg_add_cause!("{}", error.to_string_lossy());
-                return -1;
+                return None;
             }
             Ok(cmdlist) => cmdlist,
         };
         if flags.intersects(CmdParseInputFlags::CMD_PARSE_PARSEONLY) {
-            return 0;
+            return None;
         }
 
         let state = if !item.is_null() {
@@ -178,18 +176,14 @@ pub unsafe fn load_cfg(
         cmdq_add_format!(&state, c!("current_file"), "{}", pi.file.as_ref().unwrap());
 
         let items = cmdq_get_command(&cmdlist, Some(&state));
-        let new_item0 = if !item.is_null() {
+        let new_item = if !item.is_null() {
             cmdq_insert_after(item, items)
         } else {
             cmdq_append(null_mut(), items)
         };
         drop(state);
 
-        if !new_item.is_null() {
-            *new_item = new_item0;
-        }
-
-        0
+        NonNull::new(new_item)
     }
 }
 

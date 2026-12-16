@@ -429,7 +429,7 @@ pub unsafe fn window_buffer_key(
         } else if mode.data().editor.is_some() {
             spawn::spawn_editor_leaves_mode(key)
         } else {
-            let mut finished = mode_tree_key(&mode, c, &mut key, m, None, None) != 0;
+            let (mut finished, _) = mode_tree_key(&mode, c, &mut key, m);
             match state::key(key) {
                 KeyAction::None => (),
                 KeyAction::Edit => {

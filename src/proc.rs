@@ -526,9 +526,9 @@ pub fn proc_toggle_log() {
 }
 
 /// Forks the server: the child detaches with daemon and keeps one end
-/// of a socket pair in `fd`, the parent the other. Returns the child's
-/// PID in the parent and 0 in the child.
-pub unsafe fn proc_fork_and_daemon(fd: *mut i32) -> pid_t {
+/// of a socket pair, the parent the other. Returns the child's PID in the
+/// parent and 0 in the child, with the end of the pair each keeps.
+pub unsafe fn proc_fork_and_daemon() -> (pid_t, i32) {
     unsafe {
         let mut pair: [c_int; 2] = [0; 2];
 
@@ -546,17 +546,15 @@ pub unsafe fn proc_fork_and_daemon(fd: *mut i32) -> pid_t {
             -1 => fatal("fork failed"),
             0 => {
                 close(pair[0]);
-                *fd = pair[1];
                 // libc has no daemon on macOS: tmux's own, as tmux uses.
                 if tmux_compat::daemon(true, false).is_err() {
                     fatal("daemon failed");
                 }
-                0
+                (0, pair[1])
             }
             pid => {
                 close(pair[1]);
-                *fd = pair[0];
-                pid
+                (pid, pair[0])
             }
         }
     }

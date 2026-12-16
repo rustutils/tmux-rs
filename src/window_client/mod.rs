@@ -366,7 +366,7 @@ pub unsafe fn window_client_key(
             return;
         };
 
-        let mut finished = mode_tree_key(&mode, c, &mut key, m, None, None) != 0;
+        let (mut finished, _) = mode_tree_key(&mode, c, &mut key, m);
         let current = mode_tree_current_line(&mode).map(|(line, _)| line);
         let action = mode.data_mut().key(key, current.as_ref());
         match action {

@@ -21,7 +21,7 @@ use tmux_grid::Grid;
 
 use crate::arguments::string_percentage;
 use crate::cmd::cmd_queue::{
-    CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_get_event, cmdq_get_target, cmdq_insert_hook,
+    CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_get_event, cmdq_insert_hook,
     cmdq_print, cmdq_print_bytes,
 };
 use crate::cmd::context::QuietError;
@@ -29,7 +29,7 @@ use crate::cmd::pane_op::{
     BreakPane, Direction, FloatingArgs, FloatingMove, JoinPane, MoveFloating, PaneOp, ResizePane,
     SelectPane, SpawnRequest, SplitKind, SplitWindow, SwapWith, percentage_and_expand,
 };
-use crate::cmd::{cmd_mouse_pane, cmd_mouse_window};
+use crate::cmd::{MousePane, cmd_mouse_pane, cmd_mouse_window};
 use crate::colour::colour_palette_from_option;
 use crate::environ::{Environ, EnvironFlags};
 use crate::events::events_fire_window;
@@ -669,7 +669,7 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: &MouseEvent) {
         let mut cells: Vec<LayoutCellId> = Vec::with_capacity(OFFSETS.len());
         let mut resizes: u32 = 0;
 
-        let Some(wl) = cmd_mouse_window(m, null_mut()) else {
+        let Some(wl) = cmd_mouse_window(m).and_then(|(_, wl)| wl) else {
             (*c).mouse.drag_update = None;
             return;
         };
@@ -731,18 +731,13 @@ unsafe fn start_mouse_drag(item: *mut CmdqItem, resize: bool) {
     unsafe {
         let event = cmdq_get_event(item);
         let c = cmdq_get_client(item);
-        let mut s = (*cmdq_get_target(item))
-            .s
-            .and_then(|id| session_from_id(id))
-            .unwrap_or(null_mut());
         if !event.m.valid {
             return;
         }
-        let mut wl = None;
-        let Some(wp) = cmd_mouse_pane(&event.m, &raw mut s, &raw mut wl) else {
+        let Some(MousePane { wp, s, wl }) = cmd_mouse_pane(&event.m) else {
             return;
         };
-        if c.is_null() || client_get_session(c) != s {
+        if c.is_null() || client_get_session(c) != s.as_ptr() {
             return;
         }
         let wp = wp.as_ptr();
@@ -793,8 +788,7 @@ fn mouse_drag_points(m: &MouseEvent) -> ((i32, i32), (i32, i32)) {
 /// resize whatever cell it has then).
 unsafe fn mouse_floating_pane(c: *mut Client, m: &MouseEvent) -> Option<(*mut WindowPane, *mut Window, LayoutCellId)> {
     unsafe {
-        let mut wl = None;
-        let found = cmd_mouse_pane(m, null_mut(), &raw mut wl).and_then(|wp| {
+        let found = cmd_mouse_pane(m).and_then(|MousePane { wp, wl, .. }| {
             let w = winlink_window(wl);
             let pane = PaneId((*wp.as_ptr()).id);
             window_pane_is_floating(&*w, pane)

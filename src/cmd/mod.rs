@@ -16,7 +16,7 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 
 use crate::arguments::{Args, args_copy, args_escape, args_parse, args_print};
-use crate::links::{Winlink, WinlinkId};
+use crate::links::Winlink;
 use crate::session::session_find_by_id;
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_OPTIONS;
@@ -26,7 +26,7 @@ use crate::window::{
 };
 use crate::{
     ArgsValue, CmdEntry, CmdFlag, CmdParseInputFlags, MouseEvent, Session,
-    WindowId, WindowPane, opt_as_ptr,
+    WindowId, WindowPane,
 };
 
 pub mod cmd_attach_session;
@@ -626,18 +626,15 @@ pub fn cmd_list_print(cmdlist: &CmdListInner, flags: i32) -> String {
     buf
 }
 
-pub unsafe fn cmd_mouse_at(
-    wp: *mut WindowPane,
-    m: &MouseEvent,
-    xp: *mut u32,
-    yp: *mut u32,
-    last: i32,
-) -> i32 {
+/// The position of a mouse event inside pane `wp`, relative to the pane, or
+/// None if it is outside the pane. With `last`, the position of the event
+/// before.
+pub unsafe fn cmd_mouse_at(wp: *mut WindowPane, m: &MouseEvent, last: bool) -> Option<(u32, u32)> {
     unsafe {
         let x: u32;
         let mut y: u32;
 
-        if last != 0 {
+        if last {
             x = m.report.lx + m.ox;
             y = m.report.ly + m.oy;
         } else {
@@ -649,7 +646,7 @@ pub unsafe fn cmd_mouse_at(
             "cmd_mouse_at",
             x,
             y,
-            if last != 0 { " (last)" } else { "" }
+            if last { " (last)" } else { "" }
         );
 
         if m.statusat == 0 && y >= m.statuslines {
@@ -658,77 +655,68 @@ pub unsafe fn cmd_mouse_at(
 
         use crate::format_vars::mouse::inside;
         if !inside(x, (*wp).xoff, (*wp).sx) || !inside(y, (*wp).yoff, (*wp).sy) {
-            return -1;
+            return None;
         }
 
-        if !xp.is_null() {
-            *xp = x.wrapping_sub((*wp).xoff as u32);
-        }
-        if !yp.is_null() {
-            *yp = y.wrapping_sub((*wp).yoff as u32);
-        }
-        0
+        Some((x.wrapping_sub((*wp).xoff as u32), y.wrapping_sub((*wp).yoff as u32)))
     }
 }
 
-pub unsafe fn cmd_mouse_window(
-    m: &MouseEvent,
-    sp: *mut *mut Session,
-) -> Option<Winlink> {
+/// The session of a mouse event, and the winlink of its window there: the
+/// session's current one if the event has no window, None if the window
+/// is not in the session. None if the event is not valid or its session
+/// or window is gone.
+pub unsafe fn cmd_mouse_window(m: &MouseEvent) -> Option<(NonNull<Session>, Option<Winlink>)> {
     unsafe {
-
         if !m.valid {
             return None;
         }
-        let s: *mut Session = opt_as_ptr(session_find_by_id(m.s?.0));
-        if s.is_null() {
-            return None;
-        }
+        let s = session_find_by_id(m.s?.0)?;
         let wl = if let Some(window) = m.w {
             let w = window_find_by_id(window.0);
             if w.is_null() {
                 return None;
             }
-            winlink_find_by_window((*s).sid(), WindowId((*w).id))
+            winlink_find_by_window((*s.as_ptr()).sid(), WindowId((*w).id))
         } else {
-            (*s).curw()
+            (*s.as_ptr()).curw()
         };
-        if !sp.is_null() {
-            *sp = s;
-        }
-        wl
+        Some((s, wl))
     }
 }
 
-pub unsafe fn cmd_mouse_pane(
-    m: &MouseEvent,
-    sp: *mut *mut Session,
-    wlp: *mut Option<WinlinkId>,
-) -> Option<NonNull<WindowPane>> {
+/// The pane a mouse event is over, with its session and winlink
+/// (`cmd_mouse_pane`).
+#[derive(Clone, Copy)]
+pub struct MousePane {
+    pub wp: NonNull<WindowPane>,
+    pub s: NonNull<Session>,
+    pub wl: Winlink,
+}
+
+pub unsafe fn cmd_mouse_pane(m: &MouseEvent) -> Option<MousePane> {
     unsafe {
-        let wl = cmd_mouse_window(m, sp)?;
+        let (s, wl) = cmd_mouse_window(m)?;
+        let wl = wl?;
         let wp;
 
         if let Some(pane) = m.wp {
-            wp = Some(NonNull::new(window_pane_find_by_id(pane.0))?);
+            wp = NonNull::new(window_pane_find_by_id(pane.0))?;
             if !window_has_pane(&*winlink_window(wl), Some(pane)) {
                 return None;
             }
         } else {
-            wp = NonNull::new(window_active_pane(winlink_window(wl)));
+            wp = NonNull::new(window_active_pane(winlink_window(wl)))?;
         }
         // While there is a modal pane the mouse finds no other.
         let modal = (*winlink_window(wl)).state.modal;
-        if let (Some(modal), Some(wp)) = (modal, wp)
+        if let Some(modal) = modal
             && modal.0 != (*wp.as_ptr()).id
         {
             return None;
         }
 
-        if !wlp.is_null() {
-            *wlp = Some(wl.id);
-        }
-        wp
+        Some(MousePane { wp, s, wl })
     }
 }
 

@@ -776,7 +776,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
                 let c = cmdq_get_client(item);
                 let mut key = b'y' as KeyCode;
                 if mode.prompt.borrow().is_some() && !c.is_null() {
-                    mode_tree_key(&mode, c, &mut key, None, None, None);
+                    mode_tree_key(&mode, c, &mut key, None);
                 }
                 CmdRetval::Normal
             });
@@ -840,23 +840,23 @@ unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
             let s = mode.screen();
             let sx = screen_size_x(s);
             let py = if mode.prompt_top.get() { 0 } else { screen_size_y(s).saturating_sub(1) };
-            let mut x = 0;
-            let mut y = 0;
-            if m.is_none_or(|m| {
-                MOUSE_BUTTONS(m.report.b) != MOUSE_BUTTON_1
-                    || MOUSE_DRAG(m.report.b)
-                    || MOUSE_RELEASE(m.report.b)
-                    || cmd_mouse_at(wp, m, &raw mut x, &raw mut y, 0) != 0
-            }) || y != py
-            {
-                None
-            } else {
-                let mut prompt = mode.prompt.borrow_mut();
-                prompt.as_mut().map(|op| {
-                    // The prompt is not changed while it is laid out.
-                    let pl = prompt_layout(&raw const op.prompt, &raw mut op.state, 0, sx);
-                    op.prompt.mouse(x, &pl)
+            let at = m
+                .filter(|m| {
+                    MOUSE_BUTTONS(m.report.b) == MOUSE_BUTTON_1
+                        && !MOUSE_DRAG(m.report.b)
+                        && !MOUSE_RELEASE(m.report.b)
                 })
+                .and_then(|m| cmd_mouse_at(wp, m, false));
+            match at {
+                Some((x, y)) if y == py => {
+                    let mut prompt = mode.prompt.borrow_mut();
+                    prompt.as_mut().map(|op| {
+                        // The prompt is not changed while it is laid out.
+                        let pl = prompt_layout(&raw const op.prompt, &raw mut op.state, 0, sx);
+                        op.prompt.mouse(x, &pl)
+                    })
+                }
+                _ => None,
             }
         } else {
             let mut env = prompt_env(key);
@@ -1086,9 +1086,9 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
 }
 
 /// Handles a key in the mode tree: the prompt first, then the mouse, then
-/// the tree's own keys. Returns 1 when the mode is to close. A key that
-/// chose a line becomes Enter, one used up becomes `KEYC_NONE`, and the
-/// rest go on to the mode. `xp` and `yp` get where a mouse key was.
+/// the tree's own keys. Returns whether the mode is to close, and where in
+/// the pane a mouse key was. A key that chose a line becomes Enter, one
+/// used up becomes `KEYC_NONE`, and the rest go on to the mode.
 ///
 /// # Safety
 /// The mode's pane must be live, `c` null or a valid client, `m` null or
@@ -1098,17 +1098,12 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
     c: *mut Client,
     key: &mut KeyCode,
     m: Option<&MouseEvent>,
-    xp: Option<&mut u32>,
-    yp: Option<&mut u32>,
-) -> i32 {
+) -> (bool, Option<(u32, u32)>) {
     unsafe {
-        let mut x: u32 = 0;
-        let mut y: u32 = 0;
-
         // Nothing to act on in an empty list (upstream 85d72b99).
         if mode.tree.borrow().lines.is_empty() {
             *key = KEYC_NONE;
-            return 1;
+            return (true, None);
         }
 
         // A prompt in the mode gets the key first. Its callbacks may kill
@@ -1117,7 +1112,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
             let result = mode_tree_prompt_key(mode, c, *key, m);
             if mode.dead.get() || result != KeyResult::NotHandled {
                 *key = KEYC_NONE;
-                return 0;
+                return (false, None);
             }
         }
 
@@ -1129,22 +1124,16 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                 mode_tree_draw(mode);
             }
             *key = KEYC_NONE;
-            return 0;
+            return (false, None);
         }
 
         if KEYC_IS_MOUSE(*key)
             && let Some(m) = m
         {
-            if cmd_mouse_at(pane_ptr_from_id(mode.wp), m, &raw mut x, &raw mut y, 0) != 0 {
+            let Some((x, y)) = cmd_mouse_at(pane_ptr_from_id(mode.wp), m, false) else {
                 *key = KEYC_NONE;
-                return 0;
-            }
-            if let Some(xp) = xp {
-                *xp = x;
-            }
-            if let Some(yp) = yp {
-                *yp = y;
-            }
+                return (false, None);
+            };
             let (outside, preview) = {
                 let tree = mode.tree.borrow();
                 (x > tree.width || y > tree.height, tree.preview)
@@ -1156,7 +1145,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                 if preview == Preview::Off {
                     *key = KEYC_NONE;
                 }
-                return 0;
+                return (false, Some((x, y)));
             }
             let on_line = {
                 let mut tree = mode.tree.borrow_mut();
@@ -1178,13 +1167,13 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                 }
                 *key = KEYC_NONE;
             }
-            return 0;
+            return (false, Some((x, y)));
         }
 
         let action = mode.tree.borrow_mut().key(*key, m.is_some());
         match action {
             TreeKey::Pass => (),
-            TreeKey::Close => return 1,
+            TreeKey::Close => return (true, None),
             TreeKey::Choose => *key = b'\r' as u64,
             TreeKey::Rebuild => mode_tree_build(mode),
             TreeKey::Swap(direction) => mode_tree_swap(mode, direction),
@@ -1226,7 +1215,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                 }
             }
         }
-        0
+        (false, None)
     }
 }
 

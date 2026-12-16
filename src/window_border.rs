@@ -101,9 +101,8 @@ pub unsafe fn window_get_border_cell(
     cell_type: CellType,
     gc: &mut GridCell,
 ) {
-    let mut idx: u32 = 0;
     // SAFETY: the pane is valid when it is not null.
-    let index = (!wp.is_null() && unsafe { window_pane_index(wp, &raw mut idx) } == 0).then_some(idx);
+    let index = if wp.is_null() { None } else { unsafe { window_pane_index(wp) } };
     cell::border_cell(lines, cell_type, index, gc);
 }
 

@@ -240,7 +240,6 @@ pub unsafe fn server_start(
     lockfile: Option<&CStr>,
 ) -> i32 {
     unsafe {
-        let mut fd = 0;
         let mut set: sigset_t = zeroed();
         let mut oldset: sigset_t = zeroed();
 
@@ -250,10 +249,15 @@ pub unsafe fn server_start(
         sigfillset(&raw mut set);
         sigprocmask(SIG_BLOCK, &raw const set, &raw mut oldset);
 
-        if !flags.intersects(ClientFlag::NOFORK) && proc_fork_and_daemon(&raw mut fd) != 0 {
-            // in parent process i.e. client
-            sigprocmask(SIG_SETMASK, &raw mut oldset, null_mut());
-            return fd;
+        let mut fd = 0;
+        if !flags.intersects(ClientFlag::NOFORK) {
+            let pid;
+            (pid, fd) = proc_fork_and_daemon();
+            if pid != 0 {
+                // in parent process i.e. client
+                sigprocmask(SIG_SETMASK, &raw mut oldset, null_mut());
+                return fd;
+            }
         }
 
         std::panic::set_hook(Box::new(|panic_info| {

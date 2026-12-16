@@ -400,11 +400,10 @@ unsafe fn window_switch_key(
         let (sx, sy) = (screen_size_x(&data.screen), screen_size_y(&data.screen));
 
         if KEYC_IS_MOUSE(key) {
-            let (mut x, mut y) = (0, 0);
             let Some(m) = m else { return };
-            if cmd_mouse_at(wp, m, &raw mut x, &raw mut y, 0) != 0 {
+            let Some((x, y)) = cmd_mouse_at(wp, m, false) else {
                 return;
-            }
+            };
             let b = m.report.b;
             if sy != 0 && y == sy - 1 && MOUSE_BUTTONS(b) == MOUSE_BUTTON_1 && !MOUSE_DRAG(b) && !MOUSE_RELEASE(b) {
                 let pl = prompt_layout(&raw const data.prompt, &raw mut data.state, 0, sx);

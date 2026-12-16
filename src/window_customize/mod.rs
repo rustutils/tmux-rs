@@ -180,22 +180,11 @@ unsafe fn window_customize_find_state(state: &Customize) -> CmdFindState {
     }
 }
 
-/// Whether `item` is still about the mode's target, and that target in
-/// `fsp` when it is not null.
-///
-/// # Safety
-/// `fsp` must be null or valid.
-unsafe fn window_customize_check_item(
-    state: &Customize,
-    item: &Item,
-    fsp: *mut CmdFindState,
-) -> bool {
+/// The mode's target, if `item` is still about it.
+unsafe fn window_customize_check_item(state: &Customize, item: &Item) -> Option<CmdFindState> {
     unsafe {
         let fs = window_customize_find_state(state);
-        if !fsp.is_null() {
-            *fsp = fs;
-        }
-        window_customize_target_of(&fs).holds(item)
+        window_customize_target_of(&fs).holds(item).then_some(fs)
     }
 }
 
@@ -312,11 +301,9 @@ unsafe fn window_customize_scope_text(
     fs: *mut CmdFindState,
 ) -> String {
     unsafe {
-        let mut idx: u32 = 0;
-
         match scope {
             Scope::Pane => {
-                window_pane_index((*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()), &raw mut idx);
+                let idx = window_pane_index((*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())).unwrap_or(0);
                 format!("pane {idx}")
             }
             Scope::Session
@@ -592,10 +579,9 @@ unsafe fn window_customize_draw_option(
     sy: u32,
 ) {
     unsafe {
-        let mut fs = CmdFindState::default();
-        if !window_customize_check_item(state, item, &raw mut fs) {
+        let Some(mut fs) = window_customize_check_item(state, item) else {
             return;
-        }
+        };
         let name = item.name.as_str();
         let key = window_customize_item_key(item);
         let oo = window_customize_item_options(item);
@@ -725,8 +711,7 @@ unsafe fn window_customize_draw_environment(
     sy: u32,
 ) {
     unsafe {
-        let mut fs = CmdFindState::default();
-        if !window_customize_check_item(state, item, &raw mut fs) {
+        if window_customize_check_item(state, item).is_none() {
             return;
         }
         let global = crate::environ::global_environ_copy();
@@ -1222,7 +1207,7 @@ pub unsafe fn window_customize_key(
             }
             return;
         }
-        let finished: i32 = mode_tree_key(&mode, c, &mut key, m, None, None);
+        let (finished, _) = mode_tree_key(&mode, c, &mut key, m);
         // A category's line has no item. With C and a filter that
         // matches nothing there may be no line at all.
         let current = mode_tree_current_line(&mode);
@@ -1282,7 +1267,7 @@ pub unsafe fn window_customize_key(
                 window_customize_confirm(c, &mode, &prompt, answer);
             }
         }
-        if finished != 0 {
+        if finished {
             window_pane_reset_mode(wp);
         } else {
             mode_tree_draw(&mode);

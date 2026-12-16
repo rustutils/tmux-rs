@@ -279,7 +279,6 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         let new_wp: *mut WindowPane;
         let mut child: Environ;
         let cwd: Option<Vec<u8>>;
-        let mut idx: u32 = 0;
         let mut ws: libc::winsize = zeroed();
         let mut set: libc::sigset_t = zeroed();
         let mut oldset: libc::sigset_t = zeroed();
@@ -325,7 +324,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         let hlimit = options_get_number((*s).options, "history-limit") as u32;
         if sc.flags.intersects(SPAWN_RESPAWN) {
             if (*wp0).fd != -1 && !sc.flags.intersects(SPAWN_KILL) {
-                window_pane_index(wp0, &raw mut idx);
+                let idx = window_pane_index(wp0).unwrap_or(0);
                 let msg = format!(
                     "pane {}:{}.{} still active",
                     (*s).name,

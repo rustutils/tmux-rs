@@ -147,10 +147,9 @@ unsafe fn map_panes(w: *mut Window, root: LayoutCellId, status: PaneStatus) -> V
                 let layout = &(*w).state.layout;
                 let saved = pane_saved_layout_cell(wp);
                 let lc = saved.or_else(|| pane_layout_cell(wp));
-                let mut index = 0;
                 MapPane {
                     id: PaneId((*wp).id),
-                    index: (window_pane_index(wp, &raw mut index) == 0).then_some(index),
+                    index: window_pane_index(wp),
                     visible: saved.is_some() || window_pane_visible(wp),
                     cell: lc.and_then(|lc| layout.cell(lc)).map(|c| (c.xoff as u32, c.yoff as u32, c.sx, c.sy)),
                     status_border: lc.is_some_and(|lc| layout.add_horizontal_border(root, lc, status)),
@@ -495,13 +494,13 @@ unsafe fn panes_target(wme: NonNull<WindowModeEntry>, key: KeyCode, m: Option<&M
             return null_mut();
         }
         if KEYC_IS_MOUSE(key) {
-            let (mut x, mut y) = (0, 0);
             let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-            if key != crate::key_codes::KEYC_MOUSEDOWN1_PANE
-                || m.is_none_or(|m| cmd_mouse_at(wp, m, &raw mut x, &raw mut y, 0) != 0)
-            {
+            if key != crate::key_codes::KEYC_MOUSEDOWN1_PANE {
                 return null_mut();
             }
+            let Some((x, y)) = m.and_then(|m| cmd_mouse_at(wp, m, false)) else {
+                return null_mut();
+            };
             return data
                 .areas
                 .find(x, y)

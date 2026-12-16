@@ -830,7 +830,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
 
         self.s.grid.view_clear(cx, cy, sx - cx, 1, bg);
 
-        let before = self.collect_trim(cy, cx, sx - cx, &mut false);
+        let (before, _) = self.collect_trim(cy, cx, sx - cx);
         let ci = self.clear_item(cx, sx - cx, bg);
         self.insert_item(cy, before, ci);
     }
@@ -852,7 +852,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             self.s.grid.view_clear(0, cy, cx + 1, 1, bg);
         }
 
-        let before = self.collect_trim(cy, 0, cx + 1, &mut false);
+        let (before, _) = self.collect_trim(cy, 0, cx + 1);
         let ci = self.clear_item(0, cx + 1, bg);
         self.insert_item(cy, before, ci);
     }
@@ -1090,10 +1090,11 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
 
     /// Cuts the runs of row `y` that overlap columns `x` to `x + used`,
     /// dropping those inside, and returns the index the new run goes
-    /// before (`screen_write_collect_trim`). `wrapped` is set when a run
-    /// that was dropped started a wrapped line.
-    pub fn collect_trim(&mut self, y: u32, x: u32, used: u32, wrapped: &mut bool) -> Option<usize> {
+    /// before (`screen_write_collect_trim`), and whether a run that was
+    /// dropped started a wrapped line.
+    pub fn collect_trim(&mut self, y: u32, x: u32, used: u32) -> (Option<usize>, bool) {
         let items = &mut self.lines()[y as usize].items;
+        let mut wrapped = false;
         let sx = x;
         let ex = x + used - 1;
 
@@ -1111,14 +1112,14 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
 
             // Item is entirely after.
             if csx > ex {
-                return Some(i);
+                return (Some(i), wrapped);
             }
 
             // Item is entirely inside.
             if csx >= sx && cex <= ex {
                 let ci = items.remove(i);
                 if csx == 0 && ci.wrapped {
-                    *wrapped = true;
+                    wrapped = true;
                 }
                 continue;
             }
@@ -1134,7 +1135,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             if cex > ex && csx >= sx && csx <= ex {
                 ci.x = ex + 1;
                 ci.used = cex - ex;
-                return Some(i);
+                return (Some(i), wrapped);
             }
 
             // Item must cover both sides.
@@ -1148,9 +1149,9 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             };
             ci.used = sx - csx;
             items.insert(i + 1, ci2);
-            return Some(i + 1);
+            return (Some(i + 1), wrapped);
         }
-        None
+        (None, wrapped)
     }
 
     /// Drops the runs of `n` rows from `y`.
@@ -1369,11 +1370,10 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         let (cx, cy) = (self.s.cx, self.s.cy);
         let sx = self.sx();
 
-        let mut wrapped = self.st.item.wrapped;
-        let before = self.collect_trim(cy, cx, self.st.item.used, &mut wrapped);
+        let (before, wrapped) = self.collect_trim(cy, cx, self.st.item.used);
         let mut ci = std::mem::take(&mut self.st.item);
         ci.x = cx;
-        ci.wrapped = wrapped;
+        ci.wrapped |= wrapped;
         self.insert_item(cy, before, ci);
 
         // A wide character the run starts inside is broken up: its cells
@@ -1453,7 +1453,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     fn collect_insert_clear(&mut self, px: u32, nx: u32, bg: u32) {
         if nx != 0 {
             let cy = self.s.cy;
-            let before = self.collect_trim(cy, px, nx, &mut false);
+            let (before, _) = self.collect_trim(cy, px, nx);
             let ci = self.clear_item(px, nx, bg);
             self.insert_item(cy, before, ci);
         }

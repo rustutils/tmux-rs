@@ -1258,18 +1258,14 @@ pub unsafe fn window_pane_previous_by_number(
     unsafe { window_pane_ptr(Some((*w).state.panes.prev_by(PaneId((*wp).id), n))) }
 }
 
-pub unsafe fn window_pane_index(wp: *mut WindowPane, i: *mut u32) -> i32 {
+/// The index of pane `wp` in its window, counted from `pane-base-index`,
+/// or None if the window does not have it.
+pub unsafe fn window_pane_index(wp: *mut WindowPane) -> Option<u32> {
     unsafe {
         let w = window_pane_window(wp);
 
         let base = options_get_number_as::<u32>(&*(*w).options, "pane-base-index");
-        match (*w).state.panes.index(PaneId((*wp).id), base) {
-            Some(n) => {
-                *i = n;
-                0
-            }
-            None => -1,
-        }
+        (*w).state.panes.index(PaneId((*wp).id), base)
     }
 }
 
@@ -1969,8 +1965,7 @@ pub unsafe fn window_pane_get_bg(wp: *mut WindowPane) -> i32 {
     unsafe {
         let mut c = window_pane_get_bg_control_client(wp);
         if c == -1 {
-            let mut defaults = GridCell::ZERO;
-            tty_default_colours(&raw mut defaults, wp);
+            let (defaults, _) = tty_default_colours(wp);
             if defaults.bg.is_default() {
                 c = window_get_bg_client(wp);
             } else {

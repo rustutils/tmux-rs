@@ -17,7 +17,7 @@ use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::ptr::{NonNull, null_mut};
 use std::sync::atomic;
 
-use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
+use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
@@ -261,11 +261,9 @@ pub unsafe fn format_pane_styles(wp: *mut WindowPane) -> ((GridCell, u32), (Grid
             FormatFlags::FORMAT_NOJOBS,
         );
         format_defaults(&mut ft, null_mut(), None, None, NonNull::new(wp));
-        let mut active = GRID_DEFAULT_CELL;
-        crate::tty::tty_window_default_style(&raw mut active, wp);
+        let mut active = crate::tty::tty_window_default_style(wp);
         let active_dim = style_add(&mut active, oo, "window-active-style", Some(&ft)).dim;
-        let mut normal = GRID_DEFAULT_CELL;
-        crate::tty::tty_window_default_style(&raw mut normal, wp);
+        let mut normal = crate::tty::tty_window_default_style(wp);
         let dim = style_add(&mut normal, oo, "window-style", Some(&ft)).dim;
         ((active, active_dim.unsigned_abs()), (normal, dim.unsigned_abs()))
     }
@@ -529,7 +527,7 @@ impl format_vars::VarsHost for ServerVars {
     fn mouse_pane(&self, m: &MouseEvent) -> Option<&WindowPane> {
         // SAFETY: the pane is in its registry for the lookup this host
         // answers, and nothing changes it meanwhile.
-        unsafe { cmd_mouse_pane(m, null_mut(), null_mut()).map(|wp| &*wp.as_ptr()) }
+        unsafe { cmd_mouse_pane(m).map(|mp| &*mp.wp.as_ptr()) }
     }
 
     fn copy_mode<'a>(&self, wp: &'a WindowPane) -> Option<&'a window_copy::CopyMode> {

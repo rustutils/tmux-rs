@@ -320,8 +320,7 @@ unsafe fn redraw_draw_pane_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u32
             return;
         };
         let s = (*wp).screen;
-        let mut defaults = GridCell::ZERO;
-        let dim = tty_default_colours(&raw mut defaults, wp);
+        let (defaults, dim) = tty_default_colours(wp);
         let style = tty_out::OutStyle {
             dim,
             ..tty_style_of(&*s, &defaults, Some(&(*wp).term.palette))

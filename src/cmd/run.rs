@@ -529,7 +529,7 @@ impl CmdHost for ItemHost {
         // and cmd_mouse_pane returns a pane of the registry or null.
         unsafe {
             let m = &cmdq_get_event(self.item).m;
-            let wp = cmd_mouse_pane(m, null_mut(), null_mut())?;
+            let wp = cmd_mouse_pane(m)?.wp;
             Some(PaneId((*wp.as_ptr()).id))
         }
     }
@@ -538,13 +538,11 @@ impl CmdHost for ItemHost {
         if self.item.is_null() {
             return None;
         }
-        let mut s = null_mut();
-        // SAFETY: as in mouse_pane. cmd_mouse_pane sets s to a session of
+        // SAFETY: as in mouse_pane. cmd_mouse_pane gives a session of
         // the registry when it finds a pane.
         unsafe {
             let m = &cmdq_get_event(self.item).m;
-            cmd_mouse_pane(m, &raw mut s, null_mut())?;
-            (!s.is_null()).then(|| (*s).sid())
+            Some((*cmd_mouse_pane(m)?.s.as_ptr()).sid())
         }
     }
 
@@ -1159,9 +1157,8 @@ unsafe fn cmd_apply_effects(
                 CmdEffect::MouseKey { client } => {
                     let tc = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
                     let event = cmdq_get_event(item);
-                    let mut s = null_mut();
-                    if let Some(wp) = cmd_mouse_pane(&event.m, &raw mut s, null_mut()) {
-                        window_pane_key(wp.as_ptr(), tc, s, (*cmdq_get_target(item)).wl, event.m.key, Some(&event.m));
+                    if let Some(mp) = cmd_mouse_pane(&event.m) {
+                        window_pane_key(mp.wp.as_ptr(), tc, mp.s.as_ptr(), (*cmdq_get_target(item)).wl, event.m.key, Some(&event.m));
                     }
                 }
                 CmdEffect::ResetPane(pane) => {

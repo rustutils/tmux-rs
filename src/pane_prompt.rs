@@ -233,21 +233,21 @@ pub unsafe fn window_pane_prompt_key(
         let serial = pp.serial();
 
         let out = if KEYC_IS_MOUSE(key) {
-            let mut x = 0;
-            let mut y = 0;
-            if m.is_none_or(|m| {
-                MOUSE_BUTTONS(m.report.b) != MOUSE_BUTTON_1
-                    || MOUSE_DRAG(m.report.b)
-                    || MOUSE_RELEASE(m.report.b)
-                    || cmd_mouse_at(wp, m, &raw mut x, &raw mut y, 0) != 0
-            }) || y != window_pane_prompt_line(wp, c)
-            {
-                None
-            } else {
-                // The prompt is not changed while it is laid out.
-                let pr = (*wp).prompt.as_ref().map_or(null(), |pp| &raw const pp.prompt);
-                let pl = prompt_layout(pr, window_pane_prompt_state(wp), 0, (*wp).sx);
-                (*wp).prompt.as_mut().map(|pp| pp.prompt.mouse(x, &pl))
+            let at = m
+                .filter(|m| {
+                    MOUSE_BUTTONS(m.report.b) == MOUSE_BUTTON_1
+                        && !MOUSE_DRAG(m.report.b)
+                        && !MOUSE_RELEASE(m.report.b)
+                })
+                .and_then(|m| cmd_mouse_at(wp, m, false));
+            match at {
+                Some((x, y)) if y == window_pane_prompt_line(wp, c) => {
+                    // The prompt is not changed while it is laid out.
+                    let pr = (*wp).prompt.as_ref().map_or(null(), |pp| &raw const pp.prompt);
+                    let pl = prompt_layout(pr, window_pane_prompt_state(wp), 0, (*wp).sx);
+                    (*wp).prompt.as_mut().map(|pp| pp.prompt.mouse(x, &pl))
+                }
+                _ => None,
             }
         } else {
             let mut env = prompt_env(key);

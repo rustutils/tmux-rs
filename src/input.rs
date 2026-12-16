@@ -48,7 +48,6 @@ use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
 use tmux_event::{Evbuffer, timer_add};
-use tmux_grid::GridCell;
 use tmux_types::Colour;
 
 use crate::alerts::alerts_queue;
@@ -704,8 +703,7 @@ unsafe fn input_default_fg(wp: *mut WindowPane) -> i32 {
     unsafe {
         let mut c = window_pane_get_fg_control_client(wp);
         if c == -1 {
-            let mut defaults = GridCell::ZERO;
-            tty_default_colours(&raw mut defaults, wp);
+            let (defaults, _) = tty_default_colours(wp);
             if defaults.fg.is_default() {
                 c = window_pane_get_fg(wp);
             } else {

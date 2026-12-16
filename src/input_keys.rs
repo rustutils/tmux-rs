@@ -647,15 +647,13 @@ pub unsafe fn input_key_get_mouse(s: *mut Screen, m: &MouseEvent, x: u32, y: u32
 pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: &MouseEvent) {
     unsafe {
         let s = (*wp).screen;
-        let mut x = 0;
-        let mut y = 0;
         // Ignore events if no mouse mode or the pane is not visible.
         if m.ignore || !(*s).mode.intersects(ALL_MOUSE_MODES) {
             return;
         }
-        if cmd_mouse_at(wp, m, &raw mut x, &raw mut y, 0) != 0 {
+        let Some((x, y)) = cmd_mouse_at(wp, m, false) else {
             return;
-        }
+        };
         if !window_pane_visible(wp) {
             return;
         }

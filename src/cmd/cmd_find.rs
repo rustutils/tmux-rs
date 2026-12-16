@@ -897,10 +897,10 @@ impl CmdFindState {
 
             let m = m.filter(|m| m.valid)?;
 
-            let mut s: *mut Session = null_mut();
-            let wp = cmd_mouse_pane(m, &raw mut s, &raw mut fs.wl)?;
-            fs.wp = Some(PaneId((*wp.as_ptr()).id));
-            fs.s = session_id_of(s);
+            let mp = cmd_mouse_pane(m)?;
+            fs.wl = Some(mp.wl.id);
+            fs.wp = Some(PaneId((*mp.wp.as_ptr()).id));
+            fs.s = Some((*mp.s.as_ptr()).sid());
             fs.w = Some(winlink_of(fs.wl).window);
 
             cmd_find_log_state("cmd_find_from_mouse", &fs);
@@ -1202,16 +1202,19 @@ pub unsafe fn cmd_find_target(
             let m = &event.m;
             match type_ {
                 CmdFindType::Pane => {
-                    let mut s_tmp: *mut Session = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-                    fs.wp = cmd_mouse_pane(m, &raw mut s_tmp, &raw mut fs.wl).map(|p| PaneId((*p.as_ptr()).id));
-                    fs.s = if s_tmp.is_null() { None } else { Some(SessionId((*s_tmp).id)) };
-                    if fs.wp.is_some() {
+                    if let Some(mp) = cmd_mouse_pane(m) {
+                        fs.s = Some((*mp.s.as_ptr()).sid());
+                        fs.wl = Some(mp.wl.id);
+                        fs.wp = Some(PaneId((*mp.wp.as_ptr()).id));
                         fs.w = Some(winlink_of(fs.wl).window);
                     } else {
                         // FALLTHROUGH; copied from below
-                        let mut s_tmp2: *mut Session = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-                        fs.wl = cmd_mouse_window(m, &raw mut s_tmp2).map(|wl| wl.id);
-                        fs.s = if s_tmp2.is_null() { None } else { Some(SessionId((*s_tmp2).id)) };
+                        fs.wp = None;
+                        let found = cmd_mouse_window(m);
+                        if let Some((s, _)) = found {
+                            fs.s = Some((*s.as_ptr()).sid());
+                        }
+                        fs.wl = found.and_then(|(_, wl)| wl).map(|wl| wl.id);
                         if fs.wl.is_none() && fs.s.is_some() {
                             fs.wl = session_curw_id(fs.s);
                         }
@@ -1223,9 +1226,11 @@ pub unsafe fn cmd_find_target(
                     }
                 }
                 CmdFindType::Window | CmdFindType::Session => {
-                    let mut s_tmp: *mut Session = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-                    fs.wl = cmd_mouse_window(m, &raw mut s_tmp).map(|wl| wl.id);
-                    fs.s = if s_tmp.is_null() { None } else { Some(SessionId((*s_tmp).id)) };
+                    let found = cmd_mouse_window(m);
+                    if let Some((s, _)) = found {
+                        fs.s = Some((*s.as_ptr()).sid());
+                    }
+                    fs.wl = found.and_then(|(_, wl)| wl).map(|wl| wl.id);
                     if fs.wl.is_none() && fs.s.is_some() {
                         fs.wl = session_curw_id(fs.s);
                     }
