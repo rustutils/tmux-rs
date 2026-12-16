@@ -26,7 +26,6 @@
 pub mod map;
 
 use std::any::Any;
-use std::ffi::CStr;
 use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
@@ -193,14 +192,14 @@ unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
             return;
         }
         let format = options_get_string((*window_pane_window(d.mode_wp)).options, "display-panes-format");
-        if *format == b'\0' {
+        if format.is_empty() {
             return;
         }
         let (s, wl) = d.source;
         if s.is_null() {
             return;
         }
-        let format = CStr::from_ptr(format.cast()).to_string_lossy();
+        let format = format.to_string_lossy();
         let expanded = format_single(null_mut(), &format, null_mut(), s, wl, wp);
         let bytes = expanded.to_bytes();
         if !bytes.is_empty() {
@@ -214,7 +213,7 @@ unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
 unsafe fn panes_draw_number(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut WindowPane, pane: u32, area: Area) {
     unsafe {
         let oo = (*window_pane_window(d.mode_wp)).options;
-        let has_format = *options_get_string(oo, "display-panes-format") != b'\0';
+        let has_format = !options_get_string(oo, "display-panes-format").is_empty();
         let look = map::number_look(pane, area, has_format);
         if look == NumberLook::None {
             return;

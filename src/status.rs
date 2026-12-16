@@ -446,7 +446,7 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
         let msg = (*c).status.message().map(status_line::StatusMessage::format_text).unwrap_or_default();
         format_add!(&mut ft, "message", "{msg}");
         format_add!(&mut ft, "command_prompt", "0");
-        let expanded = format_expand_time(&ft, options_get_string((*s).options, "message-format"));
+        let expanded = format_expand_time(&ft, options_get_string((*s).options, "message-format").as_ptr().cast());
         let expanded_str = expanded.to_string_lossy().into_owned();
 
         let mut pen = ScreenPen::new(WriteTarget::None);

@@ -112,6 +112,11 @@ pub fn checkshell(shell: Option<&CStr>) -> bool {
     unsafe { !areshell(shell) && access(shell.as_ptr().cast(), X_OK) == 0 }
 }
 
+/// `shell` if [`checkshell`] accepts it, else /bin/sh.
+pub fn shell_or_default(shell: &CStr) -> &CStr {
+    if checkshell(Some(shell)) { shell } else { c"/bin/sh" }
+}
+
 unsafe fn areshell(shell: &CStr) -> bool {
     unsafe {
         let ptr = strrchr(shell.as_ptr().cast(), b'/' as c_int);

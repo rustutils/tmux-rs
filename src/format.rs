@@ -930,7 +930,7 @@ pub fn format_defaults_paste_buffer(ft: &mut FormatTree, pb: PasteBuffer) {
 /// # Safety
 /// The global options must exist.
 pub unsafe fn format_word_separators() -> &'static std::ffi::CStr {
-    unsafe { std::ffi::CStr::from_ptr(options_get_string(GLOBAL_S_OPTIONS, "word-separators").cast()) }
+    unsafe { options_get_string(GLOBAL_S_OPTIONS, "word-separators") }
 }
 
 /// Fuzz-friendly wrapper: expands a format string with FORMAT_NOJOBS and null

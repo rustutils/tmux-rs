@@ -692,7 +692,7 @@ unsafe fn window_copy_run_core(
 ) -> Action {
     unsafe {
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
-        let separators = CStr::from_ptr(options_get_string(oo, "word-separators").cast());
+        let separators = options_get_string(oo, "word-separators");
         let arg = args_string(wargs, 0);
         let arg = (!arg.is_null()).then(|| CStr::from_ptr(arg.cast()).to_bytes());
         use command::CoreCommand as C;
@@ -858,9 +858,7 @@ impl CopyServerHost {
                         let command = match command.filter(|c| !c.is_empty()) {
                             Some(c) => c,
                             None => {
-                                CStr::from_ptr(options_get_string(GLOBAL_OPTIONS, "copy-command").cast())
-                                    .to_bytes()
-                                    .to_vec()
+                                options_get_string(GLOBAL_OPTIONS, "copy-command").to_bytes().to_vec()
                             }
                         };
                         if command.is_empty() {
@@ -1012,16 +1010,8 @@ unsafe fn window_copy_look(wme: *mut WindowModeEntry) -> CopyLook {
             position: cell("copy-mode-position-style"),
             selection: cell("copy-mode-selection-style"),
             current_line: cell("copy-mode-current-line-style"),
-            current_line_active: CStr::from_ptr(
-                options_get_string(oo, "copy-mode-current-line-style").cast(),
-            )
-            .to_bytes()
-                != b"default",
-            position_format: CStr::from_ptr(
-                options_get_string(oo, "copy-mode-position-format").cast(),
-            )
-            .to_bytes()
-            .to_vec(),
+            current_line_active: options_get_string(oo, "copy-mode-current-line-style").to_bytes() != b"default",
+            position_format: options_get_string(oo, "copy-mode-position-format").to_bytes().to_vec(),
             matched: cell("copy-mode-match-style"),
             current: cell("copy-mode-current-match-style"),
             mark: cell("copy-mode-mark-style"),

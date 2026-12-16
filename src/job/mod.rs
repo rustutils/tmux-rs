@@ -23,7 +23,6 @@ use std::sync::atomic;
 use tmux_event::{EV_READ, EV_WRITE, IoHandle, io_register};
 use tmux_log::fatal;
 
-use crate::ptr_to_cstr;
 use crate::function_name;
 use crate::cfg::CFG_FINISHED;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_print};
@@ -39,8 +38,8 @@ use crate::libc::{
 };
 use crate::options::{Options, options_get_string};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
-use crate::tmux::{GLOBAL_S_OPTIONS, checkshell, find_home, ptm_fd, setblocking, shell_argv0};
-use crate::{_PATH_BSHELL, _PATH_DEVNULL, _s, JobFlag, Session, TTY_NAME_MAX, c, libc};
+use crate::tmux::{GLOBAL_S_OPTIONS, find_home, ptm_fd, setblocking, shell_argv0, shell_or_default};
+use crate::{_PATH_DEVNULL, _s, JobFlag, Session, TTY_NAME_MAX, c, libc};
 
 mod info;
 pub use self::info::{JobId, JobInfo, JobStep};
@@ -113,7 +112,6 @@ pub unsafe fn job_run(
         let nullfd: i32;
         let mut out: [i32; 2] = [0; 2];
         let mut master: i32 = 0;
-        let mut shell: *const u8;
         let mut set = MaybeUninit::<sigset_t>::uninit();
         let mut oldset = MaybeUninit::<sigset_t>::uninit();
         let mut ws = MaybeUninit::<winsize>::uninit();
@@ -129,20 +127,17 @@ pub unsafe fn job_run(
             env.copy_from(e);
         }
 
-        if !flags.intersects(JobFlag::JOB_DEFAULTSHELL) {
-            shell = _PATH_BSHELL;
+        let shell = if !flags.intersects(JobFlag::JOB_DEFAULTSHELL) {
+            c"/bin/sh"
         } else {
             if !s.is_null() {
                 oo = (*s).options;
             } else {
                 oo = GLOBAL_S_OPTIONS;
             }
-            shell = options_get_string(oo, "default-shell");
-            if !checkshell(ptr_to_cstr(shell)) {
-                shell = _PATH_BSHELL;
-            }
-        }
-        let argv0 = shell_argv0(CStr::from_ptr(shell.cast()).to_bytes(), false);
+            shell_or_default(options_get_string(oo, "default-shell"))
+        };
+        let argv0 = shell_argv0(shell.to_bytes(), false);
 
         sigfillset(set.as_mut_ptr());
         sigprocmask(SIG_BLOCK, set.as_mut_ptr(), oldset.as_mut_ptr());
@@ -172,7 +167,7 @@ pub unsafe fn job_run(
                 "{} cwd={} shell={}",
                 function_name!(),
                 _s(if cwd.is_null() { c!("") } else { cwd }),
-                _s(shell),
+                _s(shell.as_ptr()),
             );
         } else {
             log_debug!(
@@ -180,7 +175,7 @@ pub unsafe fn job_run(
                 function_name!(),
                 _s(cmd),
                 _s(if cwd.is_null() { c!("") } else { cwd }),
-                _s(shell),
+                _s(shell.as_ptr()),
             );
         }
 
@@ -257,11 +252,11 @@ pub unsafe fn job_run(
                     if flags.intersects(JobFlag::JOB_DEFAULTSHELL) {
                         std::env::set_var(
                             "SHELL",
-                            std::ffi::OsStr::from_bytes(CStr::from_ptr(shell.cast()).to_bytes()),
+                            std::ffi::OsStr::from_bytes(shell.to_bytes()),
                         );
                     }
                     execl(
-                        shell.cast(),
+                        shell.as_ptr().cast(),
                         argv0.as_ptr(),
                         c!("-c"),
                         cmd,

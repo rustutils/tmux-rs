@@ -523,8 +523,8 @@ unsafe fn window_tree_draw_picture(
         w.preview(&*src, width, sy);
 
         let format = options_get_string(oo, "tree-mode-preview-format");
-        if *format != b'\0' {
-            let label = format_expand(ft, format);
+        if !format.is_empty() {
+            let label = format_expand(ft, format.as_ptr().cast());
             if !label.is_empty() {
                 let bytes = label.to_bytes();
                 window_tree_draw_label(w, cx + offset, cy, width, sy, &gc, &label_gc, bytes);

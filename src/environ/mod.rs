@@ -148,7 +148,7 @@ pub unsafe fn environ_for_session(s: *mut Session, no_term: bool) -> Environ {
         let mut tmux = socket_path().to_bytes().to_vec();
         tmux.extend_from_slice(format!(",{},{}", std::process::id(), idx).as_bytes());
         let vars = ProcessVars {
-            term: term.map(|t| CStr::from_ptr(t.cast()).to_bytes()),
+            term: term.map(CStr::to_bytes),
             version: getversion().as_bytes(),
             tmux: &tmux,
         };

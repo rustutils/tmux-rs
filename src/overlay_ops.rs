@@ -15,13 +15,12 @@
 //! part 9), and collects what placing a menu or popup reads
 //! ([`place_view`]) for the command host.
 
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
 
 use tmux_style::RangeType;
 
-use crate::ptr_to_cstr;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::cmd::overlay_op::{MenuOpen, OverlayOp, PopupModify, PopupProgram, PopupSpec};
 use crate::environ::{Environ, EnvironFlags};
@@ -35,9 +34,9 @@ use crate::server_client::{
 };
 use crate::session::session_from_id;
 use crate::status::{status_at_line, status_line_size};
-use crate::tmux::checkshell;
+use crate::tmux::shell_or_default;
 use crate::window::{pane_from_id, window_from_id, winlink_of};
-use crate::{_PATH_BSHELL, Client, ClientView};
+use crate::{Client, ClientView};
 
 /// Carries out `op` for the command of `item`, whose target and event
 /// a menu keeps.
@@ -132,17 +131,14 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
         // C's choice: a command of its own, or the default command, or
         // when either is empty the default shell.
         let shell_command = match &spec.program {
-            PopupProgram::Default => Some(CStr::from_ptr(options_get_string((*s).options, "default-command").cast()).to_bytes().to_vec()),
+            PopupProgram::Default => Some(options_get_string((*s).options, "default-command").to_bytes().to_vec()),
             PopupProgram::Shell(command) => Some(command.clone()),
             PopupProgram::Argv(_) => None,
         };
         let (shellcmd, argv): (Option<CString>, Vec<CString>) = match (shell_command, spec.program) {
             (Some(command), _) if command.is_empty() => {
-                let mut shell = options_get_string((*s).options, "default-shell");
-                if !checkshell(ptr_to_cstr(shell)) {
-                    shell = _PATH_BSHELL;
-                }
-                (None, vec![CStr::from_ptr(shell.cast()).to_owned()])
+                let shell = shell_or_default(options_get_string((*s).options, "default-shell"));
+                (None, vec![shell.to_owned()])
             }
             (Some(command), PopupProgram::Default) => (Some(CString::new(command).unwrap_or_default()), Vec::new()),
             (Some(command), _) => {

@@ -14,7 +14,6 @@
 //! Window sizes: `resize_window`, and the adapter that describes the
 //! clients for `src/window_size.rs`, which decides the sizes.
 
-use std::ffi::CStr;
 use std::ptr::null_mut;
 
 use crate::function_name;
@@ -171,7 +170,7 @@ pub unsafe fn default_window_size(
             }
         });
         let manual = (!w.is_null()).then(|| ((*w).state.manual_sx, (*w).state.manual_sy));
-        let default = CStr::from_ptr(options_get_string((*s).options, "default-size").cast()).to_bytes();
+        let default = options_get_string((*s).options, "default-size").to_bytes();
         let size = default_size(type_, manual, &clients, default);
         log_debug!("{}: resulting size is {}x{}", "default_window_size", size.sx, size.sy);
         size

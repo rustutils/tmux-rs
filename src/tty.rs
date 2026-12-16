@@ -11,7 +11,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::CStr;
 use std::os::fd::AsRawFd;
 use std::rc::Rc;
 use std::time::Duration;
@@ -55,7 +54,7 @@ use crate::window_visible::VisibleRanges;
 use crate::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, ClientView, Image, ModeFlag, ProgressBar,
     Screen, ScreenCursorStyle, TermFlags, Tty, TtyCodeCode, TtyFlags, Window, WindowId, WindowPane,
-    WindowPaneFlags, WriteTarget, c, libc, ptr_to_ref, tty_keys, tty_term,
+    WindowPaneFlags, WriteTarget, libc, ptr_to_ref, tty_keys, tty_term,
 };
 
 thread_local! {
@@ -813,8 +812,8 @@ impl TtySink for TtyBuffer<'_> {
     fn italics_as_standout(&self) -> bool {
         // SAFETY: the global options live as long as the server.
         unsafe {
-            let s = options_get_string(GLOBAL_OPTIONS, "default-terminal");
-            CStr::from_ptr(s.cast()).to_bytes() == "screen".as_bytes() || libc::strncmp(s, c!("screen-"), 7) == 0
+            let s = options_get_string(GLOBAL_OPTIONS, "default-terminal").to_bytes();
+            s == b"screen" || s.starts_with(b"screen-")
         }
     }
 }

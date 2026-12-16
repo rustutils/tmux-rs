@@ -120,7 +120,7 @@ pub unsafe fn prompt_env(key: KeyCode) -> PromptEnvAdapter {
 pub unsafe fn prompt_look(s: *mut Session) -> PromptLook {
     unsafe {
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
-        let bytes = |name: &str| CStr::from_ptr(options_get_string(oo, name).cast()).to_bytes().to_vec();
+        let bytes = |name: &str| options_get_string(oo, name).to_bytes().to_vec();
         let mut style: GridCell = GRID_DEFAULT_CELL;
         style_apply(&mut style, oo, "message-style", None);
         let mut command_style: GridCell = GRID_DEFAULT_CELL;
@@ -183,7 +183,7 @@ pub unsafe fn prompt_setup(
         } else {
             ModeKey::Emacs
         };
-        let separators = CStr::from_ptr(options_get_string(oo, "word-separators").cast());
+        let separators = options_get_string(oo, "word-separators");
         PromptSetup {
             message,
             input,

@@ -15,7 +15,7 @@
 //! between the commands and the C-shaped session, client and
 //! spawn code.
 
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::atomic;
@@ -215,9 +215,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // Get the new session's size.
         let client_size = (!c.is_null()).then(|| ((*c).tty_size().sx, (*c).tty_size().sy));
         let status = options_get_number_as::<i64>(&*GLOBAL_S_OPTIONS, "status") != 0;
-        let default_size = CStr::from_ptr(options_get_string(GLOBAL_S_OPTIONS, "default-size").cast())
-            .to_bytes()
-            .to_vec();
+        let default_size = options_get_string(GLOBAL_S_OPTIONS, "default-size").to_bytes().to_vec();
         let size = op.size(client_size, !detached && !is_control, status, &default_size)?;
 
         // Create the new session.

@@ -22,7 +22,7 @@ use tmux_grid::Grid;
 use crate::arguments::string_percentage;
 use crate::cmd::cmd_queue::{
     CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_get_event, cmdq_insert_hook,
-    cmdq_print, cmdq_print_bytes,
+    cmdq_print_bytes,
 };
 use crate::cmd::context::QuietError;
 use crate::cmd::pane_op::{
@@ -76,7 +76,7 @@ use crate::window::{
 };
 use crate::window_border::window_set_fill_cells;
 use crate::{
-    _s, Client, ClientFlag, CmdFindFlags, CmdFindState, LayoutType, MouseDrag, MouseEvent,
+    Client, ClientFlag, CmdFindFlags, CmdFindState, LayoutType, MouseDrag, MouseEvent,
     PANE_MAXIMUM, PANE_MINIMUM, PaneId, PaneLines, PaneStatus, SPAWN_BEFORE, SPAWN_DETACHED,
     SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_KILL,
     SPAWN_RESPAWN, SPAWN_SPLIT, SPAWN_ZOOM, Session, SpawnContext, SpawnFlags, Window, WindowId,
@@ -457,7 +457,7 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
                 | WindowPaneFlags::PANE_THEMECHANGED;
         }
         if select.print_style {
-            cmdq_print!(item, "{}", _s(options_get_string(oo, "window-style")));
+            cmdq_print_bytes(item, options_get_string(oo, "window-style").to_bytes());
             return Ok(());
         }
 

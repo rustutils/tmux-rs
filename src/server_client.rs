@@ -27,7 +27,6 @@ use tmux_protocol::{MsgCommand, MsgType};
 use tmux_style::{RangeType, StyleRange};
 use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
 
-use crate::ptr_to_cstr;
 use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
@@ -97,7 +96,7 @@ use crate::status::{
     status_prompt_key, status_prompt_screen_line, status_timer_start,
 };
 use crate::timestamp::Timestamp;
-use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, checkshell, find_home, setblocking};
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, find_home, setblocking, shell_or_default};
 use crate::tty::{
     tty_close, tty_cursor, tty_free, tty_init, tty_invalidate, tty_margin_off, tty_open,
     tty_region_off, tty_repeat_requests, tty_reset, tty_resize, tty_send_requests, tty_set_path,
@@ -119,7 +118,7 @@ use crate::window_copy::{
     window_copy_add, window_copy_drag_release, window_copy_drag_update, window_copy_view_mode,
 };
 use crate::{
-    _PATH_BSHELL, _PATH_TTY, _s, ALL_MOUSE_MODES, CLIENT_ALLREDRAWFLAGS, CLIENT_NODETACHFLAGS,
+    _PATH_TTY, _s, ALL_MOUSE_MODES, CLIENT_ALLREDRAWFLAGS, CLIENT_NODETACHFLAGS,
     CLIENT_UNATTACHEDFLAGS, CURSOR_MODES, Client, ClientFile, ClientFlag, ClientId, ClientView,
     ClientWindow, CmdFindFlags, CmdFindState, CmdFlag, CmdRetval, ExitType, KEYC_CLICK_TIMEOUT,
     KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE, KEYC_SENT, KEYC_UNKNOWN,
@@ -610,7 +609,7 @@ pub unsafe fn server_client_update_theme_colours(c: *mut Client) {
         for (slot, colour) in COLOUR_THEME_TABLE.iter().zip(colours.0.iter_mut()) {
             let name = if light { slot.light_option } else { slot.dark_option };
             let value = options_get_string(GLOBAL_OPTIONS, name);
-            let expanded = format_expand(&ft, value);
+            let expanded = format_expand(&ft, value.as_ptr().cast());
             let parsed = Colour::parse(&expanded.to_string_lossy());
             if let Some(parsed) = parsed
                 && !parsed.is_theme()
@@ -1010,20 +1009,17 @@ pub unsafe fn server_client_exec(c: *mut Client, cmd: *const u8) {
         }
         let cmdsize = strlen(cmd) + 1;
 
-        let mut shell = if !s.is_null() {
+        let shell = shell_or_default(if !s.is_null() {
             options_get_string((*s).options, "default-shell")
         } else {
             options_get_string(GLOBAL_S_OPTIONS, "default-shell")
-        };
-        if !checkshell(ptr_to_cstr(shell)) {
-            shell = _PATH_BSHELL;
-        }
-        let shellsize = strlen(shell) + 1;
+        })
+        .to_bytes_with_nul();
 
         // The command and the shell, each with its NUL.
-        let mut msg = Vec::with_capacity(cmdsize + shellsize);
+        let mut msg = Vec::with_capacity(cmdsize + shell.len());
         msg.extend_from_slice(std::slice::from_raw_parts(cmd, cmdsize));
-        msg.extend_from_slice(std::slice::from_raw_parts(shell, shellsize));
+        msg.extend_from_slice(shell);
 
         proc_send((*c).peer, MsgType::Exec, -1, msg.as_ptr().cast(), msg.len());
     }
@@ -2372,7 +2368,7 @@ pub unsafe fn server_client_set_title(c: *mut Client) {
         let mut ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(&mut ft, c, None, None, None);
 
-        let title_ptr = format_expand_time(&ft, template);
+        let title_ptr = format_expand_time(&ft, template.as_ptr().cast());
         let new_title = title_ptr.as_c_str()
             .to_string_lossy()
             .into_owned();
@@ -2848,17 +2844,8 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
 /// Handle shell message.
 pub unsafe fn server_client_dispatch_shell(c: *mut Client) {
     unsafe {
-        let mut shell = options_get_string(GLOBAL_S_OPTIONS, "default-shell");
-        if !checkshell(ptr_to_cstr(shell)) {
-            shell = _PATH_BSHELL;
-        }
-        proc_send(
-            (*c).peer,
-            MsgType::Shell,
-            -1,
-            shell.cast(),
-            strlen(shell) + 1,
-        );
+        let shell = shell_or_default(options_get_string(GLOBAL_S_OPTIONS, "default-shell")).to_bytes_with_nul();
+        proc_send((*c).peer, MsgType::Shell, -1, shell.as_ptr().cast(), shell.len());
 
         proc_kill_peer((*c).peer);
     }

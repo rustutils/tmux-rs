@@ -2344,15 +2344,6 @@ pub(crate) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
     PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
 }
 
-/// The C string at `ptr`, or None for null.
-///
-/// # Safety
-/// `ptr` must be null or a NUL terminated string that lives for `'a`.
-pub(crate) unsafe fn ptr_to_cstr<'a>(ptr: *const u8) -> Option<&'a CStr> {
-    // SAFETY: as the caller guarantees.
-    unsafe { (!ptr.is_null()).then(|| CStr::from_ptr(ptr.cast())) }
-}
-
 pub(crate) unsafe fn cstr_to_str<'a>(ptr: *const u8) -> &'a str {
     unsafe { ptr_to_str(ptr).expect("cstr_to_str: null or non-UTF-8 pointer") }
 }

@@ -153,7 +153,7 @@ unsafe fn format_window_name(w: *mut Window) -> CString {
         format_defaults_pane(&mut ft, window_active_pane(w));
 
         let fmt = options_get_string((*w).options, "automatic-rename-format");
-        format_expand(&ft, fmt)
+        format_expand(&ft, fmt.as_ptr().cast())
     }
 }
 

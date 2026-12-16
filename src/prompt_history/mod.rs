@@ -46,9 +46,7 @@ unsafe fn history_limit() -> usize {
 /// The global options must exist.
 unsafe fn history_file() -> Option<std::path::PathBuf> {
     // SAFETY: the caller guarantees GLOBAL_OPTIONS is valid.
-    let option = unsafe { options_get_string(GLOBAL_OPTIONS, "history-file") };
-    // SAFETY: options_get_string returns a valid string.
-    let option = unsafe { std::ffi::CStr::from_ptr(option.cast()) }.to_bytes();
+    let option = unsafe { options_get_string(GLOBAL_OPTIONS, "history-file") }.to_bytes();
     let option = std::str::from_utf8(option).ok()?;
     if option.starts_with('/') {
         return Some(option.into());

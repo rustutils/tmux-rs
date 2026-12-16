@@ -71,7 +71,7 @@ use tmux_types::Colour;
 
 pub use crate::cmd::CmdList;
 use crate::libc::fnmatch;
-use crate::{KEYC_UNKNOWN, OptionsTableEntry, c};
+use crate::{KEYC_UNKNOWN, OptionsTableEntry};
 
 /// The parts of options that are still C-shaped code.
 pub struct COptions;
@@ -304,12 +304,14 @@ pub fn options_match(s: &str) -> Result<(String, Option<ArrayKey>), MatchError> 
 }
 
 
-/// A string option as a C string, valid until the option changes. Fatal
-/// if the option is missing or not a string.
+/// A string option, from the tree or the nearest parent. Its value may
+/// hold any bytes but NUL, as the store keeps it. Fatal if the option is
+/// missing or not a string.
 ///
 /// # Safety
-/// `oo` must be a valid options tree.
-pub unsafe fn options_get_string(oo: *const Options, name: &str) -> *const u8 {
+/// `oo` must be a valid options tree, and the string must not be used
+/// after the option changes.
+pub unsafe fn options_get_string<'a>(oo: *const Options, name: &str) -> &'a CStr {
     unsafe {
         let Some(o) = options_get_key(oo, OPTION_TABLE.key(name)) else {
             fatalx_!("missing option {name}");
@@ -317,7 +319,7 @@ pub unsafe fn options_get_string(oo: *const Options, name: &str) -> *const u8 {
         if !o.is_string() {
             fatalx_!("option {name} is not a string");
         }
-        o.string().map_or(c!(""), |s| s.as_ptr().cast())
+        o.string().unwrap_or_default()
     }
 }
 

@@ -22,7 +22,7 @@
 //! the main pane options), call the layout and carry out the
 //! [`LayoutEvent`]s it returns in order with [`layout_apply`]. Cells are
 //! named by [`LayoutCellId`], which find nothing once the cell is gone.
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 
 use crate::cmd::cmd_queue::CmdqItem;
 use crate::cmd::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
@@ -525,7 +525,7 @@ unsafe fn layout_set_arrange(w: *mut Window, layout: usize) {
         let name = set::LAYOUT_SETS[layout];
         layout_print_cell(&*w, (*w).state.layout.root(), name);
         let options = (*w).options;
-        let bytes = |name: &str| CStr::from_ptr(options_get_string(options, name).cast()).to_bytes().to_vec();
+        let bytes = |name: &str| options_get_string(options, name).to_bytes().to_vec();
         let main_pane_height = bytes("main-pane-height");
         let main_pane_width = bytes("main-pane-width");
         let other_pane_height = bytes("other-pane-height");

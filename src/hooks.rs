@@ -62,7 +62,6 @@ use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::window::{pane_from_id, winlink_window};
 use crate::{
     ClientId, CmdFindFlags, CmdFindState, CmdParseResult, CmdqStateFlags, c,
-    cstr_to_string_lossy,
 };
 
 /// What `hooks_insert` needs to queue a hook's commands.
@@ -180,7 +179,7 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
         cmdq_add_formats(&state, &hd.formats);
 
         if hd.name.starts_with('@') {
-            let value = cstr_to_string_lossy(options_get_string(oo, hd.name));
+            let value = options_get_string(oo, hd.name).to_string_lossy();
             match hooks_parse(hd, &fs, &value) {
                 Err(error) => {
                     log_debug!(
