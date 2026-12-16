@@ -13,7 +13,7 @@
 
 #![forbid(unsafe_code)]
 
-use super::state::{CopyHost, CopyLook, CopyMode, clone_screen, cursordrag};
+use super::state::{CopyHost, CopyLook, CopyMode, clone_screen, CursorDrag};
 use crate::Screen;
 use crate::screen_writer::WriterSink;
 use tmux_grid::Grid;
@@ -38,7 +38,7 @@ impl CopyMode {
     /// Whether the timer refreshes now: not while a selection is made
     /// or dragged, which the refresh would move.
     pub(crate) fn refresh_may_run(&self) -> bool {
-        self.screen.sel.is_none() && self.cursordrag == cursordrag::CURSORDRAG_NONE
+        self.screen.sel.is_none() && self.cursordrag == CursorDrag::CURSORDRAG_NONE
     }
 
     /// Whether a refresh follows the output: the view is at the bottom
@@ -143,7 +143,7 @@ impl CopyMode {
 mod tests {
     use super::super::state::testing::{TestHost, look, mode, rows};
     use super::*;
-    use crate::modekey;
+    use crate::ModeKey;
     use crate::screen_writer::testing::Recorder;
 
     /// A pane's screen of `sx` by `sy` that has printed `lines`, with a
@@ -168,7 +168,7 @@ mod tests {
     fn copy_mode_of(pane: &Screen) -> CopyMode {
         let (sx, sy) = (pane.grid.sx, pane.grid.sy);
         let (backing, _) = clone_screen(pane, sx, sy, false, false);
-        let mut m = CopyMode::new(crate::Screen::new(sx, sy, 0), backing, modekey::MODEKEY_VI);
+        let mut m = CopyMode::new(crate::Screen::new(sx, sy, 0), backing, ModeKey::MODEKEY_VI);
         m.sync_snapshot(&pane.grid);
         // No position line, so the top row shows the text.
         m.hide_position = true;
@@ -177,7 +177,7 @@ mod tests {
 
     fn refresh(m: &mut CopyMode, pane: &Screen) {
         let follow = m.refresh_follows();
-        let l = look(modekey::MODEKEY_VI);
+        let l = look(ModeKey::MODEKEY_VI);
         m.do_refresh(&mut Recorder::default(), &l, &TestHost::default(), pane, follow);
     }
 

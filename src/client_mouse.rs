@@ -41,7 +41,7 @@ use crate::{
     MOUSE_BUTTON_3, MOUSE_BUTTON_6, MOUSE_BUTTON_7, MOUSE_BUTTON_8, MOUSE_BUTTON_9,
     MOUSE_BUTTON_10, MOUSE_BUTTON_11, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_MASK_CTRL, MOUSE_MASK_META,
     MOUSE_MASK_SHIFT, MOUSE_RELEASE, MOUSE_WHEEL, MOUSE_WHEEL_UP, MouseDrag, KeyCode, Keyc,
-    MouseEvent, pane_status,
+    MouseEvent, PaneStatus,
 };
 
 /// Where the click sequence is: the timer of a click runs until it
@@ -172,7 +172,7 @@ pub struct PaneBox {
     pub no_border: bool,
     /// Where the pane's own status line is
     /// (`window_pane_get_pane_status`).
-    pub status: pane_status,
+    pub status: PaneStatus,
     /// The ranges of the pane's status line.
     pub ranges: Vec<PaneRange>,
 }
@@ -196,7 +196,7 @@ pub struct MouseView {
     pub window: i32,
     /// Where the window's tiled panes have their status lines
     /// (pane-border-status, `window_get_pane_status`).
-    pub pane_status: pane_status,
+    pub pane_status: PaneStatus,
     /// The window's panes, top first (3.8's `z_index`).
     pub panes: Vec<PaneBox>,
     /// The pane in [`ClientMouse::last_pane`], wherever it is. None
@@ -220,7 +220,7 @@ impl Default for MouseView {
             sx: 0,
             sy: 0,
             window: 0,
-            pane_status: pane_status::PANE_STATUS_OFF,
+            pane_status: PaneStatus::PANE_STATUS_OFF,
             panes: Vec::new(),
             last_pane: None,
             modal: None,
@@ -253,7 +253,7 @@ impl MouseView {
             return Some(p);
         }
         let left_right = |p: &PaneBox| x >= i64::from(p.xoff) && x <= i64::from(p.xoff) + i64::from(p.sx);
-        let top = self.pane_status == pane_status::PANE_STATUS_TOP;
+        let top = self.pane_status == PaneStatus::PANE_STATUS_TOP;
         if top
             && let Some(p) = self
                 .panes
@@ -291,11 +291,11 @@ impl MouseView {
         let (xoff, yoff) = (i64::from(wp.xoff), i64::from(wp.yoff));
         let (sx, sy) = (i64::from(wp.sx), i64::from(wp.sy));
         let status_line = match wp.status {
-            pane_status::PANE_STATUS_TOP => yoff - 1,
-            pane_status::PANE_STATUS_BOTTOM => yoff + sy,
-            pane_status::PANE_STATUS_OFF => -1,
+            PaneStatus::PANE_STATUS_TOP => yoff - 1,
+            PaneStatus::PANE_STATUS_BOTTOM => yoff + sy,
+            PaneStatus::PANE_STATUS_OFF => -1,
         };
-        let status_on = wp.status != pane_status::PANE_STATUS_OFF;
+        let status_on = wp.status != PaneStatus::PANE_STATUS_OFF;
         if ((status_on && py != status_line && py != yoff + sy)
             || (yoff == 0 && py < sy)
             || (py >= yoff && py < yoff + sy))
@@ -323,9 +323,9 @@ impl MouseView {
     /// there (3.8's `window_pane_status_get_range`).
     fn pane_range(&self, wp: &PaneBox, px: u32, py: u32) -> Option<PaneRange> {
         let line = match wp.status {
-            pane_status::PANE_STATUS_OFF => return None,
-            pane_status::PANE_STATUS_TOP => i64::from(wp.yoff) - 1,
-            pane_status::PANE_STATUS_BOTTOM => i64::from(wp.yoff) + i64::from(wp.sy),
+            PaneStatus::PANE_STATUS_OFF => return None,
+            PaneStatus::PANE_STATUS_TOP => i64::from(wp.yoff) - 1,
+            PaneStatus::PANE_STATUS_BOTTOM => i64::from(wp.yoff) + i64::from(wp.sy),
         };
         if line != i64::from(py) {
             return None;
@@ -746,7 +746,7 @@ mod tests {
     /// (10 to 19), a range that takes no clicks (20 to 29) and a gone
     /// window (30 to 39).
     fn view() -> MouseView {
-        let pane = |id, xoff, sx| PaneBox { id, window: 3, xoff, yoff: 0, sx, sy: 22, visible: true, floating: false, no_border: false, status: pane_status::PANE_STATUS_OFF, ranges: Vec::new() };
+        let pane = |id, xoff, sx| PaneBox { id, window: 3, xoff, yoff: 0, sx, sy: 22, visible: true, floating: false, no_border: false, status: PaneStatus::PANE_STATUS_OFF, ranges: Vec::new() };
         let range = |start, end, hit| StatusRange { start, end, hit };
         MouseView {
             session: 0,
@@ -1045,13 +1045,13 @@ mod tests {
         // Two panes above each other, %0 in rows 1 to 10 under its status
         // line, %1 in rows 13 to 21 under its status line at 12.
         let mut f = Feed::new();
-        f.view.pane_status = pane_status::PANE_STATUS_TOP;
+        f.view.pane_status = PaneStatus::PANE_STATUS_TOP;
         f.view.panes = vec![
-            PaneBox { id: 0, window: 3, xoff: 0, yoff: 1, sx: 80, sy: 10, visible: true, floating: false, no_border: false, status: pane_status::PANE_STATUS_OFF, ranges: Vec::new() },
-            PaneBox { id: 1, window: 3, xoff: 0, yoff: 13, sx: 80, sy: 9, visible: true, floating: false, no_border: false, status: pane_status::PANE_STATUS_OFF, ranges: Vec::new() },
+            PaneBox { id: 0, window: 3, xoff: 0, yoff: 1, sx: 80, sy: 10, visible: true, floating: false, no_border: false, status: PaneStatus::PANE_STATUS_OFF, ranges: Vec::new() },
+            PaneBox { id: 1, window: 3, xoff: 0, yoff: 13, sx: 80, sy: 9, visible: true, floating: false, no_border: false, status: PaneStatus::PANE_STATUS_OFF, ranges: Vec::new() },
         ];
         for p in &mut f.view.panes {
-            p.status = pane_status::PANE_STATUS_TOP;
+            p.status = PaneStatus::PANE_STATUS_TOP;
         }
         assert_eq!(f.name(0, 5, 12, b'M'), "MouseDown1Border");
         assert_eq!(f.event.wp, 1);
@@ -1069,7 +1069,7 @@ mod tests {
     #[test]
     fn a_range_on_a_pane_status_line_is_a_control_location() {
         let mut f = Feed::new();
-        f.view.pane_status = pane_status::PANE_STATUS_BOTTOM;
+        f.view.pane_status = PaneStatus::PANE_STATUS_BOTTOM;
         f.view.panes = vec![PaneBox {
             id: 0,
             window: 3,
@@ -1080,7 +1080,7 @@ mod tests {
             visible: true,
             floating: false,
             no_border: false,
-            status: pane_status::PANE_STATUS_BOTTOM,
+            status: PaneStatus::PANE_STATUS_BOTTOM,
             ranges: vec![PaneRange { start: 70, end: 73, argument: 8 }, PaneRange { start: 73, end: 76, argument: 12 }],
         }];
         assert_eq!(f.name(0, 72, 21, b'M'), "MouseDown1Control8");
@@ -1119,7 +1119,7 @@ mod tests {
             visible: true,
             floating: true,
             no_border: false,
-            status: pane_status::PANE_STATUS_OFF,
+            status: PaneStatus::PANE_STATUS_OFF,
             ranges: Vec::new(),
         };
         f.view.panes.insert(0, floating);
@@ -1167,7 +1167,7 @@ mod tests {
         assert_eq!(f.sgr(0, 40, 15, b'M').close_modal, Some(2));
         assert_eq!(f.sgr(0, 40, 15, b'm').close_modal, None);
         // A tiled pane's status line does not count either.
-        f.view.pane_status = pane_status::PANE_STATUS_TOP;
+        f.view.pane_status = PaneStatus::PANE_STATUS_TOP;
         assert_eq!(f.sgr(0, 40, 0, b'M').close_modal, Some(2));
     }
 

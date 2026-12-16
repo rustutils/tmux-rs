@@ -30,109 +30,109 @@
 use tmux_utf8::Utf8Data;
 
 use crate::tty_term::desc::Term;
-use crate::{cell_type, tty_code_code};
+use crate::{CellType, TtyCodeCode};
 
 /// Forward ACS table entry: maps an ACS key byte to a NUL-terminated UTF-8 sequence.
-pub struct tty_acs_entry {
+pub struct TtyAcsEntry {
     pub key: u8,
     pub string: &'static [u8; 4],
 }
-impl tty_acs_entry {
+impl TtyAcsEntry {
     #[expect(clippy::trivially_copy_pass_by_ref, reason = "false positive")]
     pub const fn new(key: u8, string: &'static [u8; 4]) -> Self {
         Self { key, string }
     }
 }
 
-static TTY_ACS_TABLE: [tty_acs_entry; 36] = [
-    tty_acs_entry::new(b'+', &[0o342, 0o206, 0o222, 0o000]), // arrow pointing right
-    tty_acs_entry::new(b',', &[0o342, 0o206, 0o220, 0o000]), // arrow pointing left
-    tty_acs_entry::new(b'-', &[0o342, 0o206, 0o221, 0o000]), // arrow pointing up
-    tty_acs_entry::new(b'.', &[0o342, 0o206, 0o223, 0o000]), // arrow pointing down
-    tty_acs_entry::new(b'0', &[0o342, 0o226, 0o256, 0o000]), // solid square block
-    tty_acs_entry::new(b'`', &[0o342, 0o227, 0o206, 0o000]), // diamond
-    tty_acs_entry::new(b'a', &[0o342, 0o226, 0o222, 0o000]), // checker board (stipple)
-    tty_acs_entry::new(b'b', &[0o342, 0o220, 0o211, 0o000]),
-    tty_acs_entry::new(b'c', &[0o342, 0o220, 0o214, 0o000]),
-    tty_acs_entry::new(b'd', &[0o342, 0o220, 0o215, 0o000]),
-    tty_acs_entry::new(b'e', &[0o342, 0o220, 0o212, 0o000]),
-    tty_acs_entry::new(b'f', &[0o302, 0o260, 0o000, 0o000]), // degree symbol
-    tty_acs_entry::new(b'g', &[0o302, 0o261, 0o000, 0o000]), // plus/minus
-    tty_acs_entry::new(b'h', &[0o342, 0o220, 0o244, 0o000]),
-    tty_acs_entry::new(b'i', &[0o342, 0o220, 0o213, 0o000]),
-    tty_acs_entry::new(b'j', &[0o342, 0o224, 0o230, 0o000]), // lower right corner
-    tty_acs_entry::new(b'k', &[0o342, 0o224, 0o220, 0o000]), // upper right corner
-    tty_acs_entry::new(b'l', &[0o342, 0o224, 0o214, 0o000]), // upper left corner
-    tty_acs_entry::new(b'm', &[0o342, 0o224, 0o224, 0o000]), // lower left corner
-    tty_acs_entry::new(b'n', &[0o342, 0o224, 0o274, 0o000]), // large plus or crossover
-    tty_acs_entry::new(b'o', &[0o342, 0o216, 0o272, 0o000]), // scan line 1
-    tty_acs_entry::new(b'p', &[0o342, 0o216, 0o273, 0o000]), // scan line 3
-    tty_acs_entry::new(b'q', &[0o342, 0o224, 0o200, 0o000]), // horizontal line
-    tty_acs_entry::new(b'r', &[0o342, 0o216, 0o274, 0o000]), // scan line 7
-    tty_acs_entry::new(b's', &[0o342, 0o216, 0o275, 0o000]), // scan line 9
-    tty_acs_entry::new(b't', &[0o342, 0o224, 0o234, 0o000]), // tee pointing right
-    tty_acs_entry::new(b'u', &[0o342, 0o224, 0o244, 0o000]), // tee pointing left
-    tty_acs_entry::new(b'v', &[0o342, 0o224, 0o264, 0o000]), // tee pointing up
-    tty_acs_entry::new(b'w', &[0o342, 0o224, 0o254, 0o000]), // tee pointing down
-    tty_acs_entry::new(b'x', &[0o342, 0o224, 0o202, 0o000]), // vertical line
-    tty_acs_entry::new(b'y', &[0o342, 0o211, 0o244, 0o000]), // less-than-or-equal-to
-    tty_acs_entry::new(b'z', &[0o342, 0o211, 0o245, 0o000]), // greater-than-or-equal-to
-    tty_acs_entry::new(b'{', &[0o317, 0o200, 0o000, 0o000]), // greek pi
-    tty_acs_entry::new(b'|', &[0o342, 0o211, 0o240, 0o000]), // not-equal
-    tty_acs_entry::new(b'}', &[0o302, 0o243, 0o000, 0o000]), // UK pound sign
-    tty_acs_entry::new(b'~', &[0o302, 0o267, 0o000, 0o000]), // bullet
+static TTY_ACS_TABLE: [TtyAcsEntry; 36] = [
+    TtyAcsEntry::new(b'+', &[0o342, 0o206, 0o222, 0o000]), // arrow pointing right
+    TtyAcsEntry::new(b',', &[0o342, 0o206, 0o220, 0o000]), // arrow pointing left
+    TtyAcsEntry::new(b'-', &[0o342, 0o206, 0o221, 0o000]), // arrow pointing up
+    TtyAcsEntry::new(b'.', &[0o342, 0o206, 0o223, 0o000]), // arrow pointing down
+    TtyAcsEntry::new(b'0', &[0o342, 0o226, 0o256, 0o000]), // solid square block
+    TtyAcsEntry::new(b'`', &[0o342, 0o227, 0o206, 0o000]), // diamond
+    TtyAcsEntry::new(b'a', &[0o342, 0o226, 0o222, 0o000]), // checker board (stipple)
+    TtyAcsEntry::new(b'b', &[0o342, 0o220, 0o211, 0o000]),
+    TtyAcsEntry::new(b'c', &[0o342, 0o220, 0o214, 0o000]),
+    TtyAcsEntry::new(b'd', &[0o342, 0o220, 0o215, 0o000]),
+    TtyAcsEntry::new(b'e', &[0o342, 0o220, 0o212, 0o000]),
+    TtyAcsEntry::new(b'f', &[0o302, 0o260, 0o000, 0o000]), // degree symbol
+    TtyAcsEntry::new(b'g', &[0o302, 0o261, 0o000, 0o000]), // plus/minus
+    TtyAcsEntry::new(b'h', &[0o342, 0o220, 0o244, 0o000]),
+    TtyAcsEntry::new(b'i', &[0o342, 0o220, 0o213, 0o000]),
+    TtyAcsEntry::new(b'j', &[0o342, 0o224, 0o230, 0o000]), // lower right corner
+    TtyAcsEntry::new(b'k', &[0o342, 0o224, 0o220, 0o000]), // upper right corner
+    TtyAcsEntry::new(b'l', &[0o342, 0o224, 0o214, 0o000]), // upper left corner
+    TtyAcsEntry::new(b'm', &[0o342, 0o224, 0o224, 0o000]), // lower left corner
+    TtyAcsEntry::new(b'n', &[0o342, 0o224, 0o274, 0o000]), // large plus or crossover
+    TtyAcsEntry::new(b'o', &[0o342, 0o216, 0o272, 0o000]), // scan line 1
+    TtyAcsEntry::new(b'p', &[0o342, 0o216, 0o273, 0o000]), // scan line 3
+    TtyAcsEntry::new(b'q', &[0o342, 0o224, 0o200, 0o000]), // horizontal line
+    TtyAcsEntry::new(b'r', &[0o342, 0o216, 0o274, 0o000]), // scan line 7
+    TtyAcsEntry::new(b's', &[0o342, 0o216, 0o275, 0o000]), // scan line 9
+    TtyAcsEntry::new(b't', &[0o342, 0o224, 0o234, 0o000]), // tee pointing right
+    TtyAcsEntry::new(b'u', &[0o342, 0o224, 0o244, 0o000]), // tee pointing left
+    TtyAcsEntry::new(b'v', &[0o342, 0o224, 0o264, 0o000]), // tee pointing up
+    TtyAcsEntry::new(b'w', &[0o342, 0o224, 0o254, 0o000]), // tee pointing down
+    TtyAcsEntry::new(b'x', &[0o342, 0o224, 0o202, 0o000]), // vertical line
+    TtyAcsEntry::new(b'y', &[0o342, 0o211, 0o244, 0o000]), // less-than-or-equal-to
+    TtyAcsEntry::new(b'z', &[0o342, 0o211, 0o245, 0o000]), // greater-than-or-equal-to
+    TtyAcsEntry::new(b'{', &[0o317, 0o200, 0o000, 0o000]), // greek pi
+    TtyAcsEntry::new(b'|', &[0o342, 0o211, 0o240, 0o000]), // not-equal
+    TtyAcsEntry::new(b'}', &[0o302, 0o243, 0o000, 0o000]), // UK pound sign
+    TtyAcsEntry::new(b'~', &[0o302, 0o267, 0o000, 0o000]), // bullet
 ];
 
 /// Reverse ACS table entry: maps a UTF-8 byte sequence back to its ACS key byte.
-pub struct tty_acs_reverse_entry {
+pub struct TtyAcsReverseEntry {
     pub string: &'static [u8; 4],
     pub key: u8,
 }
-impl tty_acs_reverse_entry {
+impl TtyAcsReverseEntry {
     #[expect(clippy::trivially_copy_pass_by_ref, reason = "false positive")]
     const fn new(string: &'static [u8; 4], key: u8) -> Self {
         Self { string, key }
     }
 }
 
-static TTY_ACS_REVERSE2: [tty_acs_reverse_entry; 1] = [tty_acs_reverse_entry::new(
+static TTY_ACS_REVERSE2: [TtyAcsReverseEntry; 1] = [TtyAcsReverseEntry::new(
     &[0o302, 0o267, 0o000, 0o000],
     b'~',
 )];
 
-static TTY_ACS_REVERSE3: [tty_acs_reverse_entry; 32] = [
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o200, 0o000], b'q'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o201, 0o000], b'q'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o202, 0o000], b'x'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o203, 0o000], b'x'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o214, 0o000], b'l'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o217, 0o000], b'k'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o220, 0o000], b'k'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o223, 0o000], b'l'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o224, 0o000], b'm'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o227, 0o000], b'm'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o230, 0o000], b'j'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o233, 0o000], b'j'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o234, 0o000], b't'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o243, 0o000], b't'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o244, 0o000], b'u'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o253, 0o000], b'u'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o263, 0o000], b'w'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o264, 0o000], b'v'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o273, 0o000], b'v'),
-    tty_acs_reverse_entry::new(&[0o342, 0o224, 0o274, 0o000], b'n'),
-    tty_acs_reverse_entry::new(&[0o342, 0o225, 0o213, 0o000], b'n'),
-    tty_acs_reverse_entry::new(&[0o342, 0o225, 0o220, 0o000], b'q'),
-    tty_acs_reverse_entry::new(&[0o342, 0o225, 0o221, 0o000], b'x'),
-    tty_acs_reverse_entry::new(&[0o342, 0o225, 0o224, 0o000], b'l'),
-    tty_acs_reverse_entry::new(&[0o342, 0o225, 0o227, 0o000], b'k'),
-    tty_acs_reverse_entry::new(&[0o342, 0o225, 0o232, 0o000], b'm'),
-    tty_acs_reverse_entry::new(&[0o342, 0o225, 0o235, 0o000], b'j'),
-    tty_acs_reverse_entry::new(&[0o342, 0o225, 0o240, 0o000], b't'),
-    tty_acs_reverse_entry::new(&[0o342, 0o225, 0o243, 0o000], b'u'),
-    tty_acs_reverse_entry::new(&[0o342, 0o225, 0o246, 0o000], b'w'),
-    tty_acs_reverse_entry::new(&[0o342, 0o225, 0o251, 0o000], b'v'),
-    tty_acs_reverse_entry::new(&[0o342, 0o225, 0o254, 0o000], b'n'),
+static TTY_ACS_REVERSE3: [TtyAcsReverseEntry; 32] = [
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o200, 0o000], b'q'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o201, 0o000], b'q'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o202, 0o000], b'x'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o203, 0o000], b'x'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o214, 0o000], b'l'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o217, 0o000], b'k'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o220, 0o000], b'k'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o223, 0o000], b'l'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o224, 0o000], b'm'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o227, 0o000], b'm'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o230, 0o000], b'j'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o233, 0o000], b'j'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o234, 0o000], b't'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o243, 0o000], b't'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o244, 0o000], b'u'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o253, 0o000], b'u'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o263, 0o000], b'w'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o264, 0o000], b'v'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o273, 0o000], b'v'),
+    TtyAcsReverseEntry::new(&[0o342, 0o224, 0o274, 0o000], b'n'),
+    TtyAcsReverseEntry::new(&[0o342, 0o225, 0o213, 0o000], b'n'),
+    TtyAcsReverseEntry::new(&[0o342, 0o225, 0o220, 0o000], b'q'),
+    TtyAcsReverseEntry::new(&[0o342, 0o225, 0o221, 0o000], b'x'),
+    TtyAcsReverseEntry::new(&[0o342, 0o225, 0o224, 0o000], b'l'),
+    TtyAcsReverseEntry::new(&[0o342, 0o225, 0o227, 0o000], b'k'),
+    TtyAcsReverseEntry::new(&[0o342, 0o225, 0o232, 0o000], b'm'),
+    TtyAcsReverseEntry::new(&[0o342, 0o225, 0o235, 0o000], b'j'),
+    TtyAcsReverseEntry::new(&[0o342, 0o225, 0o240, 0o000], b't'),
+    TtyAcsReverseEntry::new(&[0o342, 0o225, 0o243, 0o000], b'u'),
+    TtyAcsReverseEntry::new(&[0o342, 0o225, 0o246, 0o000], b'w'),
+    TtyAcsReverseEntry::new(&[0o342, 0o225, 0o251, 0o000], b'v'),
+    TtyAcsReverseEntry::new(&[0o342, 0o225, 0o254, 0o000], b'n'),
 ];
 
 /// UTF-8 double borders.
@@ -187,22 +187,22 @@ static TTY_ACS_ROUNDED_BORDERS_LIST: [Utf8Data; 13] = [
 ];
 
 /// Get cell border character for double-line style (═║╔╗╚╝).
-pub fn tty_acs_double_borders(cell_type: cell_type) -> &'static Utf8Data {
+pub fn tty_acs_double_borders(cell_type: CellType) -> &'static Utf8Data {
     &TTY_ACS_DOUBLE_BORDERS_LIST[cell_type as usize]
 }
 
 /// Get cell border character for heavy (thick) style (━┃┏┓┗┛).
-pub fn tty_acs_heavy_borders(cell_type: cell_type) -> &'static Utf8Data {
+pub fn tty_acs_heavy_borders(cell_type: CellType) -> &'static Utf8Data {
     &TTY_ACS_HEAVY_BORDERS_LIST[cell_type as usize]
 }
 
 /// Get cell border character for rounded style.
-pub fn tty_acs_rounded_borders(cell_type: cell_type) -> &'static Utf8Data {
+pub fn tty_acs_rounded_borders(cell_type: CellType) -> &'static Utf8Data {
     &TTY_ACS_ROUNDED_BORDERS_LIST[cell_type as usize]
 }
 
 /// Compare an ACS key byte against a table entry (for binary search).
-pub fn tty_acs_cmp(test: u8, entry: &tty_acs_entry) -> std::cmp::Ordering {
+pub fn tty_acs_cmp(test: u8, entry: &TtyAcsEntry) -> std::cmp::Ordering {
     test.cmp(&entry.key)
 }
 
@@ -220,7 +220,7 @@ fn entry_text(string: &'static [u8; 4]) -> &'static [u8] {
 /// character set and not through UTF-8 (`tty_acs_needed`): when the
 /// terminal says so with U8=0, or when the client has no UTF-8.
 pub fn acs_needed(term: &Term, utf8: bool) -> bool {
-    if term.has(tty_code_code::TTYC_U8) && term.number(tty_code_code::TTYC_U8) == 0 {
+    if term.has(TtyCodeCode::TTYC_U8) && term.number(TtyCodeCode::TTYC_U8) == 0 {
         return true;
     }
     !utf8
@@ -478,26 +478,26 @@ mod tests {
                 assert!(ud.size > 0, "{name} border empty for cell type {i}");
             }
         }
-        assert_eq!(cell_type::CELL_OUTSIDE as usize, 12);
+        assert_eq!(CellType::CELL_OUTSIDE as usize, 12);
     }
 
     #[test]
     fn double_borders_known_chars() {
-        let ud = tty_acs_double_borders(cell_type::CELL_TOPLEFT);
+        let ud = tty_acs_double_borders(CellType::CELL_TOPLEFT);
         let s = std::str::from_utf8(&ud.data[..ud.size as usize]).unwrap();
         assert_eq!(s, "╔"); // U+2554
     }
 
     #[test]
     fn heavy_borders_known_chars() {
-        let ud = tty_acs_heavy_borders(cell_type::CELL_TOPLEFT);
+        let ud = tty_acs_heavy_borders(CellType::CELL_TOPLEFT);
         let s = std::str::from_utf8(&ud.data[..ud.size as usize]).unwrap();
         assert_eq!(s, "┏"); // U+250F
     }
 
     #[test]
     fn rounded_borders_known_chars() {
-        let ud = tty_acs_rounded_borders(cell_type::CELL_TOPLEFT);
+        let ud = tty_acs_rounded_borders(CellType::CELL_TOPLEFT);
         let s = std::str::from_utf8(&ud.data[..ud.size as usize]).unwrap();
         assert_eq!(s, "╭"); // U+256D
     }

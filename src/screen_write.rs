@@ -573,7 +573,7 @@ pub unsafe fn screen_write_hline(
     nx: u32,
     left: i32,
     right: i32,
-    lines: box_lines,
+    lines: BoxLines,
     border_gc: *const GridCell,
 ) {
     unsafe {
@@ -596,7 +596,7 @@ pub unsafe fn screen_write_menu(
     ctx: *mut ScreenWriteCtx,
     menu: &Menu,
     choice: i32,
-    lines: box_lines,
+    lines: BoxLines,
     menu_gc: *const GridCell,
     border_gc: *const GridCell,
     choice_gc: *const GridCell,
@@ -617,7 +617,7 @@ pub unsafe fn screen_write_box(
     ctx: *mut ScreenWriteCtx,
     nx: u32,
     ny: u32,
-    lines: box_lines,
+    lines: BoxLines,
     gcp: *const GridCell,
     title: Option<&str>,
 ) {

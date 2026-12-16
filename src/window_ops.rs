@@ -311,14 +311,14 @@ unsafe fn resize_window(resize: ResizeWindow) {
 
         if let Some(fit) = resize.fit {
             let size = match fit {
-                Fit::Largest => window_size_option::WINDOW_SIZE_LARGEST,
-                Fit::Smallest => window_size_option::WINDOW_SIZE_SMALLEST,
+                Fit::Largest => WindowSizeOption::WINDOW_SIZE_LARGEST,
+                Fit::Smallest => WindowSizeOption::WINDOW_SIZE_SMALLEST,
             };
             let size = default_window_size(null_mut(), s, w, Some(size));
             (sx, sy) = (size.sx, size.sy);
         }
 
-        options_set_number((*w).options, "window-size", window_size_option::WINDOW_SIZE_MANUAL as i64);
+        options_set_number((*w).options, "window-size", WindowSizeOption::WINDOW_SIZE_MANUAL as i64);
         (*w).state.manual_sx = sx;
         (*w).state.manual_sy = sy;
         recalculate_size(w, 1);
@@ -439,7 +439,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
         }
 
         let cwd = spawn_cwd(&new.spawn);
-        let mut flags = spawn_flags::empty();
+        let mut flags = SpawnFlags::empty();
         if new.empty {
             flags |= SPAWN_EMPTY;
         }

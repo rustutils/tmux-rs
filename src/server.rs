@@ -66,7 +66,7 @@ pub unsafe fn clients_count() -> usize {
             .count()
     }
 }
-pub static mut SERVER_PROC: *mut tmuxproc = null_mut();
+pub static mut SERVER_PROC: *mut TmuxProc = null_mut();
 pub static mut SERVER_FD: c_int = -1;
 pub static mut SERVER_CLIENT_FLAGS: ClientFlag = ClientFlag::empty();
 pub static mut SERVER_EXIT: c_int = 0;
@@ -198,7 +198,7 @@ unsafe fn server_tidy_fire() {
 }
 
 pub unsafe fn server_start(
-    client: *mut tmuxproc,
+    client: *mut TmuxProc,
     flags: ClientFlag,
     base: *mut event_base,
     lockfd: c_int,
@@ -408,7 +408,7 @@ unsafe fn server_send_exit() {
                 server_client_lost(c);
             } else {
                 (*c).flags |= ClientFlag::EXIT;
-                (*c).exit_type = exit_type::CLIENT_EXIT_SHUTDOWN;
+                (*c).exit_type = ExitType::CLIENT_EXIT_SHUTDOWN;
             }
             (*c).session = None;
             clients_moved();

@@ -19,21 +19,21 @@
 
 #![forbid(unsafe_code)]
 
-use crate::term_flags;
+use crate::TermFlags;
 use crate::tty_term::desc::Term;
 
 /// One feature: its name, the capabilities it adds (in the form of
 /// terminal-overrides) and the flags it sets.
-struct tty_feature {
+struct TtyFeature {
     name: &'static str,
     capabilities: &'static [&'static str],
-    flags: term_flags,
+    flags: TermFlags,
 }
-impl tty_feature {
+impl TtyFeature {
     const fn new(
         name: &'static str,
         capabilities: &'static [&'static str],
-        flags: term_flags,
+        flags: TermFlags,
     ) -> Self {
         Self {
             name,
@@ -47,25 +47,25 @@ static TTY_FEATURE_TITLE_CAPABILITIES: &[&str] = &[
     "tsl=\\E]0;", // should be using TS really
     "fsl=\\a",
 ];
-static TTY_FEATURE_TITLE: tty_feature =
-    tty_feature::new("title", TTY_FEATURE_TITLE_CAPABILITIES, term_flags::empty());
+static TTY_FEATURE_TITLE: TtyFeature =
+    TtyFeature::new("title", TTY_FEATURE_TITLE_CAPABILITIES, TermFlags::empty());
 
 /// Terminal has OSC 7 working directory.
 static TTY_FEATURE_OSC7_CAPABILITIES: &[&str] = &["Swd=\\E]7;", "fsl=\\a"];
-static TTY_FEATURE_OSC7: tty_feature =
-    tty_feature::new("osc7", TTY_FEATURE_OSC7_CAPABILITIES, term_flags::empty());
+static TTY_FEATURE_OSC7: TtyFeature =
+    TtyFeature::new("osc7", TTY_FEATURE_OSC7_CAPABILITIES, TermFlags::empty());
 
 /// Terminal has mouse support.
 static TTY_FEATURE_MOUSE_CAPABILITIES: &[&str] = &["kmous=\\E[M"];
-static TTY_FEATURE_MOUSE: tty_feature =
-    tty_feature::new("mouse", TTY_FEATURE_MOUSE_CAPABILITIES, term_flags::empty());
+static TTY_FEATURE_MOUSE: TtyFeature =
+    TtyFeature::new("mouse", TTY_FEATURE_MOUSE_CAPABILITIES, TermFlags::empty());
 
 /// Terminal can set the clipboard with OSC 52.
 static TTY_FEATURE_CLIPBOARD_CAPABILITIES: &[&str] = &["Ms=\\E]52;%p1%s;%p2%s\\a"];
-static TTY_FEATURE_CLIPBOARD: tty_feature = tty_feature::new(
+static TTY_FEATURE_CLIPBOARD: TtyFeature = TtyFeature::new(
     "clipboard",
     TTY_FEATURE_CLIPBOARD_CAPABILITIES,
-    term_flags::empty(),
+    TermFlags::empty(),
 );
 
 /// Terminal supports OSC 8 hyperlinks. 3.8 has the capability only with
@@ -74,10 +74,10 @@ static TTY_FEATURE_CLIPBOARD: tty_feature = tty_feature::new(
 /// there.
 static TTY_FEATURE_HYPERLINKS_CAPABILITIES: &[&str] =
     &["Hls=\\E]8;%?%p1%l%tid=%p1%s%;;%p2%s\\E\\\\"];
-static TTY_FEATURE_HYPERLINKS: tty_feature = tty_feature::new(
+static TTY_FEATURE_HYPERLINKS: TtyFeature = TtyFeature::new(
     "hyperlinks",
     TTY_FEATURE_HYPERLINKS_CAPABILITIES,
-    term_flags::empty(),
+    TermFlags::empty(),
 );
 
 /// Terminal supports RGB colour. This replaces setab and setaf also since
@@ -90,10 +90,10 @@ static TTY_FEATURE_RGB_CAPABILITIES: &[&str] = &[
     "setab=\\E[%?%p1%{8}%<%t4%p1%d%e%p1%{16}%<%t10%p1%{8}%-%d%e48;5;%p1%d%;m",
     "setaf=\\E[%?%p1%{8}%<%t3%p1%d%e%p1%{16}%<%t9%p1%{8}%-%d%e38;5;%p1%d%;m",
 ];
-static TTY_FEATURE_RGB: tty_feature = tty_feature::new(
+static TTY_FEATURE_RGB: TtyFeature = TtyFeature::new(
     "RGB",
     TTY_FEATURE_RGB_CAPABILITIES,
-    term_flags::TERM_256COLOURS.union(term_flags::TERM_RGBCOLOURS),
+    TermFlags::TERM_256COLOURS.union(TermFlags::TERM_RGBCOLOURS),
 );
 
 /// Terminal supports 256 colours.
@@ -102,18 +102,18 @@ static TTY_FEATURE_256_CAPABILITIES: &[&str] = &[
     "setab=\\E[%?%p1%{8}%<%t4%p1%d%e%p1%{16}%<%t10%p1%{8}%-%d%e48;5;%p1%d%;m",
     "setaf=\\E[%?%p1%{8}%<%t3%p1%d%e%p1%{16}%<%t9%p1%{8}%-%d%e38;5;%p1%d%;m",
 ];
-static TTY_FEATURE_256: tty_feature = tty_feature::new(
+static TTY_FEATURE_256: TtyFeature = TtyFeature::new(
     "256",
     TTY_FEATURE_256_CAPABILITIES,
-    term_flags::TERM_256COLOURS,
+    TermFlags::TERM_256COLOURS,
 );
 
 /// Terminal supports overline.
 static TTY_FEATURE_OVERLINE_CAPABILITIES: &[&str] = &["Smol=\\E[53m"];
-static TTY_FEATURE_OVERLINE: tty_feature = tty_feature::new(
+static TTY_FEATURE_OVERLINE: TtyFeature = TtyFeature::new(
     "overline",
     TTY_FEATURE_OVERLINE_CAPABILITIES,
-    term_flags::empty(),
+    TermFlags::empty(),
 );
 
 /// Terminal supports underscore styles.
@@ -123,60 +123,60 @@ static TTY_FEATURE_USSTYLE_CAPABILITIES: &[&str] = &[
     "Setulc1=\\E[58::5::%p1%dm",
     "ol=\\E[59m",
 ];
-static TTY_FEATURE_USSTYLE: tty_feature = tty_feature::new(
+static TTY_FEATURE_USSTYLE: TtyFeature = TtyFeature::new(
     "usstyle",
     TTY_FEATURE_USSTYLE_CAPABILITIES,
-    term_flags::empty(),
+    TermFlags::empty(),
 );
 
 /// Terminal supports bracketed paste.
 static TTY_FEATURE_BPASTE_CAPABILITIES: &[&str] = &["Enbp=\\E[?2004h", "Dsbp=\\E[?2004l"];
-static TTY_FEATURE_BPASTE: tty_feature = tty_feature::new(
+static TTY_FEATURE_BPASTE: TtyFeature = TtyFeature::new(
     "bpaste",
     TTY_FEATURE_BPASTE_CAPABILITIES,
-    term_flags::empty(),
+    TermFlags::empty(),
 );
 
 /// Terminal supports focus reporting.
 static TTY_FEATURE_FOCUS_CAPABILITIES: &[&str] = &["Enfcs=\\E[?1004h", "Dsfcs=\\E[?1004l"];
-static TTY_FEATURE_FOCUS: tty_feature =
-    tty_feature::new("focus", TTY_FEATURE_FOCUS_CAPABILITIES, term_flags::empty());
+static TTY_FEATURE_FOCUS: TtyFeature =
+    TtyFeature::new("focus", TTY_FEATURE_FOCUS_CAPABILITIES, TermFlags::empty());
 
 /// Terminal supports cursor styles.
 static TTY_FEATURE_CSTYLE_CAPABILITIES: &[&str] = &["Ss=\\E[%p1%d q", "Se=\\E[2 q"];
-static TTY_FEATURE_CSTYLE: tty_feature = tty_feature::new(
+static TTY_FEATURE_CSTYLE: TtyFeature = TtyFeature::new(
     "cstyle",
     TTY_FEATURE_CSTYLE_CAPABILITIES,
-    term_flags::TERM_NOREPLACE,
+    TermFlags::TERM_NOREPLACE,
 );
 
 /// Terminal supports cursor colours.
 static TTY_FEATURE_CCOLOUR_CAPABILITIES: &[&str] = &["Cs=\\E]12;%p1%s\\a", "Cr=\\E]112\\a"];
-static TTY_FEATURE_CCOLOUR: tty_feature = tty_feature::new(
+static TTY_FEATURE_CCOLOUR: TtyFeature = TtyFeature::new(
     "ccolour",
     TTY_FEATURE_CCOLOUR_CAPABILITIES,
-    term_flags::empty(),
+    TermFlags::empty(),
 );
 
 /// Terminal supports strikethrough.
 static TTY_FEATURE_STRIKETHROUGH_CAPABILITIES: &[&str] = &["smxx=\\E[9m"];
-static TTY_FEATURE_STRIKETHROUGH: tty_feature = tty_feature::new(
+static TTY_FEATURE_STRIKETHROUGH: TtyFeature = TtyFeature::new(
     "strikethrough",
     TTY_FEATURE_STRIKETHROUGH_CAPABILITIES,
-    term_flags::empty(),
+    TermFlags::empty(),
 );
 
 /// Terminal supports synchronized updates.
 static TTY_FEATURE_SYNC_CAPABILITIES: &[&str] = &["Sync=\\E[?2026%?%p1%{1}%-%tl%eh%;"];
-static TTY_FEATURE_SYNC: tty_feature =
-    tty_feature::new("sync", TTY_FEATURE_SYNC_CAPABILITIES, term_flags::empty());
+static TTY_FEATURE_SYNC: TtyFeature =
+    TtyFeature::new("sync", TTY_FEATURE_SYNC_CAPABILITIES, TermFlags::empty());
 
 /// Terminal supports extended keys.
 static TTY_FEATURE_EXTKEYS_CAPABILITIES: &[&str] = &["Eneks=\\E[>4;2m", "Dseks=\\E[>4m"];
-static TTY_FEATURE_EXTKEYS: tty_feature = tty_feature::new(
+static TTY_FEATURE_EXTKEYS: TtyFeature = TtyFeature::new(
     "extkeys",
     TTY_FEATURE_EXTKEYS_CAPABILITIES,
-    term_flags::empty(),
+    TermFlags::empty(),
 );
 
 /// Terminal supports DECSLRM margins.
@@ -186,18 +186,18 @@ static TTY_FEATURE_MARGINS_CAPABILITIES: &[&str] = &[
     "Clmg=\\E[s",
     "Cmg=\\E[%i%p1%d;%p2%ds",
 ];
-static TTY_FEATURE_MARGINS: tty_feature = tty_feature::new(
+static TTY_FEATURE_MARGINS: TtyFeature = TtyFeature::new(
     "margins",
     TTY_FEATURE_MARGINS_CAPABILITIES,
-    term_flags::TERM_DECSLRM,
+    TermFlags::TERM_DECSLRM,
 );
 
 /// Terminal supports DECFRA rectangle fill.
 static TTY_FEATURE_RECTFILL_CAPABILITIES: &[&str] = &["Rect"];
-static TTY_FEATURE_RECTFILL: tty_feature = tty_feature::new(
+static TTY_FEATURE_RECTFILL: TtyFeature = TtyFeature::new(
     "rectfill",
     TTY_FEATURE_RECTFILL_CAPABILITIES,
-    term_flags::TERM_DECFRA,
+    TermFlags::TERM_DECFRA,
 );
 
 /// Use builtin function keys only.
@@ -211,44 +211,44 @@ static TTY_FEATURE_IGNOREFKEYS_CAPABILITIES: &[&str] = &[
     "kf61@", "kf62@", "kf63@",
 ];
 
-static TTY_FEATURE_IGNOREFKEYS: tty_feature = tty_feature::new(
+static TTY_FEATURE_IGNOREFKEYS: TtyFeature = TtyFeature::new(
     "ignorefkeys",
     TTY_FEATURE_IGNOREFKEYS_CAPABILITIES,
-    term_flags::empty(),
+    TermFlags::empty(),
 );
 
 /// Terminal has sixel capability.
 static TTY_FEATURE_SIXEL_CAPABILITIES: &[&str] = &["Sxl"];
-static TTY_FEATURE_SIXEL: tty_feature = tty_feature::new(
+static TTY_FEATURE_SIXEL: TtyFeature = TtyFeature::new(
     "sixel",
     TTY_FEATURE_SIXEL_CAPABILITIES,
-    term_flags::TERM_SIXEL,
+    TermFlags::TERM_SIXEL,
 );
 
 /// Terminal supports application escape key mode (3.8).
 static TTY_FEATURE_APPESC_CAPABILITIES: &[&str] = &["Enesc=\\E[?7727h", "Dsesc=\\E[?7727l"];
-static TTY_FEATURE_APPESC: tty_feature = tty_feature::new(
+static TTY_FEATURE_APPESC: TtyFeature = TtyFeature::new(
     "appesc",
     TTY_FEATURE_APPESC_CAPABILITIES,
-    term_flags::empty(),
+    TermFlags::empty(),
 );
 
 /// Terminal supports the OSC 9;4 progress bar (3.8).
 static TTY_FEATURE_PROGRESSBAR_CAPABILITIES: &[&str] = &["Spb=\\E]9;4;%p1%d;%p2%d\\E\\\\"];
-static TTY_FEATURE_PROGRESSBAR: tty_feature = tty_feature::new(
+static TTY_FEATURE_PROGRESSBAR: TtyFeature = TtyFeature::new(
     "progressbar",
     TTY_FEATURE_PROGRESSBAR_CAPABILITIES,
-    term_flags::empty(),
+    TermFlags::empty(),
 );
 
 /// Terminal supports UTF-8 (3.8). It has no capabilities: applying it
 /// turns the client's UTF-8 flag on.
-static TTY_FEATURE_UTF8: tty_feature = tty_feature::new("utf8", &[], term_flags::empty());
+static TTY_FEATURE_UTF8: TtyFeature = TtyFeature::new("utf8", &[], TermFlags::empty());
 
 /// Available terminal features, in 3.8's order. A feature's place is
 /// its bit in a [`Features`] set, and a client sends that set to the
 /// server, so the order is part of the protocol.
-static TTY_FEATURES: [&tty_feature; 23] = [
+static TTY_FEATURES: [&TtyFeature; 23] = [
     &TTY_FEATURE_256,
     &TTY_FEATURE_APPESC,
     &TTY_FEATURE_BPASTE,
@@ -536,10 +536,10 @@ pub fn apply(term: &mut Term, feat: Features) -> bool {
             term.apply(
                 capability.as_bytes(),
                 true,
-                tf.flags.contains(term_flags::TERM_NOREPLACE),
+                tf.flags.contains(TermFlags::TERM_NOREPLACE),
             );
         }
-        term.flags |= tf.flags - term_flags::TERM_NOREPLACE;
+        term.flags |= tf.flags - TermFlags::TERM_NOREPLACE;
     }
     if (term.features() | feat) == term.features() {
         return false;
@@ -582,7 +582,7 @@ pub fn present(term: &Term, name: &[u8], utf8: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tty_code_code::*;
+    use crate::TtyCodeCode::*;
 
     fn features(s: &str) -> Features {
         let mut feat = Features::empty();
@@ -691,7 +691,7 @@ mod tests {
         let feat = features("256,sixel,cstyle");
         assert!(apply(&mut term, feat));
         assert_eq!(term.features(), feat);
-        assert!(term.flags.contains(term_flags::TERM_256COLOURS | term_flags::TERM_SIXEL));
+        assert!(term.flags.contains(TermFlags::TERM_256COLOURS | TermFlags::TERM_SIXEL));
         assert_eq!(term.string(TTYC_SS), b"\x1b[%p1%d q");
         assert!(term.has(TTYC_SXL));
         // Nothing new the second time, and a capability changed since
@@ -713,7 +713,7 @@ mod tests {
         assert_eq!(term.string(TTYC_SS), b"mine");
         assert_eq!(term.string(TTYC_SE), b"\x1b[2 q");
         // The flag that says so is the feature's, not the terminal's.
-        assert_eq!(term.flags, term_flags::empty());
+        assert_eq!(term.flags, TermFlags::empty());
         // 3.8 asks for a feature's flags on the terminal when the
         // feature was not applied, so cstyle is never found that way.
         let mut other = Term::from_caps(b"test", &[b"Ss=a", b"Se=b"]);

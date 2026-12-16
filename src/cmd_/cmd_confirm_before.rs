@@ -25,7 +25,7 @@
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::wait::{ParsedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
 use crate::prompt_history::PromptType;
-use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFlag, prompt_flags};
+use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFlag, PromptFlags};
 
 pub static CMD_CONFIRM_BEFORE_ENTRY: CmdEntry = CmdEntry {
     name: "confirm-before",
@@ -109,7 +109,7 @@ fn cmd_confirm_before_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         pane: None,
         message: confirm_prompt(args.get('p'), &commands, key),
         input: Vec::new(),
-        flags: prompt_flags::PROMPT_SINGLE,
+        flags: PromptFlags::PROMPT_SINGLE,
         ty: PromptType::Command,
     };
     let then = Box::new(move |ctx: &mut CmdCtx<'_>, answer: PromptAnswer| {
@@ -177,7 +177,7 @@ mod tests {
             panic!("no prompt");
         };
         assert_eq!(prompt.client, ClientId(7));
-        assert!(prompt.flags == prompt_flags::PROMPT_SINGLE);
+        assert!(prompt.flags == PromptFlags::PROMPT_SINGLE);
         let mut later = ctx_with(&a, with_client(), host(""));
         assert_eq!(then(&mut later, answer(text)), PromptReply::Close);
         let effects = later.take_effects();

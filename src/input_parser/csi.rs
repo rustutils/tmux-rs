@@ -7,7 +7,7 @@ use super::{InputConfig, InputEffect, InputHost, InputOption, InputParser, Param
 use crate::screen_writer::{ScreenWriter, WriterSink};
 use crate::{
     ALL_MOUSE_MODES, EXTENDED_KEY_MODES, GRID_ATTR_ALL_UNDERSCORE,
-    GRID_DEFAULT_CELL, GridAttr, mode_flag,
+    GRID_DEFAULT_CELL, GridAttr, ModeFlag,
 };
 
 /// The cursor moves and erases, which need only their parameters.
@@ -212,8 +212,8 @@ impl InputParser {
                 }
             }
             Esc::Ri => w.reverse_index(bg),
-            Esc::Deckpam => w.mode_set(mode_flag::MODE_KKEYPAD),
-            Esc::Deckpnm => w.mode_clear(mode_flag::MODE_KKEYPAD),
+            Esc::Deckpam => w.mode_set(ModeFlag::MODE_KKEYPAD),
+            Esc::Deckpnm => w.mode_clear(ModeFlag::MODE_KKEYPAD),
             Esc::Decsc => self.save_state(w),
             Esc::Decrc => self.restore_state(w),
             Esc::Decaln => w.alignment_test(),
@@ -290,9 +290,9 @@ impl InputParser {
                     if ek != 0 {
                         w.mode_clear(EXTENDED_KEY_MODES);
                         if m == 2 {
-                            w.mode_set(mode_flag::MODE_KEYS_EXTENDED_2);
+                            w.mode_set(ModeFlag::MODE_KEYS_EXTENDED_2);
                         } else if m == 1 || ek == 2 {
-                            w.mode_set(mode_flag::MODE_KEYS_EXTENDED);
+                            w.mode_set(ModeFlag::MODE_KEYS_EXTENDED);
                         }
                     }
                 }
@@ -302,9 +302,9 @@ impl InputParser {
                     // Clear the extended key reporting mode as per the
                     // client request, unless "extended-keys always"
                     // forces into mode 1.
-                    w.mode_clear(mode_flag::MODE_KEYS_EXTENDED | mode_flag::MODE_KEYS_EXTENDED_2);
+                    w.mode_clear(ModeFlag::MODE_KEYS_EXTENDED | ModeFlag::MODE_KEYS_EXTENDED_2);
                     if host.option(InputOption::ExtendedKeys) == 2 {
-                        w.mode_set(mode_flag::MODE_KEYS_EXTENDED);
+                        w.mode_set(ModeFlag::MODE_KEYS_EXTENDED);
                     }
                 }
             }
@@ -364,7 +364,7 @@ impl InputParser {
             Csi::Query => {
                 let m = self.get(0, 0, 0);
                 let n = match m {
-                    4 => set(w.mode(mode_flag::MODE_INSERT)), // IRM
+                    4 => set(w.mode(ModeFlag::MODE_INSERT)), // IRM
                     _ => 0,
                 };
                 if m > 0 {
@@ -458,7 +458,7 @@ impl InputParser {
                     w.screen_mut().set_cursor_style(n as u32);
                     if n == 0 {
                         // Go back to default blinking state.
-                        w.mode_clear(mode_flag::MODE_CURSOR_BLINKING_SET);
+                        w.mode_clear(ModeFlag::MODE_CURSOR_BLINKING_SET);
                     }
                 }
             }
@@ -481,36 +481,36 @@ impl InputParser {
         host: &mut H,
     ) -> i32 {
         let s = w.screen();
-        let mode = |flag: mode_flag| set(s.mode.intersects(flag));
+        let mode = |flag: ModeFlag| set(s.mode.intersects(flag));
         match m {
-            1 => mode(mode_flag::MODE_KCURSOR), // DECCKM
+            1 => mode(ModeFlag::MODE_KCURSOR), // DECCKM
             3 => 4,                             // DECCOLM: always reset
-            6 => mode(mode_flag::MODE_ORIGIN),  // DECOM
-            7 => mode(mode_flag::MODE_WRAP),    // DECAWM
+            6 => mode(ModeFlag::MODE_ORIGIN),  // DECOM
+            7 => mode(ModeFlag::MODE_WRAP),    // DECAWM
             12 => {
                 // Cursor blink: what the program set, or else what the
                 // cursor-style option says.
                 if s.cstyle != crate::ScreenCursorStyle::SCREEN_CURSOR_DEFAULT
-                    || s.mode.intersects(mode_flag::MODE_CURSOR_BLINKING_SET)
+                    || s.mode.intersects(ModeFlag::MODE_CURSOR_BLINKING_SET)
                 {
-                    mode(mode_flag::MODE_CURSOR_BLINKING)
+                    mode(ModeFlag::MODE_CURSOR_BLINKING)
                 } else {
                     // Blink for 1, 3 and 5, steady for 0, 2, 4 and 6.
                     set(matches!(host.option(InputOption::CursorStyle), 1 | 3 | 5))
                 }
             }
-            25 => mode(mode_flag::MODE_CURSOR), // DECTCEM
+            25 => mode(ModeFlag::MODE_CURSOR), // DECTCEM
             // The alternate screen.
             47 | 1047 | 1049 => set(s.saved_grid.is_some()),
-            1000 => mode(mode_flag::MODE_MOUSE_STANDARD),
-            1002 => mode(mode_flag::MODE_MOUSE_BUTTON),
-            1003 => mode(mode_flag::MODE_MOUSE_ALL),
-            1004 => mode(mode_flag::MODE_FOCUSON),
-            1005 => mode(mode_flag::MODE_MOUSE_UTF8),
-            1006 => mode(mode_flag::MODE_MOUSE_SGR),
-            2004 => mode(mode_flag::MODE_BRACKETPASTE),
-            2026 => mode(mode_flag::MODE_SYNC),
-            2031 => mode(mode_flag::MODE_THEME_UPDATES),
+            1000 => mode(ModeFlag::MODE_MOUSE_STANDARD),
+            1002 => mode(ModeFlag::MODE_MOUSE_BUTTON),
+            1003 => mode(ModeFlag::MODE_MOUSE_ALL),
+            1004 => mode(ModeFlag::MODE_FOCUSON),
+            1005 => mode(ModeFlag::MODE_MOUSE_UTF8),
+            1006 => mode(ModeFlag::MODE_MOUSE_SGR),
+            2004 => mode(ModeFlag::MODE_BRACKETPASTE),
+            2026 => mode(ModeFlag::MODE_SYNC),
+            2031 => mode(ModeFlag::MODE_THEME_UPDATES),
             _ => 0,
         }
     }
@@ -520,8 +520,8 @@ impl InputParser {
         for i in 0..self.params.len() as u32 {
             match self.get(i, 0, -1) {
                 -1 => (),
-                4 => w.mode_clear(mode_flag::MODE_INSERT), // IRM
-                34 => w.mode_set(mode_flag::MODE_CURSOR_VERY_VISIBLE),
+                4 => w.mode_clear(ModeFlag::MODE_INSERT), // IRM
+                34 => w.mode_set(ModeFlag::MODE_CURSOR_VERY_VISIBLE),
                 _ => log_debug!("input_csi_dispatch_rm: unknown '{}'", self.ch as char),
             }
         }
@@ -532,7 +532,7 @@ impl InputParser {
         for i in 0..self.params.len() as u32 {
             match self.get(i, 0, -1) {
                 -1 => (),
-                1 => w.mode_clear(mode_flag::MODE_KCURSOR), // DECCKM
+                1 => w.mode_clear(ModeFlag::MODE_KCURSOR), // DECCKM
                 3 => {
                     // DECCOLM
                     w.cursor_move(Some(0), Some(0), true);
@@ -540,25 +540,25 @@ impl InputParser {
                 }
                 6 => {
                     // DECOM
-                    w.mode_clear(mode_flag::MODE_ORIGIN);
+                    w.mode_clear(ModeFlag::MODE_ORIGIN);
                     w.cursor_move(Some(0), Some(0), true);
                 }
-                7 => w.mode_clear(mode_flag::MODE_WRAP), // DECAWM
+                7 => w.mode_clear(ModeFlag::MODE_WRAP), // DECAWM
                 12 => {
-                    w.mode_clear(mode_flag::MODE_CURSOR_BLINKING);
-                    w.mode_set(mode_flag::MODE_CURSOR_BLINKING_SET);
+                    w.mode_clear(ModeFlag::MODE_CURSOR_BLINKING);
+                    w.mode_set(ModeFlag::MODE_CURSOR_BLINKING_SET);
                 }
-                25 => w.mode_clear(mode_flag::MODE_CURSOR), // TCEM
+                25 => w.mode_clear(ModeFlag::MODE_CURSOR), // TCEM
                 1000..=1003 => w.mode_clear(ALL_MOUSE_MODES),
-                1004 => w.mode_clear(mode_flag::MODE_FOCUSON),
-                1005 => w.mode_clear(mode_flag::MODE_MOUSE_UTF8),
-                1006 => w.mode_clear(mode_flag::MODE_MOUSE_SGR),
+                1004 => w.mode_clear(ModeFlag::MODE_FOCUSON),
+                1005 => w.mode_clear(ModeFlag::MODE_MOUSE_UTF8),
+                1006 => w.mode_clear(ModeFlag::MODE_MOUSE_SGR),
                 47 | 1047 => w.alternate(false, Some(&mut self.cell.cell), false),
                 1049 => w.alternate(false, Some(&mut self.cell.cell), true),
-                2004 => w.mode_clear(mode_flag::MODE_BRACKETPASTE),
+                2004 => w.mode_clear(ModeFlag::MODE_BRACKETPASTE),
                 2026 => w.end_sync(), // synchronized output
                 2031 => {
-                    w.mode_clear(mode_flag::MODE_THEME_UPDATES);
+                    w.mode_clear(ModeFlag::MODE_THEME_UPDATES);
                     if cfg.has_pane {
                         self.effects.push(InputEffect::Theme(ThemeRequest::NoUpdates));
                     }
@@ -573,8 +573,8 @@ impl InputParser {
         for i in 0..self.params.len() as u32 {
             match self.get(i, 0, -1) {
                 -1 => (),
-                4 => w.mode_set(mode_flag::MODE_INSERT), // IRM
-                34 => w.mode_clear(mode_flag::MODE_CURSOR_VERY_VISIBLE),
+                4 => w.mode_set(ModeFlag::MODE_INSERT), // IRM
+                34 => w.mode_clear(ModeFlag::MODE_CURSOR_VERY_VISIBLE),
                 _ => log_debug!("input_csi_dispatch_sm: unknown '{}'", self.ch as char),
             }
         }
@@ -585,7 +585,7 @@ impl InputParser {
         for i in 0..self.params.len() as u32 {
             match self.get(i, 0, -1) {
                 -1 => (),
-                1 => w.mode_set(mode_flag::MODE_KCURSOR), // DECCKM
+                1 => w.mode_set(ModeFlag::MODE_KCURSOR), // DECCKM
                 3 => {
                     // DECCOLM
                     w.cursor_move(Some(0), Some(0), true);
@@ -593,35 +593,35 @@ impl InputParser {
                 }
                 6 => {
                     // DECOM
-                    w.mode_set(mode_flag::MODE_ORIGIN);
+                    w.mode_set(ModeFlag::MODE_ORIGIN);
                     w.cursor_move(Some(0), Some(0), true);
                 }
-                7 => w.mode_set(mode_flag::MODE_WRAP), // DECAWM
+                7 => w.mode_set(ModeFlag::MODE_WRAP), // DECAWM
                 12 => {
-                    w.mode_set(mode_flag::MODE_CURSOR_BLINKING);
-                    w.mode_set(mode_flag::MODE_CURSOR_BLINKING_SET);
+                    w.mode_set(ModeFlag::MODE_CURSOR_BLINKING);
+                    w.mode_set(ModeFlag::MODE_CURSOR_BLINKING_SET);
                 }
-                25 => w.mode_set(mode_flag::MODE_CURSOR), // TCEM
+                25 => w.mode_set(ModeFlag::MODE_CURSOR), // TCEM
                 1000 => {
                     w.mode_clear(ALL_MOUSE_MODES);
-                    w.mode_set(mode_flag::MODE_MOUSE_STANDARD);
+                    w.mode_set(ModeFlag::MODE_MOUSE_STANDARD);
                 }
                 1002 => {
                     w.mode_clear(ALL_MOUSE_MODES);
-                    w.mode_set(mode_flag::MODE_MOUSE_BUTTON);
+                    w.mode_set(ModeFlag::MODE_MOUSE_BUTTON);
                 }
                 1003 => {
                     w.mode_clear(ALL_MOUSE_MODES);
-                    w.mode_set(mode_flag::MODE_MOUSE_ALL);
+                    w.mode_set(ModeFlag::MODE_MOUSE_ALL);
                 }
-                1004 => w.mode_set(mode_flag::MODE_FOCUSON),
-                1005 => w.mode_set(mode_flag::MODE_MOUSE_UTF8),
-                1006 => w.mode_set(mode_flag::MODE_MOUSE_SGR),
+                1004 => w.mode_set(ModeFlag::MODE_FOCUSON),
+                1005 => w.mode_set(ModeFlag::MODE_MOUSE_UTF8),
+                1006 => w.mode_set(ModeFlag::MODE_MOUSE_SGR),
                 47 | 1047 => w.alternate(true, Some(&mut self.cell.cell), false),
                 1049 => w.alternate(true, Some(&mut self.cell.cell), true),
-                2004 => w.mode_set(mode_flag::MODE_BRACKETPASTE),
+                2004 => w.mode_set(ModeFlag::MODE_BRACKETPASTE),
                 2031 => {
-                    w.mode_set(mode_flag::MODE_THEME_UPDATES);
+                    w.mode_set(ModeFlag::MODE_THEME_UPDATES);
                     if cfg.has_pane {
                         self.effects.push(InputEffect::Theme(ThemeRequest::Updates));
                     }
@@ -631,7 +631,7 @@ impl InputParser {
                     // set at once, because the modes after it in the
                     // same sequence are already held back.
                     if cfg.has_pane {
-                        w.mode_set(mode_flag::MODE_SYNC);
+                        w.mode_set(ModeFlag::MODE_SYNC);
                         self.effects.push(InputEffect::SyncStart);
                     }
                 }

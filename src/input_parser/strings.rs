@@ -118,7 +118,7 @@ impl InputParser {
         }
 
         let s = w.screen();
-        let blinking = s.mode.intersects(crate::mode_flag::MODE_CURSOR_BLINKING);
+        let blinking = s.mode.intersects(crate::ModeFlag::MODE_CURSOR_BLINKING);
         let ps = match s.cstyle {
             SCREEN_CURSOR_BLOCK => {
                 if blinking {
@@ -377,7 +377,7 @@ impl InputParser {
         let Some(state) = rest
             .first()
             .and_then(|b| b.checked_sub(b'0'))
-            .and_then(crate::progress_bar_state::from_number)
+            .and_then(crate::ProgressBarState::from_number)
         else {
             bad();
             return;

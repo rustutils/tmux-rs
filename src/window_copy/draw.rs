@@ -11,13 +11,13 @@
 
 use crate::Colour;
 use super::state::{
-    CopyHost, CopyLook, CopyMode, LineNumbers, line_sel, selflag, window_copy_mark,
+    CopyHost, CopyLook, CopyMode, LineNumbers, LineSel, SelFlag, window_copy_mark,
 };
 use crate::screen_writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
 };
 use crate::window_visible::{PaneFrame, VisibleRanges, WindowGeometry};
-use crate::{GRID_DEFAULT_CELL, GridCell, GridFlag, modekey, Screen};
+use crate::{GRID_DEFAULT_CELL, GridCell, GridFlag, ModeKey, Screen};
 
 /// A sink for drawing on the mode's screen without a terminal, over the
 /// pane's sink (where 3.8 calls `screen_write_start` without a pane and
@@ -205,7 +205,7 @@ impl CopyMode {
         }
 
         if let Some(mut cursor) = self.search_mark_at(self.cx, cy) {
-            if cursor != 0 && look.keys == modekey::MODEKEY_EMACS && self.searchdirection != 0 {
+            if cursor != 0 && look.keys == ModeKey::MODEKEY_EMACS && self.searchdirection != 0 {
                 if window_copy_mark(marks, cursor as usize - 1) == mark {
                     cursor -= 1;
                     found = true;
@@ -427,7 +427,7 @@ impl CopyMode {
         // In word selection mode the first word on the line below the cursor
         // might be selected, so add this line to the redraw area.
         // The bound is the last grid line in data coordinates.
-        if self.selflag == selflag::SEL_WORD && end < self.backing.grid.sy + self.oy - 1 {
+        if self.selflag == SelFlag::SEL_WORD && end < self.backing.grid.sy + self.oy - 1 {
             end += 1;
         }
         self.redraw_lines(sink, look, host, start, end - start + 1);
@@ -511,7 +511,7 @@ impl CopyMode {
             // a cursor past the content is drawn over the gutter's edge.
             let width = self.line_number_width(look.line_numbers);
             if self.screen.sel.is_some()
-                || self.lineflag != line_sel::LINE_SEL_NONE
+                || self.lineflag != LineSel::LINE_SEL_NONE
                 || old_cy != self.cy
             {
                 self.redraw_screen(sink, look, host);
@@ -754,7 +754,7 @@ mod tests {
     /// Draws every row of `m` with vi keys.
     fn redraw(m: &mut CopyMode) {
         let mut sink = Recorder::default();
-        m.redraw_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost::default());
+        m.redraw_screen(&mut sink, &look(ModeKey::MODEKEY_VI), &TestHost::default());
     }
 
     #[test]
@@ -792,7 +792,7 @@ mod tests {
 
         // A template that expands to nothing leaves the line alone, an
         // empty one is not expanded.
-        let mut look = look(modekey::MODEKEY_VI);
+        let mut look = look(ModeKey::MODEKEY_VI);
         for template in [&b"-"[..], b""] {
             look.position_format = template.to_vec();
             m.redraw_screen(&mut Recorder::default(), &look, &TestHost::default());
@@ -803,7 +803,7 @@ mod tests {
     #[test]
     fn the_cursors_line_has_its_style_and_both_lines_are_drawn_on_a_move() {
         let mut m = mode(12, 4, &LINES);
-        let mut look = look(modekey::MODEKEY_VI);
+        let mut look = look(ModeKey::MODEKEY_VI);
         look.current_line.bg = Colour::from_raw(4);
         look.current_line_active = true;
         m.cy = 2;
@@ -833,7 +833,7 @@ mod tests {
 
     #[test]
     fn scrolling_moves_the_offset_and_stops_at_the_ends() {
-        let vi = look(modekey::MODEKEY_VI);
+        let vi = look(ModeKey::MODEKEY_VI);
         let host = TestHost::default();
         let mut sink = Recorder::default();
         let mut m = mode(12, 4, &LINES);
@@ -856,7 +856,7 @@ mod tests {
 
     #[test]
     fn a_scroll_asks_for_the_search_marks_only_when_they_are_shown() {
-        let vi = look(modekey::MODEKEY_VI);
+        let vi = look(ModeKey::MODEKEY_VI);
         let host = TestHost::default();
         let mut sink = Recorder::default();
         let mut m = mode(12, 4, &LINES);
@@ -887,7 +887,7 @@ mod tests {
 
     #[test]
     fn a_scroll_leaves_the_screen_a_redraw_leaves() {
-        let vi = look(modekey::MODEKEY_VI);
+        let vi = look(ModeKey::MODEKEY_VI);
         let host = TestHost::default();
         let mut m = mode(12, 4, &LINES);
         redraw(&mut m);
@@ -929,14 +929,14 @@ mod tests {
         let mut m = mode(12, 4, &LINES);
         redraw(&mut m);
         let mut sink = Recorder::default();
-        m.scroll_down(&mut sink, &look(modekey::MODEKEY_VI), &TestHost::default(), 2);
+        m.scroll_down(&mut sink, &look(ModeKey::MODEKEY_VI), &TestHost::default(), 2);
         assert_eq!(rows(&m), ["two    [2/4]", "three", "four   [0/4]", "five"]);
     }
 
     #[test]
     fn a_cursor_past_the_last_column_is_a_dollar() {
         // Only a rectangle lets the cursor go that far (3.8).
-        let emacs = look(modekey::MODEKEY_EMACS);
+        let emacs = look(ModeKey::MODEKEY_EMACS);
         let mut m = mode(12, 4, &LINES);
         m.rectflag = true;
         redraw(&mut m);
@@ -954,7 +954,7 @@ mod tests {
 
     #[test]
     fn a_vi_cursor_stops_at_the_last_character_unless_in_a_rectangle() {
-        let vi = look(modekey::MODEKEY_VI);
+        let vi = look(ModeKey::MODEKEY_VI);
         let mut m = mode(12, 4, &LINES);
         redraw(&mut m);
         let mut sink = Recorder::default();
@@ -964,7 +964,7 @@ mod tests {
         assert_eq!(row(&m, 2), "six");
 
         // Emacs keys stop after the text.
-        m.update_cursor(&mut sink, &look(modekey::MODEKEY_EMACS), &TestHost::default(), 12, 2);
+        m.update_cursor(&mut sink, &look(ModeKey::MODEKEY_EMACS), &TestHost::default(), 12, 2);
         assert_eq!((m.cx, m.cy), (3, 2));
 
         m.rectflag = true;
@@ -1008,9 +1008,9 @@ mod tests {
         m.cx = 2;
         m.searchdirection = 1;
         let mut sink = Recorder::default();
-        m.redraw_screen(&mut sink, &look(modekey::MODEKEY_EMACS), &TestHost::default());
+        m.redraw_screen(&mut sink, &look(ModeKey::MODEKEY_EMACS), &TestHost::default());
         assert_eq!(fgs(&m, 1)[..3], [3, 3, 8]);
-        m.redraw_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost::default());
+        m.redraw_screen(&mut sink, &look(ModeKey::MODEKEY_VI), &TestHost::default());
         assert_eq!(fgs(&m, 1)[..3], [2, 2, 8]);
     }
 
@@ -1054,7 +1054,7 @@ mod tests {
     fn line_numbers_are_drawn_in_the_gutter_for_each_mode() {
         let numbers = |option: LineNumbers, oy: u32| {
             let mut m = mode(16, 4, &LINES);
-            let mut look = look(modekey::MODEKEY_VI);
+            let mut look = look(ModeKey::MODEKEY_VI);
             look.line_numbers = option;
             look.position_format.clear();
             m.oy = oy;
@@ -1076,7 +1076,7 @@ mod tests {
     #[test]
     fn with_line_numbers_the_screen_is_drawn_and_the_pane_redrawn() {
         let mut m = mode(16, 4, &LINES);
-        let mut look = look(modekey::MODEKEY_VI);
+        let mut look = look(ModeKey::MODEKEY_VI);
         look.line_numbers = LineNumbers::Absolute;
         let host = TestHost::default();
 
@@ -1106,14 +1106,14 @@ mod tests {
     #[test]
     fn the_selection_starts_past_the_gutter() {
         let mut m = mode(16, 4, &LINES);
-        let mut look = look(modekey::MODEKEY_VI);
+        let mut look = look(ModeKey::MODEKEY_VI);
         look.line_numbers = LineNumbers::Default;
         let host = TestHost::default();
         m.selx = 0;
         m.sely = 4;
         m.endselx = 2;
         m.endsely = 5;
-        m.cursordrag = super::super::state::cursordrag::CURSORDRAG_NONE;
+        m.cursordrag = super::super::state::CursorDrag::CURSORDRAG_NONE;
         m.screen.sel = None;
         assert!(m.set_selection(&mut Recorder::default(), &look, &host, false, false));
         let sel = m.screen.sel.as_ref().expect("selection");
@@ -1126,7 +1126,7 @@ mod tests {
     #[test]
     fn the_line_number_commands_follow_the_option_or_force_default() {
         let mut m = mode(16, 4, &LINES);
-        let mut look = look(modekey::MODEKEY_VI);
+        let mut look = look(ModeKey::MODEKEY_VI);
         let host = TestHost::default();
         let mut sink = Recorder::default();
         // On without force follows the option, which is off.
@@ -1149,10 +1149,10 @@ mod tests {
         m.cx = 3;
         m.cy = 1;
         let mut sink = Recorder::default();
-        m.write_screen(&mut sink, &look(modekey::MODEKEY_VI), &TestHost::default());
+        m.write_screen(&mut sink, &look(ModeKey::MODEKEY_VI), &TestHost::default());
         assert_eq!(rows(&m), ["four   [0/4]", "five", "six", "seven"]);
         assert_eq!(m.screen.cy, 3);
-        m.redraw_lines(&mut sink, &look(modekey::MODEKEY_VI), &TestHost::default(), 1, 1);
+        m.redraw_lines(&mut sink, &look(ModeKey::MODEKEY_VI), &TestHost::default(), 1, 1);
         assert_eq!((m.screen.cx, m.screen.cy), (3, 1));
     }
 }

@@ -19,13 +19,13 @@
 use std::ffi::{CStr, CString};
 
 use super::search::SavedSearch;
-use crate::{GridCell, GridFlag, GridFlags, Utf8Data, modekey, Screen};
+use crate::{GridCell, GridFlag, GridFlags, Utf8Data, ModeKey, Screen};
 use tmux_format::draw::Drawn;
 
 /// The kind of the last search or jump.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) enum window_copy {
+pub(crate) enum WindowCopy {
     WINDOW_COPY_OFF,
     WINDOW_COPY_SEARCHUP,
     WINDOW_COPY_SEARCHDOWN,
@@ -38,7 +38,7 @@ pub(crate) enum window_copy {
 /// Where an end of the selection is, seen from the shown screen.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) enum window_copy_rel_pos {
+pub(crate) enum WindowCopyRelPos {
     WINDOW_COPY_REL_POS_ABOVE,
     WINDOW_COPY_REL_POS_ON_SCREEN,
     WINDOW_COPY_REL_POS_BELOW,
@@ -47,7 +47,7 @@ pub(crate) enum window_copy_rel_pos {
 /// What a selection is made of.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) enum selflag {
+pub(crate) enum SelFlag {
     /// select one char at a time
     SEL_CHAR,
     /// select one word at a time
@@ -59,7 +59,7 @@ pub(crate) enum selflag {
 /// Which end of the selection follows the cursor.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) enum cursordrag {
+pub(crate) enum CursorDrag {
     /// selection is independent of cursor
     CURSORDRAG_NONE,
     /// end is synchronized with cursor
@@ -71,7 +71,7 @@ pub(crate) enum cursordrag {
 /// The direction of a line selection.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) enum line_sel {
+pub(crate) enum LineSel {
     LINE_SEL_NONE,
     LINE_SEL_LEFT_RIGHT,
     LINE_SEL_RIGHT_LEFT,
@@ -106,7 +106,7 @@ pub(crate) struct CopyLook {
     pub(crate) current_line_number: GridCell,
     /// The `mode-keys` option as it is now. `CopyMode::modekeys` is the
     /// value when the mode started.
-    pub(crate) keys: modekey,
+    pub(crate) keys: ModeKey,
     /// The `copy-mode-line-numbers` option.
     pub(crate) line_numbers: LineNumbers,
     /// The `wrap-search` option: a search goes on from the other end.
@@ -258,12 +258,12 @@ pub(crate) struct CopyMode {
     pub(crate) endsely: u32,
 
     /// Which end of the selection follows the cursor.
-    pub(crate) cursordrag: cursordrag,
+    pub(crate) cursordrag: CursorDrag,
 
     /// The mode-keys option when the mode started.
-    pub(crate) modekeys: modekey,
+    pub(crate) modekeys: ModeKey,
     /// Line selection mode.
-    pub(crate) lineflag: line_sel,
+    pub(crate) lineflag: LineSel,
     /// In rectangle copy mode.
     pub(crate) rectflag: bool,
     /// Leave the mode on a scroll to the end.
@@ -272,7 +272,7 @@ pub(crate) struct CopyMode {
     pub(crate) hide_position: bool,
 
     /// What a selection is made of: characters, words or lines.
-    pub(crate) selflag: selflag,
+    pub(crate) selflag: SelFlag,
 
     /// The word separators read when a word was selected, None before.
     pub(crate) separators: Option<CString>,
@@ -315,7 +315,7 @@ pub(crate) struct CopyMode {
     pub(crate) showmark: bool,
 
     /// The kind of the last search.
-    pub(crate) searchtype: window_copy,
+    pub(crate) searchtype: WindowCopy,
     /// Direction of the last search, nonzero is forward.
     pub(crate) searchdirection: i32,
     /// The last search was a regular expression.
@@ -344,7 +344,7 @@ pub(crate) struct CopyMode {
     pub(crate) timeout: bool,
 
     /// The kind of the last jump.
-    pub(crate) jumptype: window_copy,
+    pub(crate) jumptype: WindowCopy,
     /// The character of the last jump, None before the first.
     pub(crate) jumpchar: Option<Utf8Data>,
 
@@ -421,7 +421,7 @@ pub(crate) fn clone_screen(
 impl CopyMode {
     /// A mode that shows `backing` on `screen`, at the bottom, with the
     /// cursor at the top left, no selection, no mark and no search.
-    pub(crate) fn new(screen: Screen, backing: Box<Screen>, modekeys: modekey) -> Self {
+    pub(crate) fn new(screen: Screen, backing: Box<Screen>, modekeys: ModeKey) -> Self {
         Self {
             screen,
             backing,
@@ -435,13 +435,13 @@ impl CopyMode {
             sely: 0,
             endselx: 0,
             endsely: 0,
-            cursordrag: cursordrag::CURSORDRAG_NONE,
+            cursordrag: CursorDrag::CURSORDRAG_NONE,
             modekeys,
-            lineflag: line_sel::LINE_SEL_NONE,
+            lineflag: LineSel::LINE_SEL_NONE,
             rectflag: false,
             scroll_exit: false,
             hide_position: false,
-            selflag: selflag::SEL_CHAR,
+            selflag: SelFlag::SEL_CHAR,
             separators: None,
             dx: 0,
             dy: 0,
@@ -458,7 +458,7 @@ impl CopyMode {
             mx: 0,
             my: 0,
             showmark: false,
-            searchtype: window_copy::WINDOW_COPY_OFF,
+            searchtype: WindowCopy::WINDOW_COPY_OFF,
             searchdirection: 0,
             searchregex: false,
             searchstr: None,
@@ -471,7 +471,7 @@ impl CopyMode {
             searcho: -1,
             searchgen: 0,
             timeout: false,
-            jumptype: window_copy::WINDOW_COPY_OFF,
+            jumptype: WindowCopy::WINDOW_COPY_OFF,
             jumpchar: None,
             line_numbers: 1,
         }
@@ -611,7 +611,7 @@ impl CopyMode {
             v.push(("selection_end_y", self.endsely.to_string()));
             v.push((
                 "selection_active",
-                flag(self.cursordrag != cursordrag::CURSORDRAG_NONE),
+                flag(self.cursordrag != CursorDrag::CURSORDRAG_NONE),
             ));
             v.push((
                 "selection_present",
@@ -623,9 +623,9 @@ impl CopyMode {
         }
 
         let mode = match self.selflag {
-            selflag::SEL_CHAR => "char",
-            selflag::SEL_WORD => "word",
-            selflag::SEL_LINE => "line",
+            SelFlag::SEL_CHAR => "char",
+            SelFlag::SEL_WORD => "word",
+            SelFlag::SEL_LINE => "line",
         };
         v.push(("selection_mode", mode.to_string()));
 
@@ -684,8 +684,8 @@ impl CopyMode {
     /// (`window_copy_cursor_limit`, 3.8). With vi keys it is the line's
     /// last character, as in vi(1), unless `allow_onemore`. Otherwise it
     /// is the column after the text.
-    pub(crate) fn cursor_limit(&self, py: u32, allow_onemore: bool, keys: modekey) -> u32 {
-        if allow_onemore || keys != modekey::MODEKEY_VI {
+    pub(crate) fn cursor_limit(&self, py: u32, allow_onemore: bool, keys: ModeKey) -> u32 {
+        if allow_onemore || keys != ModeKey::MODEKEY_VI {
             return self.find_length(py);
         }
         self.backing.grid.line_limit(py)
@@ -879,7 +879,7 @@ pub(crate) mod testing {
     /// current match, 4 for the mark, 5 for a line number and 6 for the
     /// cursor's line number, each on background 9. The current line
     /// style is default.
-    pub(crate) fn look(keys: modekey) -> CopyLook {
+    pub(crate) fn look(keys: ModeKey) -> CopyLook {
         let with = |fg| {
             let mut gc = GRID_DEFAULT_CELL;
             gc.fg = Colour::from_raw(fg);
@@ -933,7 +933,7 @@ pub(crate) mod testing {
             w.collect_end();
             w.collect_flush(false, "test");
         }
-        CopyMode::new(Screen::new(sx, sy, 0), backing, modekey::MODEKEY_VI)
+        CopyMode::new(Screen::new(sx, sy, 0), backing, ModeKey::MODEKEY_VI)
     }
 
     /// Row `y` of the shown screen as text, without trailing spaces.
@@ -963,7 +963,7 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::*;
     use super::{CopyLook, CopyMode, LineNumbers, clone_screen};
-    use crate::modekey;
+    use crate::ModeKey;
 
     /// The text of the absolute line `y` of `s`.
     fn line(s: &crate::Screen, y: u32) -> String {
@@ -1027,7 +1027,7 @@ mod tests {
     fn positions_count_from_the_bottom_unless_line_numbers_are_absolute() {
         let mut m = mode(10, 2, &["a", "b", "c", "d", "e"]);
         m.oy = 1;
-        let mut look = look(modekey::MODEKEY_VI);
+        let mut look = look(ModeKey::MODEKEY_VI);
         assert_eq!(value(&m, &look, "copy_position").as_deref(), Some("1"));
         assert_eq!(value(&m, &look, "copy_position_limit").as_deref(), Some("3"));
         assert_eq!(value(&m, &look, "copy_line_numbers").as_deref(), Some("0"));
@@ -1090,7 +1090,7 @@ mod tests {
     #[test]
     fn the_search_count_is_a_format_only_when_known() {
         let mut m = mode(10, 2, &["a", "b"]);
-        let look = look(modekey::MODEKEY_VI);
+        let look = look(ModeKey::MODEKEY_VI);
         m.searchcount = -1;
         assert_eq!(value(&m, &look, "search_count"), None);
         m.searchcount = 7;

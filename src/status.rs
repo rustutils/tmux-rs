@@ -440,7 +440,7 @@ pub unsafe fn status_prompt_set(
     msg: *const u8,
     input: *const u8,
     wait: Box<PromptWait>,
-    flags: prompt_flags,
+    flags: PromptFlags,
     prompt_type: PromptType,
 ) {
     unsafe {
@@ -456,7 +456,7 @@ pub unsafe fn status_prompt_set(
 
         (*c).prompt_wait = Some(wait);
 
-        if !flags.intersects(prompt_flags::PROMPT_INCREMENTAL | prompt_flags::PROMPT_NOFREEZE) {
+        if !flags.intersects(PromptFlags::PROMPT_INCREMENTAL | PromptFlags::PROMPT_NOFREEZE) {
             (*c).set_tty_flags(TtyFlags::TTY_FREEZE);
         }
         (*c).flags |= ClientFlag::REDRAWSTATUS;
@@ -498,7 +498,7 @@ pub unsafe fn status_prompt_update(c: *mut Client, msg: *const u8, input: *const
             msg,
             input,
             PromptType::Command,
-            prompt_flags::empty(),
+            PromptFlags::empty(),
         );
         if let Some(prompt) = (*c).prompt.as_mut() {
             prompt.update(setup.message, &setup.input);

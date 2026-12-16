@@ -14,14 +14,14 @@
 #![forbid(unsafe_code)]
 
 use crate::input_parser::InputParser;
-use crate::{colour_palette, mode_flag, Screen, WindowPane, WindowPaneFlags};
+use crate::{ColourPalette, ModeFlag, Screen, WindowPane, WindowPaneFlags};
 
 /// What the pane's program changes.
 pub struct PaneTerminal {
     /// The pane's own screen (modes draw on other screens).
     pub base: Screen,
     /// The colours the program set.
-    pub palette: colour_palette,
+    pub palette: ColourPalette,
     /// The parser of the program's output. A new one when a program
     /// starts (`input_init_pane`).
     pub parser: InputParser,
@@ -34,16 +34,16 @@ impl PaneTerminal {
     /// Turns synchronized output on (DECSET 2026): the pane's changes
     /// are held back and its changed lines kept.
     pub fn start_sync(&mut self) {
-        self.base.mode |= mode_flag::MODE_SYNC;
+        self.base.mode |= ModeFlag::MODE_SYNC;
     }
 
     /// Turns synchronized output off and returns the rows to draw, in
     /// order. None when the mode was not on or nothing changed.
     pub fn stop_sync(&mut self) -> Option<Vec<u32>> {
-        if !self.base.mode.intersects(mode_flag::MODE_SYNC) {
+        if !self.base.mode.intersects(ModeFlag::MODE_SYNC) {
             return None;
         }
-        self.base.mode.remove(mode_flag::MODE_SYNC);
+        self.base.mode.remove(ModeFlag::MODE_SYNC);
         self.sync_dirty.take(self.base.grid.sy)
     }
 }

@@ -511,9 +511,9 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
             };
 
             let keys = if s.contains("vi") {
-                modekey::MODEKEY_VI
+                ModeKey::MODEKEY_VI
             } else {
-                modekey::MODEKEY_EMACS
+                ModeKey::MODEKEY_EMACS
             };
             options_set_number(GLOBAL_S_OPTIONS, "status-keys", keys as _);
             options_set_number(GLOBAL_W_OPTIONS, "mode-keys", keys as _);

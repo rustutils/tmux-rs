@@ -175,7 +175,7 @@ pub unsafe fn server_lock_client(c: *mut Client) {
 
         (*c).with_tty(|tty| {
             tty_stop_tty(tty);
-            for code in [tty_code_code::TTYC_SMCUP, tty_code_code::TTYC_CLEAR, tty_code_code::TTYC_E3] {
+            for code in [TtyCodeCode::TTYC_SMCUP, TtyCodeCode::TTYC_CLEAR, TtyCodeCode::TTYC_E3] {
                 tty_raw(tty, tty_term_string(tty.term(), code));
             }
         });
@@ -413,7 +413,7 @@ pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
 
                         screen_write_stop(ctx);
                     }
-                    (*wp).term.base.mode &= !mode_flag::MODE_CURSOR;
+                    (*wp).term.base.mode &= !ModeFlag::MODE_CURSOR;
 
                     (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
                     return;

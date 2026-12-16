@@ -22,7 +22,7 @@
 #![forbid(unsafe_code)]
 
 use crate::window_visible::PaneRect;
-use crate::{cell_type, layout_type, pane_border_indicator, pane_lines, pane_status};
+use crate::{CellType, LayoutType, PaneBorderIndicator, PaneLines, PaneStatus};
 
 /// Border connections of a cell to its neighbours.
 pub const BORDER_L: u8 = 0x1;
@@ -82,17 +82,17 @@ pub struct Border {
     /// between them.
     pub style: Option<u32>,
     /// Which border character.
-    pub cell_type: cell_type,
+    pub cell_type: CellType,
     /// The connections the character was worked out from.
     pub mask: u8,
     /// The line style of the pane on each side.
-    pub top_lines: pane_lines,
+    pub top_lines: PaneLines,
     /// See `top_lines`.
-    pub bottom_lines: pane_lines,
+    pub bottom_lines: PaneLines,
     /// See `top_lines`.
-    pub left_lines: pane_lines,
+    pub left_lines: PaneLines,
     /// See `top_lines`.
-    pub right_lines: pane_lines,
+    pub right_lines: PaneLines,
     /// Whether an arrow that points at the active pane goes here.
     pub arrow: bool,
 }
@@ -105,12 +105,12 @@ impl Border {
         left: None,
         right: None,
         style: None,
-        cell_type: cell_type::CELL_OUTSIDE,
+        cell_type: CellType::CELL_OUTSIDE,
         mask: 0,
-        top_lines: pane_lines::PANE_LINES_SINGLE,
-        bottom_lines: pane_lines::PANE_LINES_SINGLE,
-        left_lines: pane_lines::PANE_LINES_SINGLE,
-        right_lines: pane_lines::PANE_LINES_SINGLE,
+        top_lines: PaneLines::PANE_LINES_SINGLE,
+        bottom_lines: PaneLines::PANE_LINES_SINGLE,
+        left_lines: PaneLines::PANE_LINES_SINGLE,
+        right_lines: PaneLines::PANE_LINES_SINGLE,
         arrow: false,
     };
 
@@ -143,7 +143,7 @@ pub enum SpanData {
         /// Column in the status line of the span's first cell.
         offset: u32,
         /// The border character under the status line.
-        cell_type: cell_type,
+        cell_type: CellType,
     },
     /// Border cells.
     Border(Border),
@@ -249,9 +249,9 @@ pub struct ScenePane {
     /// scrollbar takes, 0 without one.
     pub rect: PaneRect,
     /// The style of its border lines.
-    pub lines: pane_lines,
+    pub lines: PaneLines,
     /// Where its status line is.
-    pub status: pane_status,
+    pub status: PaneStatus,
     /// Whether its scrollbar lies over its own last columns and takes
     /// no room beside it.
     pub scrollbar_overlay: bool,
@@ -274,14 +274,14 @@ pub struct SceneInput {
     /// Height of the scene.
     pub sy: u32,
     /// The pane-border-indicators option.
-    pub indicators: pane_border_indicator,
+    pub indicators: PaneBorderIndicator,
     /// Whether scrollbars are left of their panes.
     pub scrollbars_left: bool,
     /// The panes from the bottom of the stack up.
     pub panes: Vec<ScenePane>,
     /// When the window has exactly two tiled panes side by side or one
     /// above the other: which of the two (`redraw_check_two_pane_colours`).
-    pub two_panes: Option<layout_type>,
+    pub two_panes: Option<LayoutType>,
     /// The window's menu as column, row, width and height in the window.
     pub menu: Option<(i32, i32, u32, u32)>,
 }
@@ -302,24 +302,24 @@ pub struct Scene {
 
 /// The border character for a set of connections
 /// (`redraw_get_cell_type`).
-fn cell_type_of(mask: u8) -> cell_type {
+fn cell_type_of(mask: u8) -> CellType {
     const L: u8 = BORDER_L;
     const R: u8 = BORDER_R;
     const U: u8 = BORDER_U;
     const D: u8 = BORDER_D;
     match mask {
-        m if m == L | R | U | D => cell_type::CELL_JOIN,
-        m if m == L | R | U => cell_type::CELL_BOTTOMJOIN,
-        m if m == L | R | D => cell_type::CELL_TOPJOIN,
-        m if m == L | R || m == L || m == R => cell_type::CELL_LEFTRIGHT,
-        m if m == L | U | D => cell_type::CELL_RIGHTJOIN,
-        m if m == L | U => cell_type::CELL_BOTTOMRIGHT,
-        m if m == L | D => cell_type::CELL_TOPRIGHT,
-        m if m == R | U | D => cell_type::CELL_LEFTJOIN,
-        m if m == R | U => cell_type::CELL_BOTTOMLEFT,
-        m if m == R | D => cell_type::CELL_TOPLEFT,
-        m if m == U | D || m == U || m == D => cell_type::CELL_TOPBOTTOM,
-        _ => cell_type::CELL_OUTSIDE,
+        m if m == L | R | U | D => CellType::CELL_JOIN,
+        m if m == L | R | U => CellType::CELL_BOTTOMJOIN,
+        m if m == L | R | D => CellType::CELL_TOPJOIN,
+        m if m == L | R || m == L || m == R => CellType::CELL_LEFTRIGHT,
+        m if m == L | U | D => CellType::CELL_RIGHTJOIN,
+        m if m == L | U => CellType::CELL_BOTTOMRIGHT,
+        m if m == L | D => CellType::CELL_TOPRIGHT,
+        m if m == R | U | D => CellType::CELL_LEFTJOIN,
+        m if m == R | U => CellType::CELL_BOTTOMLEFT,
+        m if m == R | D => CellType::CELL_TOPLEFT,
+        m if m == U | D || m == U || m == D => CellType::CELL_TOPBOTTOM,
+        _ => CellType::CELL_OUTSIDE,
     }
 }
 
@@ -466,9 +466,9 @@ impl Build<'_> {
     /// (`redraw_mark_border_status`).
     fn mark_status(&mut self, p: &ScenePane, right: i32, top: i32, bottom: i32) {
         let wy = match p.status {
-            pane_status::PANE_STATUS_OFF => return,
-            pane_status::PANE_STATUS_TOP => top,
-            pane_status::PANE_STATUS_BOTTOM => bottom,
+            PaneStatus::PANE_STATUS_OFF => return,
+            PaneStatus::PANE_STATUS_TOP => top,
+            PaneStatus::PANE_STATUS_BOTTOM => bottom,
         };
         let sx = p.rect.xoff + 2;
         let ex = right - 1;
@@ -491,7 +491,7 @@ impl Build<'_> {
     fn mark_arrows(&mut self, p: &ScenePane, left: i32, right: i32, top: i32, bottom: i32) {
         if !matches!(
             self.input.indicators,
-            pane_border_indicator::PANE_BORDER_ARROWS | pane_border_indicator::PANE_BORDER_BOTH
+            PaneBorderIndicator::PANE_BORDER_ARROWS | PaneBorderIndicator::PANE_BORDER_BOTH
         ) {
             return;
         }
@@ -551,9 +551,9 @@ impl Build<'_> {
         } else {
             mark_right = right <= wsx;
             mark_bottom = bottom <= wsy;
-            if p.status == pane_status::PANE_STATUS_TOP && bottom < wsy {
+            if p.status == PaneStatus::PANE_STATUS_TOP && bottom < wsy {
                 mark_bottom = false;
-            } else if p.status == pane_status::PANE_STATUS_BOTTOM {
+            } else if p.status == PaneStatus::PANE_STATUS_BOTTOM {
                 mark_top = false;
             }
         }
@@ -629,7 +629,7 @@ impl Build<'_> {
         let i = self.input;
         if !matches!(
             i.indicators,
-            pane_border_indicator::PANE_BORDER_COLOUR | pane_border_indicator::PANE_BORDER_BOTH
+            PaneBorderIndicator::PANE_BORDER_COLOUR | PaneBorderIndicator::PANE_BORDER_BOTH
         ) {
             return;
         }
@@ -643,10 +643,10 @@ impl Build<'_> {
                 };
                 let (wx, wy) = (i.ox + x, i.oy + y);
                 match kind {
-                    layout_type::LAYOUT_LEFTRIGHT if b.left.is_some() && b.right.is_some() => {
+                    LayoutType::LAYOUT_LEFTRIGHT if b.left.is_some() && b.right.is_some() => {
                         b.style = if wy <= i.wsy / 2 { b.left } else { b.right };
                     }
-                    layout_type::LAYOUT_TOPBOTTOM if b.top.is_some() && b.bottom.is_some() => {
+                    LayoutType::LAYOUT_TOPBOTTOM if b.top.is_some() && b.bottom.is_some() => {
                         b.style = if wx <= i.wsx / 2 { b.top } else { b.bottom };
                     }
                     _ => {}
@@ -753,12 +753,12 @@ impl Scene {
     /// The border character under column `x` of pane `pane`'s status
     /// line on line `y`. Where the status line has no cell the line is
     /// a plain horizontal one (`redraw_get_status_border_cell_type`).
-    pub fn status_cell_type(&self, y: usize, pane: u32, x: u32) -> cell_type {
+    pub fn status_cell_type(&self, y: usize, pane: u32, x: u32) -> CellType {
         self.status_spans(y, pane)
             .find(|(offset, span)| x >= *offset && x < offset + span.width)
-            .map_or(cell_type::CELL_LEFTRIGHT, |(_, span)| match span.data {
+            .map_or(CellType::CELL_LEFTRIGHT, |(_, span)| match span.data {
                 SpanData::Status { cell_type, .. } => cell_type,
-                _ => cell_type::CELL_LEFTRIGHT,
+                _ => CellType::CELL_LEFTRIGHT,
             })
     }
 

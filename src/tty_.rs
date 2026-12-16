@@ -32,7 +32,7 @@ thread_local! {
 
 /// Whether the terminal has left and right margins.
 fn tty_use_margin(tty: &Tty) -> bool {
-    tty.term().flags.intersects(term_flags::TERM_DECSLRM)
+    tty.term().flags.intersects(TermFlags::TERM_DECSLRM)
 }
 
 
@@ -155,7 +155,7 @@ pub fn tty_resize(tty: &mut Tty) {
             && tty
                 .term
                 .as_deref()
-                .is_some_and(|term| term.flags.intersects(term_flags::TERM_VT100LIKE))
+                .is_some_and(|term| term.flags.intersects(TermFlags::TERM_VT100LIKE))
         {
             tty_puts(tty, b"\x1b[18t\x1b[14t");
             tty.queries.window_size = true;
@@ -433,42 +433,42 @@ pub fn tty_start_tty(tty: &mut Tty) {
     }
 
     if global_option_number("clear-on-attach") != 0 {
-        tty_putcode(tty, tty_code_code::TTYC_SMCUP);
-        tty_putcode(tty, tty_code_code::TTYC_CLEAR);
+        tty_putcode(tty, TtyCodeCode::TTYC_SMCUP);
+        tty_putcode(tty, TtyCodeCode::TTYC_CLEAR);
     } else {
         // Stay on the terminal's own screen and scroll what it shows
         // away, so that it is kept in the terminal's scrollback.
         let sy = tty.state.sy as i32;
         tty_out(tty, |o| {
-            o.putcode_ii(tty_code_code::TTYC_CSR, 0, sy - 1);
-            o.putcode_ii(tty_code_code::TTYC_CUP, 0, sy - 1);
-            if o.term.has(tty_code_code::TTYC_INDN) {
-                o.putcode_i(tty_code_code::TTYC_INDN, sy + 1);
-            } else if o.term.has(tty_code_code::TTYC_IND) {
+            o.putcode_ii(TtyCodeCode::TTYC_CSR, 0, sy - 1);
+            o.putcode_ii(TtyCodeCode::TTYC_CUP, 0, sy - 1);
+            if o.term.has(TtyCodeCode::TTYC_INDN) {
+                o.putcode_i(TtyCodeCode::TTYC_INDN, sy + 1);
+            } else if o.term.has(TtyCodeCode::TTYC_IND) {
                 for _ in 0..sy + 1 {
-                    o.putcode(tty_code_code::TTYC_IND);
+                    o.putcode(TtyCodeCode::TTYC_IND);
                 }
             } else {
-                o.putcode(tty_code_code::TTYC_CLEAR);
+                o.putcode(TtyCodeCode::TTYC_CLEAR);
             }
         });
     }
-    tty_putcode(tty, tty_code_code::TTYC_SMKX);
+    tty_putcode(tty, TtyCodeCode::TTYC_SMKX);
 
     if tty_acs_needed(tty) {
-        tty_putcode(tty, tty_code_code::TTYC_ENACS);
+        tty_putcode(tty, TtyCodeCode::TTYC_ENACS);
     }
 
-    tty_putcode(tty, tty_code_code::TTYC_CNORM);
-    if tty_term_has(tty.term(), tty_code_code::TTYC_KMOUS) {
+    tty_putcode(tty, TtyCodeCode::TTYC_CNORM);
+    if tty_term_has(tty.term(), TtyCodeCode::TTYC_KMOUS) {
         tty_puts(tty, b"\x1b[?1000l\x1b[?1002l\x1b[?1003l");
         tty_puts(tty, b"\x1b[?1006l\x1b[?1005l");
     }
-    if tty_term_has(tty.term(), tty_code_code::TTYC_ENBP) {
-        tty_putcode(tty, tty_code_code::TTYC_ENBP);
+    if tty_term_has(tty.term(), TtyCodeCode::TTYC_ENBP) {
+        tty_putcode(tty, TtyCodeCode::TTYC_ENBP);
     }
 
-    if tty.term().flags.intersects(term_flags::TERM_VT100LIKE) {
+    if tty.term().flags.intersects(TermFlags::TERM_VT100LIKE) {
         // Subscribe to theme changes and ask for the theme now.
         tty_puts(tty, b"\x1b[?2031h\x1b[?996n");
     }
@@ -489,7 +489,7 @@ pub fn tty_send_requests(tty: &mut Tty) {
         return;
     }
 
-    if tty.term().flags.intersects(term_flags::TERM_VT100LIKE) {
+    if tty.term().flags.intersects(TermFlags::TERM_VT100LIKE) {
         if !tty.queries.have_da {
             tty_puts(tty, b"\x1b[c");
         }
@@ -537,7 +537,7 @@ pub fn tty_repeat_requests(tty: &mut Tty, force: bool) {
     }
     tty.last_requests = t;
 
-    if tty.term().flags.intersects(term_flags::TERM_VT100LIKE) {
+    if tty.term().flags.intersects(TermFlags::TERM_VT100LIKE) {
         tty_puts(tty, b"\x1b]10;?\x1b\\");
         tty_puts(tty, b"\x1b]11;?\x1b\\");
         tty.queries.wait_fg = true;
@@ -585,50 +585,50 @@ pub fn tty_stop_tty(tty: &mut Tty) {
 
     let term = tty.term();
     let raw = |code| tty_raw(tty, tty_term_string(term, code));
-    tty_raw(tty, &tty_term_string_ii(term, tty_code_code::TTYC_CSR, 0, ws.ws_row as i32 - 1));
+    tty_raw(tty, &tty_term_string_ii(term, TtyCodeCode::TTYC_CSR, 0, ws.ws_row as i32 - 1));
     if tty_acs_needed(tty) {
-        raw(tty_code_code::TTYC_RMACS);
+        raw(TtyCodeCode::TTYC_RMACS);
     }
-    raw(tty_code_code::TTYC_SGR0);
-    raw(tty_code_code::TTYC_RMKX);
+    raw(TtyCodeCode::TTYC_SGR0);
+    raw(TtyCodeCode::TTYC_RMKX);
     let clear_on_attach = global_option_number("clear-on-attach") != 0;
     if clear_on_attach {
-        raw(tty_code_code::TTYC_CLEAR);
+        raw(TtyCodeCode::TTYC_CLEAR);
     }
     if tty.state.cstyle != ScreenCursorStyle::SCREEN_CURSOR_DEFAULT {
-        if tty_term_has(term, tty_code_code::TTYC_SE) {
-            raw(tty_code_code::TTYC_SE);
-        } else if tty_term_has(term, tty_code_code::TTYC_SS) {
-            tty_raw(tty, &tty_term_string_i(term, tty_code_code::TTYC_SS, 0));
+        if tty_term_has(term, TtyCodeCode::TTYC_SE) {
+            raw(TtyCodeCode::TTYC_SE);
+        } else if tty_term_has(term, TtyCodeCode::TTYC_SS) {
+            tty_raw(tty, &tty_term_string_i(term, TtyCodeCode::TTYC_SS, 0));
         }
     }
     if tty.state.ccolour != -1 {
-        raw(tty_code_code::TTYC_CR);
+        raw(TtyCodeCode::TTYC_CR);
     }
 
-    raw(tty_code_code::TTYC_CNORM);
-    if tty_term_has(term, tty_code_code::TTYC_KMOUS) {
+    raw(TtyCodeCode::TTYC_CNORM);
+    if tty_term_has(term, TtyCodeCode::TTYC_KMOUS) {
         tty_raw(tty, b"\x1b[?1000l\x1b[?1002l\x1b[?1003l");
         tty_raw(tty, b"\x1b[?1006l\x1b[?1005l");
     }
-    if tty_term_has(term, tty_code_code::TTYC_DSBP) {
-        raw(tty_code_code::TTYC_DSBP);
+    if tty_term_has(term, TtyCodeCode::TTYC_DSBP) {
+        raw(TtyCodeCode::TTYC_DSBP);
     }
 
-    raw(tty_code_code::TTYC_DSESC);
-    raw(tty_code_code::TTYC_DSFCS);
-    raw(tty_code_code::TTYC_DSEKS);
+    raw(TtyCodeCode::TTYC_DSESC);
+    raw(TtyCodeCode::TTYC_DSFCS);
+    raw(TtyCodeCode::TTYC_DSEKS);
 
     if tty_use_margin(tty) {
-        raw(tty_code_code::TTYC_DSMG);
+        raw(TtyCodeCode::TTYC_DSMG);
     }
     if clear_on_attach {
-        raw(tty_code_code::TTYC_RMCUP);
+        raw(TtyCodeCode::TTYC_RMCUP);
     } else {
-        raw(tty_code_code::TTYC_CLEAR);
+        raw(TtyCodeCode::TTYC_CLEAR);
     }
 
-    if term.flags.intersects(term_flags::TERM_VT100LIKE) {
+    if term.flags.intersects(TermFlags::TERM_VT100LIKE) {
         tty_raw(tty, b"\x1b[?2031l");
     }
 
@@ -673,15 +673,15 @@ pub unsafe fn tty_update_features(c: *mut Client) {
         let focus_events = global_option_number("focus-events") != 0;
         (*c).with_tty(|tty| {
             if tty_use_margin(tty) {
-                tty_putcode(tty, tty_code_code::TTYC_ENMG);
+                tty_putcode(tty, TtyCodeCode::TTYC_ENMG);
             }
             if extended_keys {
-                tty_puts_string(tty, tty_code_code::TTYC_ENEKS);
+                tty_puts_string(tty, TtyCodeCode::TTYC_ENEKS);
             }
             if focus_events {
-                tty_puts_string(tty, tty_code_code::TTYC_ENFCS);
+                tty_puts_string(tty, TtyCodeCode::TTYC_ENFCS);
             }
-            tty_puts_string(tty, tty_code_code::TTYC_ENESC);
+            tty_puts_string(tty, TtyCodeCode::TTYC_ENESC);
         });
 
         // Features might have changed since the first draw during attach. For
@@ -811,17 +811,17 @@ pub(crate) fn tty_out<R>(tty: &mut Tty, f: impl FnOnce(&mut TtyOut<'_, TtyBuffer
 }
 
 /// Writes a capability (`tty_putcode`).
-pub fn tty_putcode(tty: &mut Tty, code: tty_code_code) {
+pub fn tty_putcode(tty: &mut Tty, code: TtyCodeCode) {
     tty_out(tty, |o| o.putcode(code));
 }
 
 /// Writes a capability with one number.
-pub fn tty_putcode_i(tty: &mut Tty, code: tty_code_code, a: i32) {
+pub fn tty_putcode_i(tty: &mut Tty, code: TtyCodeCode, a: i32) {
     tty_out(tty, |o| o.putcode_i(code, a));
 }
 
 /// Writes a capability with two strings.
-pub fn tty_putcode_ss(tty: &mut Tty, code: tty_code_code, a: &[u8], b: &[u8]) {
+pub fn tty_putcode_ss(tty: &mut Tty, code: TtyCodeCode, a: &[u8], b: &[u8]) {
     tty_out(tty, |o| o.putcode_ss(code, a, b));
     if tty.flags.intersects(TtyFlags::TTY_STARTED) {
         let fd = tty.raw_fd();
@@ -844,7 +844,7 @@ enum Shown {
 ///
 /// # Safety
 /// The panes and clients in the registries must be valid.
-unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const colour_palette, u32)> {
+unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const ColourPalette, u32)> {
     unsafe {
         match target {
             WriteTarget::None => None,
@@ -1254,8 +1254,8 @@ pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut WindowPane, s: *mut Scree
 #[cfg(feature = "sixel")]
 fn tty_sixelimage(tty: &mut Tty, ctx: &TtyCtx, im: &Image) {
     let si = &im.data;
-    let fallback = (!tty.term().flags.intersects(term_flags::TERM_SIXEL)
-        && !tty_term_has(tty.term(), tty_code_code::TTYC_SXL))
+    let fallback = (!tty.term().flags.intersects(TermFlags::TERM_SIXEL)
+        && !tty_term_has(tty.term(), TtyCodeCode::TTYC_SXL))
         || tty.xpixel == 0
         || tty.ypixel == 0;
 
@@ -1294,7 +1294,7 @@ fn tty_sixelimage(tty: &mut Tty, ctx: &TtyCtx, im: &Image) {
 /// `len` bytes.
 /// Writes the string of capability `code` as it is, nothing when the
 /// terminal does not have it.
-fn tty_puts_string(tty: &mut Tty, code: tty_code_code) {
+fn tty_puts_string(tty: &mut Tty, code: TtyCodeCode) {
     let s = tty_term_string(tty.term(), code).to_vec();
     tty_puts(tty, &s);
 }
@@ -1321,38 +1321,38 @@ pub fn tty_puts(tty: &mut Tty, s: &[u8]) {
 
 /// Sets the terminal's title, when it can.
 pub fn tty_set_title(tty: &mut Tty, title: &[u8]) {
-    tty_set_string(tty, tty_code_code::TTYC_TSL, title);
+    tty_set_string(tty, TtyCodeCode::TTYC_TSL, title);
 }
 
 /// Writes `string` between capability `code` and Fsl, when the terminal
 /// has both.
-fn tty_set_string(tty: &mut Tty, code: tty_code_code, string: &[u8]) {
-    if !tty_term_has(tty.term(), code) || !tty_term_has(tty.term(), tty_code_code::TTYC_FSL) {
+fn tty_set_string(tty: &mut Tty, code: TtyCodeCode, string: &[u8]) {
+    if !tty_term_has(tty.term(), code) || !tty_term_has(tty.term(), TtyCodeCode::TTYC_FSL) {
         return;
     }
     tty_putcode(tty, code);
     tty_puts(tty, string);
-    tty_putcode(tty, tty_code_code::TTYC_FSL);
+    tty_putcode(tty, TtyCodeCode::TTYC_FSL);
 }
 
 /// Tells the terminal a progress bar's state and progress, when it has
 /// the Spb capability (`tty_set_progress_bar`).
-pub fn tty_set_progress_bar(tty: &mut Tty, bar: progress_bar) {
+pub fn tty_set_progress_bar(tty: &mut Tty, bar: ProgressBar) {
     tty_out(tty, |o| {
-        if o.term.has(tty_code_code::TTYC_SPB) {
-            o.putcode_ii(tty_code_code::TTYC_SPB, bar.state as i32, bar.progress);
+        if o.term.has(TtyCodeCode::TTYC_SPB) {
+            o.putcode_ii(TtyCodeCode::TTYC_SPB, bar.state as i32, bar.progress);
         }
     });
 }
 
 /// Sets the terminal's working directory, when it can.
 pub fn tty_set_path(tty: &mut Tty, path: &[u8]) {
-    tty_set_string(tty, tty_code_code::TTYC_SWD, path);
+    tty_set_string(tty, TtyCodeCode::TTYC_SWD, path);
 }
 
 /// Sets the terminal's modes to `mode`, with the cursor as screen `s`
 /// asks when there is one (`tty_update_mode`).
-pub fn tty_update_mode(tty: &mut Tty, mode: mode_flag, s: Option<&Screen>) {
+pub fn tty_update_mode(tty: &mut Tty, mode: ModeFlag, s: Option<&Screen>) {
     let look = s.map(|s| CursorLook {
         ccolour: s.ccolour,
         default_ccolour: s.default_ccolour,
@@ -1409,7 +1409,7 @@ pub unsafe fn tty_window_offset1(c: *mut Client) -> ClientView {
         }
 
         let (mut ox, mut oy) = (0, 0);
-        if (*(*wp).screen).mode.intersects(mode_flag::MODE_CURSOR) {
+        if (*(*wp).screen).mode.intersects(ModeFlag::MODE_CURSOR) {
             // Unsigned as in C.
             let cx = ((*wp).xoff as u32).wrapping_add((*(*wp).screen).cx);
             let cy = ((*wp).yoff as u32).wrapping_add((*(*wp).screen).cy);
@@ -1502,8 +1502,8 @@ pub fn tty_sync_start(tty: &mut Tty) {
         return;
     }
     tty.flags |= TtyFlags::TTY_SYNCING;
-    if tty_term_has(tty.term(), tty_code_code::TTYC_SYNC) {
-        tty_putcode_i(tty, tty_code_code::TTYC_SYNC, 1);
+    if tty_term_has(tty.term(), TtyCodeCode::TTYC_SYNC) {
+        tty_putcode_i(tty, TtyCodeCode::TTYC_SYNC, 1);
     }
 }
 
@@ -1513,8 +1513,8 @@ pub fn tty_sync_end(tty: &mut Tty) {
         return;
     }
     tty.flags &= !TtyFlags::TTY_SYNCING;
-    if tty_term_has(tty.term(), tty_code_code::TTYC_SYNC) {
-        tty_putcode_i(tty, tty_code_code::TTYC_SYNC, 2);
+    if tty_term_has(tty.term(), TtyCodeCode::TTYC_SYNC) {
+        tty_putcode_i(tty, TtyCodeCode::TTYC_SYNC, 2);
     }
 }
 
@@ -1533,7 +1533,7 @@ pub fn tty_invalidate(tty: &mut Tty) {
     } else {
         // A tty that is not started may have no description.
         tty.state.forget();
-        tty.state.mode = mode_flag::MODE_CURSOR;
+        tty.state.mode = ModeFlag::MODE_CURSOR;
     }
 }
 
@@ -1563,7 +1563,7 @@ pub fn tty_cursor(tty: &mut Tty, cx: u32, cy: u32) {
 /// the lifetime of the result.
 pub(crate) unsafe fn tty_out_style<'a>(
     defaults: *const GridCell,
-    palette: *const colour_palette,
+    palette: *const ColourPalette,
     hl: Option<&'a HyperlinksRef>,
 ) -> OutStyle<'a> {
     unsafe {
@@ -1641,7 +1641,7 @@ pub fn tty_clipboard_query(tty: &mut Tty) {
     if !tty.flags.intersects(TtyFlags::TTY_STARTED) || tty.queries.clipboard {
         return;
     }
-    tty_putcode_ss(tty, tty_code_code::TTYC_MS, b"", b"?");
+    tty_putcode_ss(tty, TtyCodeCode::TTYC_MS, b"", b"?");
 
     let cid = tty.client;
     tty.queries.clipboard = true;

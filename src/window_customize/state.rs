@@ -11,7 +11,7 @@
 use crate::cmd_::options_access::OptionTree;
 use crate::options_::store::ArrayKey;
 
-use crate::{PaneId, SessionId, WindowId, WinlinkId, KeyCode, prompt_flags};
+use crate::{PaneId, SessionId, WindowId, WinlinkId, KeyCode, PromptFlags};
 
 /// Where a line's option, binding or variable is.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -246,11 +246,11 @@ pub struct Customize {
 
 impl Customize {
     /// `PROMPT_ACCEPT` when the mode was started with -y.
-    pub fn accept_flags(&self) -> prompt_flags {
+    pub fn accept_flags(&self) -> PromptFlags {
         if self.accept {
-            prompt_flags::PROMPT_ACCEPT
+            PromptFlags::PROMPT_ACCEPT
         } else {
-            prompt_flags::empty()
+            PromptFlags::empty()
         }
     }
 

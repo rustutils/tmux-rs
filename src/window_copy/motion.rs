@@ -23,10 +23,10 @@
 use std::ffi::CStr;
 
 use super::state::{
-    CopyHost, CopyLook, CopyMode, Recentre, cursordrag, line_sel, selflag, window_copy,
+    CopyHost, CopyLook, CopyMode, Recentre, CursorDrag, LineSel, SelFlag, WindowCopy,
 };
 use crate::screen_writer::WriterSink;
-use crate::{GridFlag, GridLineFlag, GridReader, WHITESPACE, modekey};
+use crate::{GridFlag, GridLineFlag, GridReader, WHITESPACE, ModeKey};
 
 /// The opening brackets the bracket motions know, with C's terminator: a
 /// cell that holds a NUL byte counts as found, as with `strchr`.
@@ -394,26 +394,26 @@ impl CopyMode {
         look: &CopyLook,
         host: &H,
     ) {
-        if self.screen.sel.is_none() && self.lineflag == line_sel::LINE_SEL_NONE {
+        if self.screen.sel.is_none() && self.lineflag == LineSel::LINE_SEL_NONE {
             return;
         }
 
-        if self.lineflag == line_sel::LINE_SEL_LEFT_RIGHT {
-            self.lineflag = line_sel::LINE_SEL_RIGHT_LEFT;
-        } else if self.lineflag == line_sel::LINE_SEL_RIGHT_LEFT {
-            self.lineflag = line_sel::LINE_SEL_LEFT_RIGHT;
+        if self.lineflag == LineSel::LINE_SEL_LEFT_RIGHT {
+            self.lineflag = LineSel::LINE_SEL_RIGHT_LEFT;
+        } else if self.lineflag == LineSel::LINE_SEL_RIGHT_LEFT {
+            self.lineflag = LineSel::LINE_SEL_LEFT_RIGHT;
         }
 
         match self.cursordrag {
-            cursordrag::CURSORDRAG_NONE | cursordrag::CURSORDRAG_SEL => {
-                self.cursordrag = cursordrag::CURSORDRAG_ENDSEL;
+            CursorDrag::CURSORDRAG_NONE | CursorDrag::CURSORDRAG_SEL => {
+                self.cursordrag = CursorDrag::CURSORDRAG_ENDSEL;
             }
-            cursordrag::CURSORDRAG_ENDSEL => self.cursordrag = cursordrag::CURSORDRAG_SEL,
+            CursorDrag::CURSORDRAG_ENDSEL => self.cursordrag = CursorDrag::CURSORDRAG_SEL,
         }
 
         let mut selx = self.endselx;
         let mut sely = self.endsely;
-        if self.cursordrag == cursordrag::CURSORDRAG_SEL {
+        if self.cursordrag == CursorDrag::CURSORDRAG_SEL {
             selx = self.selx;
             sely = self.sely;
         }
@@ -484,7 +484,7 @@ impl CopyMode {
         let oldy = self.cy;
 
         let mut gr = GridReader::new(&mut self.backing.grid, px, py);
-        gr.cursor_right(1, i32::from(all), look.keys != modekey::MODEKEY_VI);
+        gr.cursor_right(1, i32::from(all), look.keys != ModeKey::MODEKEY_VI);
         let (px, py) = gr.cursor();
         self.acquire_cursor_down(sink, look, host, hsize, sy, self.oy, oldy, px, py, false);
     }
@@ -526,7 +526,7 @@ impl CopyMode {
             }
         }
 
-        if self.lineflag == line_sel::LINE_SEL_LEFT_RIGHT {
+        if self.lineflag == LineSel::LINE_SEL_LEFT_RIGHT {
             let py = self.backing.grid.hsize + self.cy - self.oy;
             let px = if self.rectflag {
                 self.backing.grid.sx
@@ -537,7 +537,7 @@ impl CopyMode {
             if self.update_selection(sink, look, host, true, false) {
                 self.redraw_lines(sink, look, host, self.cy, 1);
             }
-        } else if self.lineflag == line_sel::LINE_SEL_RIGHT_LEFT {
+        } else if self.lineflag == LineSel::LINE_SEL_RIGHT_LEFT {
             self.update_cursor(sink, look, host, 0, self.cy);
             if self.update_selection(sink, look, host, true, false) {
                 self.redraw_lines(sink, look, host, self.cy, 1);
@@ -563,13 +563,13 @@ impl CopyMode {
             self.lastsx = ox;
         }
 
-        if self.lineflag == line_sel::LINE_SEL_LEFT_RIGHT && oy == self.sely {
+        if self.lineflag == LineSel::LINE_SEL_LEFT_RIGHT && oy == self.sely {
             self.other_end(sink, look, host);
         }
 
         // With vi keys the cursor stays on its line of text while the
         // view moves (3.8): a row down, which the scroll takes back.
-        if scroll_only && look.keys == modekey::MODEKEY_VI && self.cy < self.screen.grid.sy - 1 {
+        if scroll_only && look.keys == ModeKey::MODEKEY_VI && self.cy < self.screen.grid.sy - 1 {
             self.update_cursor(sink, look, host, self.cx, self.cy + 1);
         }
 
@@ -613,13 +613,13 @@ impl CopyMode {
             self.lastsx = ox;
         }
 
-        if self.lineflag == line_sel::LINE_SEL_RIGHT_LEFT && oy == self.endsely {
+        if self.lineflag == LineSel::LINE_SEL_RIGHT_LEFT && oy == self.endsely {
             self.other_end(sink, look, host);
         }
 
         // With vi keys the cursor stays on its line of text while the
         // view moves (3.8): a row up, which the scroll takes back.
-        if scroll_only && look.keys == modekey::MODEKEY_VI && self.cy > 0 {
+        if scroll_only && look.keys == ModeKey::MODEKEY_VI && self.cy > 0 {
             self.update_cursor(sink, look, host, self.cx, self.cy - 1);
         }
 
@@ -731,7 +731,7 @@ impl CopyMode {
         gr.cursor_left(0);
         gr.cursor_left(0);
         if gr.cursor_jump_back(&jumpchar) {
-            gr.cursor_right(1, 0, look.keys != modekey::MODEKEY_VI);
+            gr.cursor_right(1, 0, look.keys != ModeKey::MODEKEY_VI);
             let (px, py) = gr.cursor();
             self.acquire_cursor_up(sink, look, host, hsize, self.oy, oldy, px, py);
         }
@@ -748,10 +748,10 @@ impl CopyMode {
     ) {
         for _ in 0..np {
             match self.jumptype {
-                window_copy::WINDOW_COPY_JUMPFORWARD => self.cursor_jump(sink, look, host),
-                window_copy::WINDOW_COPY_JUMPBACKWARD => self.cursor_jump_back(sink, look, host),
-                window_copy::WINDOW_COPY_JUMPTOFORWARD => self.cursor_jump_to(sink, look, host),
-                window_copy::WINDOW_COPY_JUMPTOBACKWARD => {
+                WindowCopy::WINDOW_COPY_JUMPFORWARD => self.cursor_jump(sink, look, host),
+                WindowCopy::WINDOW_COPY_JUMPBACKWARD => self.cursor_jump_back(sink, look, host),
+                WindowCopy::WINDOW_COPY_JUMPTOFORWARD => self.cursor_jump_to(sink, look, host),
+                WindowCopy::WINDOW_COPY_JUMPTOBACKWARD => {
                     self.cursor_jump_to_back(sink, look, host);
                 }
                 _ => (),
@@ -770,12 +770,12 @@ impl CopyMode {
     ) {
         for _ in 0..np {
             match self.jumptype {
-                window_copy::WINDOW_COPY_JUMPFORWARD => self.cursor_jump_back(sink, look, host),
-                window_copy::WINDOW_COPY_JUMPBACKWARD => self.cursor_jump(sink, look, host),
-                window_copy::WINDOW_COPY_JUMPTOFORWARD => {
+                WindowCopy::WINDOW_COPY_JUMPFORWARD => self.cursor_jump_back(sink, look, host),
+                WindowCopy::WINDOW_COPY_JUMPBACKWARD => self.cursor_jump(sink, look, host),
+                WindowCopy::WINDOW_COPY_JUMPTOFORWARD => {
                     self.cursor_jump_to_back(sink, look, host);
                 }
-                window_copy::WINDOW_COPY_JUMPTOBACKWARD => self.cursor_jump_to(sink, look, host),
+                WindowCopy::WINDOW_COPY_JUMPTOBACKWARD => self.cursor_jump_to(sink, look, host),
                 _ => (),
             }
         }
@@ -822,7 +822,7 @@ impl CopyMode {
         let oldy = self.cy;
 
         let mut gr = GridReader::new(&mut self.backing.grid, px, py);
-        if look.keys == modekey::MODEKEY_VI {
+        if look.keys == ModeKey::MODEKEY_VI {
             if !gr.in_set(WHITESPACE) {
                 gr.cursor_right(0, 0, false);
             }
@@ -847,7 +847,7 @@ impl CopyMode {
         separators: &CStr,
         already: i32,
     ) {
-        let stop_at_eol = look.keys == modekey::MODEKEY_EMACS;
+        let stop_at_eol = look.keys == ModeKey::MODEKEY_EMACS;
 
         let px = self.cx;
         let hsize = self.backing.grid.hsize;
@@ -894,7 +894,7 @@ impl CopyMode {
                     CLOSE.iter().position(|&b| b == found)
                 };
                 let Some(cp) = cp else {
-                    if self.modekeys == modekey::MODEKEY_EMACS {
+                    if self.modekeys == ModeKey::MODEKEY_EMACS {
                         if !tried && px > 0 {
                             px -= 1;
                             tried = true;
@@ -997,7 +997,7 @@ impl CopyMode {
                     // In vi mode, attempt to move to previous bracket if a
                     // closing bracket is found first. If this fails,
                     // return to the original cursor position.
-                    if CLOSE.contains(&found) && self.modekeys == modekey::MODEKEY_VI {
+                    if CLOSE.contains(&found) && self.modekeys == ModeKey::MODEKEY_VI {
                         let sx = self.cx;
                         let sy = self.backing.grid.hsize + self.cy - self.oy;
 
@@ -1019,7 +1019,7 @@ impl CopyMode {
                     OPEN.iter().position(|&b| b == found)
                 };
                 let Some(cp) = cp else {
-                    if self.modekeys == modekey::MODEKEY_EMACS {
+                    if self.modekeys == ModeKey::MODEKEY_EMACS {
                         if !tried && px <= xx {
                             px += 1;
                             tried = true;
@@ -1339,7 +1339,7 @@ impl CopyMode {
         let hsize = self.backing.grid.hsize;
 
         let oy = hsize + self.cy - self.oy;
-        if self.lineflag == line_sel::LINE_SEL_RIGHT_LEFT && oy == self.endsely {
+        if self.lineflag == LineSel::LINE_SEL_RIGHT_LEFT && oy == self.endsely {
             self.other_end(sink, look, host);
         }
 
@@ -1361,7 +1361,7 @@ impl CopyMode {
         host: &H,
     ) {
         let oy = self.backing.grid.hsize + self.cy - self.oy;
-        if self.lineflag == line_sel::LINE_SEL_LEFT_RIGHT && oy == self.sely {
+        if self.lineflag == LineSel::LINE_SEL_LEFT_RIGHT && oy == self.sely {
             self.other_end(sink, look, host);
         }
 
@@ -1383,9 +1383,9 @@ impl CopyMode {
         host: &H,
         mut np: u32,
     ) {
-        self.lineflag = line_sel::LINE_SEL_LEFT_RIGHT;
+        self.lineflag = LineSel::LINE_SEL_LEFT_RIGHT;
         self.rectflag = false;
-        self.selflag = selflag::SEL_LINE;
+        self.selflag = SelFlag::SEL_LINE;
         self.dx = self.cx;
         self.dy = self.backing.grid.hsize + self.cy - self.oy;
 
@@ -1415,9 +1415,9 @@ impl CopyMode {
         host: &H,
         separators: &CStr,
     ) {
-        self.lineflag = line_sel::LINE_SEL_LEFT_RIGHT;
+        self.lineflag = LineSel::LINE_SEL_LEFT_RIGHT;
         self.rectflag = false;
-        self.selflag = selflag::SEL_WORD;
+        self.selflag = SelFlag::SEL_WORD;
         self.dx = self.cx;
         self.dy = self.backing.grid.hsize + self.cy - self.oy;
 
@@ -1585,7 +1585,7 @@ mod tests {
             w.collect_end();
             w.collect_flush(false, "test");
         }
-        CopyMode::new(Screen::new(sx, sy, 0), backing, modekey::MODEKEY_VI)
+        CopyMode::new(Screen::new(sx, sy, 0), backing, ModeKey::MODEKEY_VI)
     }
 
     /// A mode with what its methods are called with.
@@ -1606,7 +1606,7 @@ mod tests {
     impl Tm {
         /// A drawn mode over `text` with `keys` as the mode-keys option,
         /// now and when the mode started.
-        fn new(sx: u32, sy: u32, text: &str, keys: modekey) -> Self {
+        fn new(sx: u32, sy: u32, text: &str, keys: ModeKey) -> Self {
             let mut m = text_mode(sx, sy, text);
             m.modekeys = keys;
             let mut t = Self {
@@ -1658,8 +1658,8 @@ mod tests {
     /// Six lines, of which a screen of four rows shows the last four.
     const TEXT: &str = "alpha beta\n\n  indented (a [b] c)\nfoo.bar baz\none two\nlast";
 
-    const VI: modekey = modekey::MODEKEY_VI;
-    const EMACS: modekey = modekey::MODEKEY_EMACS;
+    const VI: ModeKey = ModeKey::MODEKEY_VI;
+    const EMACS: ModeKey = ModeKey::MODEKEY_EMACS;
 
     #[test]
     fn the_test_text_is_laid_out_as_written() {
@@ -1958,7 +1958,7 @@ mod tests {
     }
 
     /// Sets the jump's character as the jump commands do.
-    fn jump(t: &mut Tm, kind: window_copy, ch: u8) {
+    fn jump(t: &mut Tm, kind: WindowCopy, ch: u8) {
         t.m.jumptype = kind;
         t.m.jumpchar = Some(cell(&[ch], 1).data);
     }
@@ -1968,7 +1968,7 @@ mod tests {
         let mut t = Tm::new(24, 4, TEXT, VI);
         // "foo.bar baz": an a at 5 and at 9.
         t.at(0, 3);
-        jump(&mut t, window_copy::WINDOW_COPY_JUMPFORWARD, b'a');
+        jump(&mut t, WindowCopy::WINDOW_COPY_JUMPFORWARD, b'a');
         go!(t, cursor_jump);
         assert_eq!(t.pos(), (5, 3));
         go!(t, jump_again, 1);
@@ -1981,7 +1981,7 @@ mod tests {
         go!(t, jump_again, 2);
         assert_eq!(t.pos(), (9, 3));
 
-        jump(&mut t, window_copy::WINDOW_COPY_JUMPBACKWARD, b'o');
+        jump(&mut t, WindowCopy::WINDOW_COPY_JUMPBACKWARD, b'o');
         go!(t, cursor_jump_back);
         assert_eq!(t.pos(), (2, 3));
         go!(t, jump_again, 1);
@@ -1989,7 +1989,7 @@ mod tests {
         go!(t, jump_reverse, 1);
         assert_eq!(t.pos(), (2, 3));
         // A character that is not on the line.
-        jump(&mut t, window_copy::WINDOW_COPY_JUMPBACKWARD, b'q');
+        jump(&mut t, WindowCopy::WINDOW_COPY_JUMPBACKWARD, b'q');
         go!(t, jump_again, 3);
         go!(t, jump_reverse, 3);
         assert_eq!(t.pos(), (2, 3));
@@ -1999,7 +1999,7 @@ mod tests {
     fn jumps_to_stop_next_to_the_character() {
         let mut t = Tm::new(24, 4, TEXT, VI);
         t.at(0, 3);
-        jump(&mut t, window_copy::WINDOW_COPY_JUMPTOFORWARD, b'a');
+        jump(&mut t, WindowCopy::WINDOW_COPY_JUMPTOFORWARD, b'a');
         go!(t, cursor_jump_to);
         assert_eq!(t.pos(), (4, 3));
         // Again goes past the character it stands before.
@@ -2009,7 +2009,7 @@ mod tests {
         assert_eq!(t.pos(), (6, 3));
 
         t.at(10, 3);
-        jump(&mut t, window_copy::WINDOW_COPY_JUMPTOBACKWARD, b'a');
+        jump(&mut t, WindowCopy::WINDOW_COPY_JUMPTOBACKWARD, b'a');
         go!(t, cursor_jump_to_back);
         assert_eq!(t.pos(), (6, 3));
         go!(t, jump_reverse, 1);
@@ -2336,14 +2336,14 @@ mod tests {
         assert_eq!(t.pos(), (3, 4));
         go!(t, other_end);
         assert_eq!(t.pos(), (2, 3));
-        assert!(t.m.cursordrag == cursordrag::CURSORDRAG_SEL);
+        assert!(t.m.cursordrag == CursorDrag::CURSORDRAG_SEL);
         // The start now follows the cursor.
         go!(t, cursor_left);
         assert_eq!((t.m.selx, t.m.sely), (1, 3));
         assert_eq!((t.m.endselx, t.m.endsely), (3, 4));
         go!(t, other_end);
         assert_eq!(t.pos(), (3, 4));
-        assert!(t.m.cursordrag == cursordrag::CURSORDRAG_ENDSEL);
+        assert!(t.m.cursordrag == CursorDrag::CURSORDRAG_ENDSEL);
     }
 
     #[test]
@@ -2390,8 +2390,8 @@ mod tests {
         go!(t, select_line, 1);
         assert_eq!((t.m.selx, t.m.sely), (0, 3));
         assert_eq!((t.m.endselx, t.m.endsely), (11, 3));
-        assert!(t.m.selflag == selflag::SEL_LINE);
-        assert!(t.m.lineflag == line_sel::LINE_SEL_LEFT_RIGHT);
+        assert!(t.m.selflag == SelFlag::SEL_LINE);
+        assert!(t.m.lineflag == LineSel::LINE_SEL_LEFT_RIGHT);
         assert_eq!((t.m.dx, t.m.dy), (4, 3));
         // The selection grows by lines.
         go!(t, cursor_down, false);
@@ -2421,7 +2421,7 @@ mod tests {
             assert_eq!((t.m.endselx, t.m.endsely), (end, 3));
             assert_eq!((t.m.selrx, t.m.selry), (4, 3));
             assert_eq!((t.m.endselrx, t.m.endselry), (end, 3));
-            assert!(t.m.selflag == selflag::SEL_WORD);
+            assert!(t.m.selflag == SelFlag::SEL_WORD);
             assert_eq!(t.m.separators.as_deref(), Some(c"."));
             assert_eq!((t.m.dx, t.m.dy), (5, 3));
         }
@@ -2496,7 +2496,7 @@ mod tests {
         t.at(0, 4);
         assert_eq!((t.m.oy, t.m.cy), (0, 1));
         go!(t, start_selection);
-        jump(&mut t, window_copy::WINDOW_COPY_JUMPTOBACKWARD, b' ');
+        jump(&mut t, WindowCopy::WINDOW_COPY_JUMPTOBACKWARD, b' ');
         go!(t, jump_again, 1);
         assert_eq!(t.pos(), (0, 5));
         assert_eq!((t.m.oy, t.m.cy), (0, 2));
@@ -2508,7 +2508,7 @@ mod tests {
         t.at(0, 4);
         assert_eq!((t.m.oy, t.m.cy), (2, 3));
         go!(t, start_selection);
-        jump(&mut t, window_copy::WINDOW_COPY_JUMPTOBACKWARD, b' ');
+        jump(&mut t, WindowCopy::WINDOW_COPY_JUMPTOBACKWARD, b' ');
         go!(t, jump_again, 1);
         assert_eq!(t.pos(), (0, 5));
         assert_eq!((t.m.oy, t.m.cy), (1, 3));
@@ -2640,7 +2640,7 @@ mod tests {
         if m.oy > hsize {
             return Err(format!("offset {} with a history of {hsize}", m.oy));
         }
-        if m.screen.sel.is_some() || m.lineflag != line_sel::LINE_SEL_NONE {
+        if m.screen.sel.is_some() || m.lineflag != LineSel::LINE_SEL_NONE {
             for (name, x, y) in [("start", m.selx, m.sely), ("end", m.endselx, m.endsely)] {
                 if y >= hsize + sy || x > sx {
                     return Err(format!("selection {name} at {x},{y}, grid {sx} by {}", hsize + sy));
@@ -2708,10 +2708,10 @@ mod tests {
             12..=15 => {
                 note("jump");
                 let kinds = [
-                    window_copy::WINDOW_COPY_JUMPFORWARD,
-                    window_copy::WINDOW_COPY_JUMPBACKWARD,
-                    window_copy::WINDOW_COPY_JUMPTOFORWARD,
-                    window_copy::WINDOW_COPY_JUMPTOBACKWARD,
+                    WindowCopy::WINDOW_COPY_JUMPFORWARD,
+                    WindowCopy::WINDOW_COPY_JUMPBACKWARD,
+                    WindowCopy::WINDOW_COPY_JUMPTOFORWARD,
+                    WindowCopy::WINDOW_COPY_JUMPTOBACKWARD,
                 ];
                 let chars = *b"a (xq";
                 let ch = chars[rng.below(5) as usize];
@@ -2801,8 +2801,8 @@ mod tests {
             }
             35 | 36 => {
                 note("begin-selection");
-                t.m.lineflag = line_sel::LINE_SEL_NONE;
-                t.m.selflag = selflag::SEL_CHAR;
+                t.m.lineflag = LineSel::LINE_SEL_NONE;
+                t.m.selflag = SelFlag::SEL_CHAR;
                 go!(t, start_selection);
             }
             37 => {

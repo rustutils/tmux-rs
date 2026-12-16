@@ -82,8 +82,8 @@ pub fn window_get_fill_cell(w: &Window, inside: bool, gc: &mut GridCell) {
 /// `wp` must be null or a valid pane.
 pub unsafe fn window_get_border_cell(
     wp: *mut WindowPane,
-    lines: pane_lines,
-    cell_type: cell_type,
+    lines: PaneLines,
+    cell_type: CellType,
     gc: &mut GridCell,
 ) {
     let mut idx: u32 = 0;
@@ -98,7 +98,7 @@ pub unsafe fn window_get_border_cell(
 ///
 /// # Safety
 /// `wp` must be a valid pane.
-pub unsafe fn window_pane_get_border_cell(wp: *mut WindowPane, cell_type: cell_type, gc: &mut GridCell) {
+pub unsafe fn window_pane_get_border_cell(wp: *mut WindowPane, cell_type: CellType, gc: &mut GridCell) {
     unsafe {
         let lines = window_pane_get_pane_lines(&*window_pane_window(wp), &*wp);
         window_get_border_cell(wp, lines, cell_type, gc);
@@ -148,7 +148,7 @@ pub unsafe fn window_make_pane_status(
     wp: *mut WindowPane,
     c: *mut Client,
     width: u32,
-    cell_type_at: impl Fn(u32) -> cell_type,
+    cell_type_at: impl Fn(u32) -> CellType,
 ) -> bool {
     unsafe {
         if width == 0 {
@@ -170,7 +170,7 @@ pub unsafe fn window_make_pane_status(
         let old_grid: Box<Grid> = std::mem::replace(&mut (*wp).status_screen.grid, Box::new(Grid::new(0, 0, 0)));
         // The assignment drops the screen that was there.
         (*wp).status_screen = Screen::new(width, 1, 0);
-        (*wp).status_screen.mode = mode_flag::empty();
+        (*wp).status_screen.mode = ModeFlag::empty();
 
         let mut ctx = ScreenWriteCtx::new();
         screen_write_start(&raw mut ctx, &raw mut (*wp).status_screen);

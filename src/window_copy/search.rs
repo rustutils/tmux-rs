@@ -19,9 +19,9 @@ use std::ffi::CStr;
 
 use super::command::{Action, CommandInput};
 use super::draw::Offline;
-use super::state::{CopyHost, CopyLook, CopyMode, window_copy, window_copy_mark};
+use super::state::{CopyHost, CopyLook, CopyMode, WindowCopy, window_copy_mark};
 use crate::screen_writer::{ScreenWriter, WriterSink, WriterState, make_collect_list};
-use crate::{GRID_DEFAULT_CELL, Grid, GridFlag, GridLine, GridLineFlag, modekey, Screen};
+use crate::{GRID_DEFAULT_CELL, Grid, GridFlag, GridLine, GridLineFlag, ModeKey, Screen};
 use tmux_regsub::Regex;
 
 /// How long a search may take in all, in milliseconds.
@@ -685,7 +685,7 @@ impl CopyMode {
             // direction, which means that we need to start the next search
             // after the term the cursor is currently on when searching
             // forward.
-            if keys == modekey::MODEKEY_VI {
+            if keys == ModeKey::MODEKEY_VI {
                 if self.searchmark.is_some() {
                     self.move_after_search_mark(&mut fx, &mut fy, wrap);
                 } else {
@@ -727,7 +727,7 @@ impl CopyMode {
 
             if direction != 0 {
                 // When in Emacs mode, position the cursor just after the mark.
-                if keys == modekey::MODEKEY_EMACS {
+                if keys == ModeKey::MODEKEY_EMACS {
                     self.move_after_search_mark(&mut fx, &mut fy, wrap);
                     self.cx = fx;
                     // C's unsigned arithmetic: fy is below the history size
@@ -1027,8 +1027,8 @@ impl CopyMode {
     ) -> Action {
         let regex = self.searchregex as i32;
         let up = match self.searchtype {
-            window_copy::WINDOW_COPY_SEARCHUP => !reverse,
-            window_copy::WINDOW_COPY_SEARCHDOWN => reverse,
+            WindowCopy::WINDOW_COPY_SEARCHUP => !reverse,
+            WindowCopy::WINDOW_COPY_SEARCHDOWN => reverse,
             _ => return Action::Move,
         };
         for _ in 0..prefix {
@@ -1062,9 +1062,9 @@ impl CopyMode {
 
         if self.searchstr.is_some() {
             self.searchtype = if up {
-                window_copy::WINDOW_COPY_SEARCHUP
+                WindowCopy::WINDOW_COPY_SEARCHUP
             } else {
-                window_copy::WINDOW_COPY_SEARCHDOWN
+                WindowCopy::WINDOW_COPY_SEARCHDOWN
             };
             self.searchregex = regex;
             self.timeout = false;
@@ -1126,9 +1126,9 @@ impl CopyMode {
             _ => return action,
         };
         self.searchtype = if down {
-            window_copy::WINDOW_COPY_SEARCHDOWN
+            WindowCopy::WINDOW_COPY_SEARCHDOWN
         } else {
-            window_copy::WINDOW_COPY_SEARCHUP
+            WindowCopy::WINDOW_COPY_SEARCHUP
         };
         self.searchregex = false;
         self.searchstr = Some(rest_str.into_owned());
@@ -1161,8 +1161,8 @@ mod tests {
     use super::*;
     use crate::screen_writer::testing::Recorder;
 
-    const VI: modekey = modekey::MODEKEY_VI;
-    const EMACS: modekey = modekey::MODEKEY_EMACS;
+    const VI: ModeKey = ModeKey::MODEKEY_VI;
+    const EMACS: ModeKey = ModeKey::MODEKEY_EMACS;
 
     /// Five lines on a screen of three: "one" and "two x" are history,
     /// the cursor is at the start of "three".
@@ -1171,7 +1171,7 @@ mod tests {
     }
 
     /// Searches `m` for `text` in `direction` (0 up) with `keys`.
-    fn find(m: &mut CopyMode, host: &TestHost, keys: modekey, text: &str, direction: i32, regex: bool) -> bool {
+    fn find(m: &mut CopyMode, host: &TestHost, keys: ModeKey, text: &str, direction: i32, regex: bool) -> bool {
         m.searchstr = Some(text.to_string());
         m.searchregex = regex;
         m.search(&mut Recorder::default(), &look(keys), host, direction, regex as i32)

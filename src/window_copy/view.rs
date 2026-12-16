@@ -94,14 +94,14 @@ mod tests {
     use super::*;
     use crate::Screen;
     use crate::screen_writer::testing::Recorder;
-    use crate::{GridLineFlag, modekey};
+    use crate::{GridLineFlag, ModeKey};
 
     /// An empty view mode of `sx` by `sy`.
     fn view(sx: u32, sy: u32) -> CopyMode {
         let mut m = CopyMode::new(
             Screen::new(sx, sy, 0),
             Box::new(Screen::new(sx, sy, u32::MAX)),
-            modekey::MODEKEY_VI,
+            ModeKey::MODEKEY_VI,
         );
         m.viewmode = true;
         m
@@ -114,7 +114,7 @@ mod tests {
         let line = m.view_start_line(&mut sink);
         m.view_put(&mut sink, text.as_bytes());
         // No position line, so the top row shows the text.
-        let mut l = look(modekey::MODEKEY_VI);
+        let mut l = look(ModeKey::MODEKEY_VI);
         l.position_format = b"-".to_vec();
         m.view_end_line(&mut sink, &l, &host, line);
     }

@@ -21,7 +21,7 @@
 //! and the owner does the rest: draw again, close, or run the item.
 #![forbid(unsafe_code)]
 
-use crate::menu::menu_flags;
+use crate::menu::MenuFlags;
 use crate::key_string::key_string_lookup_key;
 use crate::{
     KEYC_CTRL, KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_NONE, KEYC_UNKNOWN, MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG,
@@ -177,7 +177,7 @@ pub enum MenuOutcome {
 #[derive(Clone, Debug)]
 pub struct MenuState {
     pub menu: Menu,
-    pub flags: menu_flags,
+    pub flags: MenuFlags,
     /// The top left corner of the border.
     pub px: u32,
     pub py: u32,
@@ -203,7 +203,7 @@ impl MenuState {
     /// in from the right and the bottom so it fits (`menu_display`). A
     /// menu larger than the window starts at its edge, and the part
     /// that does not fit is not seen.
-    pub fn new(menu: Menu, flags: menu_flags, px: u32, py: u32, wsx: u32, wsy: u32) -> Self {
+    pub fn new(menu: Menu, flags: MenuFlags, px: u32, py: u32, wsx: u32, wsy: u32) -> Self {
         let (w, h) = menu.size();
         Self {
             menu,
@@ -251,7 +251,7 @@ impl MenuState {
     /// A starting choice past the end looks backwards from the last
     /// item.
     pub fn start_at(&mut self, starting: i32) {
-        if !self.flags.intersects(menu_flags::MENU_NOMOUSE) || starting < 0 {
+        if !self.flags.intersects(MenuFlags::MENU_NOMOUSE) || starting < 0 {
             return;
         }
         let n = self.menu.items.len();
@@ -333,7 +333,7 @@ impl MenuState {
         const K: KeyCode = b'k' as KeyCode;
         const Q: KeyCode = b'q' as KeyCode;
 
-        let tab = self.flags.intersects(menu_flags::MENU_TAB);
+        let tab = self.flags.intersects(MenuFlags::MENU_TAB);
         match key & !KEYC_MASK_FLAGS {
             BTAB | UP | K => {
                 self.up();
@@ -478,9 +478,9 @@ impl MenuState {
     /// and only moves the choice (3.8), so a menu opened without a
     /// button down does not go away when the mouse moves over it.
     fn mouse(&mut self, m: MenuMouse) -> MenuAction {
-        let stay_open = self.flags.intersects(menu_flags::MENU_STAYOPEN);
+        let stay_open = self.flags.intersects(MenuFlags::MENU_STAYOPEN);
         let release = MOUSE_RELEASE(m.b) && !MOUSE_DRAG(m.b);
-        if self.flags.intersects(menu_flags::MENU_NOMOUSE) {
+        if self.flags.intersects(MenuFlags::MENU_NOMOUSE) {
             if MOUSE_BUTTONS(m.b) != MOUSE_BUTTON_1 {
                 return MenuAction::Close;
             }
@@ -524,7 +524,7 @@ impl MenuState {
             return MenuAction::Close;
         };
         if !self.enabled(n) {
-            if self.flags.intersects(menu_flags::MENU_STAYOPEN) {
+            if self.flags.intersects(MenuFlags::MENU_STAYOPEN) {
                 return MenuAction::Stay;
             }
             return MenuAction::Close;
@@ -596,7 +596,7 @@ mod tests {
         m
     }
 
-    fn open(names: &[&str], flags: menu_flags) -> MenuState {
+    fn open(names: &[&str], flags: MenuFlags) -> MenuState {
         MenuState::new(menu(names), flags, 3, 2, 80, 24)
     }
 
@@ -625,39 +625,39 @@ mod tests {
 
     #[test]
     fn keys_are_compared_without_their_flags() {
-        let mut st = open(&["one", "two"], menu_flags::empty());
+        let mut st = open(&["one", "two"], MenuFlags::empty());
         assert_eq!(key(&mut st, b't' as KeyCode | KEYC_KEYPAD), MenuAction::Choose(1));
         // An item's key with a flag is chosen by the key without it.
         let mut m = menu(&["one"]);
         m.items[0].key |= KEYC_IMPLIED_META;
-        let mut st = MenuState::new(m, menu_flags::empty(), 3, 2, 80, 24);
+        let mut st = MenuState::new(m, MenuFlags::empty(), 3, 2, 80, 24);
         assert_eq!(key(&mut st, b'o' as KeyCode), MenuAction::Choose(0));
         // A modifier is part of the key.
-        let mut st = open(&["one"], menu_flags::empty());
+        let mut st = open(&["one"], MenuFlags::empty());
         assert_eq!(key(&mut st, b'o' as KeyCode | KEYC_META), MenuAction::Stay);
     }
 
     #[test]
     fn ctrl_left_bracket_closes() {
-        let mut st = open(&["one"], menu_flags::empty());
+        let mut st = open(&["one"], MenuFlags::empty());
         assert_eq!(key(&mut st, b'[' as KeyCode | KEYC_CTRL), MenuAction::Close);
     }
 
     #[test]
     fn a_menu_is_moved_in_to_fit() {
         let m = menu(&["one", "two"]);
-        let st = MenuState::new(m.clone(), menu_flags::empty(), 78, 30, 80, 24);
+        let st = MenuState::new(m.clone(), MenuFlags::empty(), 78, 30, 80, 24);
         assert_eq!((st.px, st.py), (71, 20));
         // Not smaller than the window: at its edge.
-        let st = MenuState::new(m.clone(), menu_flags::empty(), 5, 5, 9, 24);
+        let st = MenuState::new(m.clone(), MenuFlags::empty(), 5, 5, 9, 24);
         assert_eq!((st.px, st.py), (0, 5));
-        let st = MenuState::new(m, menu_flags::empty(), 5, 5, 80, 3);
+        let st = MenuState::new(m, MenuFlags::empty(), 5, 5, 80, 3);
         assert_eq!((st.px, st.py), (5, 0));
     }
 
     #[test]
     fn a_menu_moves_in_when_its_window_shrinks() {
-        let mut st = MenuState::new(menu(&["one", "two"]), menu_flags::empty(), 60, 15, 80, 24);
+        let mut st = MenuState::new(menu(&["one", "two"]), MenuFlags::empty(), 60, 15, 80, 24);
         st.resize(65, 18);
         assert_eq!((st.px, st.py), (56, 14));
         // It does not move back when the window grows.
@@ -669,7 +669,7 @@ mod tests {
 
     #[test]
     fn the_cursor_is_on_the_choice_or_the_border() {
-        let mut st = open(&["one", "two"], menu_flags::empty());
+        let mut st = open(&["one", "two"], MenuFlags::empty());
         assert_eq!(st.cursor(), (5, 2));
         st.choice = Some(1);
         assert_eq!(st.cursor(), (5, 4));
@@ -677,7 +677,7 @@ mod tests {
 
     #[test]
     fn moves_skip_separators_and_disabled_items_and_go_round() {
-        let mut st = open(&["one", "", "-two", "three"], menu_flags::empty());
+        let mut st = open(&["one", "", "-two", "three"], MenuFlags::empty());
         assert_eq!(key(&mut st, DOWN), MenuAction::Redraw);
         assert_eq!(st.choice, Some(0));
         key(&mut st, DOWN);
@@ -692,14 +692,14 @@ mod tests {
 
     #[test]
     fn up_with_nothing_chosen_starts_at_the_last_item() {
-        let mut st = open(&["one", "two", "three"], menu_flags::empty());
+        let mut st = open(&["one", "two", "three"], MenuFlags::empty());
         key(&mut st, UP);
         assert_eq!(st.choice, Some(2));
     }
 
     #[test]
     fn moves_stop_when_nothing_can_be_chosen() {
-        let mut st = open(&["-one", "", "-two"], menu_flags::empty());
+        let mut st = open(&["-one", "", "-two"], MenuFlags::empty());
         for k in [UP, DOWN, HOME, END, NPAGE, PPAGE] {
             assert_eq!(key(&mut st, k), MenuAction::Redraw);
             assert!(st.choice.is_some_and(|c| c < 3));
@@ -709,7 +709,7 @@ mod tests {
 
     #[test]
     fn home_and_end_find_the_first_and_last_item() {
-        let mut st = open(&["-one", "two", "three", "-four"], menu_flags::empty());
+        let mut st = open(&["-one", "two", "three", "-four"], MenuFlags::empty());
         key(&mut st, HOME);
         assert_eq!(st.choice, Some(1));
         key(&mut st, END);
@@ -724,7 +724,7 @@ mod tests {
     fn pages_move_five_items() {
         let names: Vec<String> = (0..12).map(|i| format!("{}", (b'a' + i) as char)).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let mut st = open(&names, menu_flags::empty());
+        let mut st = open(&names, MenuFlags::empty());
         key(&mut st, NPAGE);
         assert_eq!(st.choice, Some(4));
         key(&mut st, NPAGE);
@@ -741,16 +741,16 @@ mod tests {
 
     #[test]
     fn an_item_key_chooses_the_item() {
-        let mut st = open(&["one", "-two", "three"], menu_flags::empty());
+        let mut st = open(&["one", "-two", "three"], MenuFlags::empty());
         assert_eq!(key(&mut st, b't' as KeyCode), MenuAction::Choose(2));
         // A disabled item's key is not looked at.
-        let mut st = open(&["-two", "one"], menu_flags::empty());
+        let mut st = open(&["-two", "one"], MenuFlags::empty());
         assert_eq!(key(&mut st, b't' as KeyCode), MenuAction::Stay);
     }
 
     #[test]
     fn enter_chooses_and_the_close_keys_close() {
-        let mut st = open(&["one", "two"], menu_flags::empty());
+        let mut st = open(&["one", "two"], MenuFlags::empty());
         assert_eq!(key(&mut st, b'\r' as KeyCode), MenuAction::Close);
         key(&mut st, DOWN);
         assert_eq!(key(&mut st, b'\r' as KeyCode), MenuAction::Choose(0));
@@ -762,10 +762,10 @@ mod tests {
 
     #[test]
     fn tab_and_backspace_only_with_menu_tab() {
-        let mut st = open(&["one", "two"], menu_flags::empty());
+        let mut st = open(&["one", "two"], MenuFlags::empty());
         assert_eq!(key(&mut st, b'\t' as KeyCode), MenuAction::Stay);
         assert_eq!(key(&mut st, Keyc::KEYC_BSPACE as KeyCode), MenuAction::Stay);
-        let mut st = open(&["one", "two"], menu_flags::MENU_TAB);
+        let mut st = open(&["one", "two"], MenuFlags::MENU_TAB);
         assert_eq!(key(&mut st, b'\t' as KeyCode), MenuAction::Redraw);
         key(&mut st, b'\t' as KeyCode);
         assert_eq!(key(&mut st, b'\t' as KeyCode), MenuAction::Close);
@@ -774,12 +774,12 @@ mod tests {
 
     #[test]
     fn a_menu_without_the_mouse_starts_at_its_choice() {
-        let mut st = open(&["one", "", "-two", "three"], menu_flags::MENU_NOMOUSE);
+        let mut st = open(&["one", "", "-two", "three"], MenuFlags::MENU_NOMOUSE);
         st.start_at(1);
         assert_eq!(st.choice, Some(3));
         st.start_at(9);
         assert_eq!(st.choice, Some(3));
-        let mut st = open(&["one", "two"], menu_flags::empty());
+        let mut st = open(&["one", "two"], MenuFlags::empty());
         st.start_at(1);
         assert_eq!(st.choice, None);
     }
@@ -787,7 +787,7 @@ mod tests {
     #[test]
     fn the_mouse_highlights_and_a_release_chooses() {
         // Items are on rows 3 to 5, from column 3.
-        let mut st = open(&["one", "", "three"], menu_flags::empty());
+        let mut st = open(&["one", "", "three"], MenuFlags::empty());
         assert_eq!(mouse(&mut st, 5, 3, PRESS), MenuAction::Redraw);
         assert_eq!(st.choice, Some(0));
         assert_eq!(mouse(&mut st, 5, 3, PRESS | DRAG), MenuAction::Stay);
@@ -799,7 +799,7 @@ mod tests {
 
     #[test]
     fn a_move_with_no_button_held_only_highlights() {
-        let mut st = open(&["one", "", "three"], menu_flags::empty());
+        let mut st = open(&["one", "", "three"], MenuFlags::empty());
         assert_eq!(mouse(&mut st, 5, 5, RELEASE | DRAG), MenuAction::Redraw);
         assert_eq!(st.choice, Some(2));
         assert_eq!(mouse(&mut st, 40, 3, RELEASE | DRAG), MenuAction::Redraw);
@@ -809,7 +809,7 @@ mod tests {
 
     #[test]
     fn the_mouse_outside_clears_the_choice_and_a_release_there_closes() {
-        let mut st = open(&["one", "two"], menu_flags::empty());
+        let mut st = open(&["one", "two"], MenuFlags::empty());
         mouse(&mut st, 5, 3, PRESS);
         assert_eq!(mouse(&mut st, 40, 3, PRESS | DRAG), MenuAction::Redraw);
         assert_eq!(st.choice, None);
@@ -819,7 +819,7 @@ mod tests {
 
     #[test]
     fn a_menu_that_stays_open_chooses_on_a_press() {
-        let mut st = open(&["one", "-two"], menu_flags::MENU_STAYOPEN);
+        let mut st = open(&["one", "-two"], MenuFlags::MENU_STAYOPEN);
         assert_eq!(mouse(&mut st, 40, 3, RELEASE), MenuAction::Stay);
         assert_eq!(mouse(&mut st, 5, 4, DRAG), MenuAction::Redraw);
         assert_eq!(mouse(&mut st, 5, 4, PRESS), MenuAction::Stay);
@@ -830,7 +830,7 @@ mod tests {
 
     #[test]
     fn a_menu_without_the_mouse_closes_on_other_buttons() {
-        let mut st = open(&["one"], menu_flags::MENU_NOMOUSE);
+        let mut st = open(&["one"], MenuFlags::MENU_NOMOUSE);
         assert_eq!(mouse(&mut st, 5, 3, PRESS), MenuAction::Stay);
         assert_eq!(mouse(&mut st, 5, 3, 2), MenuAction::Close);
     }

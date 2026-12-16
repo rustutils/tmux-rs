@@ -143,7 +143,7 @@ pub unsafe fn prompt_setup(
     msg: *const u8,
     input: *const u8,
     ty: PromptType,
-    flags: prompt_flags,
+    flags: PromptFlags,
 ) -> PromptSetup {
     unsafe {
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
@@ -154,7 +154,7 @@ pub unsafe fn prompt_setup(
         };
         let input = if input.is_null() {
             Vec::new()
-        } else if flags.intersects(prompt_flags::PROMPT_NOFORMAT) {
+        } else if flags.intersects(PromptFlags::PROMPT_NOFORMAT) {
             CStr::from_ptr(input.cast()).to_bytes().to_vec()
         } else {
             let ft = prompt_state_format_tree(fs);
@@ -163,10 +163,10 @@ pub unsafe fn prompt_setup(
             format_free(ft);
             out
         };
-        let keys = if options_get_number_(oo, "status-keys") == modekey::MODEKEY_VI as i64 {
-            modekey::MODEKEY_VI
+        let keys = if options_get_number_(oo, "status-keys") == ModeKey::MODEKEY_VI as i64 {
+            ModeKey::MODEKEY_VI
         } else {
-            modekey::MODEKEY_EMACS
+            ModeKey::MODEKEY_EMACS
         };
         let separators = CStr::from_ptr(options_get_string_(oo, "word-separators").cast());
         PromptSetup {
@@ -307,7 +307,7 @@ pub unsafe fn prompt_draw(
         let s = (*ctx).s;
         let (cursor_style, cursor_colour) = (*pr).cursor();
         (*s).default_cstyle = ScreenCursorStyle::SCREEN_CURSOR_DEFAULT;
-        (*s).default_mode = mode_flag::empty();
+        (*s).default_mode = ModeFlag::empty();
         crate::screen_::cursor_style(cursor_style, &mut (*s).default_cstyle, &mut (*s).default_mode);
         (*s).default_ccolour = cursor_colour;
 

@@ -130,7 +130,7 @@ unsafe fn window_client_draw_info(c: *mut Client, ctx: *mut ScreenWriteCtx, sx: 
         let w = winlink_window((*client_get_session(c)).curw_id());
 
         let ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
-        let invalid = (*c).with_tty_term(|t| t.flags.contains(term_flags::TERM_INVALIDMS));
+        let invalid = (*c).with_tty_term(|t| t.flags.contains(TermFlags::TERM_INVALIDMS));
         format_add!(ft, "clipboard_invalid", "{}", invalid as i32);
 
         let mut i = 0;
@@ -196,7 +196,7 @@ pub unsafe fn window_client_draw(
         screen_write_cursormove(ctx, cx as i32, (cy + layout.rule_at) as i32, 0);
         let mut gc = GRID_DEFAULT_CELL;
         style_apply(&mut gc, (*w).options, "tree-mode-border-style", null_mut());
-        screen_write_hline(ctx, sx, 0, 0, box_lines::BOX_LINES_DEFAULT, &gc);
+        screen_write_hline(ctx, sx, 0, 0, BoxLines::BOX_LINES_DEFAULT, &gc);
 
         screen_write_cursormove(ctx, cx as i32, (cy + layout.status_at) as i32, 0);
         screen_write_fast_copy(ctx, (*c).status.base_mut(), 0, 0, sx, layout.status_rows);

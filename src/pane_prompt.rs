@@ -64,7 +64,7 @@ pub unsafe fn window_pane_set_prompt(
     msg: *const u8,
     input: *const u8,
     callback: Box<PanePromptCallback>,
-    flags: prompt_flags,
+    flags: PromptFlags,
     ty: PromptType,
 ) {
     unsafe {
@@ -134,7 +134,7 @@ pub unsafe fn window_pane_update_prompt(wp: *mut WindowPane, msg: *const u8, inp
             return;
         };
         let state = &raw mut pp.state;
-        let setup = prompt_setup(null_mut(), state, msg, input, PromptType::Command, prompt_flags::empty());
+        let setup = prompt_setup(null_mut(), state, msg, input, PromptType::Command, PromptFlags::empty());
         if let Some(pp) = (*wp).prompt.as_mut() {
             pp.prompt.update(setup.message, &setup.input);
         }

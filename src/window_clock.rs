@@ -32,7 +32,7 @@ pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
     formats: None,
 };
 
-pub struct window_clock_mode_data {
+pub struct WindowClockModeData {
     pub screen: Screen,
     pub tim: time_t,
     pub timer: Option<TimerHandle>,
@@ -144,7 +144,7 @@ pub static WINDOW_CLOCK_TABLE: [[[u8; 5]; 5]; 14] = [
 /// (`window_clock_start_timer`). The closure keeps the mode entry's
 /// address to find the entry among the pane's modes: the timer goes with
 /// the mode's data, so it never fires for a mode that is gone.
-unsafe fn window_clock_arm_timer(data: *mut window_clock_mode_data, pane_id: PaneId, entry: usize) {
+unsafe fn window_clock_arm_timer(data: *mut WindowClockModeData, pane_id: PaneId, entry: usize) {
     let into = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_micros());
@@ -170,7 +170,7 @@ unsafe fn window_clock_timer_fire(pane_id: PaneId, entry: usize) {
         let Some(&wme) = (*wp).modes.iter().find(|&&m| m as usize == entry) else {
             return;
         };
-        let data = (*wme).data as *mut window_clock_mode_data;
+        let data = (*wme).data as *mut WindowClockModeData;
 
         // Cancel old and re-arm.
         (*data).timer = None;
@@ -203,11 +203,11 @@ pub unsafe fn window_clock_init(
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);
 
-        let data = Box::leak(Box::new(window_clock_mode_data {
+        let data = Box::leak(Box::new(WindowClockModeData {
             screen: screen_placeholder(),
             tim: libc::time(null_mut()),
             timer: None,
-        })) as *mut window_clock_mode_data;
+        })) as *mut WindowClockModeData;
         (*wme.as_ptr()).data = data.cast();
 
         let pane_id = (*wme.as_ptr()).wp.unwrap();
@@ -220,7 +220,7 @@ pub unsafe fn window_clock_init(
             screen_size_y(&raw mut (*wp).term.base),
             0,
         );
-        (*s).mode &= !mode_flag::MODE_CURSOR;
+        (*s).mode &= !ModeFlag::MODE_CURSOR;
 
         window_clock_draw_screen(wme);
 
@@ -230,7 +230,7 @@ pub unsafe fn window_clock_init(
 
 pub unsafe fn window_clock_free(wme: NonNull<WindowModeEntry>) {
     unsafe {
-        let data = (*wme.as_ptr()).data as *mut window_clock_mode_data;
+        let data = (*wme.as_ptr()).data as *mut WindowClockModeData;
 
         // Stop the timer before the screen goes, as before. The data was
         // made with Box::leak in window_clock_init.
@@ -241,7 +241,7 @@ pub unsafe fn window_clock_free(wme: NonNull<WindowModeEntry>) {
 
 pub unsafe fn window_clock_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
     unsafe {
-        let data = (*wme.as_ptr()).data as *mut window_clock_mode_data;
+        let data = (*wme.as_ptr()).data as *mut WindowClockModeData;
         let s = &raw mut (*data).screen;
 
         screen_resize(s, sx, sy, 0);
@@ -265,7 +265,7 @@ pub unsafe fn window_clock_key(
 pub unsafe fn window_clock_draw_screen(wme: NonNull<WindowModeEntry>) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-        let data = (*wme.as_ptr()).data as *mut window_clock_mode_data;
+        let data = (*wme.as_ptr()).data as *mut WindowClockModeData;
         let mut ctx = ScreenWriteCtx::new();
         let s = &raw mut (*data).screen;
         const SIZEOF_TIM: usize = 64;

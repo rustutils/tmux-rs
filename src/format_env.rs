@@ -749,7 +749,7 @@ impl FormatEnv for TreeEnv {
 
     fn colour_escape(&self, colour: i32, background: bool) -> Option<Vec<u8>> {
         let c = client_of(self.ft().c);
-        let mut flags = term_flags::TERM_256COLOURS | term_flags::TERM_RGBCOLOURS;
+        let mut flags = TermFlags::TERM_256COLOURS | TermFlags::TERM_RGBCOLOURS;
         let mut theme = ThemeColours::terminal();
         // SAFETY: the tree's client is valid (TreeEnv's invariant), and an
         // opened tty has a valid terminal.

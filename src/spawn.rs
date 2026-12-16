@@ -23,21 +23,21 @@ use crate::utempter::utempter_add_record;
 use crate::*;
 use crate::options_::*;
 
-pub unsafe fn spawn_log(from: &str, sc: *mut spawn_context) {
+pub unsafe fn spawn_log(from: &str, sc: *mut SpawnContext) {
     unsafe {
         let s = (*sc).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl = (*sc).wl.and_then(winlink_get);
         let wp0 = pane_ptr_from_id((*sc).wp0);
         let name = if (*sc).item.is_null() { "none".to_string() } else { cmdq_get_name((*sc).item) };
-        type tmp_type = [u8; 128];
-        let mut tmp = MaybeUninit::<tmp_type>::uninit();
+        type TmpType = [u8; 128];
+        let mut tmp = MaybeUninit::<TmpType>::uninit();
 
         log_debug!("{}: {}, flags={:#x}", from, name, (*sc).flags);
 
         if let (Some(wl), false) = (wl, wp0.is_null()) {
             _ = xsnprintf_!(
                 tmp.as_mut_ptr().cast(),
-                size_of::<tmp_type>(),
+                size_of::<TmpType>(),
                 "wl={} wp0=%{}",
                 wl.idx,
                 (*wp0).id,
@@ -45,21 +45,21 @@ pub unsafe fn spawn_log(from: &str, sc: *mut spawn_context) {
         } else if let Some(wl) = wl {
             _ = xsnprintf_!(
                 tmp.as_mut_ptr().cast(),
-                size_of::<tmp_type>(),
+                size_of::<TmpType>(),
                 "wl={} wp0=none",
                 wl.idx,
             );
         } else if !wp0.is_null() {
             _ = xsnprintf_!(
                 tmp.as_mut_ptr().cast(),
-                size_of::<tmp_type>(),
+                size_of::<TmpType>(),
                 "wl=none wp0=%{}",
                 (*wp0).id,
             );
         } else {
             _ = xsnprintf_!(
                 tmp.as_mut_ptr().cast(),
-                size_of::<tmp_type>(),
+                size_of::<TmpType>(),
                 "wl=none wp0=none",
             );
         }
@@ -82,7 +82,7 @@ pub unsafe fn spawn_log(from: &str, sc: *mut spawn_context) {
     }
 }
 
-pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> {
+pub unsafe fn spawn_window(sc: *mut SpawnContext) -> Result<WinlinkId, String> {
     unsafe {
         let s = (*sc).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let mut idx = (*sc).idx;
@@ -91,7 +91,7 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
 
         // If the window already exists, we are respawning, so destroy all the
         // panes except one.
-        if (*sc).flags.intersects(spawn_flags::SPAWN_RESPAWN) {
+        if (*sc).flags.intersects(SpawnFlags::SPAWN_RESPAWN) {
             w = winlink_window(winlink_of((*sc).wl));
             if !(*sc).flags.intersects(SPAWN_KILL) {
                 // Check if any pane is still alive (fd != -1).
@@ -219,7 +219,7 @@ pub unsafe fn spawn_window(sc: *mut spawn_context) -> Result<WinlinkId, String> 
 /// # Safety
 /// `sc` must be a valid spawn context with a valid winlink, `wp` a valid
 /// pane in a valid window.
-unsafe fn spawn_fire_pane_created(sc: *mut spawn_context, wp: *mut WindowPane) {
+unsafe fn spawn_fire_pane_created(sc: *mut SpawnContext, wp: *mut WindowPane) {
     unsafe {
         let wl = winlink_of((*sc).wl);
         let mut fs: CmdFindState = zeroed();
@@ -250,7 +250,7 @@ unsafe fn spawn_fire_pane_created(sc: *mut spawn_context, wp: *mut WindowPane) {
     }
 }
 
-pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<WindowPane>, String> {
+pub unsafe fn spawn_pane(sc: *mut SpawnContext) -> Result<NonNull<WindowPane>, String> {
     unsafe {
         let item = (*sc).item;
         let s = (*sc).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
@@ -278,7 +278,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<WindowPane>, 
         'complete: {
             spawn_log("spawn_pane", sc);
 
-            if (*sc).flags.intersects(spawn_flags::SPAWN_MODAL) {
+            if (*sc).flags.intersects(SpawnFlags::SPAWN_MODAL) {
                 if !(*sc).flags.intersects(SPAWN_FLOATING) {
                     return Err("modal pane must be floating".into());
                 }
@@ -447,8 +447,8 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<WindowPane>, 
             // If the command is empty, don't fork a child process.
             if (*sc).flags.intersects(SPAWN_EMPTY) {
                 (*new_wp).flags |= WindowPaneFlags::PANE_EMPTY;
-                (*new_wp).term.base.mode &= !mode_flag::MODE_CURSOR;
-                (*new_wp).term.base.mode |= mode_flag::MODE_CRLF;
+                (*new_wp).term.base.mode &= !ModeFlag::MODE_CURSOR;
+                (*new_wp).term.base.mode |= ModeFlag::MODE_CRLF;
                 break 'complete;
             }
             // A pane respawned with a program is not empty any more.
@@ -610,7 +610,7 @@ pub unsafe fn spawn_pane(sc: *mut spawn_context) -> Result<NonNull<WindowPane>, 
             return Ok(NonNull::new(new_wp).unwrap());
         }
         let notify = i32::from(!(*sc).flags.intersects(SPAWN_NONOTIFY));
-        if (*sc).flags.intersects(spawn_flags::SPAWN_MODAL) {
+        if (*sc).flags.intersects(SpawnFlags::SPAWN_MODAL) {
             // The pane active now is active again when the modal one goes.
             (*w).state.modal_last = (*w).state.active;
             (*w).state.modal = Some(PaneId((*new_wp).id));
@@ -733,7 +733,7 @@ pub unsafe fn spawn_draw_editor_waiting(s: *mut Screen, editor: Option<Editor>) 
         let mut ctx = ScreenWriteCtx::new();
         screen_write_start(&raw mut ctx, s);
         screen_write_cursormove(&raw mut ctx, x as i32, y as i32, 0);
-        screen_write_box(&raw mut ctx, box_w, box_h, box_lines::BOX_LINES_DEFAULT, &raw const gc, None);
+        screen_write_box(&raw mut ctx, box_w, box_h, BoxLines::BOX_LINES_DEFAULT, &raw const gc, None);
         screen_write_cursormove(&raw mut ctx, x as i32 + 1, y as i32 + 1, 0);
         screen_write_clearcharacter(&raw mut ctx, box_w - 2, gc.bg.raw() as u32);
         screen_write_cursormove(&raw mut ctx, text_x as i32, y as i32 + 1, 0);
@@ -819,7 +819,7 @@ pub unsafe fn spawn_editor(c: *mut Client, buf: &[u8], done: EditorDone) -> Opti
         let lc = (*w).state.layout.floating_pane(None, g);
 
         let cmd = CString::new(format!("{} {}", _s(editor), es.path.display())).unwrap_or_default();
-        let mut sc = spawn_context::new();
+        let mut sc = SpawnContext::new();
         sc.s = Some((*s).sid());
         sc.wl = wl;
         sc.tc = Some((*c).id);
@@ -829,7 +829,7 @@ pub unsafe fn spawn_editor(c: *mut Client, buf: &[u8], done: EditorDone) -> Opti
         sc.environ = Some(Box::new(Environ::new()));
         sc.idx = -1;
         sc.cwd = c!("/tmp/");
-        sc.flags = SPAWN_FLOATING | spawn_flags::SPAWN_MODAL | SPAWN_FLOATOVERZOOM;
+        sc.flags = SPAWN_FLOATING | SpawnFlags::SPAWN_MODAL | SPAWN_FLOATOVERZOOM;
 
         let spawned = spawn_pane(&raw mut sc);
         window_pop_zoom(w);

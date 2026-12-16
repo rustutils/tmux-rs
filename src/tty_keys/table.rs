@@ -10,182 +10,182 @@
 use crate::tty_term::desc::Term;
 use crate::{
     KEYC_CTRL, KEYC_CURSOR, KEYC_IMPLIED_META, KEYC_KEYPAD, KEYC_META, KEYC_NUSER, KEYC_SHIFT, KEYC_USER, KeyCode,
-    Keyc, tty_code_code,
+    Keyc, TtyCodeCode,
 };
 
 /// Default raw keys.
-struct tty_default_key_raw {
+struct TtyDefaultKeyRaw {
     string: &'static [u8],
     key: KeyCode,
 }
-impl tty_default_key_raw {
+impl TtyDefaultKeyRaw {
     const fn new(string: &'static [u8], key: KeyCode) -> Self {
         Self { string, key }
     }
 }
 
-static TTY_DEFAULT_RAW_KEYS: [tty_default_key_raw; 102] = [
+static TTY_DEFAULT_RAW_KEYS: [TtyDefaultKeyRaw; 102] = [
     // Application escape.
-    tty_default_key_raw::new(b"\x1bO[", '\x1b' as u64),
+    TtyDefaultKeyRaw::new(b"\x1bO[", '\x1b' as u64),
     // Numeric keypad. Just use the vt100 escape sequences here and always
     // put the terminal into keypad_xmit mode. Translation of numbers
     // mode/applications mode is done in input-keys.c.
-    tty_default_key_raw::new(b"\x1bOo", Keyc::KEYC_KP_SLASH as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOj", Keyc::KEYC_KP_STAR as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOm", Keyc::KEYC_KP_MINUS as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOw", Keyc::KEYC_KP_SEVEN as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOx", Keyc::KEYC_KP_EIGHT as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOy", Keyc::KEYC_KP_NINE as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOk", Keyc::KEYC_KP_PLUS as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOt", Keyc::KEYC_KP_FOUR as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOu", Keyc::KEYC_KP_FIVE as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOv", Keyc::KEYC_KP_SIX as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOq", Keyc::KEYC_KP_ONE as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOr", Keyc::KEYC_KP_TWO as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOs", Keyc::KEYC_KP_THREE as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOM", Keyc::KEYC_KP_ENTER as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOp", Keyc::KEYC_KP_ZERO as u64 | KEYC_KEYPAD),
-    tty_default_key_raw::new(b"\x1bOn", Keyc::KEYC_KP_PERIOD as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOo", Keyc::KEYC_KP_SLASH as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOj", Keyc::KEYC_KP_STAR as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOm", Keyc::KEYC_KP_MINUS as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOw", Keyc::KEYC_KP_SEVEN as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOx", Keyc::KEYC_KP_EIGHT as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOy", Keyc::KEYC_KP_NINE as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOk", Keyc::KEYC_KP_PLUS as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOt", Keyc::KEYC_KP_FOUR as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOu", Keyc::KEYC_KP_FIVE as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOv", Keyc::KEYC_KP_SIX as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOq", Keyc::KEYC_KP_ONE as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOr", Keyc::KEYC_KP_TWO as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOs", Keyc::KEYC_KP_THREE as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOM", Keyc::KEYC_KP_ENTER as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOp", Keyc::KEYC_KP_ZERO as u64 | KEYC_KEYPAD),
+    TtyDefaultKeyRaw::new(b"\x1bOn", Keyc::KEYC_KP_PERIOD as u64 | KEYC_KEYPAD),
     // Arrow keys.
-    tty_default_key_raw::new(b"\x1bOA", Keyc::KEYC_UP as u64 | KEYC_CURSOR),
-    tty_default_key_raw::new(b"\x1bOB", Keyc::KEYC_DOWN as u64 | KEYC_CURSOR),
-    tty_default_key_raw::new(b"\x1bOC", Keyc::KEYC_RIGHT as u64 | KEYC_CURSOR),
-    tty_default_key_raw::new(b"\x1bOD", Keyc::KEYC_LEFT as u64 | KEYC_CURSOR),
-    tty_default_key_raw::new(b"\x1b[A", Keyc::KEYC_UP as u64 | KEYC_CURSOR),
-    tty_default_key_raw::new(b"\x1b[B", Keyc::KEYC_DOWN as u64 | KEYC_CURSOR),
-    tty_default_key_raw::new(b"\x1b[C", Keyc::KEYC_RIGHT as u64 | KEYC_CURSOR),
-    tty_default_key_raw::new(b"\x1b[D", Keyc::KEYC_LEFT as u64 | KEYC_CURSOR),
+    TtyDefaultKeyRaw::new(b"\x1bOA", Keyc::KEYC_UP as u64 | KEYC_CURSOR),
+    TtyDefaultKeyRaw::new(b"\x1bOB", Keyc::KEYC_DOWN as u64 | KEYC_CURSOR),
+    TtyDefaultKeyRaw::new(b"\x1bOC", Keyc::KEYC_RIGHT as u64 | KEYC_CURSOR),
+    TtyDefaultKeyRaw::new(b"\x1bOD", Keyc::KEYC_LEFT as u64 | KEYC_CURSOR),
+    TtyDefaultKeyRaw::new(b"\x1b[A", Keyc::KEYC_UP as u64 | KEYC_CURSOR),
+    TtyDefaultKeyRaw::new(b"\x1b[B", Keyc::KEYC_DOWN as u64 | KEYC_CURSOR),
+    TtyDefaultKeyRaw::new(b"\x1b[C", Keyc::KEYC_RIGHT as u64 | KEYC_CURSOR),
+    TtyDefaultKeyRaw::new(b"\x1b[D", Keyc::KEYC_LEFT as u64 | KEYC_CURSOR),
     // Meta arrow keys. These do not get the IMPLIED_META flag so they
     // don't match the xterm-style meta keys in the output tree - Escape+Up
     // should stay as Escape+Up and not become M-Up.
-    tty_default_key_raw::new(
+    TtyDefaultKeyRaw::new(
         b"\x1b\x1bOA",
         Keyc::KEYC_UP as u64 | KEYC_CURSOR | KEYC_META,
     ),
-    tty_default_key_raw::new(
+    TtyDefaultKeyRaw::new(
         b"\x1b\x1bOB",
         Keyc::KEYC_DOWN as u64 | KEYC_CURSOR | KEYC_META,
     ),
-    tty_default_key_raw::new(
+    TtyDefaultKeyRaw::new(
         b"\x1b\x1bOC",
         Keyc::KEYC_RIGHT as u64 | KEYC_CURSOR | KEYC_META,
     ),
-    tty_default_key_raw::new(
+    TtyDefaultKeyRaw::new(
         b"\x1b\x1bOD",
         Keyc::KEYC_LEFT as u64 | KEYC_CURSOR | KEYC_META,
     ),
-    tty_default_key_raw::new(
+    TtyDefaultKeyRaw::new(
         b"\x1b\x1b[A",
         Keyc::KEYC_UP as u64 | KEYC_CURSOR | KEYC_META,
     ),
-    tty_default_key_raw::new(
+    TtyDefaultKeyRaw::new(
         b"\x1b\x1b[B",
         Keyc::KEYC_DOWN as u64 | KEYC_CURSOR | KEYC_META,
     ),
-    tty_default_key_raw::new(
+    TtyDefaultKeyRaw::new(
         b"\x1b\x1b[C",
         Keyc::KEYC_RIGHT as u64 | KEYC_CURSOR | KEYC_META,
     ),
-    tty_default_key_raw::new(
+    TtyDefaultKeyRaw::new(
         b"\x1b\x1b[D",
         Keyc::KEYC_LEFT as u64 | KEYC_CURSOR | KEYC_META,
     ),
     // Other xterm keys.
-    tty_default_key_raw::new(b"\x1bOH", Keyc::KEYC_HOME as u64),
-    tty_default_key_raw::new(b"\x1bOF", Keyc::KEYC_END as u64),
-    tty_default_key_raw::new(
+    TtyDefaultKeyRaw::new(b"\x1bOH", Keyc::KEYC_HOME as u64),
+    TtyDefaultKeyRaw::new(b"\x1bOF", Keyc::KEYC_END as u64),
+    TtyDefaultKeyRaw::new(
         b"\x1b\x1bOH",
         Keyc::KEYC_HOME as u64 | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_raw::new(
+    TtyDefaultKeyRaw::new(
         b"\x1b\x1bOF",
         Keyc::KEYC_END as u64 | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_raw::new(b"\x1b[H", Keyc::KEYC_HOME as u64),
-    tty_default_key_raw::new(b"\x1b[F", Keyc::KEYC_END as u64),
-    tty_default_key_raw::new(
+    TtyDefaultKeyRaw::new(b"\x1b[H", Keyc::KEYC_HOME as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[F", Keyc::KEYC_END as u64),
+    TtyDefaultKeyRaw::new(
         b"\x1b\x1b[H",
         Keyc::KEYC_HOME as u64 | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_raw::new(
+    TtyDefaultKeyRaw::new(
         b"\x1b\x1b[F",
         Keyc::KEYC_END as u64 | KEYC_META | KEYC_IMPLIED_META,
     ),
     // rxvt arrow keys.
-    tty_default_key_raw::new(b"\x1bOa", Keyc::KEYC_UP as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1bOb", Keyc::KEYC_DOWN as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1bOc", Keyc::KEYC_RIGHT as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1bOd", Keyc::KEYC_LEFT as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[a", Keyc::KEYC_UP as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[b", Keyc::KEYC_DOWN as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[c", Keyc::KEYC_RIGHT as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[d", Keyc::KEYC_LEFT as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1bOa", Keyc::KEYC_UP as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1bOb", Keyc::KEYC_DOWN as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1bOc", Keyc::KEYC_RIGHT as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1bOd", Keyc::KEYC_LEFT as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[a", Keyc::KEYC_UP as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[b", Keyc::KEYC_DOWN as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[c", Keyc::KEYC_RIGHT as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[d", Keyc::KEYC_LEFT as u64 | KEYC_SHIFT),
     // rxvt function keys.
-    tty_default_key_raw::new(b"\x1b[11~", Keyc::KEYC_F1 as u64),
-    tty_default_key_raw::new(b"\x1b[12~", Keyc::KEYC_F2 as u64),
-    tty_default_key_raw::new(b"\x1b[13~", Keyc::KEYC_F3 as u64),
-    tty_default_key_raw::new(b"\x1b[14~", Keyc::KEYC_F4 as u64),
-    tty_default_key_raw::new(b"\x1b[15~", Keyc::KEYC_F5 as u64),
-    tty_default_key_raw::new(b"\x1b[17~", Keyc::KEYC_F6 as u64),
-    tty_default_key_raw::new(b"\x1b[18~", Keyc::KEYC_F7 as u64),
-    tty_default_key_raw::new(b"\x1b[19~", Keyc::KEYC_F8 as u64),
-    tty_default_key_raw::new(b"\x1b[20~", Keyc::KEYC_F9 as u64),
-    tty_default_key_raw::new(b"\x1b[21~", Keyc::KEYC_F10 as u64),
-    tty_default_key_raw::new(b"\x1b[23~", Keyc::KEYC_F1 as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[24~", Keyc::KEYC_F2 as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[25~", Keyc::KEYC_F3 as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[26~", Keyc::KEYC_F4 as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[28~", Keyc::KEYC_F5 as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[29~", Keyc::KEYC_F6 as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[31~", Keyc::KEYC_F7 as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[32~", Keyc::KEYC_F8 as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[33~", Keyc::KEYC_F9 as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[34~", Keyc::KEYC_F10 as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[23$", Keyc::KEYC_F11 as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[24$", Keyc::KEYC_F12 as u64 | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[11^", Keyc::KEYC_F1 as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[12^", Keyc::KEYC_F2 as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[13^", Keyc::KEYC_F3 as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[14^", Keyc::KEYC_F4 as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[15^", Keyc::KEYC_F5 as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[17^", Keyc::KEYC_F6 as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[18^", Keyc::KEYC_F7 as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[19^", Keyc::KEYC_F8 as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[20^", Keyc::KEYC_F9 as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[21^", Keyc::KEYC_F10 as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[23^", Keyc::KEYC_F11 as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[24^", Keyc::KEYC_F12 as u64 | KEYC_CTRL),
-    tty_default_key_raw::new(b"\x1b[11@", Keyc::KEYC_F1 as u64 | KEYC_CTRL | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[12@", Keyc::KEYC_F2 as u64 | KEYC_CTRL | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[13@", Keyc::KEYC_F3 as u64 | KEYC_CTRL | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[14@", Keyc::KEYC_F4 as u64 | KEYC_CTRL | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[15@", Keyc::KEYC_F5 as u64 | KEYC_CTRL | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[17@", Keyc::KEYC_F6 as u64 | KEYC_CTRL | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[18@", Keyc::KEYC_F7 as u64 | KEYC_CTRL | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[19@", Keyc::KEYC_F8 as u64 | KEYC_CTRL | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[20@", Keyc::KEYC_F9 as u64 | KEYC_CTRL | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[21@", Keyc::KEYC_F10 as u64 | KEYC_CTRL | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[23@", Keyc::KEYC_F11 as u64 | KEYC_CTRL | KEYC_SHIFT),
-    tty_default_key_raw::new(b"\x1b[24@", Keyc::KEYC_F12 as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[11~", Keyc::KEYC_F1 as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[12~", Keyc::KEYC_F2 as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[13~", Keyc::KEYC_F3 as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[14~", Keyc::KEYC_F4 as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[15~", Keyc::KEYC_F5 as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[17~", Keyc::KEYC_F6 as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[18~", Keyc::KEYC_F7 as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[19~", Keyc::KEYC_F8 as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[20~", Keyc::KEYC_F9 as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[21~", Keyc::KEYC_F10 as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[23~", Keyc::KEYC_F1 as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[24~", Keyc::KEYC_F2 as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[25~", Keyc::KEYC_F3 as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[26~", Keyc::KEYC_F4 as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[28~", Keyc::KEYC_F5 as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[29~", Keyc::KEYC_F6 as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[31~", Keyc::KEYC_F7 as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[32~", Keyc::KEYC_F8 as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[33~", Keyc::KEYC_F9 as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[34~", Keyc::KEYC_F10 as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[23$", Keyc::KEYC_F11 as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[24$", Keyc::KEYC_F12 as u64 | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[11^", Keyc::KEYC_F1 as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[12^", Keyc::KEYC_F2 as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[13^", Keyc::KEYC_F3 as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[14^", Keyc::KEYC_F4 as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[15^", Keyc::KEYC_F5 as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[17^", Keyc::KEYC_F6 as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[18^", Keyc::KEYC_F7 as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[19^", Keyc::KEYC_F8 as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[20^", Keyc::KEYC_F9 as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[21^", Keyc::KEYC_F10 as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[23^", Keyc::KEYC_F11 as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[24^", Keyc::KEYC_F12 as u64 | KEYC_CTRL),
+    TtyDefaultKeyRaw::new(b"\x1b[11@", Keyc::KEYC_F1 as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[12@", Keyc::KEYC_F2 as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[13@", Keyc::KEYC_F3 as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[14@", Keyc::KEYC_F4 as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[15@", Keyc::KEYC_F5 as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[17@", Keyc::KEYC_F6 as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[18@", Keyc::KEYC_F7 as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[19@", Keyc::KEYC_F8 as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[20@", Keyc::KEYC_F9 as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[21@", Keyc::KEYC_F10 as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[23@", Keyc::KEYC_F11 as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[24@", Keyc::KEYC_F12 as u64 | KEYC_CTRL | KEYC_SHIFT),
     // Focus tracking.
-    tty_default_key_raw::new(b"\x1b[I", Keyc::KEYC_FOCUS_IN as u64),
-    tty_default_key_raw::new(b"\x1b[O", Keyc::KEYC_FOCUS_OUT as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[I", Keyc::KEYC_FOCUS_IN as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[O", Keyc::KEYC_FOCUS_OUT as u64),
     // Paste keys.
-    tty_default_key_raw::new(b"\x1b[200~", Keyc::KEYC_PASTE_START as u64 | KEYC_IMPLIED_META),
-    tty_default_key_raw::new(b"\x1b[201~", Keyc::KEYC_PASTE_END as u64 | KEYC_IMPLIED_META),
+    TtyDefaultKeyRaw::new(b"\x1b[200~", Keyc::KEYC_PASTE_START as u64 | KEYC_IMPLIED_META),
+    TtyDefaultKeyRaw::new(b"\x1b[201~", Keyc::KEYC_PASTE_END as u64 | KEYC_IMPLIED_META),
     // Extended keys.
-    tty_default_key_raw::new(b"\x1b[1;5Z", '\x09' as u64 | KEYC_CTRL | KEYC_SHIFT),
+    TtyDefaultKeyRaw::new(b"\x1b[1;5Z", '\x09' as u64 | KEYC_CTRL | KEYC_SHIFT),
     // Theme reporting.
-    tty_default_key_raw::new(b"\x1b[?997;1n", Keyc::KEYC_REPORT_DARK_THEME as u64),
-    tty_default_key_raw::new(b"\x1b[?997;2n", Keyc::KEYC_REPORT_LIGHT_THEME as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[?997;1n", Keyc::KEYC_REPORT_DARK_THEME as u64),
+    TtyDefaultKeyRaw::new(b"\x1b[?997;2n", Keyc::KEYC_REPORT_LIGHT_THEME as u64),
 ];
 
 /// Default xterm keys.
-struct tty_default_key_xterm {
+struct TtyDefaultKeyXterm {
     template: &'static [u8],
     key: KeyCode,
 }
-impl tty_default_key_xterm {
+impl TtyDefaultKeyXterm {
     const fn new(template: &'static [u8], key: Keyc) -> Self {
         Self {
             template,
@@ -194,37 +194,37 @@ impl tty_default_key_xterm {
     }
 }
 
-static TTY_DEFAULT_XTERM_KEYS: [tty_default_key_xterm; 30] = [
-    tty_default_key_xterm::new(b"\x1b[1;_P", Keyc::KEYC_F1),
-    tty_default_key_xterm::new(b"\x1bO1;_P", Keyc::KEYC_F1),
-    tty_default_key_xterm::new(b"\x1bO_P", Keyc::KEYC_F1),
-    tty_default_key_xterm::new(b"\x1b[1;_Q", Keyc::KEYC_F2),
-    tty_default_key_xterm::new(b"\x1bO1;_Q", Keyc::KEYC_F2),
-    tty_default_key_xterm::new(b"\x1bO_Q", Keyc::KEYC_F2),
-    tty_default_key_xterm::new(b"\x1b[1;_R", Keyc::KEYC_F3),
-    tty_default_key_xterm::new(b"\x1bO1;_R", Keyc::KEYC_F3),
-    tty_default_key_xterm::new(b"\x1bO_R", Keyc::KEYC_F3),
-    tty_default_key_xterm::new(b"\x1b[1;_S", Keyc::KEYC_F4),
-    tty_default_key_xterm::new(b"\x1bO1;_S", Keyc::KEYC_F4),
-    tty_default_key_xterm::new(b"\x1bO_S", Keyc::KEYC_F4),
-    tty_default_key_xterm::new(b"\x1b[15;_~", Keyc::KEYC_F5),
-    tty_default_key_xterm::new(b"\x1b[17;_~", Keyc::KEYC_F6),
-    tty_default_key_xterm::new(b"\x1b[18;_~", Keyc::KEYC_F7),
-    tty_default_key_xterm::new(b"\x1b[19;_~", Keyc::KEYC_F8),
-    tty_default_key_xterm::new(b"\x1b[20;_~", Keyc::KEYC_F9),
-    tty_default_key_xterm::new(b"\x1b[21;_~", Keyc::KEYC_F10),
-    tty_default_key_xterm::new(b"\x1b[23;_~", Keyc::KEYC_F11),
-    tty_default_key_xterm::new(b"\x1b[24;_~", Keyc::KEYC_F12),
-    tty_default_key_xterm::new(b"\x1b[1;_A", Keyc::KEYC_UP),
-    tty_default_key_xterm::new(b"\x1b[1;_B", Keyc::KEYC_DOWN),
-    tty_default_key_xterm::new(b"\x1b[1;_C", Keyc::KEYC_RIGHT),
-    tty_default_key_xterm::new(b"\x1b[1;_D", Keyc::KEYC_LEFT),
-    tty_default_key_xterm::new(b"\x1b[1;_H", Keyc::KEYC_HOME),
-    tty_default_key_xterm::new(b"\x1b[1;_F", Keyc::KEYC_END),
-    tty_default_key_xterm::new(b"\x1b[5;_~", Keyc::KEYC_PPAGE),
-    tty_default_key_xterm::new(b"\x1b[6;_~", Keyc::KEYC_NPAGE),
-    tty_default_key_xterm::new(b"\x1b[2;_~", Keyc::KEYC_IC),
-    tty_default_key_xterm::new(b"\x1b[3;_~", Keyc::KEYC_DC),
+static TTY_DEFAULT_XTERM_KEYS: [TtyDefaultKeyXterm; 30] = [
+    TtyDefaultKeyXterm::new(b"\x1b[1;_P", Keyc::KEYC_F1),
+    TtyDefaultKeyXterm::new(b"\x1bO1;_P", Keyc::KEYC_F1),
+    TtyDefaultKeyXterm::new(b"\x1bO_P", Keyc::KEYC_F1),
+    TtyDefaultKeyXterm::new(b"\x1b[1;_Q", Keyc::KEYC_F2),
+    TtyDefaultKeyXterm::new(b"\x1bO1;_Q", Keyc::KEYC_F2),
+    TtyDefaultKeyXterm::new(b"\x1bO_Q", Keyc::KEYC_F2),
+    TtyDefaultKeyXterm::new(b"\x1b[1;_R", Keyc::KEYC_F3),
+    TtyDefaultKeyXterm::new(b"\x1bO1;_R", Keyc::KEYC_F3),
+    TtyDefaultKeyXterm::new(b"\x1bO_R", Keyc::KEYC_F3),
+    TtyDefaultKeyXterm::new(b"\x1b[1;_S", Keyc::KEYC_F4),
+    TtyDefaultKeyXterm::new(b"\x1bO1;_S", Keyc::KEYC_F4),
+    TtyDefaultKeyXterm::new(b"\x1bO_S", Keyc::KEYC_F4),
+    TtyDefaultKeyXterm::new(b"\x1b[15;_~", Keyc::KEYC_F5),
+    TtyDefaultKeyXterm::new(b"\x1b[17;_~", Keyc::KEYC_F6),
+    TtyDefaultKeyXterm::new(b"\x1b[18;_~", Keyc::KEYC_F7),
+    TtyDefaultKeyXterm::new(b"\x1b[19;_~", Keyc::KEYC_F8),
+    TtyDefaultKeyXterm::new(b"\x1b[20;_~", Keyc::KEYC_F9),
+    TtyDefaultKeyXterm::new(b"\x1b[21;_~", Keyc::KEYC_F10),
+    TtyDefaultKeyXterm::new(b"\x1b[23;_~", Keyc::KEYC_F11),
+    TtyDefaultKeyXterm::new(b"\x1b[24;_~", Keyc::KEYC_F12),
+    TtyDefaultKeyXterm::new(b"\x1b[1;_A", Keyc::KEYC_UP),
+    TtyDefaultKeyXterm::new(b"\x1b[1;_B", Keyc::KEYC_DOWN),
+    TtyDefaultKeyXterm::new(b"\x1b[1;_C", Keyc::KEYC_RIGHT),
+    TtyDefaultKeyXterm::new(b"\x1b[1;_D", Keyc::KEYC_LEFT),
+    TtyDefaultKeyXterm::new(b"\x1b[1;_H", Keyc::KEYC_HOME),
+    TtyDefaultKeyXterm::new(b"\x1b[1;_F", Keyc::KEYC_END),
+    TtyDefaultKeyXterm::new(b"\x1b[5;_~", Keyc::KEYC_PPAGE),
+    TtyDefaultKeyXterm::new(b"\x1b[6;_~", Keyc::KEYC_NPAGE),
+    TtyDefaultKeyXterm::new(b"\x1b[2;_~", Keyc::KEYC_IC),
+    TtyDefaultKeyXterm::new(b"\x1b[3;_~", Keyc::KEYC_DC),
 ];
 
 static TTY_DEFAULT_XTERM_MODIFIERS: [KeyCode; 10] = [
@@ -243,505 +243,505 @@ static TTY_DEFAULT_XTERM_MODIFIERS: [KeyCode; 10] = [
 // Default terminfo(5) keys. Any keys that have builtin modifiers (that is,
 // where the key itself contains the modifiers) has the KEYC_XTERM flag set so
 // a leading escape is not treated as meta (and probably removed).
-struct tty_default_key_code {
-    code: tty_code_code,
+struct TtyDefaultKeyCode {
+    code: TtyCodeCode,
     key: KeyCode,
 }
-impl tty_default_key_code {
-    const fn new(code: tty_code_code, key: KeyCode) -> Self {
+impl TtyDefaultKeyCode {
+    const fn new(code: TtyCodeCode, key: KeyCode) -> Self {
         Self { code, key }
     }
 }
 
-static TTY_DEFAULT_CODE_KEYS: [tty_default_key_code; 136] = [
+static TTY_DEFAULT_CODE_KEYS: [TtyDefaultKeyCode; 136] = [
     // Function keys.
-    tty_default_key_code::new(tty_code_code::TTYC_KF1, Keyc::KEYC_F1 as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KF2, Keyc::KEYC_F2 as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KF3, Keyc::KEYC_F3 as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KF4, Keyc::KEYC_F4 as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KF5, Keyc::KEYC_F5 as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KF6, Keyc::KEYC_F6 as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KF7, Keyc::KEYC_F7 as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KF8, Keyc::KEYC_F8 as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KF9, Keyc::KEYC_F9 as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KF10, Keyc::KEYC_F10 as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KF11, Keyc::KEYC_F11 as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KF12, Keyc::KEYC_F12 as KeyCode),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF13,
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KF1, Keyc::KEYC_F1 as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KF2, Keyc::KEYC_F2 as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KF3, Keyc::KEYC_F3 as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KF4, Keyc::KEYC_F4 as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KF5, Keyc::KEYC_F5 as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KF6, Keyc::KEYC_F6 as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KF7, Keyc::KEYC_F7 as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KF8, Keyc::KEYC_F8 as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KF9, Keyc::KEYC_F9 as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KF10, Keyc::KEYC_F10 as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KF11, Keyc::KEYC_F11 as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KF12, Keyc::KEYC_F12 as KeyCode),
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF13,
         Keyc::KEYC_F1 as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF14,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF14,
         Keyc::KEYC_F2 as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF15,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF15,
         Keyc::KEYC_F3 as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF16,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF16,
         Keyc::KEYC_F4 as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF17,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF17,
         Keyc::KEYC_F5 as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF18,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF18,
         Keyc::KEYC_F6 as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF19,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF19,
         Keyc::KEYC_F7 as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF20,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF20,
         Keyc::KEYC_F8 as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF21,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF21,
         Keyc::KEYC_F9 as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF22,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF22,
         Keyc::KEYC_F10 as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF23,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF23,
         Keyc::KEYC_F11 as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF24,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF24,
         Keyc::KEYC_F12 as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF25,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF25,
         Keyc::KEYC_F1 as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF26,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF26,
         Keyc::KEYC_F2 as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF27,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF27,
         Keyc::KEYC_F3 as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF28,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF28,
         Keyc::KEYC_F4 as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF29,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF29,
         Keyc::KEYC_F5 as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF30,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF30,
         Keyc::KEYC_F6 as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF31,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF31,
         Keyc::KEYC_F7 as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF32,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF32,
         Keyc::KEYC_F8 as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF33,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF33,
         Keyc::KEYC_F9 as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF34,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF34,
         Keyc::KEYC_F10 as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF35,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF35,
         Keyc::KEYC_F11 as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF36,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF36,
         Keyc::KEYC_F12 as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF37,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF37,
         Keyc::KEYC_F1 as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF38,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF38,
         Keyc::KEYC_F2 as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF39,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF39,
         Keyc::KEYC_F3 as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF40,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF40,
         Keyc::KEYC_F4 as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF41,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF41,
         Keyc::KEYC_F5 as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF42,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF42,
         Keyc::KEYC_F6 as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF43,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF43,
         Keyc::KEYC_F7 as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF44,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF44,
         Keyc::KEYC_F8 as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF45,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF45,
         Keyc::KEYC_F9 as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF46,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF46,
         Keyc::KEYC_F10 as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF47,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF47,
         Keyc::KEYC_F11 as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF48,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF48,
         Keyc::KEYC_F12 as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF49,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF49,
         Keyc::KEYC_F1 as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF50,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF50,
         Keyc::KEYC_F2 as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF51,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF51,
         Keyc::KEYC_F3 as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF52,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF52,
         Keyc::KEYC_F4 as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF53,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF53,
         Keyc::KEYC_F5 as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF54,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF54,
         Keyc::KEYC_F6 as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF55,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF55,
         Keyc::KEYC_F7 as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF56,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF56,
         Keyc::KEYC_F8 as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF57,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF57,
         Keyc::KEYC_F9 as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF58,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF58,
         Keyc::KEYC_F10 as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF59,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF59,
         Keyc::KEYC_F11 as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF60,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF60,
         Keyc::KEYC_F12 as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF61,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF61,
         Keyc::KEYC_F1 as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF62,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF62,
         Keyc::KEYC_F2 as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KF63,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KF63,
         Keyc::KEYC_F3 as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(tty_code_code::TTYC_KICH1, Keyc::KEYC_IC as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KDCH1, Keyc::KEYC_DC as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KHOME, Keyc::KEYC_HOME as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KEND, Keyc::KEYC_END as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KNP, Keyc::KEYC_NPAGE as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KPP, Keyc::KEYC_PPAGE as KeyCode),
-    tty_default_key_code::new(tty_code_code::TTYC_KCBT, Keyc::KEYC_BTAB as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KICH1, Keyc::KEYC_IC as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KDCH1, Keyc::KEYC_DC as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KHOME, Keyc::KEYC_HOME as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KEND, Keyc::KEYC_END as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KNP, Keyc::KEYC_NPAGE as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KPP, Keyc::KEYC_PPAGE as KeyCode),
+    TtyDefaultKeyCode::new(TtyCodeCode::TTYC_KCBT, Keyc::KEYC_BTAB as KeyCode),
     // Arrow keys from terminfo.
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KCUU1,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KCUU1,
         Keyc::KEYC_UP as KeyCode | KEYC_CURSOR,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KCUD1,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KCUD1,
         Keyc::KEYC_DOWN as KeyCode | KEYC_CURSOR,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KCUB1,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KCUB1,
         Keyc::KEYC_LEFT as KeyCode | KEYC_CURSOR,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KCUF1,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KCUF1,
         Keyc::KEYC_RIGHT as KeyCode | KEYC_CURSOR,
     ),
     // Key and modifier capabilities.
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KDC2,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KDC2,
         Keyc::KEYC_DC as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KDC3,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KDC3,
         Keyc::KEYC_DC as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KDC4,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KDC4,
         Keyc::KEYC_DC as KeyCode | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KDC5,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KDC5,
         Keyc::KEYC_DC as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KDC6,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KDC6,
         Keyc::KEYC_DC as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KDC7,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KDC7,
         Keyc::KEYC_DC as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KIND,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KIND,
         Keyc::KEYC_DOWN as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KDN2,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KDN2,
         Keyc::KEYC_DOWN as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KDN3,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KDN3,
         Keyc::KEYC_DOWN as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KDN4,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KDN4,
         Keyc::KEYC_DOWN as KeyCode | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KDN5,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KDN5,
         Keyc::KEYC_DOWN as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KDN6,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KDN6,
         Keyc::KEYC_DOWN as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KDN7,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KDN7,
         Keyc::KEYC_DOWN as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KEND2,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KEND2,
         Keyc::KEYC_END as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KEND3,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KEND3,
         Keyc::KEYC_END as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KEND4,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KEND4,
         Keyc::KEYC_END as KeyCode | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KEND5,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KEND5,
         Keyc::KEYC_END as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KEND6,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KEND6,
         Keyc::KEYC_END as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KEND7,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KEND7,
         Keyc::KEYC_END as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KHOM2,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KHOM2,
         Keyc::KEYC_HOME as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KHOM3,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KHOM3,
         Keyc::KEYC_HOME as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KHOM4,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KHOM4,
         Keyc::KEYC_HOME as KeyCode | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KHOM5,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KHOM5,
         Keyc::KEYC_HOME as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KHOM6,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KHOM6,
         Keyc::KEYC_HOME as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KHOM7,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KHOM7,
         Keyc::KEYC_HOME as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KIC2,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KIC2,
         Keyc::KEYC_IC as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KIC3,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KIC3,
         Keyc::KEYC_IC as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KIC4,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KIC4,
         Keyc::KEYC_IC as KeyCode | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KIC5,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KIC5,
         Keyc::KEYC_IC as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KIC6,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KIC6,
         Keyc::KEYC_IC as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KIC7,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KIC7,
         Keyc::KEYC_IC as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KLFT2,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KLFT2,
         Keyc::KEYC_LEFT as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KLFT3,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KLFT3,
         Keyc::KEYC_LEFT as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KLFT4,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KLFT4,
         Keyc::KEYC_LEFT as KeyCode | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KLFT5,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KLFT5,
         Keyc::KEYC_LEFT as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KLFT6,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KLFT6,
         Keyc::KEYC_LEFT as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KLFT7,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KLFT7,
         Keyc::KEYC_LEFT as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KNXT2,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KNXT2,
         Keyc::KEYC_NPAGE as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KNXT3,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KNXT3,
         Keyc::KEYC_NPAGE as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KNXT4,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KNXT4,
         Keyc::KEYC_NPAGE as KeyCode | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KNXT5,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KNXT5,
         Keyc::KEYC_NPAGE as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KNXT6,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KNXT6,
         Keyc::KEYC_NPAGE as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KNXT7,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KNXT7,
         Keyc::KEYC_NPAGE as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KPRV2,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KPRV2,
         Keyc::KEYC_PPAGE as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KPRV3,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KPRV3,
         Keyc::KEYC_PPAGE as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KPRV4,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KPRV4,
         Keyc::KEYC_PPAGE as KeyCode | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KPRV5,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KPRV5,
         Keyc::KEYC_PPAGE as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KPRV6,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KPRV6,
         Keyc::KEYC_PPAGE as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KPRV7,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KPRV7,
         Keyc::KEYC_PPAGE as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KRIT2,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KRIT2,
         Keyc::KEYC_RIGHT as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KRIT3,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KRIT3,
         Keyc::KEYC_RIGHT as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KRIT4,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KRIT4,
         Keyc::KEYC_RIGHT as KeyCode | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KRIT5,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KRIT5,
         Keyc::KEYC_RIGHT as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KRIT6,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KRIT6,
         Keyc::KEYC_RIGHT as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KRIT7,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KRIT7,
         Keyc::KEYC_RIGHT as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KRI,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KRI,
         Keyc::KEYC_UP as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KUP2,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KUP2,
         Keyc::KEYC_UP as KeyCode | KEYC_SHIFT,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KUP3,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KUP3,
         Keyc::KEYC_UP as KeyCode | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KUP4,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KUP4,
         Keyc::KEYC_UP as KeyCode | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KUP5,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KUP5,
         Keyc::KEYC_UP as KeyCode | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KUP6,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KUP6,
         Keyc::KEYC_UP as KeyCode | KEYC_SHIFT | KEYC_CTRL,
     ),
-    tty_default_key_code::new(
-        tty_code_code::TTYC_KUP7,
+    TtyDefaultKeyCode::new(
+        TtyCodeCode::TTYC_KUP7,
         Keyc::KEYC_UP as KeyCode | KEYC_META | KEYC_IMPLIED_META | KEYC_CTRL,
     ),
 ];

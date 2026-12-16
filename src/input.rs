@@ -42,7 +42,7 @@
 //! clipboard). The parser stops after each handler that left effects, so
 //! they happen where C does them and never while the writer holds the
 //! screen. A pane's parser lives in its `PaneTerminal`. A popup or copy
-//! mode has an `input_ctx` of its own.
+//! mode has an `InputCtx` of its own.
 use std::time::Duration;
 
 use crate::compat::b64::b64_encode;
@@ -58,7 +58,7 @@ use crate::*;
 
 /// The parser of a screen that is not a pane's: a popup's, or the one
 /// copy mode keeps a pane's output in. Made by [`input_init`].
-pub struct input_ctx {
+pub struct InputCtx {
     parser: InputParser,
     /// The client a popup is shown on, whose terminal gets the
     /// clipboard the popup's program sets.
@@ -74,7 +74,7 @@ struct Target {
     /// Where answers go, or null.
     event: *mut Evbuffer,
     /// The palette, or null.
-    palette: *mut colour_palette,
+    palette: *mut ColourPalette,
     /// The client of a popup.
     client: Option<ClientId>,
 }
@@ -217,8 +217,8 @@ unsafe fn input_apply_timer(wp: *mut WindowPane) {
 /// Makes a parser for a screen without a pane (a popup, copy mode).
 /// `c` is the client a popup is shown on, or null. Where answers and
 /// colours go is given to each [`input_parse_screen`].
-pub unsafe fn input_init(c: *mut Client) -> *mut input_ctx {
-    Box::into_raw(Box::new(input_ctx {
+pub unsafe fn input_init(c: *mut Client) -> *mut InputCtx {
+    Box::into_raw(Box::new(InputCtx {
         parser: InputParser::new(),
         client: if c.is_null() {
             None
@@ -229,7 +229,7 @@ pub unsafe fn input_init(c: *mut Client) -> *mut input_ctx {
 }
 
 /// Destroys a parser made by [`input_init`].
-pub unsafe fn input_free(ictx: *mut input_ctx) {
+pub unsafe fn input_free(ictx: *mut InputCtx) {
     unsafe {
         drop(Box::from_raw(ictx));
     }
@@ -645,11 +645,11 @@ pub unsafe fn input_parse_buffer(wp: *mut WindowPane, buf: *mut u8, len: usize) 
 /// `answers` (a popup job's output) and the colours it sets to
 /// `palette`, both borrowed for this call only.
 pub unsafe fn input_parse_screen(
-    ictx: *mut input_ctx,
+    ictx: *mut InputCtx,
     s: *mut Screen,
     write_target: WriteTarget,
     answers: Option<&mut Evbuffer>,
-    palette: Option<&mut colour_palette>,
+    palette: Option<&mut ColourPalette>,
     buf: *mut u8,
     len: usize,
 ) {
@@ -800,7 +800,7 @@ unsafe fn input_add_request(
                 (*c).with_tty(|tty| tty_puts(tty, query.as_bytes()));
             }
             RequestKind::Clipboard => {
-                (*c).with_tty(|tty| tty_putcode_ss(tty, tty_code_code::TTYC_MS, b"", b"?"));
+                (*c).with_tty(|tty| tty_putcode_ss(tty, TtyCodeCode::TTYC_MS, b"", b"?"));
             }
         }
     }
@@ -956,9 +956,9 @@ pub fn fuzz_input_parse(data: &[u8]) {
     // Leaked resources. These are created once and reused across fuzz iterations.
     // This is intentional: the fuzzer runs millions of iterations and we don't want
     // allocation overhead per call. The parser is reset between calls.
-    static mut ICTX: *mut input_ctx = std::ptr::null_mut();
+    static mut ICTX: *mut InputCtx = std::ptr::null_mut();
     static mut SCREEN: *mut Screen = std::ptr::null_mut();
-    static mut PALETTE: *mut colour_palette = std::ptr::null_mut();
+    static mut PALETTE: *mut ColourPalette = std::ptr::null_mut();
 
     INIT.call_once(|| unsafe {
         // Input parser needs global options for some escape sequence handling.
@@ -1047,9 +1047,9 @@ mod tests {
     /// A parser for a screen without a pane, with a buffer for answers
     /// and a palette, as a popup has.
     struct Popup {
-        ictx: *mut input_ctx,
+        ictx: *mut InputCtx,
         screen: *mut Screen,
-        palette: *mut colour_palette,
+        palette: *mut ColourPalette,
         answers: *mut Evbuffer,
         _guard: std::sync::MutexGuard<'static, ()>,
     }

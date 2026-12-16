@@ -45,7 +45,7 @@ use tmux_utf8::combined::{Combine, utf8_combine};
 use crate::window_visible::{PaneFrame, VisibleRanges};
 use crate::{
     GRID_DEFAULT_CELL, GridAttr, GridCell, GridFlag, GridLineFlag, GridFlags,
-    grid_cells_equal, mode_flag, Screen, screen_selected, screen_selected_cell,
+    grid_cells_equal, ModeFlag, Screen, screen_selected, screen_selected_cell,
 };
 
 
@@ -338,7 +338,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
 
     /// Whether any of the modes `m` is set on the screen.
 #[inline]
-    pub fn mode(&self, m: mode_flag) -> bool {
+    pub fn mode(&self, m: ModeFlag) -> bool {
         self.s.mode.intersects(m)
     }
 
@@ -378,7 +378,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         if self.sink.draw_stopped() {
             return false;
         }
-        if self.mode(mode_flag::MODE_SYNC) {
+        if self.mode(ModeFlag::MODE_SYNC) {
             self.sink.mark_dirty(y, ny, self.sy());
             return false;
         }
@@ -506,11 +506,11 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         if !self.sink.has_pane() {
             return;
         }
-        let on = self.s.mode.intersects(mode_flag::MODE_SYNC);
+        let on = self.s.mode.intersects(ModeFlag::MODE_SYNC);
         if on {
             self.collect_flush(false, "screen_write_end_sync");
         }
-        self.s.mode.remove(mode_flag::MODE_SYNC);
+        self.s.mode.remove(ModeFlag::MODE_SYNC);
         if let Some(lines) = self.sink.sync_end(on, self.sy()) {
             self.redraw_lines(&lines);
             self.collect_end();
@@ -737,7 +737,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     /// and origin mode is on. None keeps a coordinate.
     pub fn cursor_move(&mut self, mut px: Option<u32>, mut py: Option<u32>, origin: bool) {
         if origin
-            && self.mode(mode_flag::MODE_ORIGIN)
+            && self.mode(ModeFlag::MODE_ORIGIN)
             && let Some(y) = py
         {
             py = Some(if y > self.s.rlower - self.s.rupper {
@@ -1182,7 +1182,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             self.collect_discard();
             return;
         }
-        if self.mode(mode_flag::MODE_SYNC) {
+        if self.mode(ModeFlag::MODE_SYNC) {
             if self.st.scrolled != 0 {
                 let (rupper, rlower) = (self.s.rupper, self.s.rlower);
                 self.should_draw_lines(rupper, rlower + 1 - rupper);
@@ -1480,8 +1480,8 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
             || gc.data.data[0] >= 0x7f
             || gc.flags.intersects(GridFlag::TAB)
             || gc.attr.intersects(GridAttr::GRID_ATTR_CHARSET)
-            || !self.mode(mode_flag::MODE_WRAP)
-            || self.mode(mode_flag::MODE_INSERT)
+            || !self.mode(ModeFlag::MODE_WRAP)
+            || self.mode(ModeFlag::MODE_INSERT)
             || self.s.sel.is_some()
         {
             self.collect_end();
@@ -1538,7 +1538,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
 
         // If this character doesn't fit, ignore it. C's unsigned
         // arithmetic wraps when the character is wider than the screen.
-        let wrap = self.mode(mode_flag::MODE_WRAP);
+        let wrap = self.mode(ModeFlag::MODE_WRAP);
         if !wrap
             && width > 1
             && (width > sx || (self.s.cx != sx && self.s.cx > sx.wrapping_sub(width)))
@@ -1547,7 +1547,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         }
 
         // If in insert mode, make space for the cells.
-        if self.mode(mode_flag::MODE_INSERT) {
+        if self.mode(ModeFlag::MODE_INSERT) {
             self.s.grid.view_insert_cells(self.s.cx, self.s.cy, width, 8);
             skip = false;
         }
@@ -1646,7 +1646,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         }
 
         // Create space for character in insert mode.
-        if self.mode(mode_flag::MODE_INSERT) {
+        if self.mode(ModeFlag::MODE_INSERT) {
             self.collect_flush(false, "screen_write_cell");
             // C leaves the background 0 here.
             if self.should_draw_line(self.s.cy) {
@@ -2048,7 +2048,7 @@ pub(crate) mod testing {
         let mut s = screen_placeholder();
         s.grid = Box::new(Grid::new(sx, sy, 0));
         s.rlower = sy - 1;
-        s.mode = mode_flag::MODE_CURSOR | mode_flag::MODE_WRAP;
+        s.mode = ModeFlag::MODE_CURSOR | ModeFlag::MODE_WRAP;
         s.write_list = Some(make_collect_list(sy));
         s
     }

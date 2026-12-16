@@ -265,13 +265,13 @@ pub unsafe fn pane_ptr_from_id(id: Option<PaneId>) -> *mut WindowPane {
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn window_pane_get_pane_status(wp: *mut WindowPane) -> pane_status {
+pub unsafe fn window_pane_get_pane_status(wp: *mut WindowPane) -> PaneStatus {
     unsafe {
         if let Some(&wme) = (*wp).modes.first()
             && (*(*wme).mode).flags.intersects(WindowModeFlags::HIDE_PANE_STATUS)
             && (*wp).flags.intersects(WindowPaneFlags::PANE_ZOOMED)
         {
-            return pane_status::PANE_STATUS_OFF;
+            return PaneStatus::PANE_STATUS_OFF;
         }
         let w = &*window_pane_window(wp);
         if !window_pane_is_floating(w, PaneId((*wp).id)) {
@@ -287,17 +287,17 @@ pub unsafe fn window_pane_get_pane_status(wp: *mut WindowPane) -> pane_status {
 /// `window_pane_get_pane_status`): none without a border, otherwise its
 /// pane-border-status, with top-floating and bottom-floating as top and
 /// bottom.
-pub fn floating_pane_status(lines: pane_lines, status: i64) -> pane_status {
-    if lines == pane_lines::PANE_LINES_NONE {
-        return pane_status::PANE_STATUS_OFF;
+pub fn floating_pane_status(lines: PaneLines, status: i64) -> PaneStatus {
+    if lines == PaneLines::PANE_LINES_NONE {
+        return PaneStatus::PANE_STATUS_OFF;
     }
     match status {
-        PANE_STATUS_TOP_FLOATING => pane_status::PANE_STATUS_TOP,
-        PANE_STATUS_BOTTOM_FLOATING => pane_status::PANE_STATUS_BOTTOM,
+        PANE_STATUS_TOP_FLOATING => PaneStatus::PANE_STATUS_TOP,
+        PANE_STATUS_BOTTOM_FLOATING => PaneStatus::PANE_STATUS_BOTTOM,
         n => i32::try_from(n)
             .ok()
-            .and_then(|n| pane_status::try_from(n).ok())
-            .unwrap_or(pane_status::PANE_STATUS_OFF),
+            .and_then(|n| PaneStatus::try_from(n).ok())
+            .unwrap_or(PaneStatus::PANE_STATUS_OFF),
     }
 }
 
@@ -311,36 +311,36 @@ pub fn window_pane_is_floating(w: &Window, pane: PaneId) -> bool {
 /// The lines pane `wp` of window `w` has its border drawn with:
 /// pane-border-lines of the window, or of a floating pane its own
 /// (`window_pane_get_pane_lines`).
-pub fn window_pane_get_pane_lines(w: &Window, wp: &WindowPane) -> pane_lines {
+pub fn window_pane_get_pane_lines(w: &Window, wp: &WindowPane) -> PaneLines {
     let oo = if window_pane_is_floating(w, PaneId(wp.id)) { wp.options } else { w.options };
     // SAFETY: a window's and a pane's options are allocated with them.
     let lines: i32 = unsafe { options_get_number___(&*oo, "pane-border-lines") };
-    pane_lines::try_from(lines).unwrap_or_default()
+    PaneLines::try_from(lines).unwrap_or_default()
 }
 
 /// The lines window `w` draws its panes' borders with: its
 /// pane-border-lines (`window_get_pane_lines`). A new floating pane has
 /// a border unless they are none.
-pub fn window_get_pane_lines(w: &Window) -> pane_lines {
+pub fn window_get_pane_lines(w: &Window) -> PaneLines {
     // SAFETY: a window's options are allocated with it.
     let lines: i32 = unsafe { options_get_number___(&*w.options, "pane-border-lines") };
-    pane_lines::try_from(lines).unwrap_or_default()
+    PaneLines::try_from(lines).unwrap_or_default()
 }
 
 /// Whether pane `wp` of `w` has a border of one cell around it (its
 /// pane-border-lines are not none). This matters to floating panes: a
 /// tiled pane with none has its border drawn as spaces.
 pub fn window_pane_has_border(w: &Window, wp: &WindowPane) -> bool {
-    window_pane_get_pane_lines(w, wp) != pane_lines::PANE_LINES_NONE
+    window_pane_get_pane_lines(w, wp) != PaneLines::PANE_LINES_NONE
 }
 
 /// Where window `w`'s pane status lines are (`window_get_pane_status`):
 /// its pane-border-status, with top-floating and bottom-floating as off
 /// (they are for floating panes only).
-pub fn window_get_pane_status(w: &Window) -> pane_status {
+pub fn window_get_pane_status(w: &Window) -> PaneStatus {
     // SAFETY: a window's options are allocated with it.
     let status: i32 = unsafe { options_get_number___(&*w.options, "pane-border-status") };
-    pane_status::try_from(status).unwrap_or(pane_status::PANE_STATUS_OFF)
+    PaneStatus::try_from(status).unwrap_or(PaneStatus::PANE_STATUS_OFF)
 }
 
 /// The index `winlink_add` would use for `idx` in a session (a negative one
@@ -797,7 +797,7 @@ pub unsafe fn window_pane_update_focus(wp: *mut WindowPane) {
             }
             if !focused && (*wp).flags.intersects(WindowPaneFlags::PANE_FOCUSED) {
                 log_debug!("{}: %%{} focus out", "window_pane_update_focus", (*wp).id);
-                if (*wp).term.base.mode.intersects(mode_flag::MODE_FOCUSON) {
+                if (*wp).term.base.mode.intersects(ModeFlag::MODE_FOCUSON) {
                     (*wp).event_output.add(b"\x1b[O");
                     window_pane_arm_write(wp);
                 }
@@ -805,7 +805,7 @@ pub unsafe fn window_pane_update_focus(wp: *mut WindowPane) {
                 (*wp).flags &= !WindowPaneFlags::PANE_FOCUSED;
             } else if focused && !(*wp).flags.intersects(WindowPaneFlags::PANE_FOCUSED) {
                 log_debug!("{}: %%{} focus in", "window_pane_update_focus", (*wp).id);
-                if (*wp).term.base.mode.intersects(mode_flag::MODE_FOCUSON) {
+                if (*wp).term.base.mode.intersects(ModeFlag::MODE_FOCUSON) {
                     (*wp).event_output.add(b"\x1b[I");
                     window_pane_arm_write(wp);
                 }
@@ -989,11 +989,11 @@ pub unsafe fn window_find_string(w: &Window, s: &str) -> *mut WindowPane {
         let mut x = w.state.sx / 2;
         let mut y = w.state.sy / 2;
 
-        let status: Result<pane_status, _> =
+        let status: Result<PaneStatus, _> =
             options_get_number___::<i32>(&*w.options, "pane-border-status").try_into();
         match status {
-            Ok(pane_status::PANE_STATUS_TOP) => top += 1,
-            Ok(pane_status::PANE_STATUS_BOTTOM) => bottom -= 1,
+            Ok(PaneStatus::PANE_STATUS_TOP) => top += 1,
+            Ok(PaneStatus::PANE_STATUS_BOTTOM) => bottom -= 1,
             _ => (),
         }
 
@@ -1118,7 +1118,7 @@ pub unsafe fn window_add_pane(
     w: *mut Window,
     other: *mut WindowPane,
     hlimit: u32,
-    flags: spawn_flags,
+    flags: SpawnFlags,
 ) -> *mut WindowPane {
     let func = "window_add_pane";
     unsafe {
@@ -1818,7 +1818,7 @@ pub unsafe fn window_pane_paste(wp: *mut WindowPane, key: KeyCode, buf: &[u8]) {
         }
         let k = key & KEYC_MASK_KEY;
         if (k == Keyc::KEYC_PASTE_START as u64 || k == Keyc::KEYC_PASTE_END as u64)
-            && !(*(*wp).screen).mode.intersects(mode_flag::MODE_BRACKETPASTE)
+            && !(*(*wp).screen).mode.intersects(ModeFlag::MODE_BRACKETPASTE)
         {
             return;
         }
@@ -2023,7 +2023,7 @@ pub unsafe fn window_pane_send_theme_update(wp: *mut WindowPane) {
         if !(*wp).flags.intersects(WindowPaneFlags::PANE_THEMECHANGED) {
             return;
         }
-        if !(*(*wp).screen).mode.intersects(mode_flag::MODE_THEME_UPDATES) {
+        if !(*(*wp).screen).mode.intersects(ModeFlag::MODE_THEME_UPDATES) {
             return;
         }
 
@@ -2068,7 +2068,7 @@ pub unsafe fn window_geometry(w: *mut Window) -> window_visible::WindowGeometry 
                 window_visible::PaneRect {
                     visible: window_pane_visible(wp),
                     floating,
-                    no_border: floating && window_pane_get_pane_lines(&*w, &*wp) == pane_lines::PANE_LINES_NONE,
+                    no_border: floating && window_pane_get_pane_lines(&*w, &*wp) == PaneLines::PANE_LINES_NONE,
                     ..window_visible::PaneRect::tiled(id.0, (*wp).xoff, (*wp).yoff, (*wp).sx, (*wp).sy)
                 }
             })
@@ -2326,7 +2326,7 @@ pub unsafe fn screen_set_default_cursor(s: *mut Screen, oo: *mut Options) {
         (*s).default_ccolour = gc.fg.raw();
 
         let c: i32 = options_get_number___::<i32>(&*oo, "cursor-style");
-        (*s).default_mode = mode_flag::empty();
+        (*s).default_mode = ModeFlag::empty();
         crate::screen_::cursor_style(c as u32, &mut (*s).default_cstyle, &mut (*s).default_mode);
     }
 }
@@ -2338,8 +2338,8 @@ mod tests {
 
     #[test]
     fn a_floating_pane_has_its_own_status_line() {
-        use pane_lines::{PANE_LINES_NONE, PANE_LINES_SINGLE};
-        use pane_status::{PANE_STATUS_BOTTOM, PANE_STATUS_OFF, PANE_STATUS_TOP};
+        use PaneLines::{PANE_LINES_NONE, PANE_LINES_SINGLE};
+        use PaneStatus::{PANE_STATUS_BOTTOM, PANE_STATUS_OFF, PANE_STATUS_TOP};
         assert_eq!(floating_pane_status(PANE_LINES_SINGLE, 0), PANE_STATUS_OFF);
         assert_eq!(floating_pane_status(PANE_LINES_SINGLE, 1), PANE_STATUS_TOP);
         assert_eq!(floating_pane_status(PANE_LINES_SINGLE, 2), PANE_STATUS_BOTTOM);

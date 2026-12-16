@@ -349,7 +349,7 @@ impl Client {
             cycle_timer: None,
             title: None,
             path: None,
-            progress_bar: progress_bar::default(),
+            progress_bar: ProgressBar::default(),
             cwd: None,
             term_name: None,
             term_features: tty_features::Features::default(),
@@ -367,7 +367,7 @@ impl Client {
             status: status_line::StatusLine::new(Screen::new(80, 1, 0), GridCell::ZERO),
             status_timer: None,
             flags: ClientFlag::FOCUSED,
-            exit_type: exit_type::CLIENT_EXIT_RETURN,
+            exit_type: ExitType::CLIENT_EXIT_RETURN,
             exit_msgtype: msgtype::MSG_ZERO,
             exit_session: None,
             exit_message: None,
@@ -893,7 +893,7 @@ pub unsafe fn server_client_detach(c: *mut Client, msgtype: msgtype) {
 
         (*c).flags |= ClientFlag::EXIT;
 
-        (*c).exit_type = exit_type::CLIENT_EXIT_DETACH;
+        (*c).exit_type = ExitType::CLIENT_EXIT_DETACH;
         (*c).exit_msgtype = msgtype;
         (*c).exit_session = Some((*s).name.to_string());
     }
@@ -1030,7 +1030,7 @@ unsafe fn server_client_mouse_view(c: *mut Client, s: *mut Session) -> MouseView
             visible: window_pane_visible(wp),
             floating: window_pane_is_floating(&*window_pane_window(wp), PaneId((*wp).id)),
             no_border: window_pane_is_floating(&*window_pane_window(wp), PaneId((*wp).id))
-                && window_pane_get_pane_lines(&*window_pane_window(wp), &*wp) == pane_lines::PANE_LINES_NONE,
+                && window_pane_get_pane_lines(&*window_pane_window(wp), &*wp) == PaneLines::PANE_LINES_NONE,
             status: window_pane_get_pane_status(wp),
             ranges: (*wp)
                 .status_ranges
@@ -1101,7 +1101,7 @@ pub unsafe fn server_client_is_assume_paste(c: *mut Client) -> bool {
         if t == 0 {
             return false;
         }
-        if (*c).with_tty_term(|t| tty_term_has(t, tty_code_code::TTYC_ENBP)) {
+        if (*c).with_tty_term(|t| tty_term_has(t, TtyCodeCode::TTYC_ENBP)) {
             return false;
         }
 
@@ -1135,8 +1135,8 @@ pub unsafe fn server_client_update_latest(c: *mut Client) {
         }
         (*w).latest = Some((*c).id);
 
-        if window_size_option::try_from(options_get_number_((*w).options, "window-size") as i32)
-            == Ok(window_size_option::WINDOW_SIZE_LATEST)
+        if WindowSizeOption::try_from(options_get_number_((*w).options, "window-size") as i32)
+            == Ok(WindowSizeOption::WINDOW_SIZE_LATEST)
         {
             recalculate_size(w, 0);
         }
@@ -1833,8 +1833,8 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
         let wp = server_client_get_pane(c);
         let mut s = null_mut();
         let oo = (*client_get_session(c)).options;
-        let mut mode = mode_flag::empty();
-        let mut pane_mode = mode_flag::empty();
+        let mut mode = ModeFlag::empty();
+        let mut pane_mode = ModeFlag::empty();
         let mut cursor;
 
 
@@ -1880,7 +1880,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
             // client shows that part of the window.
             let ClientView { ox, oy, sx, sy, .. } = (*c).view;
             if cx < ox || cx >= ox + sx || cy < oy || cy >= oy + sy {
-                mode &= !mode_flag::MODE_CURSOR;
+                mode &= !ModeFlag::MODE_CURSOR;
             } else {
                 cx -= ox;
                 cy -= oy;
@@ -1894,9 +1894,9 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
             // The cursor of a pane prompt, in its style.
             cx = px;
             cy = py;
-            mode &= !mode_flag::MODE_CURSOR;
+            mode &= !ModeFlag::MODE_CURSOR;
             if shown {
-                mode |= mode_flag::MODE_CURSOR;
+                mode |= ModeFlag::MODE_CURSOR;
             }
         } else if (*c).overlay.is_none() {
             cursor = 0;
@@ -1916,12 +1916,12 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
                 }
             }
             if cursor == 0 {
-                mode &= !mode_flag::MODE_CURSOR;
+                mode &= !ModeFlag::MODE_CURSOR;
             }
         }
         // A pane that holds its output back (synchronized output) leaves
         // the cursor where and how the terminal has it.
-        let sync = pane_mode.intersects(mode_flag::MODE_SYNC);
+        let sync = pane_mode.intersects(ModeFlag::MODE_SYNC);
         if sync {
             s = null_mut();
         }
@@ -1934,22 +1934,22 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
                 for loop_ in window_panes(w) {
                     if (*(*loop_).screen)
                         .mode
-                        .intersects(mode_flag::MODE_MOUSE_ALL)
+                        .intersects(ModeFlag::MODE_MOUSE_ALL)
                     {
-                        mode |= mode_flag::MODE_MOUSE_ALL;
+                        mode |= ModeFlag::MODE_MOUSE_ALL;
                     }
                 }
             }
             if options_get_number_(oo, "focus-follows-mouse") != 0 {
-                mode |= mode_flag::MODE_MOUSE_ALL;
-            } else if !mode.intersects(mode_flag::MODE_MOUSE_ALL) {
-                mode |= mode_flag::MODE_MOUSE_BUTTON;
+                mode |= ModeFlag::MODE_MOUSE_ALL;
+            } else if !mode.intersects(ModeFlag::MODE_MOUSE_ALL) {
+                mode |= ModeFlag::MODE_MOUSE_BUTTON;
             }
         }
 
         // Clear bracketed paste mode if at the prompt.
         if (*c).overlay.is_none() && (*c).prompt.is_some() {
-            mode &= !mode_flag::MODE_BRACKETPASTE;
+            mode &= !ModeFlag::MODE_BRACKETPASTE;
         }
 
         // Everything is worked out: now the terminal. The cursor modes
@@ -2106,7 +2106,7 @@ pub unsafe fn server_client_check_exit(c: *mut Client, force: bool) {
         server_client_start_exit_timer(c);
 
         match (*c).exit_type {
-            exit_type::CLIENT_EXIT_RETURN => {
+            ExitType::CLIENT_EXIT_RETURN => {
                 // Pack as: i32 retval followed by an optional NUL-terminated message
                 let msg_with_nul: Option<std::ffi::CString> = (*c)
                     .exit_message
@@ -2118,10 +2118,10 @@ pub unsafe fn server_client_check_exit(c: *mut Client, force: bool) {
                 }
                 proc_send((*c).peer, msgtype::MSG_EXIT, -1, data.as_ptr().cast(), data.len());
             }
-            exit_type::CLIENT_EXIT_SHUTDOWN => {
+            ExitType::CLIENT_EXIT_SHUTDOWN => {
                 proc_send((*c).peer, msgtype::MSG_SHUTDOWN, -1, null(), 0);
             }
-            exit_type::CLIENT_EXIT_DETACH => {
+            ExitType::CLIENT_EXIT_DETACH => {
                 let name_c = std::ffi::CString::new((*c).exit_session.as_deref().unwrap_or(""))
                     .unwrap_or_default();
                 proc_send(

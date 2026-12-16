@@ -489,7 +489,7 @@ fn get_window(name: &str, w: &Window, wl: Option<Winlink>, host: &TestHost) -> O
 fn window_variables() {
     let w = window("editor", true);
     let host = TestHost {
-        window_size: crate::window_size_option::WINDOW_SIZE_MANUAL as i64,
+        window_size: crate::WindowSizeOption::WINDOW_SIZE_MANUAL as i64,
         ..TestHost::default()
     };
     let cases = [
@@ -841,7 +841,7 @@ fn screen_variables() {
     let mut wp = pane();
     wp.term.base.cx = 3;
     wp.term.base.cy = 2;
-    wp.term.base.mode |= crate::mode_flag::MODE_INSERT | crate::mode_flag::MODE_MOUSE_SGR;
+    wp.term.base.mode |= crate::ModeFlag::MODE_INSERT | crate::ModeFlag::MODE_MOUSE_SGR;
     let host = TestHost {
         pane_window: Some(pane_window()),
         ..TestHost::default()

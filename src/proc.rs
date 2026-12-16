@@ -27,7 +27,7 @@ use crate::libc::{
 };
 use crate::*;
 
-pub struct tmuxproc {
+pub struct TmuxProc {
     /// "client" or "server", for the log.
     pub name: &'static CStr,
     pub exit: i32,
@@ -59,14 +59,14 @@ pub struct PeerId(pub u32);
 thread_local! {
     /// Every peer of the process by ID. The peers are boxed by
     /// proc_add_peer and dropped by proc_remove_peer.
-    static PEERS: std::cell::RefCell<BTreeMap<PeerId, *mut tmuxpeer>> =
+    static PEERS: std::cell::RefCell<BTreeMap<PeerId, *mut TmuxPeer>> =
         const { std::cell::RefCell::new(BTreeMap::new()) };
     /// The ID of the next peer.
     static NEXT_PEER: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
 }
 
 /// The peer with `id`, if it was not removed.
-fn peer_get(id: PeerId) -> Option<*mut tmuxpeer> {
+fn peer_get(id: PeerId) -> Option<*mut TmuxPeer> {
     PEERS.with_borrow(|peers| peers.get(&id).copied())
 }
 
@@ -80,9 +80,9 @@ pub enum PeerHandler {
     Client,
 }
 
-pub struct tmuxpeer {
+pub struct TmuxPeer {
     pub id: PeerId,
-    pub parent: *mut tmuxproc,
+    pub parent: *mut TmuxProc,
 
     pub ibuf: imsgbuf,
     pub event: Option<IoHandle>,
@@ -98,7 +98,7 @@ pub struct tmuxpeer {
 ///
 /// # Safety
 /// `peer` must be a valid peer and `imsg` null or a valid message.
-unsafe fn proc_dispatch(peer: *mut tmuxpeer, imsg: *mut imsg) {
+unsafe fn proc_dispatch(peer: *mut TmuxPeer, imsg: *mut imsg) {
     unsafe {
         match (*peer).handler {
             PeerHandler::Server(id) => {
@@ -178,7 +178,7 @@ pub unsafe fn proc_event_cb_fire(id: PeerId, events: i16) {
 }
 
 
-unsafe fn peer_check_version(peer: *mut tmuxpeer, imsg: *mut imsg) -> i32 {
+unsafe fn peer_check_version(peer: *mut TmuxPeer, imsg: *mut imsg) -> i32 {
     unsafe {
         let version = (*imsg).hdr.peerid & 0xff;
         if (*imsg).hdr.type_ != msgtype::MSG_VERSION as u32 && version != PROTOCOL_VERSION as u32 {
@@ -193,7 +193,7 @@ unsafe fn peer_check_version(peer: *mut tmuxpeer, imsg: *mut imsg) -> i32 {
     }
 }
 
-unsafe fn proc_update_event(peer: *mut tmuxpeer) {
+unsafe fn proc_update_event(peer: *mut TmuxPeer) {
     unsafe {
         let id = (*peer).id;
         // Drop existing registration and re-register with current interest.
@@ -244,7 +244,7 @@ pub unsafe fn proc_send(
     }
 }
 
-pub unsafe fn proc_start(name: &'static CStr) -> *mut tmuxproc {
+pub unsafe fn proc_start(name: &'static CStr) -> *mut TmuxProc {
     unsafe {
         log_open(name);
         setproctitle_(
@@ -284,7 +284,7 @@ pub unsafe fn proc_start(name: &'static CStr) -> *mut tmuxproc {
         }
 
         // Lives as long as the process: CLIENT_PROC and SERVER_PROC keep it.
-        Box::leak(Box::new(tmuxproc {
+        Box::leak(Box::new(TmuxProc {
             name,
             exit: 0,
             signalcb: None,
@@ -301,7 +301,7 @@ pub unsafe fn proc_start(name: &'static CStr) -> *mut tmuxproc {
     }
 }
 
-pub unsafe fn proc_loop(tp: *mut tmuxproc, loopcb: Option<unsafe fn() -> i32>) {
+pub unsafe fn proc_loop(tp: *mut TmuxProc, loopcb: Option<unsafe fn() -> i32>) {
     unsafe {
         log_debug!("{} loop enter", (*tp).name.to_string_lossy());
         match loopcb {
@@ -328,7 +328,7 @@ pub unsafe fn proc_loop(tp: *mut tmuxproc, loopcb: Option<unsafe fn() -> i32>) {
     }
 }
 
-pub unsafe fn proc_exit(tp: *mut tmuxproc) {
+pub unsafe fn proc_exit(tp: *mut TmuxProc) {
     unsafe {
         for &id in &(*tp).peers {
             if let Some(peer) = peer_get(id) {
@@ -339,7 +339,7 @@ pub unsafe fn proc_exit(tp: *mut tmuxproc) {
     }
 }
 
-pub unsafe fn proc_set_signals(tp: *mut tmuxproc, signalcb: Option<unsafe fn(i32)>) {
+pub unsafe fn proc_set_signals(tp: *mut TmuxProc, signalcb: Option<unsafe fn(i32)>) {
     unsafe {
         let mut sa: sigaction = zeroed();
 
@@ -380,7 +380,7 @@ pub unsafe fn proc_set_signals(tp: *mut tmuxproc, signalcb: Option<unsafe fn(i32
 /// removing the parent server's signal registrations.  The child's copies of
 /// the signalfd and epoll file descriptors will be closed by `closefrom()` or
 /// `exec()`'s CLOEXEC without affecting the parent.
-pub unsafe fn proc_clear_signals(tp: *mut tmuxproc, defaults: i32) {
+pub unsafe fn proc_clear_signals(tp: *mut TmuxProc, defaults: i32) {
     unsafe {
         let mut sa: sigaction = zeroed();
 
@@ -459,15 +459,15 @@ pub unsafe fn proc_unblock_signals() {
 ///
 /// # Safety
 /// `tp` must be the process and stay valid while the peer is there.
-pub unsafe fn proc_add_peer(tp: *mut tmuxproc, fd: i32, handler: PeerHandler) -> PeerId {
+pub unsafe fn proc_add_peer(tp: *mut TmuxProc, fd: i32, handler: PeerHandler) -> PeerId {
     unsafe {
         let id = PeerId(NEXT_PEER.get());
         NEXT_PEER.set(id.0 + 1);
         // Zeroed, then every field that zero is not valid for is written
         // before the peer is used: the handler, the event and the imsgbuf.
         // Allocated as Box would, so proc_remove_peer drops it as a Box.
-        let layout = std::alloc::Layout::new::<tmuxpeer>();
-        let peer = std::alloc::alloc_zeroed(layout).cast::<tmuxpeer>();
+        let layout = std::alloc::Layout::new::<TmuxPeer>();
+        let peer = std::alloc::alloc_zeroed(layout).cast::<TmuxPeer>();
         if peer.is_null() {
             std::alloc::handle_alloc_error(layout);
         }
@@ -536,7 +536,7 @@ pub unsafe fn proc_flush_peer(id: PeerId) {
     }
 }
 
-pub unsafe fn proc_toggle_log(tp: *mut tmuxproc) {
+pub unsafe fn proc_toggle_log(tp: *mut TmuxProc) {
     unsafe {
         log_toggle((*tp).name);
     }

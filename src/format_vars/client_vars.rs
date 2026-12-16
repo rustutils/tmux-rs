@@ -3,7 +3,7 @@
 //! tree was given (`format_defaults`), and are not set without one.
 
 use super::{VarValue, Vars};
-use crate::{Client, ClientFlag, server_client_get_flags, term_flags, tty_code_code, TtyFlags, tty_term_number};
+use crate::{Client, ClientFlag, server_client_get_flags, TermFlags, TtyCodeCode, TtyFlags, tty_term_number};
 
 /// A value of the lookup's client.
 fn of_client(v: &Vars<'_>, f: impl FnOnce(&Client) -> VarValue) -> VarValue {
@@ -41,12 +41,12 @@ pub fn client_cell_width(v: &Vars<'_>) -> VarValue {
 pub fn client_colours(v: &Vars<'_>) -> VarValue {
     of_started(v, |c| {
         let colours = c.with_tty_term(|term| {
-            if term.flags.intersects(term_flags::TERM_RGBCOLOURS) {
+            if term.flags.intersects(TermFlags::TERM_RGBCOLOURS) {
                 16_777_216
-            } else if term.flags.intersects(term_flags::TERM_256COLOURS) {
+            } else if term.flags.intersects(TermFlags::TERM_256COLOURS) {
                 256
             } else {
-                match tty_term_number(term, tty_code_code::TTYC_COLORS) {
+                match tty_term_number(term, TtyCodeCode::TTYC_COLORS) {
                     ..8 => 2,
                     8..16 => 8,
                     _ => 16,

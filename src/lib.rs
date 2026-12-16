@@ -335,7 +335,7 @@ const NAME_INTERVAL: std::time::Duration = std::time::Duration::from_micros(5000
 /// Visual option values
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
-enum visual_option {
+enum VisualOption {
     VISUAL_OFF,
     VISUAL_ON,
     VISUAL_BOTH,
@@ -422,7 +422,11 @@ type KeyCode = u64;
 // C0 control characters
 #[repr(u64)]
 #[derive(Copy, Clone)]
-enum c0 {
+#[expect(
+    clippy::enum_variant_names,
+    reason = "the variants keep their C names until ENG-837"
+)]
+enum C0 {
     C0_NUL,
     C0_SOH,
     C0_STX,
@@ -462,7 +466,7 @@ include!("keyc.rs");
 /// Termcap codes.
 #[repr(u32)]
 #[derive(Copy, Clone, num_enum::TryFromPrimitive)]
-enum tty_code_code {
+enum TtyCodeCode {
     TTYC_ACSC,
     TTYC_AM,
     TTYC_AX,
@@ -710,7 +714,7 @@ enum tty_code_code {
 
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
-enum modekey {
+enum ModeKey {
     MODEKEY_EMACS = 0,
     MODEKEY_VI = 1,
 }
@@ -719,7 +723,7 @@ bitflags::bitflags! {
     /// Grid flags.
     #[repr(transparent)]
     #[derive(Copy, Clone, Eq, PartialEq)]
-    struct mode_flag : i32 {
+    struct ModeFlag : i32 {
         const MODE_CURSOR = 0x1;
         const MODE_INSERT = 0x2;
         const MODE_KCURSOR = 0x4;
@@ -750,15 +754,15 @@ bitflags::bitflags! {
 
 #[expect(dead_code)]
 const ALL_MODES: i32 = 0xffffff;
-const ALL_MOUSE_MODES: mode_flag = mode_flag::MODE_MOUSE_STANDARD
-    .union(mode_flag::MODE_MOUSE_BUTTON)
-    .union(mode_flag::MODE_MOUSE_ALL);
-const MOTION_MOUSE_MODES: mode_flag = mode_flag::MODE_MOUSE_BUTTON.union(mode_flag::MODE_MOUSE_ALL);
-const CURSOR_MODES: mode_flag = mode_flag::MODE_CURSOR
-    .union(mode_flag::MODE_CURSOR_BLINKING)
-    .union(mode_flag::MODE_CURSOR_VERY_VISIBLE);
-const EXTENDED_KEY_MODES: mode_flag =
-    mode_flag::MODE_KEYS_EXTENDED.union(mode_flag::MODE_KEYS_EXTENDED_2);
+const ALL_MOUSE_MODES: ModeFlag = ModeFlag::MODE_MOUSE_STANDARD
+    .union(ModeFlag::MODE_MOUSE_BUTTON)
+    .union(ModeFlag::MODE_MOUSE_ALL);
+const MOTION_MOUSE_MODES: ModeFlag = ModeFlag::MODE_MOUSE_BUTTON.union(ModeFlag::MODE_MOUSE_ALL);
+const CURSOR_MODES: ModeFlag = ModeFlag::MODE_CURSOR
+    .union(ModeFlag::MODE_CURSOR_BLINKING)
+    .union(ModeFlag::MODE_CURSOR_VERY_VISIBLE);
+const EXTENDED_KEY_MODES: ModeFlag =
+    ModeFlag::MODE_KEYS_EXTENDED.union(ModeFlag::MODE_KEYS_EXTENDED_2);
 
 // Mouse protocol constants.
 const MOUSE_PARAM_MAX: u32 = 0xff;
@@ -779,7 +783,7 @@ pub use tmux_types::{
 /// Cell positions.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-enum cell_type {
+enum CellType {
     /// Inside a pane. Nothing asks for this one since the redraw scene
     /// knows what is a pane, it keeps the numbers of the others.
     #[expect(dead_code, reason = "keeps the numbers of the other variants")]
@@ -869,8 +873,8 @@ struct Screen {
     /// scroll region bottom
     rlower: u32,
 
-    mode: mode_flag,
-    default_mode: mode_flag,
+    mode: ModeFlag,
+    default_mode: ModeFlag,
 
     saved_cx: u32,
     saved_cy: u32,
@@ -891,12 +895,12 @@ struct Screen {
     hyperlinks: Option<HyperlinksRef>,
 
     /// The progress a program reports with OSC 9;4.
-    progress_bar: progress_bar,
+    progress_bar: ProgressBar,
 }
 
 /// What a progress bar shows (OSC 9;4).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-enum progress_bar_state {
+enum ProgressBarState {
     /// No progress bar.
     #[default]
     Hidden,
@@ -910,7 +914,7 @@ enum progress_bar_state {
     Paused,
 }
 
-impl progress_bar_state {
+impl ProgressBarState {
     /// The state of an OSC 9;4 state number, from 0 to 4.
     fn from_number(n: u8) -> Option<Self> {
         Some(match n {
@@ -926,8 +930,8 @@ impl progress_bar_state {
 
 /// A progress bar: its state and the progress in percent.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-struct progress_bar {
-    state: progress_bar_state,
+struct ProgressBar {
+    state: ProgressBarState,
     progress: i32,
 }
 
@@ -990,7 +994,7 @@ impl ScreenWriteCtx {
 /// Box border lines option.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, num_enum::TryFromPrimitive)]
-enum box_lines {
+enum BoxLines {
     #[default]
     BOX_LINES_DEFAULT = -1,
     BOX_LINES_SINGLE,
@@ -1005,7 +1009,7 @@ enum box_lines {
 /// Pane border lines option.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, num_enum::TryFromPrimitive)]
-enum pane_lines {
+enum PaneLines {
     #[default]
     PANE_LINES_SINGLE,
     PANE_LINES_DOUBLE,
@@ -1019,7 +1023,7 @@ enum pane_lines {
 
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
-enum pane_border_indicator {
+enum PaneBorderIndicator {
     PANE_BORDER_OFF,
     PANE_BORDER_COLOUR,
     PANE_BORDER_ARROWS,
@@ -1344,7 +1348,7 @@ struct Window {
     redraw_scene_generation: std::cell::Cell<u64>,
     /// The window's open menu (3.8): every client that shows the window
     /// sees it.
-    menu: Option<Box<menu_data>>,
+    menu: Option<Box<MenuData>>,
     /// Where the last menu was placed, for display-menu -x L and -y L.
     menu_last_px: u32,
     menu_last_py: u32,
@@ -1383,7 +1387,7 @@ const WINLINK_ALERTFLAGS: WinlinkFlags = WinlinkFlags::WINLINK_BELL
 /// Window size option.
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
-enum window_size_option {
+enum WindowSizeOption {
     WINDOW_SIZE_LARGEST,
     WINDOW_SIZE_SMALLEST,
     WINDOW_SIZE_MANUAL,
@@ -1393,13 +1397,13 @@ enum window_size_option {
 /// Pane border status option.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
-enum pane_status {
+enum PaneStatus {
     PANE_STATUS_OFF,
     PANE_STATUS_TOP,
     PANE_STATUS_BOTTOM,
 }
 
-/// pane-border-status values past [`pane_status`]: a status line at the
+/// pane-border-status values past [`PaneStatus`]: a status line at the
 /// top or bottom of floating panes only, off for tiled ones (3.8 has
 /// them as plain numbers too).
 const PANE_STATUS_TOP_FLOATING: i64 = 3;
@@ -1408,7 +1412,7 @@ const PANE_STATUS_BOTTOM_FLOATING: i64 = 4;
 /// Layout direction.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
-enum layout_type {
+enum LayoutType {
     LAYOUT_LEFTRIGHT,
     LAYOUT_TOPBOTTOM,
     LAYOUT_WINDOWPANE,
@@ -1589,7 +1593,7 @@ impl KeyEvent {
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-    struct term_flags: i32 {
+    struct TermFlags: i32 {
         const TERM_256COLOURS = 0x1;
         const TERM_NOAM = 0x2;
         const TERM_DECSLRM = 0x4;
@@ -2104,7 +2108,7 @@ const CLIENT_NOSIZEFLAGS: ClientFlag = ClientFlag::DEAD
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone, Default, Eq, PartialEq)]
-    struct prompt_flags: u32 {
+    struct PromptFlags: u32 {
         const PROMPT_SINGLE = 0x1;
         const PROMPT_NUMERIC = 0x2;
         const PROMPT_INCREMENTAL = 0x4;
@@ -2162,7 +2166,7 @@ struct Client {
 
     windows: ClientWindows,
 
-    control_state: Option<Box<control_state>>,
+    control_state: Option<Box<ControlState>>,
     pause_age: c_uint,
 
     pid: pid_t,
@@ -2188,7 +2192,7 @@ struct Client {
     title: Option<String>,
     path: Option<String>,
     /// The progress bar the client's terminal was sent last (3.8).
-    progress_bar: progress_bar,
+    progress_bar: ProgressBar,
     cwd: Option<PathBuf>,
 
     term_name: Option<String>,
@@ -2228,7 +2232,7 @@ struct Client {
 
     flags: ClientFlag,
 
-    exit_type: exit_type,
+    exit_type: ExitType,
     exit_msgtype: msgtype,
     exit_session: Option<String>,
     exit_message: Option<String>,
@@ -2271,7 +2275,7 @@ type OptionsTableEntry = options_::OptionTableEntry;
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone, Eq, PartialEq)]
-    struct spawn_flags: i32 {
+    struct SpawnFlags: i32 {
         const SPAWN_KILL = 0x1;
         const SPAWN_DETACHED = 0x2;
         const SPAWN_RESPAWN = 0x4;
@@ -2291,21 +2295,21 @@ bitflags::bitflags! {
 }
 
 // TODO inline these and remove the definitions
-const SPAWN_KILL: spawn_flags = spawn_flags::SPAWN_KILL;
-const SPAWN_DETACHED: spawn_flags = spawn_flags::SPAWN_DETACHED;
-const SPAWN_RESPAWN: spawn_flags = spawn_flags::SPAWN_RESPAWN;
-const SPAWN_BEFORE: spawn_flags = spawn_flags::SPAWN_BEFORE;
-const SPAWN_NONOTIFY: spawn_flags = spawn_flags::SPAWN_NONOTIFY;
-const SPAWN_FULLSIZE: spawn_flags = spawn_flags::SPAWN_FULLSIZE;
-const SPAWN_EMPTY: spawn_flags = spawn_flags::SPAWN_EMPTY;
-const SPAWN_ZOOM: spawn_flags = spawn_flags::SPAWN_ZOOM;
-const SPAWN_FLOATING: spawn_flags = spawn_flags::SPAWN_FLOATING;
-const SPAWN_HORIZONTAL: spawn_flags = spawn_flags::SPAWN_HORIZONTAL;
-const SPAWN_SPLIT: spawn_flags = spawn_flags::SPAWN_SPLIT;
-const SPAWN_FLOATOVERZOOM: spawn_flags = spawn_flags::SPAWN_FLOATOVERZOOM;
+const SPAWN_KILL: SpawnFlags = SpawnFlags::SPAWN_KILL;
+const SPAWN_DETACHED: SpawnFlags = SpawnFlags::SPAWN_DETACHED;
+const SPAWN_RESPAWN: SpawnFlags = SpawnFlags::SPAWN_RESPAWN;
+const SPAWN_BEFORE: SpawnFlags = SpawnFlags::SPAWN_BEFORE;
+const SPAWN_NONOTIFY: SpawnFlags = SpawnFlags::SPAWN_NONOTIFY;
+const SPAWN_FULLSIZE: SpawnFlags = SpawnFlags::SPAWN_FULLSIZE;
+const SPAWN_EMPTY: SpawnFlags = SpawnFlags::SPAWN_EMPTY;
+const SPAWN_ZOOM: SpawnFlags = SpawnFlags::SPAWN_ZOOM;
+const SPAWN_FLOATING: SpawnFlags = SpawnFlags::SPAWN_FLOATING;
+const SPAWN_HORIZONTAL: SpawnFlags = SpawnFlags::SPAWN_HORIZONTAL;
+const SPAWN_SPLIT: SpawnFlags = SpawnFlags::SPAWN_SPLIT;
+const SPAWN_FLOATOVERZOOM: SpawnFlags = SpawnFlags::SPAWN_FLOATOVERZOOM;
 
 /// Spawn common context.
-struct spawn_context {
+struct SpawnContext {
     item: *mut CmdqItem,
 
     s: Option<SessionId>,
@@ -2325,10 +2329,10 @@ struct spawn_context {
     idx: i32,
     cwd: *const u8,
 
-    flags: spawn_flags,
+    flags: SpawnFlags,
 }
 
-impl spawn_context {
+impl SpawnContext {
     /// A context with nothing set.
     fn new() -> Self {
         Self {
@@ -2343,7 +2347,7 @@ impl spawn_context {
             environ: None,
             idx: 0,
             cwd: null(),
-            flags: spawn_flags::empty(),
+            flags: SpawnFlags::empty(),
         }
     }
 }
@@ -2352,7 +2356,7 @@ const WINDOW_MINIMUM: u32 = PANE_MINIMUM;
 const WINDOW_MAXIMUM: u32 = 10_000;
 
 #[repr(i32)]
-enum exit_type {
+enum ExitType {
     CLIENT_EXIT_RETURN,
     CLIENT_EXIT_SHUTDOWN,
     CLIENT_EXIT_DETACH,

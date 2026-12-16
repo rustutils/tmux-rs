@@ -37,7 +37,7 @@ use crate::Colour;
 use tmux_utf8::{Utf8Data, Utf8State};
 
 use crate::screen_writer::{ScreenWriter, WriterSink};
-use crate::{GRID_DEFAULT_CELL, GridAttr, GridCell, mode_flag};
+use crate::{GRID_DEFAULT_CELL, GridAttr, GridCell, ModeFlag};
 
 pub use requests::{Released, RequestKind};
 
@@ -593,7 +593,7 @@ pub struct InputParser {
     old_cell: InputCell,
     old_cx: u32,
     old_cy: u32,
-    old_mode: mode_flag,
+    old_mode: ModeFlag,
 
     /// The intermediate bytes of the sequence, three at most.
     interm: [u8; 3],
@@ -659,7 +659,7 @@ impl InputParser {
             old_cell: InputCell::new(),
             old_cx: 0,
             old_cy: 0,
-            old_mode: mode_flag::empty(),
+            old_mode: ModeFlag::empty(),
             interm: [0; 3],
             interm_len: 0,
             param: [0; 63],
@@ -900,10 +900,10 @@ impl InputParser {
     /// Restores what DECSC saved (DECRC).
     fn restore_state<S: WriterSink>(&mut self, w: &mut ScreenWriter<'_, S>) {
         self.cell = self.old_cell;
-        if self.old_mode.intersects(mode_flag::MODE_ORIGIN) {
-            w.mode_set(mode_flag::MODE_ORIGIN);
+        if self.old_mode.intersects(ModeFlag::MODE_ORIGIN) {
+            w.mode_set(ModeFlag::MODE_ORIGIN);
         } else {
-            w.mode_clear(mode_flag::MODE_ORIGIN);
+            w.mode_clear(ModeFlag::MODE_ORIGIN);
         }
         w.cursor_move(Some(self.old_cx), Some(self.old_cy), false);
     }
@@ -1175,7 +1175,7 @@ pub fn c0<S: WriterSink>(
         0o12..=0o14 => {
             // LF, VT, FF
             w.linefeed(false, cell.cell.bg.raw() as u32);
-            if w.mode(mode_flag::MODE_CRLF) {
+            if w.mode(ModeFlag::MODE_CRLF) {
                 w.carriage_return();
             }
         }

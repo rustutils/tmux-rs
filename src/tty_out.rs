@@ -23,8 +23,8 @@ use crate::tty_term::desc::Term;
 use crate::screen_writer::TtyPos;
 use crate::window_visible::VisibleRanges;
 use crate::{
-    ALL_MOUSE_MODES, CURSOR_MODES, ClientView, colour_palette, mode_flag, Screen, ScreenCursorStyle,
-    term_flags, tty_code_code,
+    ALL_MOUSE_MODES, CURSOR_MODES, ClientView, ColourPalette, ModeFlag, Screen, ScreenCursorStyle,
+    TermFlags, TtyCodeCode,
 };
 
 /// What tmux believes about a terminal. A value of `u32::MAX` for a
@@ -49,7 +49,7 @@ pub struct TtyState {
     pub ccolour: i32,
 
     /// The modes that are on (cursor, mouse, bracketed paste and so on).
-    pub mode: mode_flag,
+    pub mode: ModeFlag,
     /// The terminal's default foreground colour as it reported it, -1
     /// when not known.
     pub fg: i32,
@@ -83,7 +83,7 @@ impl Default for TtyState {
             cy: 0,
             cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
             ccolour: 0,
-            mode: mode_flag::empty(),
+            mode: ModeFlag::empty(),
             fg: 0,
             bg: 0,
             rlower: 0,
@@ -157,7 +157,7 @@ pub struct OutStyle<'a> {
     /// The cell whose colours stand for "default".
     pub defaults: &'a GridCell,
     /// The palette that maps colours, if there is one.
-    pub palette: Option<&'a colour_palette>,
+    pub palette: Option<&'a ColourPalette>,
     /// The links that cells refer to, if there are any.
     pub links: Option<&'a dyn TtyLinks>,
     /// How much the colours are darkened, in percent (a pane style's
@@ -358,7 +358,7 @@ pub struct CursorLook {
     /// The style from the cursor-style option.
     pub default_cstyle: ScreenCursorStyle,
     /// The modes from the cursor-style option (blinking).
-    pub default_mode: mode_flag,
+    pub default_mode: ModeFlag,
 }
 
 impl CursorLook {
@@ -379,7 +379,7 @@ impl CursorLook {
 /// the background, or the default one of what is drawn, is not the
 /// terminal's default (`tty_fake_bce`).
 pub fn fake_bce(term: &Term, defaults: &GridCell, bg: u32) -> bool {
-    if term.flag(tty_code_code::TTYC_BCE) {
+    if term.flag(TtyCodeCode::TTYC_BCE) {
         false
     } else {
         !Colour::from_raw(bg as i32).is_default() || !defaults.bg.is_default()
@@ -405,7 +405,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// Whether the terminal has left and right margins
     /// (`tty_use_margin`).
     pub fn use_margin(&self) -> bool {
-        self.term.flags.intersects(term_flags::TERM_DECSLRM)
+        self.term.flags.intersects(TermFlags::TERM_DECSLRM)
     }
 
     /// Whether line drawing goes through the terminal's alternate
@@ -422,7 +422,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     }
 
     /// Writes a capability (`tty_putcode`).
-    pub fn putcode(&mut self, code: tty_code_code) {
+    pub fn putcode(&mut self, code: TtyCodeCode) {
         let s = self.term.string(code);
         if !s.is_empty() {
             self.sink.write(s);
@@ -431,7 +431,7 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Writes a capability with one number, nothing for a negative one
     /// (`tty_putcode_i`).
-    pub fn putcode_i(&mut self, code: tty_code_code, a: i32) {
+    pub fn putcode_i(&mut self, code: TtyCodeCode, a: i32) {
         if a < 0 {
             return;
         }
@@ -440,7 +440,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     }
 
     /// Writes a capability with two numbers (`tty_putcode_ii`).
-    pub fn putcode_ii(&mut self, code: tty_code_code, a: i32, b: i32) {
+    pub fn putcode_ii(&mut self, code: TtyCodeCode, a: i32, b: i32) {
         if a < 0 || b < 0 {
             return;
         }
@@ -449,7 +449,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     }
 
     /// Writes a capability with three numbers (`tty_putcode_iii`).
-    pub fn putcode_iii(&mut self, code: tty_code_code, a: i32, b: i32, c: i32) {
+    pub fn putcode_iii(&mut self, code: TtyCodeCode, a: i32, b: i32, c: i32) {
         if a < 0 || b < 0 || c < 0 {
             return;
         }
@@ -458,13 +458,13 @@ impl<S: TtySink> TtyOut<'_, S> {
     }
 
     /// Writes a capability with a string (`tty_putcode_s`).
-    pub fn putcode_s(&mut self, code: tty_code_code, a: &[u8]) {
+    pub fn putcode_s(&mut self, code: TtyCodeCode, a: &[u8]) {
         let s = self.term.string_s(code, a);
         self.puts(&s);
     }
 
     /// Writes a capability with two strings (`tty_putcode_ss`).
-    pub fn putcode_ss(&mut self, code: tty_code_code, a: &[u8], b: &[u8]) {
+    pub fn putcode_ss(&mut self, code: TtyCodeCode, a: &[u8], b: &[u8]) {
         let s = self.term.string_ss(code, a, b);
         self.puts(&s);
     }
@@ -475,7 +475,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// last cell of a terminal without auto margins, which would
     /// scroll.
     pub fn putc(&mut self, ch: u8) {
-        if self.term.flags.intersects(term_flags::TERM_NOAM)
+        if self.term.flags.intersects(TermFlags::TERM_NOAM)
             && ch >= 0x20
             && ch != 0x7f
             && self.st.cy == self.st.sy.wrapping_sub(1)
@@ -505,8 +505,8 @@ impl<S: TtySink> TtyOut<'_, S> {
                 // On !am terminals, force the cursor position to where
                 // we think it should be after a line wrap - this means
                 // it works on sensible terminals as well.
-                if self.term.flags.intersects(term_flags::TERM_NOAM) {
-                    self.putcode_ii(tty_code_code::TTYC_CUP, self.st.cy as i32, self.st.cx as i32);
+                if self.term.flags.intersects(TermFlags::TERM_NOAM) {
+                    self.putcode_ii(TtyCodeCode::TTYC_CUP, self.st.cy as i32, self.st.cx as i32);
                 }
             } else {
                 self.st.cx += 1;
@@ -519,7 +519,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// margins the text is cut before the last cell.
     pub fn putn(&mut self, buf: &[u8], width: u32) {
         let mut len = buf.len();
-        if self.term.flags.intersects(term_flags::TERM_NOAM)
+        if self.term.flags.intersects(TermFlags::TERM_NOAM)
             && self.st.cy == self.st.sy.wrapping_sub(1)
             && self.st.cx as usize + len >= self.st.sx as usize
         {
@@ -544,11 +544,11 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Turns italics on (`tty_set_italics`).
     fn set_italics(&mut self) {
-        if self.term.has(tty_code_code::TTYC_SITM) && !self.sink.italics_as_standout() {
-            self.putcode(tty_code_code::TTYC_SITM);
+        if self.term.has(TtyCodeCode::TTYC_SITM) && !self.sink.italics_as_standout() {
+            self.putcode(TtyCodeCode::TTYC_SITM);
             return;
         }
-        self.putcode(tty_code_code::TTYC_SMSO);
+        self.putcode(TtyCodeCode::TTYC_SMSO);
     }
 
     /// Sets the cursor's colour, -1 for the terminal's own
@@ -561,11 +561,11 @@ impl<S: TtySink> TtyOut<'_, S> {
             return;
         }
         if c == -1 {
-            self.putcode(tty_code_code::TTYC_CR);
+            self.putcode(TtyCodeCode::TTYC_CR);
         } else {
             let (r, g, b) = Colour::from_raw(c).split_rgb();
             let s = format!("rgb:{r:02x}/{g:02x}/{b:02x}");
-            self.putcode_s(tty_code_code::TTYC_CS, s.as_bytes());
+            self.putcode_s(TtyCodeCode::TTYC_CS, s.as_bytes());
         }
         self.st.ccolour = c;
     }
@@ -574,7 +574,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// (`tty_update_cursor`): its colour, whether it shows, its style
     /// and whether it blinks. Returns the mode with blinking as it was
     /// worked out.
-    fn update_cursor(&mut self, mode: mode_flag, look: Option<&CursorLook>) -> mode_flag {
+    fn update_cursor(&mut self, mode: ModeFlag, look: Option<&CursorLook>) -> ModeFlag {
         let mut cmode = mode;
 
         // Set cursor colour if changed.
@@ -587,9 +587,9 @@ impl<S: TtySink> TtyOut<'_, S> {
         }
 
         // If cursor is off, set as invisible.
-        if !cmode.intersects(mode_flag::MODE_CURSOR) {
-            if self.st.mode.intersects(mode_flag::MODE_CURSOR) {
-                self.putcode(tty_code_code::TTYC_CIVIS);
+        if !cmode.intersects(ModeFlag::MODE_CURSOR) {
+            if self.st.mode.intersects(ModeFlag::MODE_CURSOR) {
+                self.putcode(TtyCodeCode::TTYC_CIVIS);
             }
             return cmode;
         }
@@ -600,11 +600,11 @@ impl<S: TtySink> TtyOut<'_, S> {
             Some(look) => {
                 let mut cstyle = look.cstyle;
                 if cstyle == ScreenCursorStyle::SCREEN_CURSOR_DEFAULT {
-                    if !cmode.intersects(mode_flag::MODE_CURSOR_BLINKING_SET) {
-                        if look.default_mode.intersects(mode_flag::MODE_CURSOR_BLINKING) {
-                            cmode |= mode_flag::MODE_CURSOR_BLINKING;
+                    if !cmode.intersects(ModeFlag::MODE_CURSOR_BLINKING_SET) {
+                        if look.default_mode.intersects(ModeFlag::MODE_CURSOR_BLINKING) {
+                            cmode |= ModeFlag::MODE_CURSOR_BLINKING;
                         } else {
-                            cmode &= !mode_flag::MODE_CURSOR_BLINKING;
+                            cmode &= !ModeFlag::MODE_CURSOR_BLINKING;
                         }
                     }
                     cstyle = look.default_cstyle;
@@ -624,21 +624,21 @@ impl<S: TtySink> TtyOut<'_, S> {
         //
         // If no style, has been set (SCREEN_CURSOR_DEFAULT), then send cvvis
         // if either the blinking or very visible flags are set.
-        self.putcode(tty_code_code::TTYC_CNORM);
-        let blinking = cmode.intersects(mode_flag::MODE_CURSOR_BLINKING);
+        self.putcode(TtyCodeCode::TTYC_CNORM);
+        let blinking = cmode.intersects(ModeFlag::MODE_CURSOR_BLINKING);
         match cstyle {
             ScreenCursorStyle::SCREEN_CURSOR_DEFAULT => {
                 if self.st.cstyle != ScreenCursorStyle::SCREEN_CURSOR_DEFAULT {
-                    if self.term.has(tty_code_code::TTYC_SE) {
-                        self.putcode(tty_code_code::TTYC_SE);
+                    if self.term.has(TtyCodeCode::TTYC_SE) {
+                        self.putcode(TtyCodeCode::TTYC_SE);
                     } else {
-                        self.putcode_i(tty_code_code::TTYC_SS, 0);
+                        self.putcode_i(TtyCodeCode::TTYC_SS, 0);
                     }
                 }
                 if cmode
-                    .intersects(mode_flag::MODE_CURSOR_BLINKING | mode_flag::MODE_CURSOR_VERY_VISIBLE)
+                    .intersects(ModeFlag::MODE_CURSOR_BLINKING | ModeFlag::MODE_CURSOR_VERY_VISIBLE)
                 {
-                    self.putcode(tty_code_code::TTYC_CVVIS);
+                    self.putcode(TtyCodeCode::TTYC_CVVIS);
                 }
             }
             ScreenCursorStyle::SCREEN_CURSOR_BLOCK
@@ -651,10 +651,10 @@ impl<S: TtySink> TtyOut<'_, S> {
                     ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE => 3,
                     _ => 5,
                 };
-                if self.term.has(tty_code_code::TTYC_SS) {
-                    self.putcode_i(tty_code_code::TTYC_SS, if blinking { n } else { n + 1 });
+                if self.term.has(TtyCodeCode::TTYC_SS) {
+                    self.putcode_i(TtyCodeCode::TTYC_SS, if blinking { n } else { n + 1 });
                 } else if blinking {
-                    self.putcode(tty_code_code::TTYC_CVVIS);
+                    self.putcode(TtyCodeCode::TTYC_CVVIS);
                 }
             }
         }
@@ -664,18 +664,18 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Sets the terminal's modes to `mode` (`tty_update_mode`): the
     /// cursor with its look, and the mouse.
-    pub fn update_mode(&mut self, mut mode: mode_flag, look: Option<&CursorLook>) {
+    pub fn update_mode(&mut self, mut mode: ModeFlag, look: Option<&CursorLook>) {
         if self.env.nocursor {
-            mode &= !mode_flag::MODE_CURSOR;
+            mode &= !ModeFlag::MODE_CURSOR;
         }
 
         if self
             .update_cursor(mode, look)
-            .intersects(mode_flag::MODE_CURSOR_BLINKING)
+            .intersects(ModeFlag::MODE_CURSOR_BLINKING)
         {
-            mode |= mode_flag::MODE_CURSOR_BLINKING;
+            mode |= ModeFlag::MODE_CURSOR_BLINKING;
         } else {
-            mode &= !mode_flag::MODE_CURSOR_BLINKING;
+            mode &= !ModeFlag::MODE_CURSOR_BLINKING;
         }
 
         let changed = mode ^ self.st.mode;
@@ -684,7 +684,7 @@ impl<S: TtySink> TtyOut<'_, S> {
             log_debug!("setting mode {}", screen_mode_to_string(mode));
         }
 
-        if changed.intersects(ALL_MOUSE_MODES) && self.term.has(tty_code_code::TTYC_KMOUS) {
+        if changed.intersects(ALL_MOUSE_MODES) && self.term.has(TtyCodeCode::TTYC_KMOUS) {
             // If the mouse modes have changed, clear then all and apply
             // again. There are differences in how terminals track the
             // various bits.
@@ -692,11 +692,11 @@ impl<S: TtySink> TtyOut<'_, S> {
             if mode.intersects(ALL_MOUSE_MODES) {
                 self.puts(b"\x1b[?1006h");
             }
-            if mode.intersects(mode_flag::MODE_MOUSE_ALL) {
+            if mode.intersects(ModeFlag::MODE_MOUSE_ALL) {
                 self.puts(b"\x1b[?1000h\x1b[?1002h\x1b[?1003h");
-            } else if mode.intersects(mode_flag::MODE_MOUSE_BUTTON) {
+            } else if mode.intersects(ModeFlag::MODE_MOUSE_BUTTON) {
                 self.puts(b"\x1b[?1000h\x1b[?1002h");
-            } else if mode.intersects(mode_flag::MODE_MOUSE_STANDARD) {
+            } else if mode.intersects(ModeFlag::MODE_MOUSE_STANDARD) {
                 self.puts(b"\x1b[?1000h");
             }
         }
@@ -706,7 +706,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// Writes capability `code` with the count `n`, or `code1` (the
     /// form for one) `n` times when the terminal lacks `code`
     /// (`tty_emulate_repeat`).
-    pub fn emulate_repeat(&mut self, code: tty_code_code, code1: tty_code_code, n: u32) {
+    pub fn emulate_repeat(&mut self, code: TtyCodeCode, code1: TtyCodeCode, n: u32) {
         if self.term.has(code) {
             self.putcode_i(code, n as i32);
         } else {
@@ -758,23 +758,23 @@ impl<S: TtySink> TtyOut<'_, S> {
             // If genuine BCE is available, can try escape sequences.
             if !self.fake_bce(defaults, bg) {
                 // Off the end of the line, use EL if available.
-                if px + nx >= self.st.sx && self.term.has(tty_code_code::TTYC_EL) {
+                if px + nx >= self.st.sx && self.term.has(TtyCodeCode::TTYC_EL) {
                     self.cursor(px, py);
-                    self.putcode(tty_code_code::TTYC_EL);
+                    self.putcode(TtyCodeCode::TTYC_EL);
                     return;
                 }
 
                 // At the start of the line. Use EL1.
-                if px == 0 && self.term.has(tty_code_code::TTYC_EL1) {
+                if px == 0 && self.term.has(TtyCodeCode::TTYC_EL1) {
                     self.cursor(px + nx - 1, py);
-                    self.putcode(tty_code_code::TTYC_EL1);
+                    self.putcode(TtyCodeCode::TTYC_EL1);
                     return;
                 }
 
                 // Section of line. Use ECH if possible.
-                if self.term.has(tty_code_code::TTYC_ECH) {
+                if self.term.has(TtyCodeCode::TTYC_ECH) {
                     self.cursor(px, py);
-                    self.putcode_i(tty_code_code::TTYC_ECH, nx as i32);
+                    self.putcode_i(TtyCodeCode::TTYC_ECH, nx as i32);
                     return;
                 }
             }
@@ -817,23 +817,23 @@ impl<S: TtySink> TtyOut<'_, S> {
         // If genuine BCE is available, can try escape sequences.
         if !overlay && !wrapped && nx >= 10 && !self.fake_bce(defaults, bg) {
             // Off the end of the line, use EL if available.
-            if px + nx >= self.st.sx && self.term.has(tty_code_code::TTYC_EL) {
+            if px + nx >= self.st.sx && self.term.has(TtyCodeCode::TTYC_EL) {
                 self.cursor(px, py);
-                self.putcode(tty_code_code::TTYC_EL);
+                self.putcode(TtyCodeCode::TTYC_EL);
                 return;
             }
 
             // At the start of the line. Use EL1.
-            if px == 0 && self.term.has(tty_code_code::TTYC_EL1) {
+            if px == 0 && self.term.has(TtyCodeCode::TTYC_EL1) {
                 self.cursor(px + nx - 1, py);
-                self.putcode(tty_code_code::TTYC_EL1);
+                self.putcode(TtyCodeCode::TTYC_EL1);
                 return;
             }
 
             // Section of line. Use ECH if possible.
-            if self.term.has(tty_code_code::TTYC_ECH) {
+            if self.term.has(TtyCodeCode::TTYC_ECH) {
                 self.cursor(px, py);
-                self.putcode_i(tty_code_code::TTYC_ECH, nx as i32);
+                self.putcode_i(TtyCodeCode::TTYC_ECH, nx as i32);
                 return;
             }
         }
@@ -864,17 +864,17 @@ impl<S: TtySink> TtyOut<'_, S> {
             if px == 0
                 && px + nx >= self.st.sx
                 && py + ny >= self.st.sy
-                && self.term.has(tty_code_code::TTYC_ED)
+                && self.term.has(TtyCodeCode::TTYC_ED)
             {
                 self.cursor(0, py);
-                self.putcode(tty_code_code::TTYC_ED);
+                self.putcode(TtyCodeCode::TTYC_ED);
                 return;
             }
 
             // On VT420 compatible terminals we can use DECFRA if the
             // background colour isn't default (because it doesn't work
             // after SGR 0).
-            if self.term.flags.intersects(term_flags::TERM_DECFRA) && !Colour::from_raw(bg as i32).is_default() {
+            if self.term.flags.intersects(TermFlags::TERM_DECFRA) && !Colour::from_raw(bg as i32).is_default() {
                 let s = format!("\x1b[32;{};{};{};{}$x", py + 1, px + 1, py + ny, px + nx);
                 self.puts(s.as_bytes());
                 return;
@@ -884,12 +884,12 @@ impl<S: TtySink> TtyOut<'_, S> {
             if px == 0
                 && px + nx >= self.st.sx
                 && ny > 2
-                && self.term.has(tty_code_code::TTYC_CSR)
-                && self.term.has(tty_code_code::TTYC_INDN)
+                && self.term.has(TtyCodeCode::TTYC_CSR)
+                && self.term.has(TtyCodeCode::TTYC_INDN)
             {
                 self.region(py, py + ny - 1);
                 self.margin_off();
-                self.putcode_i(tty_code_code::TTYC_INDN, ny as i32);
+                self.putcode_i(TtyCodeCode::TTYC_INDN, ny as i32);
                 return;
             }
 
@@ -897,13 +897,13 @@ impl<S: TtySink> TtyOut<'_, S> {
             // clear it.
             if nx > 2
                 && ny > 2
-                && self.term.has(tty_code_code::TTYC_CSR)
+                && self.term.has(TtyCodeCode::TTYC_CSR)
                 && self.use_margin()
-                && self.term.has(tty_code_code::TTYC_INDN)
+                && self.term.has(TtyCodeCode::TTYC_INDN)
             {
                 self.region(py, py + ny - 1);
                 self.margin(px, px + nx - 1);
-                self.putcode_i(tty_code_code::TTYC_INDN, ny as i32);
+                self.putcode_i(TtyCodeCode::TTYC_INDN, ny as i32);
                 return;
             }
         }
@@ -918,12 +918,12 @@ impl<S: TtySink> TtyOut<'_, S> {
     pub fn reset(&mut self) {
         if !grid_cells_equal(&self.st.cell, &GRID_DEFAULT_CELL) {
             if self.st.cell.link != 0 {
-                self.putcode_ss(tty_code_code::TTYC_HLS, b"", b"");
+                self.putcode_ss(TtyCodeCode::TTYC_HLS, b"", b"");
             }
             if self.st.cell.attr.intersects(GridAttr::GRID_ATTR_CHARSET) && self.acs_needed() {
-                self.putcode(tty_code_code::TTYC_RMACS);
+                self.putcode(TtyCodeCode::TTYC_RMACS);
             }
-            self.putcode(tty_code_code::TTYC_SGR0);
+            self.putcode(TtyCodeCode::TTYC_SGR0);
             self.st.cell = GRID_DEFAULT_CELL;
         }
         self.st.last_cell = GRID_DEFAULT_CELL;
@@ -937,18 +937,18 @@ impl<S: TtySink> TtyOut<'_, S> {
 
         if started {
             if self.use_margin() {
-                self.putcode(tty_code_code::TTYC_ENMG);
+                self.putcode(TtyCodeCode::TTYC_ENMG);
             }
-            self.putcode(tty_code_code::TTYC_SGR0);
+            self.putcode(TtyCodeCode::TTYC_SGR0);
 
-            self.st.mode = mode_flag::all();
-            self.update_mode(mode_flag::MODE_CURSOR, None);
+            self.st.mode = ModeFlag::all();
+            self.update_mode(ModeFlag::MODE_CURSOR, None);
 
             self.cursor(0, 0);
             self.region_off();
             self.margin_off();
         } else {
-            self.st.mode = mode_flag::MODE_CURSOR;
+            self.st.mode = ModeFlag::MODE_CURSOR;
         }
     }
 
@@ -963,7 +963,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         if self.st.rlower == rlower && self.st.rupper == rupper {
             return;
         }
-        if !self.term.has(tty_code_code::TTYC_CSR) {
+        if !self.term.has(TtyCodeCode::TTYC_CSR) {
             return;
         }
 
@@ -982,7 +982,7 @@ impl<S: TtySink> TtyOut<'_, S> {
             }
         }
 
-        self.putcode_ii(tty_code_code::TTYC_CSR, self.st.rupper as i32, self.st.rlower as i32);
+        self.putcode_ii(TtyCodeCode::TTYC_CSR, self.st.rupper as i32, self.st.rlower as i32);
         self.st.cx = u32::MAX;
         self.st.cy = u32::MAX;
     }
@@ -1002,15 +1002,15 @@ impl<S: TtySink> TtyOut<'_, S> {
             return;
         }
 
-        self.putcode_ii(tty_code_code::TTYC_CSR, self.st.rupper as i32, self.st.rlower as i32);
+        self.putcode_ii(TtyCodeCode::TTYC_CSR, self.st.rupper as i32, self.st.rlower as i32);
 
         self.st.rleft = rleft;
         self.st.rright = rright;
 
         if rleft == 0 && rright == self.st.sx.wrapping_sub(1) {
-            self.putcode(tty_code_code::TTYC_CLMG);
+            self.putcode(TtyCodeCode::TTYC_CLMG);
         } else {
-            self.putcode_ii(tty_code_code::TTYC_CMG, rleft as i32, rright as i32);
+            self.putcode_ii(TtyCodeCode::TTYC_CMG, rleft as i32, rright as i32);
         }
         self.st.cx = u32::MAX;
         self.st.cy = u32::MAX;
@@ -1045,7 +1045,7 @@ impl<S: TtySink> TtyOut<'_, S> {
 
         if !self.cursor_relative(cx, cy, thisx, thisy) {
             // Absolute movement.
-            self.putcode_ii(tty_code_code::TTYC_CUP, cy as i32, cx as i32);
+            self.putcode_ii(TtyCodeCode::TTYC_CUP, cy as i32, cx as i32);
         }
         self.st.cx = cx;
         self.st.cy = cy;
@@ -1063,8 +1063,8 @@ impl<S: TtySink> TtyOut<'_, S> {
         }
 
         // Move to home position (0, 0).
-        if cx == 0 && cy == 0 && term.has(tty_code_code::TTYC_HOME) {
-            self.putcode(tty_code_code::TTYC_HOME);
+        if cx == 0 && cy == 0 && term.has(TtyCodeCode::TTYC_HOME) {
+            self.putcode(TtyCodeCode::TTYC_HOME);
             return true;
         }
 
@@ -1090,14 +1090,14 @@ impl<S: TtySink> TtyOut<'_, S> {
             }
 
             // One to the left.
-            if cx == thisx.wrapping_sub(1) && term.has(tty_code_code::TTYC_CUB1) {
-                self.putcode(tty_code_code::TTYC_CUB1);
+            if cx == thisx.wrapping_sub(1) && term.has(TtyCodeCode::TTYC_CUB1) {
+                self.putcode(TtyCodeCode::TTYC_CUB1);
                 return true;
             }
 
             // One to the right.
-            if cx == thisx + 1 && term.has(tty_code_code::TTYC_CUF1) {
-                self.putcode(tty_code_code::TTYC_CUF1);
+            if cx == thisx + 1 && term.has(TtyCodeCode::TTYC_CUF1) {
+                self.putcode(TtyCodeCode::TTYC_CUF1);
                 return true;
             }
 
@@ -1106,19 +1106,19 @@ impl<S: TtySink> TtyOut<'_, S> {
 
             // Use HPA if change is larger than absolute, otherwise move
             // the cursor with CUB/CUF.
-            if change.unsigned_abs() > cx && term.has(tty_code_code::TTYC_HPA) {
-                self.putcode_i(tty_code_code::TTYC_HPA, cx as i32);
+            if change.unsigned_abs() > cx && term.has(TtyCodeCode::TTYC_HPA) {
+                self.putcode_i(TtyCodeCode::TTYC_HPA, cx as i32);
                 return true;
-            } else if change > 0 && term.has(tty_code_code::TTYC_CUB) && !self.use_margin() {
-                if change == 2 && term.has(tty_code_code::TTYC_CUB1) {
-                    self.putcode(tty_code_code::TTYC_CUB1);
-                    self.putcode(tty_code_code::TTYC_CUB1);
+            } else if change > 0 && term.has(TtyCodeCode::TTYC_CUB) && !self.use_margin() {
+                if change == 2 && term.has(TtyCodeCode::TTYC_CUB1) {
+                    self.putcode(TtyCodeCode::TTYC_CUB1);
+                    self.putcode(TtyCodeCode::TTYC_CUB1);
                     return true;
                 }
-                self.putcode_i(tty_code_code::TTYC_CUB, change);
+                self.putcode_i(TtyCodeCode::TTYC_CUB, change);
                 return true;
-            } else if change < 0 && term.has(tty_code_code::TTYC_CUF) && !self.use_margin() {
-                self.putcode_i(tty_code_code::TTYC_CUF, -change);
+            } else if change < 0 && term.has(TtyCodeCode::TTYC_CUF) && !self.use_margin() {
+                self.putcode_i(TtyCodeCode::TTYC_CUF, -change);
                 return true;
             }
         } else if cx == thisx {
@@ -1127,18 +1127,18 @@ impl<S: TtySink> TtyOut<'_, S> {
             // One above.
             if thisy != self.st.rupper
                 && cy.wrapping_add(1) == thisy
-                && term.has(tty_code_code::TTYC_CUU1)
+                && term.has(TtyCodeCode::TTYC_CUU1)
             {
-                self.putcode(tty_code_code::TTYC_CUU1);
+                self.putcode(TtyCodeCode::TTYC_CUU1);
                 return true;
             }
 
             // One below.
             if thisy != self.st.rlower
                 && cy == thisy.wrapping_add(1)
-                && term.has(tty_code_code::TTYC_CUD1)
+                && term.has(TtyCodeCode::TTYC_CUD1)
             {
-                self.putcode(tty_code_code::TTYC_CUD1);
+                self.putcode(TtyCodeCode::TTYC_CUD1);
                 return true;
             }
 
@@ -1151,15 +1151,15 @@ impl<S: TtySink> TtyOut<'_, S> {
                 || (change < 0 && (cy as i32).wrapping_sub(change) > self.st.rlower as i32)
                 || (change > 0 && (cy as i32).wrapping_sub(change) < self.st.rupper as i32)
             {
-                if term.has(tty_code_code::TTYC_VPA) {
-                    self.putcode_i(tty_code_code::TTYC_VPA, cy as i32);
+                if term.has(TtyCodeCode::TTYC_VPA) {
+                    self.putcode_i(TtyCodeCode::TTYC_VPA, cy as i32);
                     return true;
                 }
-            } else if change > 0 && term.has(tty_code_code::TTYC_CUU) {
-                self.putcode_i(tty_code_code::TTYC_CUU, change);
+            } else if change > 0 && term.has(TtyCodeCode::TTYC_CUU) {
+                self.putcode_i(TtyCodeCode::TTYC_CUU, change);
                 return true;
-            } else if change < 0 && term.has(tty_code_code::TTYC_CUD) {
-                self.putcode_i(tty_code_code::TTYC_CUD, -change);
+            } else if change < 0 && term.has(TtyCodeCode::TTYC_CUD) {
+                self.putcode_i(TtyCodeCode::TTYC_CUD, -change);
                 return true;
             }
         }
@@ -1187,7 +1187,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     pub fn cursor_pane_unless_wrap(&mut self, at: &TtyCtx, cx: u32, cy: u32, wrapped: bool) {
         if !wrapped
             || !self.full_width(at)
-            || self.term.flags.intersects(term_flags::TERM_NOAM)
+            || self.term.flags.intersects(TermFlags::TERM_NOAM)
             || (at.place.xoff as u32).wrapping_add(cx) != 0
             || (at.place.yoff as u32).wrapping_add(cy) != self.st.cy.wrapping_add(1)
             || self.st.cx < self.st.sx
@@ -1225,8 +1225,8 @@ impl<S: TtySink> TtyOut<'_, S> {
         };
 
         match (gc.link != 0).then(|| links.link(gc.link)).flatten() {
-            Some(link) => self.putcode_ss(tty_code_code::TTYC_HLS, &link.id, &link.uri),
-            None => self.putcode_ss(tty_code_code::TTYC_HLS, b"", b""),
+            Some(link) => self.putcode_ss(TtyCodeCode::TTYC_HLS, &link.id, &link.uri),
+            None => self.putcode_ss(TtyCodeCode::TTYC_HLS, b"", b""),
         }
     }
 
@@ -1296,7 +1296,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         // If no setab, try to use the reverse attribute as a best-effort for a
         // non-default background. This is a bit of a hack but it doesn't do
         // any serious harm and makes a couple of applications happier.
-        if !self.term.has(tty_code_code::TTYC_SETAB) {
+        if !self.term.has(TtyCodeCode::TTYC_SETAB) {
             if gc2.attr.intersects(GridAttr::GRID_ATTR_REVERSE) {
                 if gc2.fg != Colour::from_raw(7) && !gc2.fg.is_default() {
                     gc2.attr &= !GridAttr::GRID_ATTR_REVERSE;
@@ -1327,10 +1327,10 @@ impl<S: TtySink> TtyOut<'_, S> {
 
         // Set the attributes.
         if changed.intersects(GridAttr::GRID_ATTR_BRIGHT) {
-            self.putcode(tty_code_code::TTYC_BOLD);
+            self.putcode(TtyCodeCode::TTYC_BOLD);
         }
         if changed.intersects(GridAttr::GRID_ATTR_DIM) {
-            self.putcode(tty_code_code::TTYC_DIM);
+            self.putcode(TtyCodeCode::TTYC_DIM);
         }
         if changed.intersects(GridAttr::GRID_ATTR_ITALICS) {
             self.set_italics();
@@ -1340,38 +1340,38 @@ impl<S: TtySink> TtyOut<'_, S> {
             // terminal without Smulx: nothing is written, which is what
             // the program would get from that terminal itself (3.8).
             if changed.intersects(GridAttr::GRID_ATTR_UNDERSCORE) {
-                self.putcode(tty_code_code::TTYC_SMUL);
+                self.putcode(TtyCodeCode::TTYC_SMUL);
             } else if changed.intersects(GridAttr::GRID_ATTR_UNDERSCORE_2) {
-                self.putcode_i(tty_code_code::TTYC_SMULX, 2);
+                self.putcode_i(TtyCodeCode::TTYC_SMULX, 2);
             } else if changed.intersects(GridAttr::GRID_ATTR_UNDERSCORE_3) {
-                self.putcode_i(tty_code_code::TTYC_SMULX, 3);
+                self.putcode_i(TtyCodeCode::TTYC_SMULX, 3);
             } else if changed.intersects(GridAttr::GRID_ATTR_UNDERSCORE_4) {
-                self.putcode_i(tty_code_code::TTYC_SMULX, 4);
+                self.putcode_i(TtyCodeCode::TTYC_SMULX, 4);
             } else if changed.intersects(GridAttr::GRID_ATTR_UNDERSCORE_5) {
-                self.putcode_i(tty_code_code::TTYC_SMULX, 5);
+                self.putcode_i(TtyCodeCode::TTYC_SMULX, 5);
             }
         }
         if changed.intersects(GridAttr::GRID_ATTR_BLINK) {
-            self.putcode(tty_code_code::TTYC_BLINK);
+            self.putcode(TtyCodeCode::TTYC_BLINK);
         }
         if changed.intersects(GridAttr::GRID_ATTR_REVERSE) {
-            if self.term.has(tty_code_code::TTYC_REV) {
-                self.putcode(tty_code_code::TTYC_REV);
-            } else if self.term.has(tty_code_code::TTYC_SMSO) {
-                self.putcode(tty_code_code::TTYC_SMSO);
+            if self.term.has(TtyCodeCode::TTYC_REV) {
+                self.putcode(TtyCodeCode::TTYC_REV);
+            } else if self.term.has(TtyCodeCode::TTYC_SMSO) {
+                self.putcode(TtyCodeCode::TTYC_SMSO);
             }
         }
         if changed.intersects(GridAttr::GRID_ATTR_HIDDEN) {
-            self.putcode(tty_code_code::TTYC_INVIS);
+            self.putcode(TtyCodeCode::TTYC_INVIS);
         }
         if changed.intersects(GridAttr::GRID_ATTR_STRIKETHROUGH) {
-            self.putcode(tty_code_code::TTYC_SMXX);
+            self.putcode(TtyCodeCode::TTYC_SMXX);
         }
         if changed.intersects(GridAttr::GRID_ATTR_OVERLINE) {
-            self.putcode(tty_code_code::TTYC_SMOL);
+            self.putcode(TtyCodeCode::TTYC_SMOL);
         }
         if changed.intersects(GridAttr::GRID_ATTR_CHARSET) && self.acs_needed() {
-            self.putcode(tty_code_code::TTYC_SMACS);
+            self.putcode(TtyCodeCode::TTYC_SMACS);
         }
 
         // Set hyperlink if any.
@@ -1403,7 +1403,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         if gc.fg.is_default() || gc.bg.is_default() {
             // If don't have AX, send sgr0. This resets both colours to default.
             // Otherwise, try to set the default colour only as needed.
-            if !self.term.flag(tty_code_code::TTYC_AX) {
+            if !self.term.flag(TtyCodeCode::TTYC_AX) {
                 self.reset();
             } else {
                 if gc.fg.is_default() && !self.st.cell.fg.is_default() {
@@ -1436,10 +1436,10 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// How many colours the terminal has.
     fn colour_count(&self) -> u32 {
-        if self.term.flags.intersects(term_flags::TERM_256COLOURS) {
+        if self.term.flags.intersects(TermFlags::TERM_256COLOURS) {
             256
         } else {
-            self.term.number(tty_code_code::TTYC_COLORS) as u32
+            self.term.number(TtyCodeCode::TTYC_COLORS) as u32
         }
     }
 
@@ -1447,7 +1447,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// (`tty_check_fg`): through the palette, from RGB to 256 colours,
     /// from 256 to 16 or 8, and a bright colour as the bold attribute
     /// where the terminal has no bright colours.
-    pub fn check_fg(&self, palette: Option<&colour_palette>, gc: &mut GridCell) {
+    pub fn check_fg(&self, palette: Option<&ColourPalette>, gc: &mut GridCell) {
         // Perform substitution if this pane has a palette. If the bright
         // attribute is set and Nobr is not present, use the bright entry in
         // the palette by changing to the aixterm colour
@@ -1455,7 +1455,7 @@ impl<S: TtySink> TtyOut<'_, S> {
             let mut c = gc.fg.raw();
             if c < 8
                 && gc.attr.intersects(GridAttr::GRID_ATTR_BRIGHT)
-                && !self.term.has(tty_code_code::TTYC_NOBR)
+                && !self.term.has(TtyCodeCode::TTYC_NOBR)
             {
                 c += 90;
             }
@@ -1468,7 +1468,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         // Is this a 24-bit colour?
         if gc.fg.is_rgb() {
             // Not a 24-bit terminal? Translate to 256-colour palette.
-            if self.term.flags.intersects(term_flags::TERM_RGBCOLOURS) {
+            if self.term.flags.intersects(TermFlags::TERM_RGBCOLOURS) {
                 return;
             }
             let (r, g, b) = gc.fg.split_rgb();
@@ -1501,7 +1501,7 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Makes the background of `gc` one the terminal can show
     /// (`tty_check_bg`).
-    pub fn check_bg(&self, palette: Option<&colour_palette>, gc: &mut GridCell) {
+    pub fn check_bg(&self, palette: Option<&ColourPalette>, gc: &mut GridCell) {
         // Perform substitution if this pane has a palette.
         if !gc.flags.intersects(GridFlag::NOPALETTE)
             && let Some(c) = colour_palette_get(palette, gc.bg)
@@ -1513,7 +1513,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         // Is this a 24-bit colour?
         if gc.bg.is_rgb() {
             // Not a 24-bit terminal? Translate to 256-colour palette.
-            if self.term.flags.intersects(term_flags::TERM_RGBCOLOURS) {
+            if self.term.flags.intersects(TermFlags::TERM_RGBCOLOURS) {
                 return;
             }
             let (r, g, b) = gc.bg.split_rgb();
@@ -1547,7 +1547,7 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Makes the underline colour of `gc` one the terminal can show
     /// (`tty_check_us`).
-    pub fn check_us(&self, palette: Option<&colour_palette>, gc: &mut GridCell) {
+    pub fn check_us(&self, palette: Option<&ColourPalette>, gc: &mut GridCell) {
         // Perform substitution if this pane has a palette.
         if !gc.flags.intersects(GridFlag::NOPALETTE)
             && let Some(c) = colour_palette_get(palette, gc.us)
@@ -1557,7 +1557,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         gc.us = self.env.theme_colours.map(gc.us);
 
         // Convert underscore colour if only RGB can be supported.
-        if !self.term.has(tty_code_code::TTYC_SETULC1) {
+        if !self.term.has(TtyCodeCode::TTYC_SETULC1) {
             let c = gc.us.force_rgb();
             gc.us = if c.is_none() { Colour::DEFAULT } else { c };
         }
@@ -1580,15 +1580,15 @@ impl<S: TtySink> TtyOut<'_, S> {
             }
         } else if gc.fg.is_bright() {
             // Is this an aixterm bright colour?
-            if self.term.flags.intersects(term_flags::TERM_256COLOURS) {
+            if self.term.flags.intersects(TermFlags::TERM_256COLOURS) {
                 let s = format!("\x1b[{}m", gc.fg.raw());
                 self.puts(s.as_bytes());
             } else {
-                self.putcode_i(tty_code_code::TTYC_SETAF, gc.fg.raw() - 90 + 8);
+                self.putcode_i(TtyCodeCode::TTYC_SETAF, gc.fg.raw() - 90 + 8);
             }
         } else {
             // Otherwise set the foreground colour.
-            self.putcode_i(tty_code_code::TTYC_SETAF, gc.fg.raw());
+            self.putcode_i(TtyCodeCode::TTYC_SETAF, gc.fg.raw());
         }
 
         // Save the new values in the terminal current cell.
@@ -1605,15 +1605,15 @@ impl<S: TtySink> TtyOut<'_, S> {
             }
         } else if gc.bg.is_bright() {
             // Is this an aixterm bright colour?
-            if self.term.flags.intersects(term_flags::TERM_256COLOURS) {
+            if self.term.flags.intersects(TermFlags::TERM_256COLOURS) {
                 let s = format!("\x1b[{}m", gc.bg.raw() + 10);
                 self.puts(s.as_bytes());
             } else {
-                self.putcode_i(tty_code_code::TTYC_SETAB, gc.bg.raw() - 90 + 8);
+                self.putcode_i(TtyCodeCode::TTYC_SETAB, gc.bg.raw() - 90 + 8);
             }
         } else {
             // Otherwise set the background colour.
-            self.putcode_i(tty_code_code::TTYC_SETAB, gc.bg.raw());
+            self.putcode_i(TtyCodeCode::TTYC_SETAB, gc.bg.raw());
         }
 
         // Save the new values in the terminal current cell.
@@ -1624,12 +1624,12 @@ impl<S: TtySink> TtyOut<'_, S> {
     fn colours_us(&mut self, gc: &GridCell) {
         if gc.us.is_default() {
             // Clear underline colour.
-            self.putcode(tty_code_code::TTYC_OL);
+            self.putcode(TtyCodeCode::TTYC_OL);
         } else if !gc.us.is_rgb() {
             // If this is not an RGB colour, use Setulc1 if it exists, otherwise
             // convert.
             let c = if gc.us.is_bright() { gc.us.raw() - 82 } else { gc.us.raw() };
-            self.putcode_i(tty_code_code::TTYC_SETULC1, c & !COLOUR_FLAG_256);
+            self.putcode_i(TtyCodeCode::TTYC_SETULC1, c & !COLOUR_FLAG_256);
             // The colour is not saved here, as in tmux.
             return;
         } else {
@@ -1640,11 +1640,11 @@ impl<S: TtySink> TtyOut<'_, S> {
 
             // Write the colour. Only use setal if the RGB flag is set because the
             // non-RGB version may be wrong.
-            if self.term.has(tty_code_code::TTYC_SETULC) {
-                self.putcode_i(tty_code_code::TTYC_SETULC, c as i32);
-            } else if self.term.has(tty_code_code::TTYC_SETAL) && self.term.has(tty_code_code::TTYC_RGB)
+            if self.term.has(TtyCodeCode::TTYC_SETULC) {
+                self.putcode_i(TtyCodeCode::TTYC_SETULC, c as i32);
+            } else if self.term.has(TtyCodeCode::TTYC_SETAL) && self.term.has(TtyCodeCode::TTYC_RGB)
             {
-                self.putcode_i(tty_code_code::TTYC_SETAL, c as i32);
+                self.putcode_i(TtyCodeCode::TTYC_SETAL, c as i32);
             }
         }
 
@@ -1658,10 +1658,10 @@ impl<S: TtySink> TtyOut<'_, S> {
     fn try_colour(&mut self, colour: Colour, foreground: bool) -> bool {
         if colour.is_256() {
             let n = i32::from(colour.index());
-            if foreground && self.term.has(tty_code_code::TTYC_SETAF) {
-                self.putcode_i(tty_code_code::TTYC_SETAF, n);
-            } else if self.term.has(tty_code_code::TTYC_SETAB) {
-                self.putcode_i(tty_code_code::TTYC_SETAB, n);
+            if foreground && self.term.has(TtyCodeCode::TTYC_SETAF) {
+                self.putcode_i(TtyCodeCode::TTYC_SETAF, n);
+            } else if self.term.has(TtyCodeCode::TTYC_SETAB) {
+                self.putcode_i(TtyCodeCode::TTYC_SETAB, n);
             }
             return true;
         }
@@ -1669,10 +1669,10 @@ impl<S: TtySink> TtyOut<'_, S> {
         if colour.is_rgb() {
             let (r, g, b) = colour.split_rgb();
             let (r, g, b) = (i32::from(r), i32::from(g), i32::from(b));
-            if foreground && self.term.has(tty_code_code::TTYC_SETRGBF) {
-                self.putcode_iii(tty_code_code::TTYC_SETRGBF, r, g, b);
-            } else if self.term.has(tty_code_code::TTYC_SETRGBB) {
-                self.putcode_iii(tty_code_code::TTYC_SETRGBB, r, g, b);
+            if foreground && self.term.has(TtyCodeCode::TTYC_SETRGBF) {
+                self.putcode_iii(TtyCodeCode::TTYC_SETRGBF, r, g, b);
+            } else if self.term.has(TtyCodeCode::TTYC_SETRGBB) {
+                self.putcode_iii(TtyCodeCode::TTYC_SETRGBB, r, g, b);
             }
             return true;
         }
@@ -1700,7 +1700,7 @@ impl TtyState {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tty_code_code::*;
+    use crate::TtyCodeCode::*;
 
     /// A sink that keeps what was written.
     #[derive(Default)]
@@ -1812,7 +1812,7 @@ pub(crate) mod tests {
             cy: 0,
             cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
             ccolour: -1,
-            mode: mode_flag::MODE_CURSOR,
+            mode: ModeFlag::MODE_CURSOR,
             fg: -1,
             bg: -1,
             rlower: 23,
@@ -1898,7 +1898,7 @@ pub(crate) mod tests {
     #[test]
     fn a_terminal_without_auto_margins_keeps_its_last_cell_free() {
         let term = term(&["am"], "");
-        assert!(term.flags.contains(term_flags::TERM_NOAM));
+        assert!(term.flags.contains(TermFlags::TERM_NOAM));
         let mut st = state();
         st.cx = 79;
         st.cy = 23;
@@ -2127,7 +2127,7 @@ pub(crate) mod tests {
     #[test]
     fn with_margins_a_carriage_return_is_not_trusted() {
         let term = term(&[], "Cmg=\\E[%i%p1%d;%p2%ds:Clmg=\\E[s:Enmg=\\E[?69h");
-        assert!(term.flags.contains(term_flags::TERM_DECSLRM));
+        assert!(term.flags.contains(TermFlags::TERM_DECSLRM));
         let mut st = state();
         (st.rleft, st.rright) = (10, 40);
         (st.cx, st.cy) = (15, 5);
@@ -2721,21 +2721,21 @@ pub(crate) mod tests {
         let term = term(&[], "");
         let mut st = state();
         // The cursor off and on again.
-        assert_eq!(written(&mut st, &term, |o| o.update_mode(mode_flag::empty(), None)), "^[[?25l");
-        assert!(st.mode == mode_flag::empty());
+        assert_eq!(written(&mut st, &term, |o| o.update_mode(ModeFlag::empty(), None)), "^[[?25l");
+        assert!(st.mode == ModeFlag::empty());
         assert_eq!(
-            written(&mut st, &term, |o| o.update_mode(mode_flag::MODE_CURSOR, None)),
+            written(&mut st, &term, |o| o.update_mode(ModeFlag::MODE_CURSOR, None)),
             "^[[?25h"
         );
         // The mouse: everything off first, then what is asked.
-        let mouse = mode_flag::MODE_CURSOR | mode_flag::MODE_MOUSE_BUTTON;
+        let mouse = ModeFlag::MODE_CURSOR | ModeFlag::MODE_MOUSE_BUTTON;
         assert_eq!(
             written(&mut st, &term, |o| o.update_mode(mouse, None)),
             "^[[?1006l^[[?1000l^[[?1002l^[[?1003l^[[?1006h^[[?1000h^[[?1002h"
         );
         assert_eq!(written(&mut st, &term, |o| o.update_mode(mouse, None)), "");
         assert_eq!(
-            written(&mut st, &term, |o| o.update_mode(mode_flag::MODE_CURSOR, None)),
+            written(&mut st, &term, |o| o.update_mode(ModeFlag::MODE_CURSOR, None)),
             "^[[?1006l^[[?1000l^[[?1002l^[[?1003l"
         );
         // A cursor that must stay hidden.
@@ -2744,7 +2744,7 @@ pub(crate) mod tests {
             ..TtyEnv::default()
         };
         assert_eq!(
-            written_env(&mut st, &term, env, |o| o.update_mode(mode_flag::MODE_CURSOR, None)),
+            written_env(&mut st, &term, env, |o| o.update_mode(ModeFlag::MODE_CURSOR, None)),
             "^[[?25l"
         );
         // No mouse sequences for a terminal without a mouse.
@@ -2763,9 +2763,9 @@ pub(crate) mod tests {
             default_ccolour: -1,
             cstyle: ScreenCursorStyle::SCREEN_CURSOR_BAR,
             default_cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
-            default_mode: mode_flag::empty(),
+            default_mode: ModeFlag::empty(),
         };
-        let cursor = mode_flag::MODE_CURSOR;
+        let cursor = ModeFlag::MODE_CURSOR;
         // A steady bar, then a blinking one.
         assert_eq!(
             written(&mut st, &term, |o| o.update_mode(cursor, Some(&look))),
@@ -2774,7 +2774,7 @@ pub(crate) mod tests {
         assert_eq!(st.cstyle, ScreenCursorStyle::SCREEN_CURSOR_BAR);
         assert_eq!(
             written(&mut st, &term, |o| o
-                .update_mode(cursor | mode_flag::MODE_CURSOR_BLINKING, Some(&look))),
+                .update_mode(cursor | ModeFlag::MODE_CURSOR_BLINKING, Some(&look))),
             "^[[?25h^[[5 q"
         );
         // Back to the default style, which the option makes a block.
@@ -2800,10 +2800,10 @@ pub(crate) mod tests {
         let none = self::term(&["Ss", "Se"], "");
         let mut st = state();
         look.default_cstyle = ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE;
-        look.default_mode = mode_flag::MODE_CURSOR_BLINKING;
+        look.default_mode = ModeFlag::MODE_CURSOR_BLINKING;
         assert_eq!(
             written(&mut st, &none, |o| o
-                .update_mode(cursor | mode_flag::MODE_CURSOR_BLINKING, Some(&look))),
+                .update_mode(cursor | ModeFlag::MODE_CURSOR_BLINKING, Some(&look))),
             "^[[?25h^[[?12;25h"
         );
     }
@@ -2818,14 +2818,14 @@ pub(crate) mod tests {
         assert_eq!(written(&mut st, &term, |o| o.invalidate(false)), "");
         assert_eq!((st.cx, st.rupper, st.rleft), (u32::MAX, u32::MAX, u32::MAX));
         assert_eq!(st.cell.attr, GridAttr::empty());
-        assert!(st.mode == mode_flag::MODE_CURSOR);
+        assert!(st.mode == ModeFlag::MODE_CURSOR);
         // Started: styles off, modes set, cursor home, region whole.
         let s = written(&mut st, &term, |o| o.invalidate(true));
         assert_eq!(
             s,
             "^[[m^[[?25h^[[?1006l^[[?1000l^[[?1002l^[[?1003l^[[1;1H^[[1;24r"
         );
-        assert!(st.mode == mode_flag::MODE_CURSOR);
+        assert!(st.mode == ModeFlag::MODE_CURSOR);
         assert_eq!((st.rupper, st.rlower), (0, 23));
     }
 

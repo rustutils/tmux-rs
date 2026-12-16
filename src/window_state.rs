@@ -19,7 +19,7 @@ use crate::layout::custom::{PaneFacts, PaneOrder};
 use crate::layout::{Layout, LayoutCellId, LayoutEvent};
 use crate::pane_list::PaneList;
 use crate::window_size::Size;
-use crate::{PaneId, pane_status};
+use crate::{PaneId, PaneStatus};
 
 /// A direction to look for a pane in (select-pane -L, -R, -U, -D and
 /// the targets {left-of} and the rest).
@@ -267,7 +267,7 @@ impl WindowState {
     /// Takes tiled `pane` out of the tiled layout and floats it at `g`,
     /// on top of the others (break-pane -W). Its neighbour takes its
     /// space.
-    pub fn float_pane(&mut self, pane: PaneId, g: Geometry, status: pane_status) {
+    pub fn float_pane(&mut self, pane: PaneId, g: Geometry, status: PaneStatus) {
         let lc = self.layout.pane_cell(pane).expect("a pane with a cell");
         self.layout.set_fg(lc, g);
         self.layout.remove_tile(lc, status);
@@ -280,7 +280,7 @@ impl WindowState {
     /// floating panes, half of its neighbour's space (join-pane on a
     /// floating pane). Where it floated is kept for break-pane -W. An
     /// error when there is no room.
-    pub fn tile_pane(&mut self, pane: PaneId, status: pane_status) -> Result<(), String> {
+    pub fn tile_pane(&mut self, pane: PaneId, status: PaneStatus) -> Result<(), String> {
         let lc = self.layout.pane_cell(pane).expect("a pane with a cell");
         let c = self.layout.cell(lc).expect("a cell");
         let g = Geometry { sx: c.sx, sy: c.sy, xoff: c.xoff, yoff: c.yoff };
@@ -701,7 +701,7 @@ impl WindowState {
     /// active when it was) when `lose` (join-pane within one window does
     /// not lose it), and it leaves the list. The caller makes its
     /// clients forget it first.
-    pub fn take_pane(&mut self, pane: PaneId, lose: bool, status: pane_status) -> Vec<WindowEvent> {
+    pub fn take_pane(&mut self, pane: PaneId, lose: bool, status: PaneStatus) -> Vec<WindowEvent> {
         debug_assert!(self.panes.contains(pane), "{pane:?} is not in the window");
         let mut events = vec![WindowEvent::Layout(self.layout.close_pane(pane, status))];
         if lose {
@@ -728,7 +728,7 @@ impl WindowState {
     /// order (not join-pane's): it is lost, leaves the list, and its
     /// cell closes. The neighbours that may become active are looked for
     /// while it is still in the list (a crash of run 46 looked after).
-    pub fn break_out(&mut self, pane: PaneId, status: pane_status) -> Vec<WindowEvent> {
+    pub fn break_out(&mut self, pane: PaneId, status: PaneStatus) -> Vec<WindowEvent> {
         debug_assert!(self.panes.contains(pane), "{pane:?} is not in the window");
         let mut events = self.lose_pane(pane);
         self.panes.remove(pane);
@@ -913,7 +913,7 @@ impl WindowState {
         &self,
         from: PaneId,
         dir: Direction,
-        status: pane_status,
+        status: PaneStatus,
         spots: &[PaneSpot],
     ) -> Option<PaneId> {
         debug_assert!(
@@ -929,9 +929,9 @@ impl WindowState {
         let (edge, along_x) = match dir {
             Direction::Up => {
                 let edge = match status {
-                    pane_status::PANE_STATUS_TOP if y == 1 => wsy + 1,
-                    pane_status::PANE_STATUS_BOTTOM if y == 0 => wsy,
-                    pane_status::PANE_STATUS_OFF if y == 0 => wsy + 1,
+                    PaneStatus::PANE_STATUS_TOP if y == 1 => wsy + 1,
+                    PaneStatus::PANE_STATUS_BOTTOM if y == 0 => wsy,
+                    PaneStatus::PANE_STATUS_OFF if y == 0 => wsy + 1,
                     _ => y,
                 };
                 (edge, true)
@@ -939,9 +939,9 @@ impl WindowState {
             Direction::Down => {
                 let edge = y + h + 1;
                 let edge = match status {
-                    pane_status::PANE_STATUS_TOP if edge >= wsy => 1,
-                    pane_status::PANE_STATUS_BOTTOM if edge >= wsy - 1 => 0,
-                    pane_status::PANE_STATUS_OFF if edge >= wsy => 0,
+                    PaneStatus::PANE_STATUS_TOP if edge >= wsy => 1,
+                    PaneStatus::PANE_STATUS_BOTTOM if edge >= wsy - 1 => 0,
+                    PaneStatus::PANE_STATUS_OFF if edge >= wsy => 0,
                     _ => edge,
                 };
                 (edge, true)
@@ -1019,7 +1019,7 @@ mod tests {
         (s, spots)
     }
 
-    fn find(s: &WindowState, spots: &[PaneSpot], from: u32, dir: Direction, status: pane_status) -> Option<u32> {
+    fn find(s: &WindowState, spots: &[PaneSpot], from: u32, dir: Direction, status: PaneStatus) -> Option<u32> {
         s.pane_in_direction(PaneId(from), dir, status, spots).map(|p| p.0)
     }
 
@@ -1178,7 +1178,7 @@ mod tests {
         for i in 1..n {
             let lc = s
                 .layout
-                .split_pane(PaneId(i - 1), crate::layout_type::LAYOUT_LEFTRIGHT, -1, false, false, OFF)
+                .split_pane(PaneId(i - 1), crate::LayoutType::LAYOUT_LEFTRIGHT, -1, false, false, OFF)
                 .expect("room");
             let _ = s.layout.assign_pane(lc, PaneId(i), false);
             s.add_pane(PaneId(i), Some(PaneId(i - 1)), false, false, false);
@@ -1429,7 +1429,7 @@ mod tests {
     /// A cell split off `at` for a pane to join.
     fn cell_next_to(s: &mut WindowState, at: u32) -> LayoutCellId {
         s.layout
-            .split_pane(PaneId(at), crate::layout_type::LAYOUT_TOPBOTTOM, -1, false, false, OFF)
+            .split_pane(PaneId(at), crate::LayoutType::LAYOUT_TOPBOTTOM, -1, false, false, OFF)
             .expect("room")
     }
 
@@ -1680,9 +1680,9 @@ mod tests {
                         let _ = s.unzoom(true);
                         let at = pick(&mut rng, &s);
                         let type_ = if rng.below(2) == 0 {
-                            crate::layout_type::LAYOUT_LEFTRIGHT
+                            crate::LayoutType::LAYOUT_LEFTRIGHT
                         } else {
-                            crate::layout_type::LAYOUT_TOPBOTTOM
+                            crate::LayoutType::LAYOUT_TOPBOTTOM
                         };
                         let (before, full) = (rng.below(3) == 0, rng.below(5) == 0);
                         if let Some(lc) = s.layout.split_pane(at, type_, -1, before, full, OFF) {
@@ -1735,9 +1735,9 @@ mod tests {
                         let (a, b) = (pick(&mut rng, &s), pick(&mut rng, &s));
                         if a != b {
                             let type_ = if rng.below(2) == 0 {
-                                crate::layout_type::LAYOUT_LEFTRIGHT
+                                crate::LayoutType::LAYOUT_LEFTRIGHT
                             } else {
-                                crate::layout_type::LAYOUT_TOPBOTTOM
+                                crate::LayoutType::LAYOUT_TOPBOTTOM
                             };
                             let before = rng.below(2) == 0;
                             if let Some(lc) = s.layout.split_pane(b, type_, -1, before, false, OFF) {
@@ -1774,7 +1774,7 @@ mod tests {
         assert_eq!((s.manual_sx, s.manual_sy), (80, 24));
     }
 
-    use pane_status::{PANE_STATUS_BOTTOM as BOTTOM, PANE_STATUS_OFF as OFF, PANE_STATUS_TOP as TOP};
+    use PaneStatus::{PANE_STATUS_BOTTOM as BOTTOM, PANE_STATUS_OFF as OFF, PANE_STATUS_TOP as TOP};
 
     #[test]
     fn side_by_side_panes_find_each_other_and_wrap() {

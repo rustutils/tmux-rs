@@ -6,7 +6,7 @@
 
 use super::pane_vars::of_pane;
 use super::{VarValue, Vars};
-use crate::{ALL_MOUSE_MODES, Colour, GridFlag, mode_flag, Screen, ScreenCursorStyle, WindowPane};
+use crate::{ALL_MOUSE_MODES, Colour, GridFlag, ModeFlag, Screen, ScreenCursorStyle, WindowPane};
 
 /// A value of the screen the lookup's pane shows now.
 fn of_shown(v: &Vars<'_>, f: impl FnOnce(&Screen) -> VarValue) -> VarValue {
@@ -22,12 +22,12 @@ fn of_base(v: &Vars<'_>, f: impl FnOnce(&Screen) -> VarValue) -> VarValue {
 }
 
 /// Whether a mode of the pane's own screen is on.
-fn base_mode(v: &Vars<'_>, mode: mode_flag) -> VarValue {
+fn base_mode(v: &Vars<'_>, mode: ModeFlag) -> VarValue {
     of_base(v, |s| VarValue::flag(s.mode.intersects(mode)))
 }
 
 /// Whether a mode of the screen the pane shows is on.
-fn shown_mode(v: &Vars<'_>, mode: mode_flag) -> VarValue {
+fn shown_mode(v: &Vars<'_>, mode: ModeFlag) -> VarValue {
     of_shown(v, |s| VarValue::flag(s.mode.intersects(mode)))
 }
 
@@ -43,7 +43,7 @@ pub fn cursor_y(v: &Vars<'_>) -> VarValue {
 
 /// `cursor_flag`: whether the cursor is visible.
 pub fn cursor_flag(v: &Vars<'_>) -> VarValue {
-    base_mode(v, mode_flag::MODE_CURSOR)
+    base_mode(v, ModeFlag::MODE_CURSOR)
 }
 
 /// `cursor_character`: the character under the cursor, nothing on the
@@ -63,12 +63,12 @@ pub fn cursor_character(v: &Vars<'_>) -> VarValue {
 
 /// `cursor_blinking`.
 pub fn cursor_blinking(v: &Vars<'_>) -> VarValue {
-    shown_mode(v, mode_flag::MODE_CURSOR_BLINKING)
+    shown_mode(v, ModeFlag::MODE_CURSOR_BLINKING)
 }
 
 /// `cursor_very_visible`.
 pub fn cursor_very_visible(v: &Vars<'_>) -> VarValue {
-    shown_mode(v, mode_flag::MODE_CURSOR_VERY_VISIBLE)
+    shown_mode(v, ModeFlag::MODE_CURSOR_VERY_VISIBLE)
 }
 
 /// `cursor_colour`: the colour the application set, or the default from
@@ -95,38 +95,38 @@ pub fn cursor_shape(v: &Vars<'_>) -> VarValue {
 
 /// `bracket_paste_flag`.
 pub fn bracket_paste_flag(v: &Vars<'_>) -> VarValue {
-    shown_mode(v, mode_flag::MODE_BRACKETPASTE)
+    shown_mode(v, ModeFlag::MODE_BRACKETPASTE)
 }
 
 /// `synchronized_output_flag`: whether the pane's program has
 /// synchronized output on (DECSET 2026).
 pub fn synchronized_output_flag(v: &Vars<'_>) -> VarValue {
-    base_mode(v, mode_flag::MODE_SYNC)
+    base_mode(v, ModeFlag::MODE_SYNC)
 }
 
 /// `insert_flag`.
 pub fn insert_flag(v: &Vars<'_>) -> VarValue {
-    base_mode(v, mode_flag::MODE_INSERT)
+    base_mode(v, ModeFlag::MODE_INSERT)
 }
 
 /// `keypad_cursor_flag`.
 pub fn keypad_cursor_flag(v: &Vars<'_>) -> VarValue {
-    base_mode(v, mode_flag::MODE_KCURSOR)
+    base_mode(v, ModeFlag::MODE_KCURSOR)
 }
 
 /// `keypad_flag`.
 pub fn keypad_flag(v: &Vars<'_>) -> VarValue {
-    base_mode(v, mode_flag::MODE_KKEYPAD)
+    base_mode(v, ModeFlag::MODE_KKEYPAD)
 }
 
 /// `origin_flag`.
 pub fn origin_flag(v: &Vars<'_>) -> VarValue {
-    base_mode(v, mode_flag::MODE_ORIGIN)
+    base_mode(v, ModeFlag::MODE_ORIGIN)
 }
 
 /// `wrap_flag`.
 pub fn wrap_flag(v: &Vars<'_>) -> VarValue {
-    base_mode(v, mode_flag::MODE_WRAP)
+    base_mode(v, ModeFlag::MODE_WRAP)
 }
 
 /// `mouse_any_flag`: whether any mouse mode is on.
@@ -136,27 +136,27 @@ pub fn mouse_any_flag(v: &Vars<'_>) -> VarValue {
 
 /// `mouse_all_flag`.
 pub fn mouse_all_flag(v: &Vars<'_>) -> VarValue {
-    base_mode(v, mode_flag::MODE_MOUSE_ALL)
+    base_mode(v, ModeFlag::MODE_MOUSE_ALL)
 }
 
 /// `mouse_button_flag`.
 pub fn mouse_button_flag(v: &Vars<'_>) -> VarValue {
-    base_mode(v, mode_flag::MODE_MOUSE_BUTTON)
+    base_mode(v, ModeFlag::MODE_MOUSE_BUTTON)
 }
 
 /// `mouse_sgr_flag`.
 pub fn mouse_sgr_flag(v: &Vars<'_>) -> VarValue {
-    base_mode(v, mode_flag::MODE_MOUSE_SGR)
+    base_mode(v, ModeFlag::MODE_MOUSE_SGR)
 }
 
 /// `mouse_standard_flag`.
 pub fn mouse_standard_flag(v: &Vars<'_>) -> VarValue {
-    base_mode(v, mode_flag::MODE_MOUSE_STANDARD)
+    base_mode(v, ModeFlag::MODE_MOUSE_STANDARD)
 }
 
 /// `mouse_utf8_flag`.
 pub fn mouse_utf8_flag(v: &Vars<'_>) -> VarValue {
-    base_mode(v, mode_flag::MODE_MOUSE_UTF8)
+    base_mode(v, ModeFlag::MODE_MOUSE_UTF8)
 }
 
 /// `scroll_region_upper`.

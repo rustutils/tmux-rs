@@ -35,7 +35,7 @@ use crate::prompt_history::{HistoryPositions, PromptType};
 use crate::utf8::{Utf8Data, utf8_decode};
 use crate::{
     GRID_DEFAULT_CELL, GridCell, KEYC_CTRL, KEYC_IS_UNICODE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META,
-    KEYC_VI, KeyCode, Keyc, modekey, prompt_flags,
+    KEYC_VI, KeyCode, Keyc, ModeKey, PromptFlags,
 };
 
 /// What a key did, as the owner sees it.
@@ -212,9 +212,9 @@ pub struct PromptSetup {
     /// The initial input, expanded.
     pub input: Vec<u8>,
     pub ty: PromptType,
-    pub flags: prompt_flags,
+    pub flags: PromptFlags,
     /// The status-keys option.
-    pub keys: modekey,
+    pub keys: ModeKey,
     /// The word-separators option.
     pub word_separators: Vec<u8>,
     pub look: PromptLook,
@@ -231,9 +231,9 @@ pub struct Prompt {
     /// Text deleted with C-w, for C-y.
     copied: Option<Vec<Utf8Data>>,
     hindex: HistoryPositions,
-    flags: prompt_flags,
+    flags: PromptFlags,
     ty: PromptType,
-    keys: modekey,
+    keys: ModeKey,
     word_separators: Vec<u8>,
     /// C-v was pressed: the next key is inserted as it is.
     quote_next: bool,
@@ -375,7 +375,7 @@ const ESCAPE: KeyCode = 0x1b;
 
 impl Prompt {
     pub fn new(setup: PromptSetup) -> Self {
-        let incremental = setup.flags.intersects(prompt_flags::PROMPT_INCREMENTAL);
+        let incremental = setup.flags.intersects(PromptFlags::PROMPT_INCREMENTAL);
         let (buffer, last) = if incremental {
             (Vec::new(), Some(setup.input))
         } else {
@@ -404,7 +404,7 @@ impl Prompt {
     /// and the input.
     pub fn incremental_start(&self) -> Option<Fire> {
         self.flags
-            .intersects(prompt_flags::PROMPT_INCREMENTAL)
+            .intersects(PromptFlags::PROMPT_INCREMENTAL)
             .then(|| self.update_fire(b'='))
     }
 
@@ -457,21 +457,21 @@ impl Prompt {
     /// The prompt's flags as `#{prompt_flags}` shows them: names separated
     /// by commas, with QUOTENEXT and COMMANDMODE while they apply.
     pub fn flags_string(&self) -> String {
-        let f = |flag: prompt_flags| self.flags.intersects(flag);
+        let f = |flag: PromptFlags| self.flags.intersects(flag);
         let names = [
-            (f(prompt_flags::PROMPT_SINGLE), "SINGLE"),
-            (f(prompt_flags::PROMPT_NUMERIC), "NUMERIC"),
-            (f(prompt_flags::PROMPT_INCREMENTAL), "INCREMENTAL"),
-            (f(prompt_flags::PROMPT_NOFORMAT), "NOFORMAT"),
-            (f(prompt_flags::PROMPT_KEY), "KEY"),
-            (f(prompt_flags::PROMPT_ACCEPT), "ACCEPT"),
+            (f(PromptFlags::PROMPT_SINGLE), "SINGLE"),
+            (f(PromptFlags::PROMPT_NUMERIC), "NUMERIC"),
+            (f(PromptFlags::PROMPT_INCREMENTAL), "INCREMENTAL"),
+            (f(PromptFlags::PROMPT_NOFORMAT), "NOFORMAT"),
+            (f(PromptFlags::PROMPT_KEY), "KEY"),
+            (f(PromptFlags::PROMPT_ACCEPT), "ACCEPT"),
             (self.quote_next, "QUOTENEXT"),
-            (f(prompt_flags::PROMPT_BSPACE_EXIT), "BSPACE_EXIT"),
-            (f(prompt_flags::PROMPT_NOFREEZE), "NOFREEZE"),
+            (f(PromptFlags::PROMPT_BSPACE_EXIT), "BSPACE_EXIT"),
+            (f(PromptFlags::PROMPT_NOFREEZE), "NOFREEZE"),
             (self.command_mode, "COMMANDMODE"),
-            (f(prompt_flags::PROMPT_ISPANE), "ISPANE"),
-            (f(prompt_flags::PROMPT_ISMODE), "ISMODE"),
-            (f(prompt_flags::PROMPT_EDITARROWS), "EDITARROWS"),
+            (f(PromptFlags::PROMPT_ISPANE), "ISPANE"),
+            (f(PromptFlags::PROMPT_ISMODE), "ISMODE"),
+            (f(PromptFlags::PROMPT_EDITARROWS), "EDITARROWS"),
         ];
         let set: Vec<&str> = names.iter().filter(|(on, _)| *on).map(|(_, n)| *n).collect();
         set.join(",")
@@ -841,14 +841,14 @@ impl Prompt {
 
     /// A cursor key in an incremental prompt fires a move.
     fn check_move(&self, key: KeyCode) -> Option<Fire> {
-        if !self.flags.intersects(prompt_flags::PROMPT_INCREMENTAL) {
+        if !self.flags.intersects(PromptFlags::PROMPT_INCREMENTAL) {
             return None;
         }
         if ![UP, DOWN, PPAGE, NPAGE, LEFT, RIGHT].contains(&key) {
             return None;
         }
         // With PROMPT_EDITARROWS (switch-mode) Left and Right edit.
-        if (key == LEFT || key == RIGHT) && self.flags.intersects(prompt_flags::PROMPT_EDITARROWS) {
+        if (key == LEFT || key == RIGHT) && self.flags.intersects(PromptFlags::PROMPT_EDITARROWS) {
             return None;
         }
         Some(Fire {
@@ -864,7 +864,7 @@ impl Prompt {
         // Tab builds the completions again if it still applies.
         self.complete.clear();
 
-        if self.flags.intersects(prompt_flags::PROMPT_KEY) {
+        if self.flags.intersects(PromptFlags::PROMPT_KEY) {
             let mut out = KeyOutcome::new(KeyResult::Close);
             out.fires.push(Fire {
                 text: Some(key_string_lookup_key(key, 0).into_bytes()),
@@ -876,7 +876,7 @@ impl Prompt {
 
         let mut key = keypad_key(key & !KEYC_MASK_FLAGS);
 
-        if self.flags.intersects(prompt_flags::PROMPT_NUMERIC) {
+        if self.flags.intersects(PromptFlags::PROMPT_NUMERIC) {
             if (KeyCode::from(b'0')..=KeyCode::from(b'9')).contains(&key) {
                 return self.append(key, b'=');
             }
@@ -889,7 +889,7 @@ impl Prompt {
             return out;
         }
 
-        if self.flags.intersects(prompt_flags::PROMPT_SINGLE) || self.quote_next {
+        if self.flags.intersects(PromptFlags::PROMPT_SINGLE) || self.quote_next {
             if key & KEYC_MASK_KEY == BSPACE {
                 key = 0x7f;
             } else if key & KEYC_MASK_KEY > 0x7f {
@@ -907,7 +907,7 @@ impl Prompt {
         }
 
         let mut redraw = false;
-        if self.keys == modekey::MODEKEY_VI {
+        if self.keys == ModeKey::MODEKEY_VI {
             match self.translate_vi(key, &mut redraw) {
                 Translated::Process(k) => key = k,
                 Translated::Append(k) => return self.append(k, b'='),
@@ -949,7 +949,7 @@ impl Prompt {
             k if k == b'\t' as KeyCode => self.replace_complete(None, Some(env)),
             k if (k == BSPACE || k == ctrl(b'h'))
                 && size == 0
-                && self.flags.intersects(prompt_flags::PROMPT_BSPACE_EXIT) =>
+                && self.flags.intersects(PromptFlags::PROMPT_BSPACE_EXIT) =>
             {
                 // command-prompt -e: Backspace on an empty prompt cancels it.
                 let mut out = KeyOutcome::new(KeyResult::Handled);
@@ -1060,7 +1060,7 @@ impl Prompt {
                 return out;
             }
             k if (k == ctrl(b'r') || k == ctrl(b's'))
-                && self.flags.intersects(prompt_flags::PROMPT_INCREMENTAL) =>
+                && self.flags.intersects(PromptFlags::PROMPT_INCREMENTAL) =>
             {
                 if self.buffer.is_empty() {
                     let last = self.last.clone().unwrap_or_default();
@@ -1088,7 +1088,7 @@ impl Prompt {
 
     /// Fires the incremental update after a change.
     fn push_update(&self, out: &mut KeyOutcome, prefix: u8) {
-        if self.flags.intersects(prompt_flags::PROMPT_INCREMENTAL) {
+        if self.flags.intersects(PromptFlags::PROMPT_INCREMENTAL) {
             out.fires.push(self.update_fire(prefix));
         }
     }
@@ -1121,7 +1121,7 @@ impl Prompt {
         self.index += 1;
 
         let mut out = KeyOutcome::new(KeyResult::Handled);
-        if self.flags.intersects(prompt_flags::PROMPT_SINGLE) {
+        if self.flags.intersects(PromptFlags::PROMPT_SINGLE) {
             if self.buffer.len() != 1 {
                 self.closed = true;
                 out.result = KeyResult::Close;

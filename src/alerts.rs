@@ -19,7 +19,7 @@ use crate::options_::{options_get_number___};
 /// Alert option values
 #[repr(i32)]
 #[derive(Copy, Clone, num_enum::TryFromPrimitive)]
-pub(crate) enum alert_option {
+pub(crate) enum AlertOption {
     ALERT_NONE,
     ALERT_ANY,
     ALERT_CURRENT,
@@ -66,10 +66,10 @@ unsafe fn alerts_action_applies(wl: Winlink, name: &str) -> bool {
         if s.is_null() {
             return false;
         }
-        match alert_option::try_from(options_get_number___::<i32>(&*(*s).options, name)) {
-            Ok(alert_option::ALERT_ANY) => true,
-            Ok(alert_option::ALERT_CURRENT) => Some(wl.id) == (*s).curw_id(),
-            Ok(alert_option::ALERT_OTHER) => Some(wl.id) != (*s).curw_id(),
+        match AlertOption::try_from(options_get_number___::<i32>(&*(*s).options, name)) {
+            Ok(AlertOption::ALERT_ANY) => true,
+            Ok(AlertOption::ALERT_CURRENT) => Some(wl.id) == (*s).curw_id(),
+            Ok(AlertOption::ALERT_OTHER) => Some(wl.id) != (*s).curw_id(),
             _ => false,
         }
     }
@@ -288,7 +288,7 @@ unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
         let s = session_from_id(wl.session).unwrap_or(null_mut());
         if s.is_null() { return; }
         let visual =
-            visual_option::try_from(options_get_number___::<i32>(&*(*s).options, option));
+            VisualOption::try_from(options_get_number___::<i32>(&*(*s).options, option));
 
         for c in clients_iter() {
             if client_get_session(c) != s || (*c).flags.intersects(ClientFlag::CONTROL) {
@@ -297,11 +297,11 @@ unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
 
             if matches!(
                 visual,
-                Ok(visual_option::VISUAL_OFF) | Ok(visual_option::VISUAL_BOTH)
+                Ok(VisualOption::VISUAL_OFF) | Ok(VisualOption::VISUAL_BOTH)
             ) {
-                (*c).with_tty(|tty| tty_putcode(tty, tty_code_code::TTYC_BEL));
+                (*c).with_tty(|tty| tty_putcode(tty, TtyCodeCode::TTYC_BEL));
             }
-            if matches!(visual, Ok(visual_option::VISUAL_OFF)) {
+            if matches!(visual, Ok(VisualOption::VISUAL_OFF)) {
                 continue;
             }
             if (*client_get_session(c)).curw_id() == Some(wl.id) {

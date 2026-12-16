@@ -25,14 +25,14 @@ use tmux_compat::strtonum_;
 use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::cmd_::overlay_op::{MenuOpen, OverlayOp, OverlayState, PopupModify, PopupProgram, PopupSpec};
 use crate::cmd_::wait::WaitOn;
-use crate::popup::popup_flag;
+use crate::popup::PopupFlag;
 use crate::format_draw::format_width;
 use crate::key_string::key_string_lookup_name;
-use crate::menu::{Menu, menu_flags};
+use crate::menu::{Menu, MenuFlags};
 use crate::options_::{OPTION_TABLE, OptionId, option_id};
 use crate::placement::{self, Placed};
 use crate::{
-    ArgsParse, ArgsParseType, box_lines, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
+    ArgsParse, ArgsParseType, BoxLines, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag,
 };
 
 pub static CMD_DISPLAY_MENU_ENTRY: CmdEntry = CmdEntry {
@@ -124,12 +124,12 @@ fn expand_place(ctx: &mut CmdCtx<'_>, values: &[placement::Value], template: &[u
 }
 
 /// The box lines that `value` of -b names, as the choices of `option`.
-fn border_lines(option: OptionId, value: &[u8]) -> Result<box_lines, String> {
+fn border_lines(option: OptionId, value: &[u8]) -> Result<BoxLines, String> {
     let entry = OPTION_TABLE.entry(option);
     let n = entry
         .find_choice(&String::from_utf8_lossy(value))
         .map_err(|e| e.to_string())?;
-    Ok(box_lines::try_from(n as i32).unwrap_or(box_lines::BOX_LINES_DEFAULT))
+    Ok(BoxLines::try_from(n as i32).unwrap_or(BoxLines::BOX_LINES_DEFAULT))
 }
 
 /// display-menu: a menu of the items in the arguments (a name, a key and
@@ -203,15 +203,15 @@ fn cmd_display_menu_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 
     let lines = match args.get('b') {
         Some(value) => border_lines(option_id!("menu-border-lines"), value).map_err(MenuError::BorderLines)?,
-        None => box_lines::BOX_LINES_DEFAULT,
+        None => BoxLines::BOX_LINES_DEFAULT,
     };
 
-    let mut flags = menu_flags::empty();
+    let mut flags = MenuFlags::empty();
     if args.has('O') {
-        flags |= menu_flags::MENU_STAYOPEN;
+        flags |= MenuFlags::MENU_STAYOPEN;
     }
     if view.mouse.is_none() && !args.has('M') {
-        flags |= menu_flags::MENU_NOMOUSE;
+        flags |= MenuFlags::MENU_NOMOUSE;
     }
     let style = |flag| args.get(flag).map(<[u8]>::to_vec);
     ctx.overlay_op(OverlayOp::Menu(MenuOpen {
@@ -293,11 +293,11 @@ fn cmd_display_popup_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     }
 
     let lines = if args.has('B') {
-        box_lines::BOX_LINES_NONE
+        BoxLines::BOX_LINES_NONE
     } else if let Some(value) = args.get('b') {
         border_lines(option_id!("popup-border-lines"), value).map_err(PopupError::BorderLines)?
     } else {
-        box_lines::BOX_LINES_DEFAULT
+        BoxLines::BOX_LINES_DEFAULT
     };
 
     // Without -T an open popup's title is cleared, as in 3.8.
@@ -308,14 +308,14 @@ fn cmd_display_popup_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 
     // A new popup starts with no flags, an open one keeps its own unless
     // -N or a flag is given.
-    let mut flags = (args.has('N') || !modify).then(popup_flag::empty);
+    let mut flags = (args.has('N') || !modify).then(PopupFlag::empty);
     if args.times('E') > 1 {
-        flags = Some(flags.unwrap_or_default() | popup_flag::POPUP_CLOSEEXITZERO);
+        flags = Some(flags.unwrap_or_default() | PopupFlag::POPUP_CLOSEEXITZERO);
     } else if args.has('E') {
-        flags = Some(flags.unwrap_or_default() | popup_flag::POPUP_CLOSEEXIT);
+        flags = Some(flags.unwrap_or_default() | PopupFlag::POPUP_CLOSEEXIT);
     }
     if args.has('k') {
-        flags = Some(flags.unwrap_or_default() | popup_flag::POPUP_CLOSEANYKEY);
+        flags = Some(flags.unwrap_or_default() | PopupFlag::POPUP_CLOSEANYKEY);
     }
 
     let style = |flag| args.get(flag).map(<[u8]>::to_vec);
@@ -438,9 +438,9 @@ mod menu_tests {
         assert_eq!(open.menu.items[2].command.as_deref(), Some("run two"));
         // A menu 11 wide and 5 high whose bottom is at line 9.
         assert_eq!(open.at, (3, 4));
-        assert_eq!(open.flags, menu_flags::MENU_STAYOPEN | menu_flags::MENU_NOMOUSE);
+        assert_eq!(open.flags, MenuFlags::MENU_STAYOPEN | MenuFlags::MENU_NOMOUSE);
         assert_eq!(open.starting_choice, 0);
-        assert_eq!(open.lines, box_lines::BOX_LINES_DEFAULT);
+        assert_eq!(open.lines, BoxLines::BOX_LINES_DEFAULT);
     }
 
     #[test]
@@ -451,7 +451,7 @@ mod menu_tests {
         };
         let (_, ops) = run(&[], &["one", "a", "x"], Some(view));
         let [OverlayOp::Menu(open)] = &ops[..] else { panic!("{ops:?}") };
-        assert_eq!(open.flags, menu_flags::empty());
+        assert_eq!(open.flags, MenuFlags::empty());
     }
 
     #[test]
@@ -476,7 +476,7 @@ mod menu_tests {
         assert_eq!((result, ops.len()), (Ok(()), 0));
         let (_, ops) = run(&[('b', Some("double"))], &["one", "a", "x"], Some(view()));
         let [OverlayOp::Menu(open)] = &ops[..] else { panic!("{ops:?}") };
-        assert_eq!(open.lines, box_lines::BOX_LINES_DOUBLE);
+        assert_eq!(open.lines, BoxLines::BOX_LINES_DOUBLE);
     }
 }
 
@@ -554,7 +554,7 @@ mod popup_tests {
         assert_eq!(popup.session, Some(SessionId(5)));
         assert_eq!((popup.at, popup.size), ((1, 3), (20, 6)));
         assert_eq!(popup.program, PopupProgram::Shell(b"printf x".to_vec()));
-        assert_eq!(popup.flags, popup_flag::POPUP_CLOSEEXIT);
+        assert_eq!(popup.flags, PopupFlag::POPUP_CLOSEEXIT);
         assert_eq!(popup.title, b"t");
         assert_eq!((popup.cwd, popup.environment), (None, None));
         assert!(r.effects.is_empty());
@@ -576,7 +576,7 @@ mod popup_tests {
         let r = run(&[('S', Some("fg=red")), ('k', None)], &["printf x"], OverlayState::Popup, false);
         assert!(r.popup.is_none());
         let [CmdEffect::Overlay(OverlayOp::ModifyPopup(modify))] = &r.effects[..] else { panic!() };
-        assert_eq!(modify.flags, Some(popup_flag::POPUP_CLOSEANYKEY));
+        assert_eq!(modify.flags, Some(PopupFlag::POPUP_CLOSEANYKEY));
         assert_eq!(modify.border_style.as_deref(), Some(&b"fg=red"[..]));
         // Without a flag it keeps its own, -N sets them to none.
         let r = run(&[], &[], OverlayState::Popup, false);
@@ -584,7 +584,7 @@ mod popup_tests {
         assert_eq!(modify.flags, None);
         let r = run(&[('N', None)], &[], OverlayState::Popup, false);
         let [CmdEffect::Overlay(OverlayOp::ModifyPopup(modify))] = &r.effects[..] else { panic!() };
-        assert_eq!(modify.flags, Some(popup_flag::empty()));
+        assert_eq!(modify.flags, Some(PopupFlag::empty()));
     }
 
     #[test]
@@ -606,6 +606,6 @@ mod popup_tests {
         let r = run(&[('b', Some("bogus"))], &[], OverlayState::None, false);
         assert_eq!(r.result, Err("popup-border-lines unknown value: bogus".to_string()));
         let r = run(&[('B', None), ('b', Some("bogus"))], &[], OverlayState::None, false);
-        assert_eq!(r.popup.unwrap().lines, box_lines::BOX_LINES_NONE);
+        assert_eq!(r.popup.unwrap().lines, BoxLines::BOX_LINES_NONE);
     }
 }

@@ -23,7 +23,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{PaneId, cell_type, KeyCode};
+use crate::{PaneId, CellType, KeyCode};
 
 /// A cell of the window's layout, as the map reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -334,7 +334,7 @@ impl BorderMap {
 
     /// Every border cell with its kind, row by row
     /// (`window_panes_border_cell_type`).
-    pub fn cells(&self) -> impl Iterator<Item = (u32, u32, cell_type)> + '_ {
+    pub fn cells(&self) -> impl Iterator<Item = (u32, u32, CellType)> + '_ {
         self.map.iter().enumerate().filter(|(_, m)| **m != 0).map(|(i, &m)| {
             let (x, y) = (i as u32 % self.sx, i as u32 / self.sx);
             (x, y, border_cell_type(m))
@@ -344,8 +344,8 @@ impl BorderMap {
 
 /// The character a border cell joining to the directions of `mask` is
 /// drawn with.
-fn border_cell_type(mask: u8) -> cell_type {
-    use cell_type::*;
+fn border_cell_type(mask: u8) -> CellType {
+    use CellType::*;
     match mask {
         m if m == L | R | U | D => CELL_JOIN,
         m if m == L | R | U => CELL_BOTTOMJOIN,

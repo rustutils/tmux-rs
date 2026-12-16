@@ -31,7 +31,7 @@ use crate::cmd_::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd_::wait::{PreparedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
 use crate::prompt::KeyResult;
 use crate::prompt_history::PromptType;
-use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFlag, prompt_flags};
+use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFlag, PromptFlags};
 
 pub static CMD_COMMAND_PROMPT_ENTRY: CmdEntry = CmdEntry {
     name: "command-prompt",
@@ -97,25 +97,25 @@ fn prompts(p: Option<&[u8]>, inputs: Option<&[u8]>, one: bool, command: Option<V
 
 /// The prompt's flags from -1, -N, -i, -k and -e (the first given wins,
 /// in that order), -C and -P.
-fn flags(has: impl Fn(char) -> bool) -> prompt_flags {
+fn flags(has: impl Fn(char) -> bool) -> PromptFlags {
     let mut flags = if has('1') {
-        prompt_flags::PROMPT_SINGLE
+        PromptFlags::PROMPT_SINGLE
     } else if has('N') {
-        prompt_flags::PROMPT_NUMERIC
+        PromptFlags::PROMPT_NUMERIC
     } else if has('i') {
-        prompt_flags::PROMPT_INCREMENTAL
+        PromptFlags::PROMPT_INCREMENTAL
     } else if has('k') {
-        prompt_flags::PROMPT_KEY
+        PromptFlags::PROMPT_KEY
     } else if has('e') {
-        prompt_flags::PROMPT_BSPACE_EXIT
+        PromptFlags::PROMPT_BSPACE_EXIT
     } else {
-        prompt_flags::empty()
+        PromptFlags::empty()
     };
     if has('C') {
-        flags |= prompt_flags::PROMPT_NOFREEZE;
+        flags |= PromptFlags::PROMPT_NOFREEZE;
     }
     if has('P') {
-        flags |= prompt_flags::PROMPT_ISPANE;
+        flags |= PromptFlags::PROMPT_ISPANE;
     }
     flags
 }
@@ -246,9 +246,9 @@ mod tests {
     #[test]
     fn prompt_flags_take_the_first() {
         let f = |given: &str| flags(|c| given.contains(c));
-        assert!(f("1Nik") == prompt_flags::PROMPT_SINGLE);
-        assert!(f("ik") == prompt_flags::PROMPT_INCREMENTAL);
-        assert!(f("eCP") == prompt_flags::PROMPT_BSPACE_EXIT | prompt_flags::PROMPT_NOFREEZE | prompt_flags::PROMPT_ISPANE);
+        assert!(f("1Nik") == PromptFlags::PROMPT_SINGLE);
+        assert!(f("ik") == PromptFlags::PROMPT_INCREMENTAL);
+        assert!(f("eCP") == PromptFlags::PROMPT_BSPACE_EXIT | PromptFlags::PROMPT_NOFREEZE | PromptFlags::PROMPT_ISPANE);
     }
 
     fn with_client() -> CmdCtxParts {

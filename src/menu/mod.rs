@@ -27,7 +27,7 @@ pub use state::MenuItem;
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-    pub struct menu_flags: i32 {
+    pub struct MenuFlags: i32 {
         const MENU_NOMOUSE = 0x1;
         const MENU_TAB = 0x2;
         const MENU_STAYOPEN = 0x4;
@@ -38,7 +38,7 @@ bitflags::bitflags! {
 /// state, what it is drawn with, and whom to tell about a choice. Every
 /// client that shows the window sees it. Made by `menu_display`, freed
 /// by `menu_close` and `menu_destroy`.
-pub struct menu_data {
+pub struct MenuData {
     /// The window the menu is on.
     pub w: WindowId,
     pub state: MenuState,
@@ -52,7 +52,7 @@ pub struct menu_data {
     pub style_gc: GridCell,
     pub border_style_gc: GridCell,
     pub selected_style_gc: GridCell,
-    pub border_lines: box_lines,
+    pub border_lines: BoxLines,
 
     /// The target the chosen command runs with, and the styles are
     /// expanded with.
@@ -139,15 +139,15 @@ pub fn menu_create(title: &str) -> Menu {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn window_menu(w: *mut Window) -> Option<*mut menu_data> {
-    unsafe { (*w).menu.as_deref_mut().map(|md| md as *mut menu_data) }
+pub unsafe fn window_menu(w: *mut Window) -> Option<*mut MenuData> {
+    unsafe { (*w).menu.as_deref_mut().map(|md| md as *mut MenuData) }
 }
 
 /// The menu of the current window of client `c`, if it has one.
 ///
 /// # Safety
 /// `c` must be a valid client with a session.
-pub unsafe fn client_menu(c: *mut Client) -> Option<*mut menu_data> {
+pub unsafe fn client_menu(c: *mut Client) -> Option<*mut MenuData> {
     unsafe {
         let s = client_get_session(c);
         let curw = (*s).curw()?;
@@ -180,7 +180,7 @@ unsafe fn menu_apply_style(
 ///
 /// # Safety
 /// `md` must be a valid menu on a window that exists.
-unsafe fn menu_reapply_styles(md: *mut menu_data) {
+unsafe fn menu_reapply_styles(md: *mut MenuData) {
     unsafe {
         let Some(w) = window_from_id((*md).w) else {
             return;
@@ -214,7 +214,7 @@ unsafe fn menu_reapply_styles(md: *mut menu_data) {
 ///
 /// # Safety
 /// `md` must be a valid menu.
-pub unsafe fn menu_update(md: *mut menu_data) {
+pub unsafe fn menu_update(md: *mut MenuData) {
     unsafe {
         menu_reapply_styles(md);
 
@@ -227,7 +227,7 @@ pub unsafe fn menu_update(md: *mut menu_data) {
         screen_write_start(ctx, s);
         screen_write_clearscreen(ctx, 8);
 
-        if (*md).border_lines != box_lines::BOX_LINES_NONE {
+        if (*md).border_lines != BoxLines::BOX_LINES_NONE {
             screen_write_box(
                 ctx,
                 sx,
@@ -256,7 +256,7 @@ pub unsafe fn menu_update(md: *mut menu_data) {
 ///
 /// # Safety
 /// `md` must have been taken out of its window.
-unsafe fn menu_free_data(md: Box<menu_data>) {
+unsafe fn menu_free_data(md: Box<MenuData>) {
     unsafe {
         let md = Box::into_raw(md);
         if let Some(MenuOwner::Tree(menu)) = (*md).owner.take() {
@@ -311,7 +311,7 @@ pub fn menu_resize(w: &mut Window) {
 /// # Safety
 /// `c` must be a valid client, `md` a valid menu and `event` a valid
 /// event.
-pub unsafe fn menu_key(c: *mut Client, md: *mut menu_data, event: *const KeyEvent) -> i32 {
+pub unsafe fn menu_key(c: *mut Client, md: *mut MenuData, event: *const KeyEvent) -> i32 {
     unsafe {
         let m = &(*event).m;
         let mouse = MenuMouse { x: m.report.x, y: m.report.y, b: m.report.b };
@@ -371,13 +371,13 @@ pub unsafe fn menu_key(c: *mut Client, md: *mut menu_data, event: *const KeyEven
 #[expect(clippy::too_many_arguments, reason = "the arguments of the C function")]
 pub unsafe fn menu_display(
     menu: Menu,
-    flags: menu_flags,
+    flags: MenuFlags,
     starting_choice: i32,
     item: *mut CmdqItem,
     px: u32,
     py: u32,
     c: *mut Client,
-    mut lines: box_lines,
+    mut lines: BoxLines,
     style: *const u8,
     selected_style: *const u8,
     border_style: *const u8,
@@ -400,8 +400,8 @@ pub unsafe fn menu_display(
         (*w).menu_last_px = state.px;
         (*w).menu_last_py = state.py;
 
-        if lines == box_lines::BOX_LINES_DEFAULT {
-            lines = box_lines::try_from(options_get_number_(o, "menu-border-lines") as i32).unwrap();
+        if lines == BoxLines::BOX_LINES_DEFAULT {
+            lines = BoxLines::try_from(options_get_number_(o, "menu-border-lines") as i32).unwrap();
         }
 
         let (key, m) = if item.is_null() {
@@ -413,7 +413,7 @@ pub unsafe fn menu_display(
         let copy = |s: *const u8| (!s.is_null()).then(|| CStr::from_ptr(s.cast()).to_owned());
 
         let (sx, sy) = state.size();
-        let md = Box::new(menu_data {
+        let md = Box::new(MenuData {
             w: WindowId((*w).id),
             state,
             style: copy(style),
@@ -436,10 +436,10 @@ pub unsafe fn menu_display(
         } else if cmd_find_from_window(&raw mut (*md).fs, w, CmdFindFlags::empty()) != 0 {
             cmd_find_clear_state(&raw mut (*md).fs, CmdFindFlags::empty());
         }
-        if !flags.intersects(menu_flags::MENU_NOMOUSE) {
-            (*md).s.mode |= mode_flag::MODE_MOUSE_ALL | mode_flag::MODE_MOUSE_BUTTON;
+        if !flags.intersects(MenuFlags::MENU_NOMOUSE) {
+            (*md).s.mode |= ModeFlag::MODE_MOUSE_ALL | ModeFlag::MODE_MOUSE_BUTTON;
         }
-        (*md).s.mode &= !mode_flag::MODE_CURSOR;
+        (*md).s.mode &= !ModeFlag::MODE_CURSOR;
 
         menu_close(w);
         (*w).menu = Some(Box::from_raw(md));
@@ -469,13 +469,13 @@ mod tests {
         let opened = unsafe {
             menu_display(
                 menu_create(""),
-                menu_flags::empty(),
+                MenuFlags::empty(),
                 0,
                 null_mut(),
                 0,
                 0,
                 null_mut(),
-                box_lines::BOX_LINES_DEFAULT,
+                BoxLines::BOX_LINES_DEFAULT,
                 null(),
                 null(),
                 null(),

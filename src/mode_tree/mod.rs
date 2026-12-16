@@ -72,7 +72,7 @@ pub type KeyFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, u32) -> KeyCode;
 pub type SwapFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, &I, &SortCriteria) -> bool;
 
 /// A function [`mode_tree_each_tagged`] calls for each item.
-pub type mode_tree_each_cb<D, I> = unsafe fn(&ChooseMode<D, I>, &I, *mut Client, KeyCode);
+pub type ModeTreeEachCb<D, I> = unsafe fn(&ChooseMode<D, I>, &I, *mut Client, KeyCode);
 
 /// The callback of a prompt in a mode: gets the mode, the client that
 /// answered (null when none or gone) and the answer (`None` when the
@@ -338,7 +338,7 @@ pub fn mode_tree_count_tagged<D, I>(mode: &ChooseMode<D, I>) -> u32 {
 /// `c` must be null or a valid client, and `cb` able to run.
 pub unsafe fn mode_tree_each_tagged<D, I: Clone>(
     mode: &ChooseMode<D, I>,
-    cb: mode_tree_each_cb<D, I>,
+    cb: ModeTreeEachCb<D, I>,
     c: *mut Client,
     key: KeyCode,
     current: i32,
@@ -415,7 +415,7 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
             screen_size_y(&raw mut (*wp).term.base),
             0,
         );
-        screen.mode &= !mode_flag::MODE_CURSOR;
+        screen.mode &= !ModeFlag::MODE_CURSOR;
         Rc::new(ChooseMode {
             dead: Cell::new(false),
             zoomed: Cell::new(0),
@@ -674,7 +674,7 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
         if mode.prompt.borrow().is_some() {
             mode_tree_draw_prompt(mode, &raw mut ctx);
         } else {
-            (*s).mode &= !mode_flag::MODE_CURSOR;
+            (*s).mode &= !ModeFlag::MODE_CURSOR;
             screen_write_cursormove(&raw mut ctx, 0, cursor_y, 0);
         }
         screen_write_stop(&raw mut ctx);
@@ -699,7 +699,7 @@ unsafe fn mode_tree_draw_prompt<D, I>(mode: &ChooseMode<D, I>, ctx: *mut ScreenW
         let Some(op) = prompt.as_mut() else {
             return;
         };
-        (*s).mode |= mode_flag::MODE_CURSOR;
+        (*s).mode |= ModeFlag::MODE_CURSOR;
         // The prompt is not changed while it is drawn.
         let cx = prompt_draw(&raw const op.prompt, &raw mut op.state, ctx, 0, sx, py);
         mode.prompt_cx.set(cx);
@@ -714,7 +714,7 @@ pub fn mode_tree_clear_prompt<D, I>(mode: &ChooseMode<D, I>) {
         return;
     };
     // SAFETY: the screen is only reached through the mode.
-    unsafe { (*mode.screen()).mode &= !mode_flag::MODE_CURSOR };
+    unsafe { (*mode.screen()).mode &= !ModeFlag::MODE_CURSOR };
     drop(op);
 }
 
@@ -731,7 +731,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
     prompt: *const u8,
     input: *const u8,
     ty: PromptType,
-    flags: prompt_flags,
+    flags: PromptFlags,
     callback: Box<ModePromptCallback<D, I>>,
 ) {
     unsafe {
@@ -741,7 +741,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
         mode_tree_clear_prompt(mode);
         mode.prompt_top.set(options_get_number_(oo, "status-position") == 0);
 
-        let setup = prompt_setup(s, null_mut(), prompt, input, ty, flags | prompt_flags::PROMPT_ISMODE);
+        let setup = prompt_setup(s, null_mut(), prompt, input, ty, flags | PromptFlags::PROMPT_ISMODE);
         let client = if c.is_null() { None } else { Some((*c).id) };
         *mode.prompt.borrow_mut() = Some(Box::new(OwnedPrompt::new(setup, client, null_mut(), callback)));
 
@@ -751,7 +751,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
         // A single key prompt with PROMPT_ACCEPT (the modes' -y) is
         // answered y from the queue, after what queued it (3.8). The item
         // holds a handle on the mode.
-        if flags.contains(prompt_flags::PROMPT_SINGLE) && flags.contains(prompt_flags::PROMPT_ACCEPT) && !c.is_null() {
+        if flags.contains(PromptFlags::PROMPT_SINGLE) && flags.contains(PromptFlags::PROMPT_ACCEPT) && !c.is_null() {
             let mode = Rc::clone(mode);
             // The item's client is null or live while it runs, and the
             // item holds the mode.
@@ -1051,14 +1051,14 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
         // handle goes with the owner returned (upstream bec6ce54).
         let _ = menu_display(
             menu,
-            menu_flags::empty(),
+            MenuFlags::empty(),
             0,
             null_mut(),
             // Unsigned as in C.
             x.wrapping_add_signed(xoff),
             y.wrapping_add_signed(yoff),
             c,
-            box_lines::BOX_LINES_DEFAULT,
+            BoxLines::BOX_LINES_DEFAULT,
             null_mut(),
             null_mut(),
             null_mut(),
@@ -1176,7 +1176,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                     c!("(search) "),
                     c!(""),
                     PromptType::Search,
-                    prompt_flags::PROMPT_NOFORMAT,
+                    PromptFlags::PROMPT_NOFORMAT,
                     Box::new(|mode, _, text| mode_tree_search_answer(mode, text)),
                 );
             }
@@ -1189,7 +1189,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                     c!("(filter) "),
                     filter.as_ref().map_or(null(), |f| f.as_ptr().cast()),
                     PromptType::Search,
-                    prompt_flags::PROMPT_NOFORMAT,
+                    PromptFlags::PROMPT_NOFORMAT,
                     Box::new(|mode, _, text| mode_tree_filter_answer(mode, text)),
                 );
             }

@@ -4,7 +4,7 @@
 
 use super::{VarValue, Vars};
 use crate::layout::{layout_dump, layout_old_format};
-use crate::{Winlink, WindowId, Window, window_count_panes, window_size_option, WinlinkFlags};
+use crate::{Winlink, WindowId, Window, window_count_panes, WindowSizeOption, WinlinkFlags};
 
 /// A value of the lookup's window.
 fn of_window(v: &Vars<'_>, f: impl FnOnce(&Window) -> VarValue) -> VarValue {
@@ -93,7 +93,7 @@ pub fn visible_layout(v: &Vars<'_>) -> VarValue {
 /// manual.
 fn manual(v: &Vars<'_>, size: impl FnOnce(&Window) -> u32) -> VarValue {
     of_window(v, |w| {
-        if v.host.window_option(w, "window-size") != window_size_option::WINDOW_SIZE_MANUAL as i64 {
+        if v.host.window_option(w, "window-size") != WindowSizeOption::WINDOW_SIZE_MANUAL as i64 {
             return "".into();
         }
         VarValue::number(size(w))

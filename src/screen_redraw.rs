@@ -118,7 +118,7 @@ unsafe fn redraw_get_window_offset(c: *mut Client) -> (u32, u32, u32, u32) {
 
 /// When the window has exactly two tiled panes: how their parent lays
 /// them out (`redraw_check_two_pane_colours`).
-unsafe fn redraw_check_two_pane_colours(w: *mut Window) -> Option<layout_type> {
+unsafe fn redraw_check_two_pane_colours(w: *mut Window) -> Option<LayoutType> {
     unsafe {
         let mut count = 0;
         let mut kind = None;
@@ -146,8 +146,8 @@ unsafe fn redraw_scene_input(c: *mut Client, w: *mut Window) -> SceneInput {
     unsafe {
         let wo = (*w).options;
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
-        let indicators = pane_border_indicator::try_from(options_get_number_(wo, "pane-border-indicators") as i32)
-            .unwrap_or(pane_border_indicator::PANE_BORDER_OFF);
+        let indicators = PaneBorderIndicator::try_from(options_get_number_(wo, "pane-border-indicators") as i32)
+            .unwrap_or(PaneBorderIndicator::PANE_BORDER_OFF);
         let geometry = window_geometry(w);
         SceneInput {
             wsx: geometry.sx,
@@ -243,7 +243,7 @@ struct DrawCtx {
     isolates: bool,
     /// The style and line style of borders that belong to no pane, once
     /// they have been worked out.
-    default_border: Option<(GridCell, pane_lines)>,
+    default_border: Option<(GridCell, PaneLines)>,
     flags: RedrawFlags,
 }
 
@@ -271,7 +271,7 @@ unsafe fn redraw_set_draw_context(c: *mut Client, cs: Rc<ClientScene>, flags: Re
             },
             status_lines: status_line_size(c),
             status_top: options_get_number_((*s).options, "status-position") == 0,
-            isolates: (*c).flags.intersects(ClientFlag::UTF8) && (*c).with_tty_term(|t| tty_term_has(t, tty_code_code::TTYC_BIDI)),
+            isolates: (*c).flags.intersects(ClientFlag::UTF8) && (*c).with_tty_term(|t| tty_term_has(t, TtyCodeCode::TTYC_BIDI)),
             default_border: None,
             flags,
         }
@@ -301,7 +301,7 @@ unsafe fn redraw_draw_pane_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u32
 
 /// The style and line style of border cells that belong to no pane
 /// (`redraw_get_default_border_style`).
-unsafe fn redraw_get_default_border_style(d: &mut DrawCtx, c: *mut Client) -> (GridCell, pane_lines) {
+unsafe fn redraw_get_default_border_style(d: &mut DrawCtx, c: *mut Client) -> (GridCell, PaneLines) {
     unsafe {
         if let Some(found) = d.default_border {
             return found;
@@ -312,7 +312,7 @@ unsafe fn redraw_get_default_border_style(d: &mut DrawCtx, c: *mut Client) -> (G
         let mut gc = GRID_DEFAULT_CELL;
         style_add(&mut gc, oo, "pane-border-style", ft);
         format_free(ft);
-        let lines = pane_lines::try_from(options_get_number_(oo, "pane-border-lines") as i32).unwrap_or_default();
+        let lines = PaneLines::try_from(options_get_number_(oo, "pane-border-lines") as i32).unwrap_or_default();
         d.default_border = Some((gc, lines));
         (gc, lines)
     }
@@ -367,7 +367,7 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut Client, span: &Span, 
             SpanData::Border(b) => Some(b),
             _ => None,
         };
-        let cell_type = border.map_or(cell_type::CELL_OUTSIDE, |b| b.cell_type);
+        let cell_type = border.map_or(CellType::CELL_OUTSIDE, |b| b.cell_type);
         let wp = match &border {
             Some(b) => redraw_get_pane_for_border_style(d, b),
             None => None,
@@ -382,7 +382,7 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut Client, span: &Span, 
                     SpanData::Outside => window_get_fill_cell(&*d.w, false, &mut gc),
                     SpanData::Empty => window_get_fill_cell(&*d.w, true, &mut gc),
                     SpanData::Border(_) => window_get_border_cell(null_mut(), lines, cell_type, &mut gc),
-                    _ => window_get_border_cell(null_mut(), pane_lines::PANE_LINES_SINGLE, cell_type, &mut gc),
+                    _ => window_get_border_cell(null_mut(), PaneLines::PANE_LINES_SINGLE, cell_type, &mut gc),
                 }
             }
             Some(wp) => {
@@ -398,7 +398,7 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut Client, span: &Span, 
             redraw_draw_border_arrow(d, b, &mut gc);
         }
 
-        let isolates = cell_type == cell_type::CELL_TOPBOTTOM && d.isolates;
+        let isolates = cell_type == CellType::CELL_TOPBOTTOM && d.isolates;
         let plain = tty_out::OutStyle {
             defaults: &GRID_DEFAULT_CELL,
             palette: None,
@@ -554,9 +554,9 @@ unsafe fn redraw_draw_lines(d: &mut DrawCtx, c: *mut Client) {
 unsafe fn redraw_pane_status_line(scene: &Scene, wp: *mut WindowPane) -> Option<usize> {
     unsafe {
         let wy = match window_pane_get_pane_status(wp) {
-            pane_status::PANE_STATUS_OFF => return None,
-            pane_status::PANE_STATUS_TOP => (*wp).yoff - 1,
-            pane_status::PANE_STATUS_BOTTOM => (*wp).yoff + (*wp).sy as i32,
+            PaneStatus::PANE_STATUS_OFF => return None,
+            PaneStatus::PANE_STATUS_TOP => (*wp).yoff - 1,
+            PaneStatus::PANE_STATUS_BOTTOM => (*wp).yoff + (*wp).sy as i32,
         };
         if wy < 0 {
             return None;

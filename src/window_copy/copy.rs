@@ -12,9 +12,9 @@
 #![forbid(unsafe_code)]
 
 use super::command::{Action, CommandInput};
-use super::state::{CopyEffect, CopyHost, CopyLook, CopyMode, cursordrag, line_sel, selflag};
+use super::state::{CopyEffect, CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag};
 use crate::screen_writer::WriterSink;
-use crate::{GridAttr, GridFlag, GridLineFlag, Utf8Data, modekey, tty_acs};
+use crate::{GridAttr, GridFlag, GridLineFlag, Utf8Data, ModeKey, tty_acs};
 
 /// Which copy command runs, for `CopyMode::copy_command`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -105,8 +105,8 @@ impl CopyMode {
     /// without one the search match under the cursor. With `keys` vi
     /// the cell at the cursor is part of it. None when there is nothing
     /// to copy.
-    pub(crate) fn get_selection(&self, keys: modekey) -> Option<Vec<u8>> {
-        if self.screen.sel.is_none() && self.lineflag == line_sel::LINE_SEL_NONE {
+    pub(crate) fn get_selection(&self, keys: ModeKey) -> Option<Vec<u8>> {
+        if self.screen.sel.is_none() && self.lineflag == LineSel::LINE_SEL_NONE {
             return self.match_at_cursor().map(String::into_bytes);
         }
 
@@ -139,12 +139,12 @@ impl CopyMode {
         // keeping the top-left-most character, and dropping the
         // bottom-right-most, regardless of copy direction. If it is vi,
         // also keep bottom-right-most character.
-        let emacs = keys == modekey::MODEKEY_EMACS;
+        let emacs = keys == ModeKey::MODEKEY_EMACS;
         let (lastex, restex, firstsx, restsx);
         if self.rectflag {
             // Need to ignore the column with the cursor in it, which for
             // rectangular copy means knowing which side the cursor is on.
-            let selx = if self.cursordrag == cursordrag::CURSORDRAG_ENDSEL {
+            let selx = if self.cursordrag == CursorDrag::CURSORDRAG_ENDSEL {
                 self.selx
             } else {
                 self.endselx
@@ -366,7 +366,7 @@ impl CopyMode {
         let (ocx, ocy, ooy) = (self.cx, self.cy, self.oy);
 
         if whole {
-            self.selflag = selflag::SEL_CHAR;
+            self.selflag = SelFlag::SEL_CHAR;
             self.cursor_start_of_line(sink, look, host);
         }
         self.start_selection(sink, look, host);
@@ -404,8 +404,8 @@ mod tests {
     use super::*;
     use crate::screen_writer::testing::Recorder;
 
-    const VI: modekey = modekey::MODEKEY_VI;
-    const EMACS: modekey = modekey::MODEKEY_EMACS;
+    const VI: ModeKey = ModeKey::MODEKEY_VI;
+    const EMACS: ModeKey = ModeKey::MODEKEY_EMACS;
 
     /// Three lines on a screen of three, the cursor at the start of
     /// "one two".
@@ -414,12 +414,12 @@ mod tests {
     }
 
     /// Runs `cmd` on `m` with `input` and `keys`.
-    fn run(m: &mut CopyMode, host: &TestHost, keys: modekey, cmd: C, input: &CommandInput<'_>) -> Action {
+    fn run(m: &mut CopyMode, host: &TestHost, keys: ModeKey, cmd: C, input: &CommandInput<'_>) -> Action {
         m.run_command(&mut Recorder::default(), &look(keys), host, cmd, input)
     }
 
     /// Starts a selection at the cursor and moves right `n` cells.
-    fn select(m: &mut CopyMode, host: &TestHost, keys: modekey, n: u32) {
+    fn select(m: &mut CopyMode, host: &TestHost, keys: ModeKey, n: u32) {
         m.start_selection(&mut Recorder::default(), &look(keys), host);
         run(m, host, keys, C::CursorRight, &CommandInput::with_prefix(n));
     }

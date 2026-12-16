@@ -12,7 +12,7 @@
 use std::ffi::CString;
 
 use crate::tree_preview::Strip;
-use crate::{PaneId, SessionId, WinlinkId, KeyCode, prompt_flags};
+use crate::{PaneId, SessionId, WinlinkId, KeyCode, PromptFlags};
 
 /// What a line of the tree is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -208,9 +208,9 @@ impl Tree {
 
     /// The flags of the kill prompts: a single key, taken as it is, and
     /// y at once with -y.
-    pub fn kill_flags(&self) -> prompt_flags {
-        let flags = prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT;
-        if self.accept { flags | prompt_flags::PROMPT_ACCEPT } else { flags }
+    pub fn kill_flags(&self) -> PromptFlags {
+        let flags = PromptFlags::PROMPT_SINGLE | PromptFlags::PROMPT_NOFORMAT;
+        if self.accept { flags | PromptFlags::PROMPT_ACCEPT } else { flags }
     }
 
     /// Whether `pane` is the mode's own pane and left out (-h).
@@ -398,7 +398,7 @@ mod tests {
     fn keys_ask_before_killing() {
         let mut t = tree();
         let f = found(Some(0));
-        let flags = prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT;
+        let flags = PromptFlags::PROMPT_SINGLE | PromptFlags::PROMPT_NOFORMAT;
         assert!(t.kill_flags() == flags);
         assert_eq!(
             t.key('x' as KeyCode, &line(Kind::Window), Some(&f), 0),
@@ -416,7 +416,7 @@ mod tests {
                 tagged: true,
             }
         );
-        assert!(t.kill_flags() == flags | prompt_flags::PROMPT_ACCEPT);
+        assert!(t.kill_flags() == flags | PromptFlags::PROMPT_ACCEPT);
     }
 
     #[test]

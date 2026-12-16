@@ -917,7 +917,7 @@ unsafe fn window_customize_prompt_for(
             prompt.as_ptr().cast(),
             input.as_ptr().cast(),
             PromptType::Command,
-            prompt_flags::PROMPT_NOFORMAT,
+            PromptFlags::PROMPT_NOFORMAT,
             Box::new(move |mode, c, text| {
                 if mode.is_dead() {
                     return CallbackResult::Close;
@@ -1163,7 +1163,7 @@ unsafe fn window_customize_confirm(
             prompt.as_ptr().cast(),
             c!(""),
             PromptType::Command,
-            prompt_flags::PROMPT_SINGLE | prompt_flags::PROMPT_NOFORMAT | flags,
+            PromptFlags::PROMPT_SINGLE | PromptFlags::PROMPT_NOFORMAT | flags,
             // The client that answered is null or live.
             Box::new(move |mode, c, text| answer(c, mode, text)),
         );

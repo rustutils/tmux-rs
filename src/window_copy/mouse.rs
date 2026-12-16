@@ -9,7 +9,7 @@
 
 #![forbid(unsafe_code)]
 
-use super::state::{CopyHost, CopyLook, CopyMode, cursordrag, line_sel, selflag};
+use super::state::{CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag};
 use crate::screen_::screen_selected;
 use crate::screen_writer::WriterSink;
 
@@ -89,11 +89,11 @@ impl CopyMode {
 
         let yg = self.backing.grid.hsize + y - self.oy;
         if at != InSelection::Outside || x < self.selrx || x > self.endselrx || yg != self.selry {
-            self.lineflag = line_sel::LINE_SEL_NONE;
-            self.selflag = selflag::SEL_CHAR;
+            self.lineflag = LineSel::LINE_SEL_NONE;
+            self.selflag = SelFlag::SEL_CHAR;
         }
         match self.selflag {
-            selflag::SEL_WORD => {
+            SelFlag::SEL_WORD => {
                 if let Some(separators) = self.separators.clone() {
                     self.update_cursor(sink, look, host, x, y);
                     let (px, py) = self.previous_word_pos(&separators);
@@ -102,16 +102,16 @@ impl CopyMode {
                 }
                 self.update_cursor(sink, look, host, x, y);
             }
-            selflag::SEL_LINE => self.update_cursor(sink, look, host, 0, y),
-            selflag::SEL_CHAR => {
+            SelFlag::SEL_LINE => self.update_cursor(sink, look, host, 0, y),
+            SelFlag::SEL_CHAR => {
                 self.update_cursor(sink, look, host, x, y);
                 match at {
                     InSelection::Outside => self.start_selection(sink, look, host),
                     InSelection::Start | InSelection::End => {
                         self.cursordrag = if at == InSelection::Start {
-                            cursordrag::CURSORDRAG_SEL
+                            CursorDrag::CURSORDRAG_SEL
                         } else {
-                            cursordrag::CURSORDRAG_ENDSEL
+                            CursorDrag::CURSORDRAG_ENDSEL
                         };
                         self.update_selection(sink, look, host, true, false);
                     }
@@ -187,7 +187,7 @@ impl CopyMode {
         if self.line_numbers_active(look.line_numbers) {
             self.drag_update(sink, look, host, x, y);
         }
-        self.cursordrag = cursordrag::CURSORDRAG_NONE;
+        self.cursordrag = CursorDrag::CURSORDRAG_NONE;
     }
 }
 
@@ -197,10 +197,10 @@ mod tests {
     use super::super::state::LineNumbers;
     use super::super::state::testing::{TestHost, look, mode};
     use super::*;
-    use crate::modekey;
+    use crate::ModeKey;
     use crate::screen_writer::testing::Recorder;
 
-    const VI: modekey = modekey::MODEKEY_VI;
+    const VI: ModeKey = ModeKey::MODEKEY_VI;
 
     /// Three lines, "one two three" selected from column 2 to 8 of row
     /// 0 with the cursor at the end.
@@ -262,7 +262,7 @@ mod tests {
         let l = look(VI);
         drag(&mut m, &l, (8, 0), (12, 0));
         assert_eq!((m.selx, m.endselx), (2, 12));
-        assert_eq!(m.cursordrag, cursordrag::CURSORDRAG_NONE);
+        assert_eq!(m.cursordrag, CursorDrag::CURSORDRAG_NONE);
         drag(&mut m, &l, (2, 0), (1, 1));
         assert_eq!((m.selx, m.sely, m.endselx, m.endsely), (1, 1, 12, 0));
         assert_eq!(m.get_selection(VI), Some(b"e four\nfi".to_vec()));
@@ -272,7 +272,7 @@ mod tests {
     fn a_drag_from_outside_starts_again_by_character() {
         let mut m = selected();
         let l = look(VI);
-        m.lineflag = line_sel::LINE_SEL_LEFT_RIGHT;
+        m.lineflag = LineSel::LINE_SEL_LEFT_RIGHT;
         drag(&mut m, &l, (0, 1), (2, 1));
         assert_eq!((m.selx, m.sely, m.endselx, m.endsely), (0, 1, 2, 1));
         assert_eq!(m.get_selection(VI), Some(b"fiv".to_vec()));
@@ -283,7 +283,7 @@ mod tests {
         let host = TestHost::default();
         let mut m = mode(10, 3, &["a", "b", "c", "d", "e", "f"]);
         let mut sink = Recorder::default();
-        let l = look(modekey::MODEKEY_EMACS);
+        let l = look(ModeKey::MODEKEY_EMACS);
         m.run_command(&mut sink, &l, &host, C::HistoryTop, &CommandInput::with_prefix(1));
         let oy = m.oy;
         m.start_drag(&mut sink, &l, &host, 0, 0);

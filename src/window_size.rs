@@ -11,7 +11,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{CLIENT_NOSIZEFLAGS, WINDOW_MAXIMUM, WINDOW_MINIMUM, ClientFlag, window_size_option};
+use crate::{CLIENT_NOSIZEFLAGS, WINDOW_MAXIMUM, WINDOW_MINIMUM, ClientFlag, WindowSizeOption};
 
 /// What sizing needs to know of one client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,11 +81,11 @@ fn counts(c: &SizeClient, all: &[SizeClient]) -> bool {
 /// when there is no window yet. None when no client gives a size: the
 /// caller keeps the size it has, or a new window takes default-size.
 pub fn calculate_size(
-    kind: window_size_option,
+    kind: WindowSizeOption,
     manual: Option<(u32, u32)>,
     clients: &[SizeClient],
 ) -> Option<Size> {
-    use window_size_option::*;
+    use WindowSizeOption::*;
     let has_window = manual.is_some();
     // Start with 0 for largest and the largest number for smallest or
     // latest.
@@ -159,14 +159,14 @@ pub fn calculate_size(
 /// session's default-size, "`WxH`", 80x24 when it does not read), within
 /// the window limits. A control client never counts as the given one.
 pub fn default_size(
-    kind: window_size_option,
+    kind: WindowSizeOption,
     manual: Option<(u32, u32)>,
     clients: &[SizeClient],
     default_size: &[u8],
 ) -> Size {
     let given = clients.iter().find(|c| c.given);
     let mut size = match given {
-        Some(c) if kind == window_size_option::WINDOW_SIZE_LATEST && !ignores_size(c, clients) => Size {
+        Some(c) if kind == WindowSizeOption::WINDOW_SIZE_LATEST && !ignores_size(c, clients) => Size {
             sx: c.size.0,
             sy: c.size.1,
             xpixel: c.pixels.0,
@@ -220,7 +220,7 @@ pub fn parse_size(text: &[u8]) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use window_size_option::*;
+    use WindowSizeOption::*;
 
     /// An attached client of `sx` by `sy` that has the window.
     fn client(sx: u32, sy: u32) -> SizeClient {

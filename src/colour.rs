@@ -59,7 +59,7 @@ pub fn colour_totheme(c: Colour) -> ClientTheme {
 
 // Replacement palette.
 #[derive(Clone)]
-pub(crate) struct colour_palette {
+pub(crate) struct ColourPalette {
     pub(crate) fg: Colour,
     pub(crate) bg: Colour,
 
@@ -67,8 +67,8 @@ pub(crate) struct colour_palette {
     pub(crate) default_palette: Option<Box<[Colour]>>,
 }
 
-pub fn colour_palette_init() -> colour_palette {
-    colour_palette {
+pub fn colour_palette_init() -> ColourPalette {
+    ColourPalette {
         fg: Colour::DEFAULT,
         bg: Colour::DEFAULT,
         palette: None,
@@ -77,7 +77,7 @@ pub fn colour_palette_init() -> colour_palette {
 }
 
 /// Clear palette.
-pub fn colour_palette_clear(p: Option<&mut colour_palette>) {
+pub fn colour_palette_clear(p: Option<&mut ColourPalette>) {
     if let Some(p) = p {
         p.fg = Colour::DEFAULT;
         p.bg = Colour::DEFAULT;
@@ -86,7 +86,7 @@ pub fn colour_palette_clear(p: Option<&mut colour_palette>) {
 }
 
 /// Free a palette
-pub fn colour_palette_free(p: Option<&mut colour_palette>) {
+pub fn colour_palette_free(p: Option<&mut ColourPalette>) {
     if let Some(p) = p {
         p.palette.take();
         p.default_palette.take();
@@ -96,7 +96,7 @@ pub fn colour_palette_free(p: Option<&mut colour_palette>) {
 /// The colour the palette `p` has for `c` (`colour_palette_get`): for
 /// an ANSI, bright or 256 colour, the pane's entry or else the
 /// pane-colours option's. None when neither has one.
-pub fn colour_palette_get(p: Option<&colour_palette>, c: Colour) -> Option<Colour> {
+pub fn colour_palette_get(p: Option<&ColourPalette>, c: Colour) -> Option<Colour> {
     let p = p?;
     let n = if c.is_bright() {
         usize::try_from(8 + c.raw() - 90).ok()?
@@ -115,7 +115,7 @@ pub fn colour_palette_get(p: Option<&colour_palette>, c: Colour) -> Option<Colou
         .find(|c| !c.is_none())
 }
 
-pub fn colour_palette_set(p: Option<&mut colour_palette>, n: i32, c: Colour) -> i32 {
+pub fn colour_palette_set(p: Option<&mut ColourPalette>, n: i32, c: Colour) -> i32 {
     let Some(p) = p else {
         return 0;
     };
@@ -135,7 +135,7 @@ pub fn colour_palette_set(p: Option<&mut colour_palette>, n: i32, c: Colour) -> 
     1
 }
 
-pub unsafe fn colour_palette_from_option(p: Option<&mut colour_palette>, oo: *mut Options) {
+pub unsafe fn colour_palette_from_option(p: Option<&mut ColourPalette>, oo: *mut Options) {
     unsafe {
         let Some(p) = p else {
             return;
@@ -424,17 +424,17 @@ mod tests {
 /// them. None for a colour without an escape (none, terminal). A theme
 /// colour is first mapped with `theme`, the colours of the client the
 /// format is for or a plain terminal's without one.
-pub fn colour_toescape(colour: Colour, bg: bool, flags: term_flags, theme: &ThemeColours) -> Option<String> {
+pub fn colour_toescape(colour: Colour, bg: bool, flags: TermFlags, theme: &ThemeColours) -> Option<String> {
     let o = if bg { 40 } else { 30 };
     let mut colour = theme.map(colour);
     if colour.is_default() {
         return Some(format!("\x1b[{}m", o + 9));
     }
-    if !flags.intersects(term_flags::TERM_RGBCOLOURS) && colour.is_rgb() {
+    if !flags.intersects(TermFlags::TERM_RGBCOLOURS) && colour.is_rgb() {
         let (r, g, b) = colour.split_rgb();
         colour = Colour::nearest_256(r, g, b);
     }
-    if !flags.intersects(term_flags::TERM_256COLOURS) && colour.is_256() {
+    if !flags.intersects(TermFlags::TERM_256COLOURS) && colour.is_256() {
         colour = Colour::from_raw(i32::from(colour.to_16()));
     }
     if colour.is_rgb() {
@@ -473,7 +473,7 @@ mod toescape_tests {
 
     #[test]
     fn escapes() {
-        let all = term_flags::TERM_256COLOURS | term_flags::TERM_RGBCOLOURS;
+        let all = TermFlags::TERM_256COLOURS | TermFlags::TERM_RGBCOLOURS;
         let t = ThemeColours::terminal();
         assert_eq!(colour_toescape(Colour::from_raw(1), false, all, &t).as_deref(), Some("\x1b[31m"));
         assert_eq!(colour_toescape(Colour::from_raw(8), true, all, &t).as_deref(), Some("\x1b[49m"));
@@ -481,7 +481,7 @@ mod toescape_tests {
         assert_eq!(colour_toescape(Colour::from_raw(200 | COLOUR_FLAG_256), false, all, &t).as_deref(), Some("\x1b[38;5;200m"));
         let rgb = Colour::rgb(0x12, 0x34, 0x56);
         assert_eq!(colour_toescape(rgb, true, all, &t).as_deref(), Some("\x1b[48;2;18;52;86m"));
-        assert!(colour_toescape(rgb, true, term_flags::empty(), &t).is_some_and(|s| !s.contains(";2;")));
+        assert!(colour_toescape(rgb, true, TermFlags::empty(), &t).is_some_and(|s| !s.contains(";2;")));
         // A theme colour is the client's colour for its slot.
         assert_eq!(colour_toescape(Colour::theme(8), false, all, &t).as_deref(), Some("\x1b[36m"));
         let mut mine = ThemeColours::default();

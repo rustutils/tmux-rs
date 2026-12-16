@@ -228,7 +228,7 @@ impl Term {
         String::from_utf8_lossy(&out).into_owned()
     }
 
-    fn mode(&self) -> mode_flag {
+    fn mode(&self) -> ModeFlag {
         self.screen.mode
     }
 
@@ -664,11 +664,11 @@ fn decsc_decrc_round_trip() {
 fn decset_25_toggles_cursor_visibility() {
     let mut p = Term::new(20, 5);
     // Cursor mode starts on by default.
-    assert!(p.mode().contains(mode_flag::MODE_CURSOR));
+    assert!(p.mode().contains(ModeFlag::MODE_CURSOR));
     p.feed(b"\x1b[?25l");
-    assert!(!p.mode().contains(mode_flag::MODE_CURSOR));
+    assert!(!p.mode().contains(ModeFlag::MODE_CURSOR));
     p.feed(b"\x1b[?25h");
-    assert!(p.mode().contains(mode_flag::MODE_CURSOR));
+    assert!(p.mode().contains(ModeFlag::MODE_CURSOR));
 }
 
 // ---- UTF-8 ----
@@ -1034,9 +1034,9 @@ fn the_cursor_style_is_reported() {
 fn the_default_cursor_style_gives_blinking_back_to_the_option() {
     let mut p = Term::new(20, 5);
     p.feed(b"\x1b[?12h");
-    assert!(p.mode().intersects(mode_flag::MODE_CURSOR_BLINKING_SET));
+    assert!(p.mode().intersects(ModeFlag::MODE_CURSOR_BLINKING_SET));
     p.feed(b"\x1b[0 q");
-    assert!(!p.mode().intersects(mode_flag::MODE_CURSOR_BLINKING_SET));
+    assert!(!p.mode().intersects(ModeFlag::MODE_CURSOR_BLINKING_SET));
 }
 
 #[test]
@@ -1218,7 +1218,7 @@ fn a_full_reset_forgets_the_palette_and_the_cell() {
     assert_eq!(p.cell(0, 0).fg, Colour::DEFAULT);
     assert!(!p.cell(0, 0).attr.intersects(GridAttr::GRID_ATTR_CHARSET));
     assert_eq!((p.screen.rupper, p.screen.rlower), (0, 4));
-    assert!(!p.mode().intersects(mode_flag::MODE_INSERT));
+    assert!(!p.mode().intersects(ModeFlag::MODE_INSERT));
 }
 
 #[test]
@@ -1477,12 +1477,12 @@ fn a_sixel_string_hands_on_its_second_parameter() {
 fn synchronized_output_starts_at_once_and_ends_with_the_dirty_rows() {
     let mut p = Term::pane(20, 5);
     assert_eq!(p.feed(b"\x1b[?2026h"), [InputEffect::SyncStart]);
-    assert!(p.mode().intersects(mode_flag::MODE_SYNC));
+    assert!(p.mode().intersects(ModeFlag::MODE_SYNC));
     p.sink.recs.clear();
     p.feed(b"held");
     assert!(p.drawn().is_empty(), "nothing is drawn in the mode");
     p.feed(b"\x1b[?2026l");
-    assert!(!p.mode().intersects(mode_flag::MODE_SYNC));
+    assert!(!p.mode().intersects(ModeFlag::MODE_SYNC));
     assert!(
         p.sink.recs.iter().any(|r| matches!(r, Rec::RedrawLine { at: (0, 0), .. })),
         "{:?}",
@@ -1491,7 +1491,7 @@ fn synchronized_output_starts_at_once_and_ends_with_the_dirty_rows() {
     // Not without a pane.
     let mut p = Term::new(20, 5);
     assert_eq!(p.feed(b"\x1b[?2026h"), []);
-    assert!(!p.mode().intersects(mode_flag::MODE_SYNC));
+    assert!(!p.mode().intersects(ModeFlag::MODE_SYNC));
 }
 
 #[test]
@@ -1501,7 +1501,7 @@ fn theme_requests_are_effects_for_a_pane() {
         p.feed(b"\x1b[?2031h"),
         [InputEffect::Theme(ThemeRequest::Updates)]
     );
-    assert!(p.mode().intersects(mode_flag::MODE_THEME_UPDATES));
+    assert!(p.mode().intersects(ModeFlag::MODE_THEME_UPDATES));
     assert_eq!(p.replies(b"\x1b[?2031$p"), "\x1b[?2031;1$y");
     assert_eq!(
         p.feed(b"\x1b[?996n"),
@@ -1511,18 +1511,18 @@ fn theme_requests_are_effects_for_a_pane() {
         p.feed(b"\x1b[?2031l"),
         [InputEffect::Theme(ThemeRequest::NoUpdates)]
     );
-    assert!(!p.mode().intersects(mode_flag::MODE_THEME_UPDATES));
+    assert!(!p.mode().intersects(ModeFlag::MODE_THEME_UPDATES));
     assert_eq!(p.feed(b"\x1b[?997n\x1b[996n"), []);
 
     // Without a pane the mode is kept and nobody is told.
     let mut p = Term::new(20, 5);
     assert_eq!(p.feed(b"\x1b[?2031h\x1b[?996n"), []);
-    assert!(p.mode().intersects(mode_flag::MODE_THEME_UPDATES));
+    assert!(p.mode().intersects(ModeFlag::MODE_THEME_UPDATES));
 }
 
 #[test]
 fn the_progress_bar_is_set_with_its_state_and_percentage() {
-    use crate::progress_bar_state::{Error, Hidden, Indeterminate, Normal};
+    use crate::ProgressBarState::{Error, Hidden, Indeterminate, Normal};
     let mut p = Term::pane(20, 5);
     let bar = |p: &Term| (p.screen.progress_bar.state, p.screen.progress_bar.progress);
     assert_eq!(p.feed(b"\x1b]9;4;1;50\x07"), [InputEffect::Redraw]);
@@ -1736,29 +1736,29 @@ fn the_clipboard_is_asked_for_as_the_option_says() {
 fn modes_are_set_and_reset() {
     let mut p = Term::new(20, 5);
     p.feed(b"\x1b[4h\x1b[?1;6;1000;1006;1004;2004h\x1b=\x1b[?7;25l\x1b[34l");
-    let on = mode_flag::MODE_INSERT
-        | mode_flag::MODE_KCURSOR
-        | mode_flag::MODE_ORIGIN
-        | mode_flag::MODE_MOUSE_STANDARD
-        | mode_flag::MODE_MOUSE_SGR
-        | mode_flag::MODE_FOCUSON
-        | mode_flag::MODE_BRACKETPASTE
-        | mode_flag::MODE_KKEYPAD
-        | mode_flag::MODE_CURSOR_VERY_VISIBLE;
+    let on = ModeFlag::MODE_INSERT
+        | ModeFlag::MODE_KCURSOR
+        | ModeFlag::MODE_ORIGIN
+        | ModeFlag::MODE_MOUSE_STANDARD
+        | ModeFlag::MODE_MOUSE_SGR
+        | ModeFlag::MODE_FOCUSON
+        | ModeFlag::MODE_BRACKETPASTE
+        | ModeFlag::MODE_KKEYPAD
+        | ModeFlag::MODE_CURSOR_VERY_VISIBLE;
     assert!(p.mode().contains(on), "{:#x}", p.mode().bits());
-    assert!(!p.mode().intersects(mode_flag::MODE_WRAP | mode_flag::MODE_CURSOR));
+    assert!(!p.mode().intersects(ModeFlag::MODE_WRAP | ModeFlag::MODE_CURSOR));
 
     p.feed(b"\x1b[4l\x1b[?1;6;1000;1006;1004;2004l\x1b>\x1b[?7;25h\x1b[34h");
     assert!(!p.mode().intersects(on), "{:#x}", p.mode().bits());
-    assert!(p.mode().contains(mode_flag::MODE_WRAP | mode_flag::MODE_CURSOR));
+    assert!(p.mode().contains(ModeFlag::MODE_WRAP | ModeFlag::MODE_CURSOR));
 }
 
 #[test]
 fn mouse_modes_replace_each_other() {
     let mut p = Term::new(20, 5);
     p.feed(b"\x1b[?1000h\x1b[?1002h");
-    assert!(p.mode().intersects(mode_flag::MODE_MOUSE_BUTTON));
-    assert!(!p.mode().intersects(mode_flag::MODE_MOUSE_STANDARD));
+    assert!(p.mode().intersects(ModeFlag::MODE_MOUSE_BUTTON));
+    assert!(!p.mode().intersects(ModeFlag::MODE_MOUSE_STANDARD));
     p.feed(b"\x1b[?1003h\x1b[?1001l");
     assert!(!p.mode().intersects(crate::ALL_MOUSE_MODES));
 }
@@ -1770,8 +1770,8 @@ fn extended_keys_follow_the_option() {
         p.host.extended_keys = ek;
         p.feed(bytes);
         (
-            p.mode().intersects(mode_flag::MODE_KEYS_EXTENDED),
-            p.mode().intersects(mode_flag::MODE_KEYS_EXTENDED_2),
+            p.mode().intersects(ModeFlag::MODE_KEYS_EXTENDED),
+            p.mode().intersects(ModeFlag::MODE_KEYS_EXTENDED_2),
         )
     };
     assert_eq!(keys(1, b"\x1b[>4;1m"), (true, false));
@@ -1789,10 +1789,10 @@ fn the_cursor_style_sets_shape_and_blinking() {
     let mut p = Term::new(20, 5);
     p.feed(b"\x1b[3 q");
     assert!(p.screen.cstyle == SCREEN_CURSOR_UNDERLINE);
-    assert!(p.mode().intersects(mode_flag::MODE_CURSOR_BLINKING));
+    assert!(p.mode().intersects(ModeFlag::MODE_CURSOR_BLINKING));
     p.feed(b"\x1b[6 q");
     assert!(p.screen.cstyle == SCREEN_CURSOR_BAR);
-    assert!(!p.mode().intersects(mode_flag::MODE_CURSOR_BLINKING));
+    assert!(!p.mode().intersects(ModeFlag::MODE_CURSOR_BLINKING));
     p.feed(b"\x1b[0 q");
     assert!(p.screen.cstyle == SCREEN_CURSOR_DEFAULT);
 }

@@ -19,7 +19,7 @@ use crate::options_::*;
 pub struct ScreenSel {
     pub hidden: i32,
     pub rectangle: i32,
-    pub modekeys: modekey,
+    pub modekeys: ModeKey,
 
     pub sx: u32,
     pub sy: u32,
@@ -59,8 +59,8 @@ impl Screen {
             default_ccolour: 0,
             rupper: 0,
             rlower: 0,
-            mode: mode_flag::empty(),
-            default_mode: mode_flag::empty(),
+            mode: ModeFlag::empty(),
+            default_mode: ModeFlag::empty(),
             saved_cx: 0,
             saved_cy: 0,
             saved_grid: None,
@@ -74,7 +74,7 @@ impl Screen {
             images: Vec::new(),
             write_list: None,
             hyperlinks: None,
-            progress_bar: progress_bar::default(),
+            progress_bar: ProgressBar::default(),
         }
     }
 
@@ -86,7 +86,7 @@ impl Screen {
         let mut s = Screen::with_grid(Grid::new(sx, sy, hlimit));
         s.ccolour = -1;
         s.default_ccolour = -1;
-        s.mode = mode_flag::MODE_CURSOR;
+        s.mode = ModeFlag::MODE_CURSOR;
         s.reinit();
         s
     }
@@ -107,10 +107,10 @@ impl Screen {
         self.rlower = self.grid.sy.wrapping_sub(1);
 
         self.mode =
-            mode_flag::MODE_CURSOR | mode_flag::MODE_WRAP | (self.mode & mode_flag::MODE_CRLF);
+            ModeFlag::MODE_CURSOR | ModeFlag::MODE_WRAP | (self.mode & ModeFlag::MODE_CRLF);
 
         if global_option_number("extended-keys") == 2 {
-            self.mode = (self.mode & !EXTENDED_KEY_MODES) | mode_flag::MODE_KEYS_EXTENDED;
+            self.mode = (self.mode & !EXTENDED_KEY_MODES) | ModeFlag::MODE_KEYS_EXTENDED;
         }
 
         if self.saved_grid.is_some() {
@@ -123,7 +123,7 @@ impl Screen {
 
         self.grid.clear_lines(self.grid.hsize, self.grid.sy, 8);
 
-        self.set_progress_bar(progress_bar_state::Hidden, 0);
+        self.set_progress_bar(ProgressBarState::Hidden, 0);
 
         self.clear_selection();
         self.titles.clear();
@@ -180,9 +180,9 @@ impl Screen {
 impl Screen {
     /// Sets the progress bar's state, and its progress unless `p` is
     /// negative or the state is indeterminate.
-    pub fn set_progress_bar(&mut self, state: progress_bar_state, p: i32) {
+    pub fn set_progress_bar(&mut self, state: ProgressBarState, p: i32) {
         self.progress_bar.state = state;
-        if p >= 0 && state != progress_bar_state::Indeterminate {
+        if p >= 0 && state != ProgressBarState::Indeterminate {
             self.progress_bar.progress = p;
         }
     }
@@ -234,32 +234,32 @@ impl Screen {
 }
 
 /// The cursor style and blinking mode of a DECSCUSR parameter.
-pub fn cursor_style(style: u32, cstyle: &mut ScreenCursorStyle, mode: &mut mode_flag) {
+pub fn cursor_style(style: u32, cstyle: &mut ScreenCursorStyle, mode: &mut ModeFlag) {
     match style {
         0 => *cstyle = ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
         1 => {
             *cstyle = ScreenCursorStyle::SCREEN_CURSOR_BLOCK;
-            *mode |= mode_flag::MODE_CURSOR_BLINKING;
+            *mode |= ModeFlag::MODE_CURSOR_BLINKING;
         }
         2 => {
             *cstyle = ScreenCursorStyle::SCREEN_CURSOR_BLOCK;
-            *mode &= !mode_flag::MODE_CURSOR_BLINKING;
+            *mode &= !ModeFlag::MODE_CURSOR_BLINKING;
         }
         3 => {
             *cstyle = ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE;
-            *mode |= mode_flag::MODE_CURSOR_BLINKING;
+            *mode |= ModeFlag::MODE_CURSOR_BLINKING;
         }
         4 => {
             *cstyle = ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE;
-            *mode &= !mode_flag::MODE_CURSOR_BLINKING;
+            *mode &= !ModeFlag::MODE_CURSOR_BLINKING;
         }
         5 => {
             *cstyle = ScreenCursorStyle::SCREEN_CURSOR_BAR;
-            *mode |= mode_flag::MODE_CURSOR_BLINKING;
+            *mode |= ModeFlag::MODE_CURSOR_BLINKING;
         }
         6 => {
             *cstyle = ScreenCursorStyle::SCREEN_CURSOR_BAR;
-            *mode &= !mode_flag::MODE_CURSOR_BLINKING;
+            *mode &= !ModeFlag::MODE_CURSOR_BLINKING;
         }
         _ => (),
     }
@@ -442,7 +442,7 @@ impl Screen {
         ey: u32,
         rectangle: u32,
         clipx: u32,
-        modekeys: modekey,
+        modekeys: ModeKey,
         gc: &GridCell,
     ) {
         self.sel = Some(Box::new(ScreenSel {
@@ -554,7 +554,7 @@ fn screen_check_selection(s: &Screen, px: u32, py: u32) -> c_int {
                         return 0;
                     }
 
-                    if sel.modekeys == modekey::MODEKEY_EMACS {
+                    if sel.modekeys == ModeKey::MODEKEY_EMACS {
                         xx = if sel.ex == 0 { 0 } else { sel.ex - 1 };
                     } else {
                         xx = sel.ex;
@@ -573,7 +573,7 @@ fn screen_check_selection(s: &Screen, px: u32, py: u32) -> c_int {
                         return 0;
                     }
 
-                    if sel.modekeys == modekey::MODEKEY_EMACS {
+                    if sel.modekeys == ModeKey::MODEKEY_EMACS {
                         // C's unsigned sum wraps: with sx 0 the check below
                         // returns before xx is read.
                         xx = sel.sx.wrapping_sub(1);
@@ -592,7 +592,7 @@ fn screen_check_selection(s: &Screen, px: u32, py: u32) -> c_int {
 
                     if sel.ex < sel.sx {
                         // cursor (ex) is on the left
-                        if sel.modekeys == modekey::MODEKEY_EMACS {
+                        if sel.modekeys == ModeKey::MODEKEY_EMACS {
                             // As above: with sx 0 nothing is past xx, as in C.
                             xx = sel.sx.wrapping_sub(1);
                         } else {
@@ -603,7 +603,7 @@ fn screen_check_selection(s: &Screen, px: u32, py: u32) -> c_int {
                         }
                     } else {
                         // selection start (sx) is on the left
-                        if sel.modekeys == modekey::MODEKEY_EMACS {
+                        if sel.modekeys == ModeKey::MODEKEY_EMACS {
                             xx = if sel.ex == 0 { 0 } else { sel.ex - 1 };
                         } else {
                             xx = sel.ex;
@@ -769,34 +769,34 @@ impl Screen {
 
 
 /// Screen mode flags as a comma separated list, for logs.
-pub fn screen_mode_to_string(mode: mode_flag) -> String {
-    if mode == mode_flag::empty() {
+pub fn screen_mode_to_string(mode: ModeFlag) -> String {
+    if mode == ModeFlag::empty() {
         return "NONE".to_string();
     }
     if mode.is_all() {
         return "ALL".to_string();
     }
     [
-        (mode_flag::MODE_CURSOR, "CURSOR"),
-        (mode_flag::MODE_INSERT, "INSERT"),
-        (mode_flag::MODE_KCURSOR, "KCURSOR"),
-        (mode_flag::MODE_KKEYPAD, "KKEYPAD"),
-        (mode_flag::MODE_WRAP, "WRAP"),
-        (mode_flag::MODE_MOUSE_STANDARD, "MOUSE_STANDARD"),
-        (mode_flag::MODE_MOUSE_BUTTON, "MOUSE_BUTTON"),
-        (mode_flag::MODE_CURSOR_BLINKING, "CURSOR_BLINKING"),
-        (mode_flag::MODE_CURSOR_VERY_VISIBLE, "CURSOR_VERY_VISIBLE"),
-        (mode_flag::MODE_MOUSE_UTF8, "MOUSE_UTF8"),
-        (mode_flag::MODE_MOUSE_SGR, "MOUSE_SGR"),
-        (mode_flag::MODE_BRACKETPASTE, "BRACKETPASTE"),
-        (mode_flag::MODE_FOCUSON, "FOCUSON"),
-        (mode_flag::MODE_MOUSE_ALL, "MOUSE_ALL"),
-        (mode_flag::MODE_ORIGIN, "ORIGIN"),
-        (mode_flag::MODE_CRLF, "CRLF"),
-        (mode_flag::MODE_KEYS_EXTENDED, "KEYS_EXTENDED"),
-        (mode_flag::MODE_KEYS_EXTENDED_2, "KEYS_EXTENDED_2"),
-        (mode_flag::MODE_THEME_UPDATES, "THEME_UPDATES"),
-        (mode_flag::MODE_SYNC, "SYNC"),
+        (ModeFlag::MODE_CURSOR, "CURSOR"),
+        (ModeFlag::MODE_INSERT, "INSERT"),
+        (ModeFlag::MODE_KCURSOR, "KCURSOR"),
+        (ModeFlag::MODE_KKEYPAD, "KKEYPAD"),
+        (ModeFlag::MODE_WRAP, "WRAP"),
+        (ModeFlag::MODE_MOUSE_STANDARD, "MOUSE_STANDARD"),
+        (ModeFlag::MODE_MOUSE_BUTTON, "MOUSE_BUTTON"),
+        (ModeFlag::MODE_CURSOR_BLINKING, "CURSOR_BLINKING"),
+        (ModeFlag::MODE_CURSOR_VERY_VISIBLE, "CURSOR_VERY_VISIBLE"),
+        (ModeFlag::MODE_MOUSE_UTF8, "MOUSE_UTF8"),
+        (ModeFlag::MODE_MOUSE_SGR, "MOUSE_SGR"),
+        (ModeFlag::MODE_BRACKETPASTE, "BRACKETPASTE"),
+        (ModeFlag::MODE_FOCUSON, "FOCUSON"),
+        (ModeFlag::MODE_MOUSE_ALL, "MOUSE_ALL"),
+        (ModeFlag::MODE_ORIGIN, "ORIGIN"),
+        (ModeFlag::MODE_CRLF, "CRLF"),
+        (ModeFlag::MODE_KEYS_EXTENDED, "KEYS_EXTENDED"),
+        (ModeFlag::MODE_KEYS_EXTENDED_2, "KEYS_EXTENDED_2"),
+        (ModeFlag::MODE_THEME_UPDATES, "THEME_UPDATES"),
+        (ModeFlag::MODE_SYNC, "SYNC"),
     ]
     .into_iter()
     .filter(|(flag, _)| mode.intersects(*flag))
@@ -857,7 +857,7 @@ pub(crate) mod tests {
     #[test]
     fn screen_init_sets_cursor_mode() {
         let s = Screen::new(80, 24, 0);
-        assert!(s.mode.contains(mode_flag::MODE_CURSOR));
+        assert!(s.mode.contains(ModeFlag::MODE_CURSOR));
     }
 
     #[test]
@@ -983,7 +983,7 @@ pub(crate) mod tests {
     #[test]
     fn screen_set_cursor_style_mappings() {
         let mut style = ScreenCursorStyle::SCREEN_CURSOR_DEFAULT;
-        let mut mode = mode_flag::empty();
+        let mut mode = ModeFlag::empty();
 
         // Style 0 → DEFAULT
         cursor_style(0, &mut style, &mut mode);
@@ -992,32 +992,32 @@ pub(crate) mod tests {
         // Style 1 → BLOCK with BLINKING
         cursor_style(1, &mut style, &mut mode);
         assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_BLOCK);
-        assert!(mode.contains(mode_flag::MODE_CURSOR_BLINKING));
+        assert!(mode.contains(ModeFlag::MODE_CURSOR_BLINKING));
 
         // Style 2 → BLOCK, no blinking
         cursor_style(2, &mut style, &mut mode);
         assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_BLOCK);
-        assert!(!mode.contains(mode_flag::MODE_CURSOR_BLINKING));
+        assert!(!mode.contains(ModeFlag::MODE_CURSOR_BLINKING));
 
         // Style 3 → UNDERLINE with BLINKING
         cursor_style(3, &mut style, &mut mode);
         assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE);
-        assert!(mode.contains(mode_flag::MODE_CURSOR_BLINKING));
+        assert!(mode.contains(ModeFlag::MODE_CURSOR_BLINKING));
 
         // Style 4 → UNDERLINE, no blinking
         cursor_style(4, &mut style, &mut mode);
         assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE);
-        assert!(!mode.contains(mode_flag::MODE_CURSOR_BLINKING));
+        assert!(!mode.contains(ModeFlag::MODE_CURSOR_BLINKING));
 
         // Style 5 → BAR with BLINKING
         cursor_style(5, &mut style, &mut mode);
         assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_BAR);
-        assert!(mode.contains(mode_flag::MODE_CURSOR_BLINKING));
+        assert!(mode.contains(ModeFlag::MODE_CURSOR_BLINKING));
 
         // Style 6 → BAR, no blinking
         cursor_style(6, &mut style, &mut mode);
         assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_BAR);
-        assert!(!mode.contains(mode_flag::MODE_CURSOR_BLINKING));
+        assert!(!mode.contains(ModeFlag::MODE_CURSOR_BLINKING));
 
         // Style 99 → no change (unknown)
         let prev_style = style;
@@ -1035,7 +1035,7 @@ pub(crate) mod tests {
         let gc = GRID_DEFAULT_CELL;
 
         // Set a rectangular selection from (2,1) to (5,3).
-        s.set_selection(2, 1, 5, 3, 1, 0, modekey::MODEKEY_EMACS, &gc);
+        s.set_selection(2, 1, 5, 3, 1, 0, ModeKey::MODEKEY_EMACS, &gc);
 
         // Inside selection.
         assert_ne!(screen_check_selection(&s, 3, 2), 0);
@@ -1056,7 +1056,7 @@ pub(crate) mod tests {
         let mut s = Screen::new(80, 24, 0);
         let gc = GRID_DEFAULT_CELL;
 
-        s.set_selection(0, 0, 10, 10, 1, 0, modekey::MODEKEY_EMACS, &gc);
+        s.set_selection(0, 0, 10, 10, 1, 0, ModeKey::MODEKEY_EMACS, &gc);
         assert_ne!(screen_check_selection(&s, 5, 5), 0);
 
         s.clear_selection();
@@ -1069,7 +1069,7 @@ pub(crate) mod tests {
         let mut s = Screen::new(80, 24, 0);
         let gc = GRID_DEFAULT_CELL;
 
-        s.set_selection(0, 0, 10, 10, 1, 0, modekey::MODEKEY_EMACS, &gc);
+        s.set_selection(0, 0, 10, 10, 1, 0, ModeKey::MODEKEY_EMACS, &gc);
         assert_ne!(screen_check_selection(&s, 5, 5), 0);
 
         s.hide_selection();
@@ -1083,7 +1083,7 @@ pub(crate) mod tests {
         let gc = GRID_DEFAULT_CELL;
 
         // Linear (non-rectangle) selection from (5,2) to (10,4) in vi mode.
-        s.set_selection(5, 2, 10, 4, 0, 0, modekey::MODEKEY_VI, &gc);
+        s.set_selection(5, 2, 10, 4, 0, 0, ModeKey::MODEKEY_VI, &gc);
 
         // Start line, before sx.
         assert_eq!(screen_check_selection(&s, 4, 2), 0);
@@ -1203,7 +1203,7 @@ pub(crate) mod tests {
         assert_eq!(before.mode.bits(), after.mode.bits());
         assert_eq!(
             before.mode.bits(),
-            (mode_flag::MODE_CURSOR | mode_flag::MODE_WRAP).bits()
+            (ModeFlag::MODE_CURSOR | ModeFlag::MODE_WRAP).bits()
         );
         assert_eq!(before.rlower, after.rlower);
     }

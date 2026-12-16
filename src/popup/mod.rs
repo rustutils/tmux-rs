@@ -24,7 +24,7 @@ use geometry::{Border, DragOutcome, Dragging, PopupGeometry};
 bitflags::bitflags! {
     #[repr(transparent)]
     #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-    pub struct popup_flag : i32 {
+    pub struct PopupFlag : i32 {
         const POPUP_CLOSEEXIT = 0x1;
         const POPUP_CLOSEEXITZERO = 0x2;
         /// Any key closes the popup once its program has exited
@@ -37,11 +37,11 @@ bitflags::bitflags! {
 /// continuation of the display-popup that waits for it.
 pub type PopupDone = Box<dyn FnOnce(i32)>;
 
-pub struct popup_data {
+pub struct PopupData {
     pub c: ClientId,
     /// What runs when the popup closes.
     pub done: Option<PopupDone>,
-    pub flags: popup_flag,
+    pub flags: PopupFlag,
     pub title: Option<CString>,
 
     /// The styles given to display-popup, applied over popup-style and
@@ -50,15 +50,15 @@ pub struct popup_data {
     pub border_style: Option<CString>,
 
     pub border_cell: GridCell,
-    pub border_lines: box_lines,
+    pub border_lines: BoxLines,
 
     pub s: Screen,
     pub defaults: GridCell,
-    pub palette: colour_palette,
+    pub palette: ColourPalette,
 
     pub job: Option<JobId>,
     /// The parser of the program's output, once the program runs.
-    pub ictx: Option<Box<input_ctx>>,
+    pub ictx: Option<Box<InputCtx>>,
     pub status: i32,
 
     /// The place and size, wanted and now, and the drag.
@@ -74,7 +74,7 @@ pub struct popup_data {
 ///
 /// # Safety
 /// `pd` must be a valid popup.
-pub unsafe fn popup_redraw(pd: *mut popup_data) {
+pub unsafe fn popup_redraw(pd: *mut PopupData) {
     unsafe {
         (*popup_client(pd)).flags |= ClientFlag::REDRAWOVERLAY;
     }
@@ -86,7 +86,7 @@ pub unsafe fn popup_redraw(pd: *mut popup_data) {
 ///
 /// # Safety
 /// `pd` must be a valid popup.
-pub unsafe fn popup_client(pd: *const popup_data) -> *mut Client {
+pub unsafe fn popup_client(pd: *const PopupData) -> *mut Client {
     unsafe { client_from_id((*pd).c).expect("a popup's client outlives the popup") }
 }
 
@@ -95,7 +95,7 @@ pub unsafe fn popup_client(pd: *const popup_data) -> *mut Client {
 ///
 /// # Safety
 /// `pd` must be a valid popup and `c` a valid client.
-pub unsafe fn popup_place(pd: *mut popup_data, c: *mut Client) -> Option<(u32, u32)> {
+pub unsafe fn popup_place(pd: *mut PopupData, c: *mut Client) -> Option<(u32, u32)> {
     unsafe {
         if (*c).id != (*pd).c {
             return None;
@@ -113,7 +113,7 @@ pub unsafe fn popup_place(pd: *mut popup_data, c: *mut Client) -> Option<(u32, u
 ///
 /// # Safety
 /// `pd` must be a valid popup.
-pub unsafe fn popup_mode_cb(pd: *mut popup_data, cx: *mut u32, cy: *mut u32) -> *mut Screen {
+pub unsafe fn popup_mode_cb(pd: *mut PopupData, cx: *mut u32, cy: *mut u32) -> *mut Screen {
     unsafe {
 
         let (x, y) = (*pd).geo.origin();
@@ -128,7 +128,7 @@ pub unsafe fn popup_mode_cb(pd: *mut popup_data, cx: *mut u32, cy: *mut u32) -> 
 ///
 /// # Safety
 /// `pd` must be a valid popup.
-pub unsafe fn popup_check_cb(pd: *mut popup_data, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
+pub unsafe fn popup_check_cb(pd: *mut PopupData, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
     unsafe {
         (*pd).geo.visible(px, py, nx, r);
     }
@@ -160,7 +160,7 @@ unsafe fn popup_apply_style(
 ///
 /// # Safety
 /// `pd` must be a valid popup.
-unsafe fn popup_reapply_styles(pd: *mut popup_data) {
+unsafe fn popup_reapply_styles(pd: *mut PopupData) {
     unsafe {
         let c = popup_client(pd);
         let s = client_get_session(c);
@@ -187,7 +187,7 @@ unsafe fn popup_reapply_styles(pd: *mut popup_data) {
 ///
 /// # Safety
 /// `c` must be a valid client and `pd` a valid popup on it.
-pub unsafe fn popup_draw_cb(c: *mut Client, pd: *mut popup_data) {
+pub unsafe fn popup_draw_cb(c: *mut Client, pd: *mut PopupData) {
     unsafe {
         let mut ctx = ScreenWriteCtx::new();
         let (px, py, sx, sy) = (*pd).geo.rect();
@@ -205,7 +205,7 @@ pub unsafe fn popup_draw_cb(c: *mut Client, pd: *mut popup_data) {
         screen_write_start(&raw mut ctx, s);
         screen_write_clearscreen(&raw mut ctx, 8);
 
-        if (*pd).border_lines == box_lines::BOX_LINES_NONE {
+        if (*pd).border_lines == BoxLines::BOX_LINES_NONE {
             screen_write_cursormove(&raw mut ctx, 0, 0, 0);
             screen_write_fast_copy(&raw mut ctx, &raw mut (*pd).s, 0, 0, sx, sy);
         } else if sx > 2 && sy > 2 {
@@ -260,7 +260,7 @@ pub unsafe fn popup_draw_cb(c: *mut Client, pd: *mut popup_data) {
 ///
 /// # Safety
 /// `pd` must be a valid popup, which is gone afterwards.
-pub unsafe fn popup_free_cb(mut pd: Box<popup_data>) {
+pub unsafe fn popup_free_cb(mut pd: Box<PopupData>) {
     unsafe {
         if let Some(done) = pd.done.take() {
             done(pd.status);
@@ -271,7 +271,7 @@ pub unsafe fn popup_free_cb(mut pd: Box<popup_data>) {
 
 /// Frees a popup: its program is stopped. Also used when creating the
 /// popup fails, before its program runs.
-unsafe fn popup_free(pd: Box<popup_data>) {
+unsafe fn popup_free(pd: Box<PopupData>) {
     unsafe {
         if let Some(job) = pd.job {
             job_free(job);
@@ -284,7 +284,7 @@ unsafe fn popup_free(pd: Box<popup_data>) {
 ///
 /// # Safety
 /// `pd` must be a valid popup.
-pub unsafe fn popup_resize_cb(pd: *mut popup_data) {
+pub unsafe fn popup_resize_cb(pd: *mut PopupData) {
     unsafe {
         let size = (*popup_client(pd)).tty_size();
         (*pd).geo.fit(size.sx, size.sy);
@@ -297,7 +297,7 @@ pub unsafe fn popup_resize_cb(pd: *mut popup_data) {
 ///
 /// # Safety
 /// `pd` must be a valid popup.
-unsafe fn popup_resize_screen(pd: *mut popup_data) {
+unsafe fn popup_resize_screen(pd: *mut PopupData) {
     unsafe {
         if let Some((sx, sy)) = (*pd).geo.inside() {
             screen_resize(&mut (*pd).s, sx, sy, 0);
@@ -314,7 +314,7 @@ unsafe fn popup_resize_screen(pd: *mut popup_data) {
 /// # Safety
 /// `c` must be a valid client, `pd` a valid popup on it and `m` a valid
 /// mouse event.
-pub unsafe fn popup_handle_drag(c: *mut Client, pd: *mut popup_data, m: *mut MouseEvent) {
+pub unsafe fn popup_handle_drag(c: *mut Client, pd: *mut PopupData, m: *mut MouseEvent) {
     unsafe {
         let (tsx, tsy) = ((*c).tty_size().sx, (*c).tty_size().sy);
         match (*pd).geo.drag((*m).report.x, (*m).report.y, MOUSE_DRAG((*m).report.b), tsx, tsy) {
@@ -334,7 +334,7 @@ pub unsafe fn popup_handle_drag(c: *mut Client, pd: *mut popup_data, m: *mut Mou
 /// # Safety
 /// `c` must be a valid client, `pd` a valid popup on it and `event` a
 /// valid event.
-pub unsafe fn popup_key_cb(c: *mut Client, pd: *mut popup_data, event: *mut KeyEvent) -> i32 {
+pub unsafe fn popup_key_cb(c: *mut Client, pd: *mut PopupData, event: *mut KeyEvent) -> i32 {
     unsafe {
         let m = &raw mut (*event).m;
 
@@ -373,14 +373,14 @@ pub unsafe fn popup_key_cb(c: *mut Client, pd: *mut popup_data, event: *mut KeyE
             }
             if ((!(*pd)
                 .flags
-                .intersects(popup_flag::POPUP_CLOSEEXIT | popup_flag::POPUP_CLOSEEXITZERO))
+                .intersects(PopupFlag::POPUP_CLOSEEXIT | PopupFlag::POPUP_CLOSEEXITZERO))
                 || (*pd).job.is_none())
                 && ((*event).key == b'\x1b' as u64 || (*event).key == (b'c' as u64 | KEYC_CTRL))
             {
                 return 1;
             }
             if (*pd).job.is_none()
-                && (*pd).flags.intersects(popup_flag::POPUP_CLOSEANYKEY)
+                && (*pd).flags.intersects(PopupFlag::POPUP_CLOSEANYKEY)
                 && !KEYC_IS_MOUSE((*event).key)
                 && !KEYC_IS_PASTE((*event).key)
             {
@@ -415,7 +415,7 @@ pub unsafe fn popup_key_cb(c: *mut Client, pd: *mut popup_data, event: *mut KeyE
 
 pub unsafe fn popup_job_update_cb(job: JobId) {
     unsafe {
-        let pd = job_get_data(job) as *mut popup_data;
+        let pd = job_get_data(job) as *mut PopupData;
         let evb = job_get_input(job);
         let s = &raw mut (*pd).s;
         let data = EVBUFFER_DATA(evb);
@@ -447,7 +447,7 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
 
 pub unsafe fn popup_job_complete_cb(job: JobId) {
     unsafe {
-        let pd = job_get_data(job) as *mut popup_data;
+        let pd = job_get_data(job) as *mut PopupData;
         let status = job_get_status(job);
 
         if WIFEXITED(status) {
@@ -459,8 +459,8 @@ pub unsafe fn popup_job_complete_cb(job: JobId) {
         }
         (*pd).job = None;
 
-        if (*pd).flags.intersects(popup_flag::POPUP_CLOSEEXIT)
-            || ((*pd).flags.intersects(popup_flag::POPUP_CLOSEEXITZERO) && (*pd).status == 0)
+        if (*pd).flags.intersects(PopupFlag::POPUP_CLOSEEXIT)
+            || ((*pd).flags.intersects(PopupFlag::POPUP_CLOSEEXITZERO) && (*pd).status == 0)
         {
             server_client_clear_overlay(popup_client(pd));
         }
@@ -480,15 +480,15 @@ pub unsafe fn popup_modify(
     title: *const u8,
     style: *const u8,
     border_style: *const u8,
-    lines: box_lines,
-    flags: Option<popup_flag>,
+    lines: BoxLines,
+    flags: Option<PopupFlag>,
 ) {
     unsafe {
         let Some(ClientOverlay::Popup(popup)) = (*c).overlay.as_mut() else {
             debug_assert!(false, "popup_modify without a popup");
             return;
         };
-        let pd: *mut popup_data = &raw mut **popup;
+        let pd: *mut PopupData = &raw mut **popup;
 
         if !title.is_null() {
             (*pd).title = Some(CStr::from_ptr(title.cast()).to_owned());
@@ -508,11 +508,11 @@ pub unsafe fn popup_modify(
             (*pd).style = Some(style.to_owned());
             apply(&mut (*pd).defaults, style);
         }
-        if lines != box_lines::BOX_LINES_DEFAULT {
+        if lines != BoxLines::BOX_LINES_DEFAULT {
             let (sx, sy) = ((*pd).geo.sx, (*pd).geo.sy);
-            let inside = if lines == box_lines::BOX_LINES_NONE && (*pd).border_lines != lines {
+            let inside = if lines == BoxLines::BOX_LINES_NONE && (*pd).border_lines != lines {
                 Some((sx, sy))
-            } else if (*pd).border_lines == box_lines::BOX_LINES_NONE && (*pd).border_lines != lines {
+            } else if (*pd).border_lines == BoxLines::BOX_LINES_NONE && (*pd).border_lines != lines {
                 // C subtracts without a check, a popup this small cannot
                 // have a border.
                 (sx > 2 && sy > 2).then(|| (sx - 2, sy - 2))
@@ -526,7 +526,7 @@ pub unsafe fn popup_modify(
                 }
             }
             (*pd).border_lines = lines;
-            (*pd).geo.border = lines != box_lines::BOX_LINES_NONE;
+            (*pd).geo.border = lines != BoxLines::BOX_LINES_NONE;
             (*c).with_tty(tty_resize);
         }
         if let Some(flags) = flags {
@@ -538,8 +538,8 @@ pub unsafe fn popup_modify(
 }
 
 pub unsafe fn popup_display(
-    flags: popup_flag,
-    mut lines: box_lines,
+    flags: PopupFlag,
+    mut lines: BoxLines,
     done: Option<PopupDone>,
     px: c_uint,
     py: c_uint,
@@ -562,15 +562,15 @@ pub unsafe fn popup_display(
             (*winlink_window((*client_get_session(c)).curw_id())).options
         };
 
-        lines = if lines == box_lines::BOX_LINES_DEFAULT {
+        lines = if lines == BoxLines::BOX_LINES_DEFAULT {
             (options_get_number_(o, "popup-border-lines") as i32)
                 .try_into()
-                .unwrap_or(box_lines::BOX_LINES_ROUNDED) // TODO
+                .unwrap_or(BoxLines::BOX_LINES_ROUNDED) // TODO
         } else {
             lines
         };
 
-        let (jx, jy) = if lines == box_lines::BOX_LINES_NONE {
+        let (jx, jy) = if lines == BoxLines::BOX_LINES_NONE {
             if sx < 1 || sy < 1 {
                 return -1;
             }
@@ -607,7 +607,7 @@ pub unsafe fn popup_display(
         let mut palette = colour_palette_init();
         colour_palette_from_option(Some(&mut palette), GLOBAL_W_OPTIONS);
 
-        let mut pd = Box::new(popup_data {
+        let mut pd = Box::new(PopupData {
             c: (*c).id,
             done,
             flags,
@@ -622,7 +622,7 @@ pub unsafe fn popup_display(
             job: None,
             ictx: None,
             status: 128 + SIGHUP,
-            geo: PopupGeometry::new(px, py, sx, sy, lines != box_lines::BOX_LINES_NONE),
+            geo: PopupGeometry::new(px, py, sx, sy, lines != BoxLines::BOX_LINES_NONE),
             lx: 0,
             ly: 0,
             lb: 0,
@@ -630,7 +630,7 @@ pub unsafe fn popup_display(
         screen_set_default_cursor(&raw mut pd.s, GLOBAL_W_OPTIONS);
         // The job's callbacks find the popup by its address, which the
         // box keeps while the client holds it.
-        let pd_ptr: *mut popup_data = &raw mut *pd;
+        let pd_ptr: *mut PopupData = &raw mut *pd;
 
         pd.job = job_run(
             shellcmd,

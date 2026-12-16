@@ -133,11 +133,11 @@ pub unsafe fn default_window_size(
     c: *mut Client,
     s: *mut Session,
     w: *mut Window,
-    type_: Option<window_size_option>,
+    type_: Option<WindowSizeOption>,
 ) -> Size {
     unsafe {
         let type_ = type_.unwrap_or_else(|| {
-            window_size_option::try_from(options_get_number_(GLOBAL_W_OPTIONS, "window-size") as i32)
+            WindowSizeOption::try_from(options_get_number_(GLOBAL_W_OPTIONS, "window-size") as i32)
                 .unwrap()
         });
         // Only clients whose session has the window count, or that are
@@ -190,13 +190,13 @@ pub unsafe fn recalculate_size(w: *mut Window, now: i32) {
         // Current is aggressive-resize: only clients whose current window
         // this is count.
         let type_ =
-            window_size_option::try_from(options_get_number_((*w).options, "window-size") as i32)
+            WindowSizeOption::try_from(options_get_number_((*w).options, "window-size") as i32)
                 .unwrap();
         let current = options_get_number_((*w).options, "aggressive-resize") != 0;
 
         let clients = size_clients(null_mut(), w, |c| recalculate_size_skip_client(c, current, w));
         let found = calculate_size(type_, Some(((*w).state.manual_sx, (*w).state.manual_sy)), &clients);
-        let manual = type_ == window_size_option::WINDOW_SIZE_MANUAL;
+        let manual = type_ == WindowSizeOption::WINDOW_SIZE_MANUAL;
         match (*w).state.size_change(found, now != 0, manual) {
             SizeChange::Same => {
                 log_debug!("{}: @{} no size change", __func__, (*w).id);

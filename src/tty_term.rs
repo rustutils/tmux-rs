@@ -209,27 +209,27 @@ pub fn tty_term_read_list(name: &CStr) -> Result<Vec<CString>, String> {
 }
 
 /// Whether the terminal has the capability (`tty_term_has`).
-pub fn tty_term_has(term: &Term, code: tty_code_code) -> bool {
+pub fn tty_term_has(term: &Term, code: TtyCodeCode) -> bool {
     term.has(code)
 }
 
 /// A string capability, empty when missing (`tty_term_string`).
-pub fn tty_term_string(term: &Term, code: tty_code_code) -> &[u8] {
+pub fn tty_term_string(term: &Term, code: TtyCodeCode) -> &[u8] {
     term.string(code)
 }
 
 /// A string with one number (`tty_term_string_i`).
-pub fn tty_term_string_i(term: &Term, code: tty_code_code, a: i32) -> Vec<u8> {
+pub fn tty_term_string_i(term: &Term, code: TtyCodeCode, a: i32) -> Vec<u8> {
     term.string_i(code, a)
 }
 
 /// A string with two numbers (`tty_term_string_ii`).
-pub fn tty_term_string_ii(term: &Term, code: tty_code_code, a: i32, b: i32) -> Vec<u8> {
+pub fn tty_term_string_ii(term: &Term, code: TtyCodeCode, a: i32, b: i32) -> Vec<u8> {
     term.string_ii(code, a, b)
 }
 
 /// A number capability, 0 when missing (`tty_term_number`).
-pub fn tty_term_number(term: &Term, code: tty_code_code) -> i32 {
+pub fn tty_term_number(term: &Term, code: TtyCodeCode) -> i32 {
     term.number(code)
 }
 

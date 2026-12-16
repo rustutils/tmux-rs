@@ -96,9 +96,9 @@ fn map_cell(layout: &Layout, lc: LayoutCellId) -> MapCell {
     let cell = layout.cell(lc).expect("a cell in the tree");
     let children = || cell.cells.iter().map(|&child| map_cell(layout, child)).collect();
     let kind = match cell.type_ {
-        layout_type::LAYOUT_WINDOWPANE => MapCellKind::Pane,
-        layout_type::LAYOUT_LEFTRIGHT => MapCellKind::LeftRight(children()),
-        layout_type::LAYOUT_TOPBOTTOM => MapCellKind::TopBottom(children()),
+        LayoutType::LAYOUT_WINDOWPANE => MapCellKind::Pane,
+        LayoutType::LAYOUT_LEFTRIGHT => MapCellKind::LeftRight(children()),
+        LayoutType::LAYOUT_TOPBOTTOM => MapCellKind::TopBottom(children()),
     };
     MapCell {
         kind,
@@ -112,7 +112,7 @@ fn map_cell(layout: &Layout, lc: LayoutCellId) -> MapCell {
 
 /// The panes of window `w` as the map reads them: a pane's cell is its
 /// saved one in a zoomed window.
-unsafe fn map_panes(w: *mut Window, root: LayoutCellId, status: pane_status) -> Vec<MapPane> {
+unsafe fn map_panes(w: *mut Window, root: LayoutCellId, status: PaneStatus) -> Vec<MapPane> {
     unsafe {
         window_panes(&*w)
             .map(|wp| {
@@ -285,9 +285,9 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
         };
         let pane_status = window_get_pane_status(&*w);
         let status = match pane_status {
-            pane_status::PANE_STATUS_TOP => StatusAt::Top,
-            pane_status::PANE_STATUS_BOTTOM => StatusAt::Bottom,
-            pane_status::PANE_STATUS_OFF => StatusAt::Off,
+            PaneStatus::PANE_STATUS_TOP => StatusAt::Top,
+            PaneStatus::PANE_STATUS_BOTTOM => StatusAt::Bottom,
+            PaneStatus::PANE_STATUS_OFF => StatusAt::Off,
         };
         let cells = map_cell(&(*w).state.layout, root);
         let panes = map_panes(w, root, pane_status);
@@ -358,7 +358,7 @@ unsafe fn window_panes_init(wme: NonNull<WindowModeEntry>, _fs: *mut CmdFindStat
             zoomed: -1,
             areas: Areas::default(),
         });
-        data.screen.mode &= !mode_flag::MODE_CURSOR;
+        data.screen.mode &= !ModeFlag::MODE_CURSOR;
 
         // The data is the entry's before the zoom, which resizes the
         // pane and so the mode (3.8 sets it first too). From here on it

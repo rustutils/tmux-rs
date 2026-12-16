@@ -5,7 +5,7 @@
 use super::{ScreenWriter, TtyCmd, WriterSink};
 #[cfg(feature = "sixel")]
 use super::ImageOp;
-use crate::{GRID_DEFAULT_CELL, GridCell, Utf8Data, mode_flag};
+use crate::{GRID_DEFAULT_CELL, GridCell, Utf8Data, ModeFlag};
 
 impl<S: WriterSink> ScreenWriter<'_, S> {
     /// Limits a count of cells from the cursor to the rest of the line.
@@ -264,12 +264,12 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
     }
 
     /// Sets modes on the screen.
-    pub fn mode_set(&mut self, mode: mode_flag) {
+    pub fn mode_set(&mut self, mode: ModeFlag) {
         self.s.mode |= mode;
     }
 
     /// Clears modes on the screen.
-    pub fn mode_clear(&mut self, mode: mode_flag) {
+    pub fn mode_clear(&mut self, mode: ModeFlag) {
         self.s.mode &= !mode;
     }
 
@@ -307,9 +307,9 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         self.s.reset_tabs();
         self.scroll_region(0, self.sy() - 1);
 
-        self.s.mode = mode_flag::MODE_CURSOR | mode_flag::MODE_WRAP;
+        self.s.mode = ModeFlag::MODE_CURSOR | ModeFlag::MODE_WRAP;
         if extended_keys {
-            self.s.mode |= mode_flag::MODE_KEYS_EXTENDED;
+            self.s.mode |= ModeFlag::MODE_KEYS_EXTENDED;
         }
 
         self.clear_screen(8);
@@ -515,13 +515,13 @@ mod tests {
         let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
 
         w.scroll_region(0, 1);
-        w.mode_set(mode_flag::MODE_INSERT);
+        w.mode_set(ModeFlag::MODE_INSERT);
         w.alignment_test();
         assert_eq!((w.position().orupper, w.position().orlower), (0, 2));
-        assert!(w.mode(mode_flag::MODE_INSERT));
+        assert!(w.mode(ModeFlag::MODE_INSERT));
         w.reset(true);
-        assert!(!w.mode(mode_flag::MODE_INSERT));
-        assert!(w.mode(mode_flag::MODE_KEYS_EXTENDED));
+        assert!(!w.mode(ModeFlag::MODE_INSERT));
+        assert!(w.mode(ModeFlag::MODE_KEYS_EXTENDED));
         w.alternate(true, None, true);
         // Already there: nothing is drawn again.
         w.alternate(true, None, true);
@@ -615,7 +615,7 @@ mod tests {
         let mut sink = Recorder::default();
         let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
 
-        w.mode_set(mode_flag::MODE_SYNC);
+        w.mode_set(ModeFlag::MODE_SYNC);
         // Collected text, an erase, an edit in a region and a scroll.
         w.collect_add(&cell(b"x", 1));
         w.collect_end();
@@ -634,7 +634,7 @@ mod tests {
 
         // When the mode ends the dirty lines are drawn from the screen.
         let mut w = ScreenWriter::new(&mut s, &mut st, &mut sink);
-        w.mode_clear(mode_flag::MODE_SYNC);
+        w.mode_clear(ModeFlag::MODE_SYNC);
         w.redraw_lines(&[0, 1, 9]);
         assert_eq!(
             sink.recs[1..],

@@ -31,9 +31,9 @@ pub(crate) fn spawn_context_for(
     item: *mut CmdqItem,
     req: &SpawnRequest,
     cwd: &Option<CString>,
-    flags: spawn_flags,
-) -> spawn_context {
-    let mut sc = spawn_context::new();
+    flags: SpawnFlags,
+) -> SpawnContext {
+    let mut sc = SpawnContext::new();
     sc.item = item;
     // Arguments come from C strings and hold no NUL.
     sc.argv = req.argv.iter().map(|arg| CString::new(arg.as_slice()).expect("argument with a NUL")).collect();
@@ -520,9 +520,9 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
         if let Some(width) = &resize.width {
             x = size_percentage(width, (*w).state.sx).map_err(|cause| format!("width {cause}"))?;
             if floating {
-                resize_floating_to(&mut *w, resize.pane, layout_type::LAYOUT_LEFTRIGHT, x as u32, no_lines)?;
+                resize_floating_to(&mut *w, resize.pane, LayoutType::LAYOUT_LEFTRIGHT, x as u32, no_lines)?;
             } else {
-                layout_resize_pane_to(wp, layout_type::LAYOUT_LEFTRIGHT, x as u32);
+                layout_resize_pane_to(wp, LayoutType::LAYOUT_LEFTRIGHT, x as u32);
             }
         }
         if let Some(height) = &resize.height {
@@ -532,9 +532,9 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
                 y = y.saturating_add(1);
             }
             if floating {
-                resize_floating_to(&mut *w, resize.pane, layout_type::LAYOUT_TOPBOTTOM, y as u32, no_lines)?;
+                resize_floating_to(&mut *w, resize.pane, LayoutType::LAYOUT_TOPBOTTOM, y as u32, no_lines)?;
             } else {
-                layout_resize_pane_to(wp, layout_type::LAYOUT_TOPBOTTOM, y as u32);
+                layout_resize_pane_to(wp, LayoutType::LAYOUT_TOPBOTTOM, y as u32);
             }
         }
 
@@ -546,8 +546,8 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
             let mut adjust = tmux_compat::strtonum_(text, i32::MIN, i32::MAX)
                 .map_err(|errstr| format!("adjustment {}", errstr.to_string_lossy()))?;
             let type_ = match direction {
-                Direction::Left | Direction::Right => layout_type::LAYOUT_LEFTRIGHT,
-                Direction::Up | Direction::Down => layout_type::LAYOUT_TOPBOTTOM,
+                Direction::Left | Direction::Right => LayoutType::LAYOUT_LEFTRIGHT,
+                Direction::Up | Direction::Down => LayoutType::LAYOUT_TOPBOTTOM,
             };
             let opposite = matches!(direction, Direction::Left | Direction::Up);
             if floating {
@@ -583,7 +583,7 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
 /// Sets floating pane `pane` of `w` to `size` cells in direction
 /// `type_`, with its border unless `no_lines`
 /// (`layout_resize_floating_pane_to`).
-fn resize_floating_to(w: &mut Window, pane: PaneId, type_: layout_type, size: u32, no_lines: bool) -> Result<(), String> {
+fn resize_floating_to(w: &mut Window, pane: PaneId, type_: LayoutType, size: u32, no_lines: bool) -> Result<(), String> {
     let changed = w
         .state
         .layout
@@ -606,12 +606,12 @@ fn size_percentage(value: &[u8], whole: u32) -> Result<i32, String> {
 /// with pane-border-status top for a pane on the window's first line
 /// (`yoff` 1, the status line above it), bottom for one whose last line
 /// is the window's last but one.
-fn status_line_next_to(status: pane_status, yoff: i32, sy: u32, window_sy: u32) -> bool {
+fn status_line_next_to(status: PaneStatus, yoff: i32, sy: u32, window_sy: u32) -> bool {
     match status {
-        pane_status::PANE_STATUS_TOP => yoff == 1,
+        PaneStatus::PANE_STATUS_TOP => yoff == 1,
         // C's unsigned sum: a window of no lines wraps and matches nothing.
-        pane_status::PANE_STATUS_BOTTOM => (yoff as u32).wrapping_add(sy) == window_sy.wrapping_sub(1),
-        pane_status::PANE_STATUS_OFF => false,
+        PaneStatus::PANE_STATUS_BOTTOM => (yoff as u32).wrapping_add(sy) == window_sy.wrapping_sub(1),
+        PaneStatus::PANE_STATUS_OFF => false,
     }
 }
 
@@ -666,10 +666,10 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: *mut MouseEvent
         for lc in cells {
             let parent = (*w).state.layout.cell(lc).and_then(|c| c.parent).expect("a border has a parent");
             let type_ = (*w).state.layout.cell(parent).expect("a parent cell").type_;
-            if y != ly && type_ == layout_type::LAYOUT_TOPBOTTOM {
+            if y != ly && type_ == LayoutType::LAYOUT_TOPBOTTOM {
                 layout_resize_layout(w, lc, type_, y as i32 - ly as i32, false);
                 resizes += 1;
-            } else if x != lx && type_ == layout_type::LAYOUT_LEFTRIGHT {
+            } else if x != lx && type_ == LayoutType::LAYOUT_LEFTRIGHT {
                 layout_resize_layout(w, lc, type_, x as i32 - lx as i32, false);
                 resizes += 1;
             }
@@ -926,11 +926,11 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
         }
 
         let type_ = if join.horizontal {
-            layout_type::LAYOUT_LEFTRIGHT
+            LayoutType::LAYOUT_LEFTRIGHT
         } else {
-            layout_type::LAYOUT_TOPBOTTOM
+            LayoutType::LAYOUT_TOPBOTTOM
         };
-        let mut flags: spawn_flags = spawn_flags::empty();
+        let mut flags: SpawnFlags = SpawnFlags::empty();
         if join.before {
             flags |= SPAWN_BEFORE;
         }
@@ -1336,12 +1336,12 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         let wp = window_pane_ptr(Some(split.pane));
 
         let type_ = if split.horizontal {
-            layout_type::LAYOUT_LEFTRIGHT
+            LayoutType::LAYOUT_LEFTRIGHT
         } else {
-            layout_type::LAYOUT_TOPBOTTOM
+            LayoutType::LAYOUT_TOPBOTTOM
         };
         let mut input = split.input;
-        let mut flags = spawn_flags::empty();
+        let mut flags = SpawnFlags::empty();
 
         // With the active pane floating over a zoom, the zoom is kept.
         let mut restore_zoom = window_active_pane_is_over_zoom(w);
@@ -1395,7 +1395,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             flags |= SPAWN_EMPTY;
         }
         if modal.is_some() {
-            flags |= spawn_flags::SPAWN_MODAL | SPAWN_FLOATOVERZOOM;
+            flags |= SpawnFlags::SPAWN_MODAL | SPAWN_FLOATOVERZOOM;
         }
         if floating && matches!(split.kind, SplitKind::NewPane { over_zoom: true, .. }) {
             flags |= SPAWN_FLOATOVERZOOM;
@@ -1423,7 +1423,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
                 let name = String::from_utf8_lossy(name);
                 let entry = options_search("pane-border-lines").expect("pane-border-lines is in the table");
                 let n = entry.find_choice(&name).map_err(|cause| format!("pane-border-lines {cause}"))?;
-                pane_lines::try_from(n as i32).expect("a choice of pane-border-lines")
+                PaneLines::try_from(n as i32).expect("a choice of pane-border-lines")
             }
         };
 
@@ -1581,7 +1581,7 @@ mod tests {
 
     #[test]
     fn a_pane_status_line_adds_a_line_at_its_edge() {
-        use pane_status::{PANE_STATUS_BOTTOM, PANE_STATUS_OFF, PANE_STATUS_TOP};
+        use PaneStatus::{PANE_STATUS_BOTTOM, PANE_STATUS_OFF, PANE_STATUS_TOP};
         assert!(status_line_next_to(PANE_STATUS_TOP, 1, 10, 24));
         assert!(!status_line_next_to(PANE_STATUS_TOP, 12, 10, 24));
         assert!(status_line_next_to(PANE_STATUS_BOTTOM, 12, 11, 24));

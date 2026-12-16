@@ -187,7 +187,7 @@ pub unsafe fn layout_resize(w: *mut Window, sx: c_uint, sy: c_uint) {
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn layout_resize_pane_to(wp: *mut WindowPane, type_: layout_type, new_size: u32) {
+pub unsafe fn layout_resize_pane_to(wp: *mut WindowPane, type_: LayoutType, new_size: u32) {
     unsafe {
         let w = window_pane_window(wp);
         let status = window_get_pane_status(&*w);
@@ -201,7 +201,7 @@ pub unsafe fn layout_resize_pane_to(wp: *mut WindowPane, type_: layout_type, new
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn layout_resize_layout(w: *mut Window, lc: LayoutCellId, type_: layout_type, change: c_int, opposite: bool) {
+pub unsafe fn layout_resize_layout(w: *mut Window, lc: LayoutCellId, type_: LayoutType, change: c_int, opposite: bool) {
     unsafe {
         let status = window_get_pane_status(&*w);
         let events = (*w).state.layout.resize_layout(lc, type_, change, opposite, status);
@@ -214,7 +214,7 @@ pub unsafe fn layout_resize_layout(w: *mut Window, lc: LayoutCellId, type_: layo
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn layout_resize_pane(wp: *mut WindowPane, type_: layout_type, change: c_int, opposite: bool) {
+pub unsafe fn layout_resize_pane(wp: *mut WindowPane, type_: LayoutType, change: c_int, opposite: bool) {
     unsafe {
         let w = window_pane_window(wp);
         let status = window_get_pane_status(&*w);
@@ -253,15 +253,15 @@ pub unsafe fn layout_get_tiled_cell(
     size: Option<&TiledSize>,
     w: *mut Window,
     wp: *mut WindowPane,
-    type_: layout_type,
-    flags: spawn_flags,
+    type_: LayoutType,
+    flags: SpawnFlags,
 ) -> Result<LayoutCellId, String> {
     unsafe {
         if window_pane_is_floating(&*w, PaneId((*wp).id)) {
             return Err("can't split a floating pane".to_string());
         }
         let (pane, whole) = match type_ {
-            layout_type::LAYOUT_TOPBOTTOM => ((*wp).sy, (*w).state.sy),
+            LayoutType::LAYOUT_TOPBOTTOM => ((*wp).sy, (*w).state.sy),
             _ => ((*wp).sx, (*w).state.sx),
         };
         let curval = if flags.intersects(SPAWN_FULLSIZE) { whole } else { pane };
@@ -301,7 +301,7 @@ pub unsafe fn layout_get_tiled_cell(
 pub unsafe fn layout_floating_args_parse(
     item: *mut CmdqItem,
     geometry: &FloatingArgs,
-    lines: pane_lines,
+    lines: PaneLines,
     w: *mut Window,
     start: layout::tree::Geometry,
 ) -> Result<layout::tree::Geometry, String> {
@@ -310,7 +310,7 @@ pub unsafe fn layout_floating_args_parse(
         let mut room = layout::floating::FloatingRoom {
             sx: state.sx,
             sy: state.sy,
-            border: lines != pane_lines::PANE_LINES_NONE,
+            border: lines != PaneLines::PANE_LINES_NONE,
             last_x: state.last_new_pane.0,
             last_y: state.last_new_pane.1,
         };
@@ -345,10 +345,10 @@ pub unsafe fn layout_floating_args_parse(
 pub unsafe fn layout_get_floating_cell(
     item: *mut CmdqItem,
     geometry: &FloatingArgs,
-    lines: pane_lines,
+    lines: PaneLines,
     w: *mut Window,
     wp: *mut WindowPane,
-    flags: spawn_flags,
+    flags: SpawnFlags,
 ) -> Result<LayoutCellId, String> {
     unsafe {
         let pane = PaneId((*wp).id);
@@ -362,7 +362,7 @@ pub unsafe fn layout_get_floating_cell(
                 before: flags.intersects(SPAWN_BEFORE),
                 full: flags.intersects(SPAWN_FULLSIZE),
             };
-            let (old, new) = layout::floating::split_geometry(old, state.sx, state.sy, lines != pane_lines::PANE_LINES_NONE, how)?;
+            let (old, new) = layout::floating::split_geometry(old, state.sx, state.sy, lines != PaneLines::PANE_LINES_NONE, how)?;
             state.layout.set_size(lc, old.sx, old.sy, old.xoff, old.yoff);
             new
         } else {
@@ -386,7 +386,7 @@ pub unsafe fn layout_get_floating_cell(
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn layout_split_pane(wp: *mut WindowPane, type_: layout_type, size: i32, flags: spawn_flags) -> Option<LayoutCellId> {
+pub unsafe fn layout_split_pane(wp: *mut WindowPane, type_: LayoutType, size: i32, flags: SpawnFlags) -> Option<LayoutCellId> {
     unsafe {
         let w = window_pane_window(wp);
         let status = window_get_pane_status(&*w);

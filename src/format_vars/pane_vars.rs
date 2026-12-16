@@ -9,8 +9,8 @@ use std::os::unix::ffi::OsStrExt as _;
 use super::{VarValue, Vars};
 use crate::layout::LayoutCellId;
 use crate::timestamp::Timestamp;
-use crate::{floating_pane_status, pane_lines, window_pane_is_floating, 
-    EXTENDED_KEY_MODES, PaneId, FormatType, mode_flag, pane_status, progress_bar_state, Window,
+use crate::{floating_pane_status, PaneLines, window_pane_is_floating, 
+    EXTENDED_KEY_MODES, PaneId, FormatType, ModeFlag, PaneStatus, ProgressBarState, Window,
     WindowModeFlags, WindowPane, WindowPaneFlags,
 };
 
@@ -28,31 +28,31 @@ fn of_pane_window(v: &Vars<'_>, f: impl FnOnce(&WindowPane, &Window) -> VarValue
 }
 
 /// Where the pane status lines of window `w` are (pane-border-status).
-fn window_status(v: &Vars<'_>, w: &Window) -> pane_status {
+fn window_status(v: &Vars<'_>, w: &Window) -> PaneStatus {
     let n = v.host.window_option(w, "pane-border-status");
     i32::try_from(n)
         .ok()
-        .and_then(|n| pane_status::try_from(n).ok())
-        .unwrap_or(pane_status::PANE_STATUS_OFF)
+        .and_then(|n| PaneStatus::try_from(n).ok())
+        .unwrap_or(PaneStatus::PANE_STATUS_OFF)
 }
 
 /// Where pane `wp`'s status line is: none for a zoomed pane whose mode
 /// hides it, its window's for a tiled pane, and a floating pane's own
 /// (`window_pane_get_pane_status`).
-fn pane_status_of(v: &Vars<'_>, wp: &WindowPane, w: &Window) -> pane_status {
+fn pane_status_of(v: &Vars<'_>, wp: &WindowPane, w: &Window) -> PaneStatus {
     let hides = v
         .host
         .pane_mode(wp)
         .is_some_and(|mode| mode.flags.intersects(WindowModeFlags::HIDE_PANE_STATUS));
     if hides && wp.flags.intersects(WindowPaneFlags::PANE_ZOOMED) {
-        return pane_status::PANE_STATUS_OFF;
+        return PaneStatus::PANE_STATUS_OFF;
     }
     if !window_pane_is_floating(w, PaneId(wp.id)) {
         return window_status(v, w);
     }
     let lines = i32::try_from(v.host.pane_option(wp, "pane-border-lines"))
         .ok()
-        .and_then(|n| pane_lines::try_from(n).ok())
+        .and_then(|n| PaneLines::try_from(n).ok())
         .unwrap_or_default();
     floating_pane_status(lines, v.host.pane_option(wp, "pane-border-status"))
 }
@@ -132,7 +132,7 @@ pub fn at_right(v: &Vars<'_>) -> VarValue {
 /// is the status line's.
 pub fn at_top(v: &Vars<'_>) -> VarValue {
     of_pane_window(v, |wp, w| {
-        let top = i32::from(pane_status_of(v, wp, w) == pane_status::PANE_STATUS_TOP);
+        let top = i32::from(pane_status_of(v, wp, w) == PaneStatus::PANE_STATUS_TOP);
         VarValue::flag(wp.yoff == top)
     })
 }
@@ -143,7 +143,7 @@ pub fn at_bottom(v: &Vars<'_>) -> VarValue {
     of_pane_window(v, |wp, w| {
         // Signed as in C.
         let sy = w.state.sy as i32;
-        let bottom = if pane_status_of(v, wp, w) == pane_status::PANE_STATUS_BOTTOM { sy.wrapping_sub(1) } else { sy };
+        let bottom = if pane_status_of(v, wp, w) == PaneStatus::PANE_STATUS_BOTTOM { sy.wrapping_sub(1) } else { sy };
         VarValue::flag(wp.yoff.wrapping_add(wp.sy as i32) == bottom)
     })
 }
@@ -290,9 +290,9 @@ pub fn key_mode(v: &Vars<'_>) -> VarValue {
             return VarValue::None;
         };
         let mode = s.mode & EXTENDED_KEY_MODES;
-        if mode == mode_flag::MODE_KEYS_EXTENDED {
+        if mode == ModeFlag::MODE_KEYS_EXTENDED {
             "Ext 1".into()
-        } else if mode == mode_flag::MODE_KEYS_EXTENDED_2 {
+        } else if mode == ModeFlag::MODE_KEYS_EXTENDED_2 {
             "Ext 2".into()
         } else {
             "VT10x".into()
@@ -363,11 +363,11 @@ pub fn pb_progress(v: &Vars<'_>) -> VarValue {
 pub fn pb_state(v: &Vars<'_>) -> VarValue {
     of_pane(v, |wp| {
         match wp.term.base.progress_bar.state {
-            progress_bar_state::Hidden => "hidden",
-            progress_bar_state::Normal => "normal",
-            progress_bar_state::Error => "error",
-            progress_bar_state::Indeterminate => "indeterminate",
-            progress_bar_state::Paused => "paused",
+            ProgressBarState::Hidden => "hidden",
+            ProgressBarState::Normal => "normal",
+            ProgressBarState::Error => "error",
+            ProgressBarState::Indeterminate => "indeterminate",
+            ProgressBarState::Paused => "paused",
         }
         .into()
     })
@@ -380,31 +380,31 @@ pub fn private_modes(v: &Vars<'_>) -> VarValue {
 
 /// The private modes `pane_private_modes` reports, with their DECSET
 /// numbers.
-const PRIVATE_MODES: &[(mode_flag, u32)] = &[
-    (mode_flag::MODE_KCURSOR, 1),
-    (mode_flag::MODE_ORIGIN, 6),
-    (mode_flag::MODE_WRAP, 7),
-    (mode_flag::MODE_CURSOR_BLINKING, 12),
-    (mode_flag::MODE_CURSOR, 25),
-    (mode_flag::MODE_MOUSE_STANDARD, 1000),
-    (mode_flag::MODE_MOUSE_BUTTON, 1002),
-    (mode_flag::MODE_MOUSE_ALL, 1003),
-    (mode_flag::MODE_FOCUSON, 1004),
-    (mode_flag::MODE_MOUSE_UTF8, 1005),
-    (mode_flag::MODE_MOUSE_SGR, 1006),
-    (mode_flag::MODE_BRACKETPASTE, 2004),
-    (mode_flag::MODE_SYNC, 2026),
-    (mode_flag::MODE_THEME_UPDATES, 2031),
+const PRIVATE_MODES: &[(ModeFlag, u32)] = &[
+    (ModeFlag::MODE_KCURSOR, 1),
+    (ModeFlag::MODE_ORIGIN, 6),
+    (ModeFlag::MODE_WRAP, 7),
+    (ModeFlag::MODE_CURSOR_BLINKING, 12),
+    (ModeFlag::MODE_CURSOR, 25),
+    (ModeFlag::MODE_MOUSE_STANDARD, 1000),
+    (ModeFlag::MODE_MOUSE_BUTTON, 1002),
+    (ModeFlag::MODE_MOUSE_ALL, 1003),
+    (ModeFlag::MODE_FOCUSON, 1004),
+    (ModeFlag::MODE_MOUSE_UTF8, 1005),
+    (ModeFlag::MODE_MOUSE_SGR, 1006),
+    (ModeFlag::MODE_BRACKETPASTE, 2004),
+    (ModeFlag::MODE_SYNC, 2026),
+    (ModeFlag::MODE_THEME_UPDATES, 2031),
 ];
 
 /// The DECSET numbers of the private modes set in `mode`, joined with
 /// commas. Cursor blinking counts only when the application set it, not
 /// when it comes from the cursor-style option.
-pub(super) fn private_modes_of(mode: mode_flag) -> String {
+pub(super) fn private_modes_of(mode: ModeFlag) -> String {
     PRIVATE_MODES
         .iter()
         .filter(|(flag, _)| mode.contains(*flag))
-        .filter(|(flag, _)| *flag != mode_flag::MODE_CURSOR_BLINKING || mode.contains(mode_flag::MODE_CURSOR_BLINKING_SET))
+        .filter(|(flag, _)| *flag != ModeFlag::MODE_CURSOR_BLINKING || mode.contains(ModeFlag::MODE_CURSOR_BLINKING_SET))
         .map(|(_, n)| n.to_string())
         .collect::<Vec<_>>()
         .join(",")

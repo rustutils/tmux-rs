@@ -37,7 +37,7 @@ use crate::arguments::CommandsState;
 use crate::prompt::KeyResult;
 use crate::prompt_history::PromptType;
 use crate::cmd_::CmdList;
-use crate::{ClientId, PaneId, SessionId, prompt_flags};
+use crate::{ClientId, PaneId, SessionId, PromptFlags};
 
 /// What runs when a delay is over.
 pub type DelayThen = Box<dyn FnOnce(&mut CmdCtx<'_>) -> CmdResult>;
@@ -117,7 +117,7 @@ pub struct PromptSpec {
     pub message: Vec<u8>,
     /// The input it starts with.
     pub input: Vec<u8>,
-    pub flags: prompt_flags,
+    pub flags: PromptFlags,
     pub ty: PromptType,
 }
 

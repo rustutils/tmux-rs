@@ -15,7 +15,7 @@ use super::table::{KeyTable, Lookup};
 use crate::tty_features::Features;
 use crate::{
     KEYC_CTRL, KEYC_IMPLIED_META, KEYC_IS_UNICODE, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META, KEYC_SHIFT,
-    MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF, MOUSE_WHEEL, c0, KeyCode, Keyc, wchar_t,
+    MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF, MOUSE_WHEEL, C0, KeyCode, Keyc, wchar_t,
 };
 
 /// What the parser may know about the terminal besides its bytes.
@@ -374,7 +374,7 @@ impl KeyParser {
         };
 
         // C-Space is special.
-        if (key & KEYC_MASK_KEY) == c0::C0_NUL as u64 {
+        if (key & KEYC_MASK_KEY) == C0::C0_NUL as u64 {
             key = u64::from(b' ') | KEYC_CTRL | (key & KEYC_META);
         }
 
@@ -397,9 +397,9 @@ impl KeyParser {
         // range into lowercase, so ^A becomes a|CTRL.
         let mut onlykey = key & KEYC_MASK_KEY;
         if onlykey < 0x20
-            && onlykey != c0::C0_HT as u64
-            && onlykey != c0::C0_CR as u64
-            && onlykey != c0::C0_ESC as u64
+            && onlykey != C0::C0_HT as u64
+            && onlykey != C0::C0_CR as u64
+            && onlykey != C0::C0_ESC as u64
         {
             onlykey |= 0x40;
             if (u64::from(b'A')..=u64::from(b'Z')).contains(&onlykey) {

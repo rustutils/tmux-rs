@@ -29,7 +29,7 @@ use crate::*;
 /// [`overlay_free`] closes it.
 pub enum ClientOverlay {
     /// A popup with a program in it (display-popup, the buffer editor).
-    Popup(Box<popup_data>),
+    Popup(Box<PopupData>),
 }
 
 /// The popup over client `c`, if it has one. The pointer is the box's,
@@ -38,7 +38,7 @@ pub enum ClientOverlay {
 ///
 /// # Safety
 /// `c` must be a valid client.
-unsafe fn overlay_of(c: *mut Client) -> Option<NonNull<popup_data>> {
+unsafe fn overlay_of(c: *mut Client) -> Option<NonNull<PopupData>> {
     unsafe {
         match (*c).overlay.as_mut()? {
             ClientOverlay::Popup(pd) => Some(NonNull::from(&mut **pd)),
@@ -51,7 +51,7 @@ unsafe fn overlay_of(c: *mut Client) -> Option<NonNull<popup_data>> {
 ///
 /// # Safety
 /// The clients in the registry must be valid.
-pub(crate) unsafe fn client_popup(cid: ClientId) -> Option<*mut popup_data> {
+pub(crate) unsafe fn client_popup(cid: ClientId) -> Option<*mut PopupData> {
     unsafe {
         overlay_of(client_from_id(cid)?).map(NonNull::as_ptr)
     }
@@ -74,7 +74,7 @@ pub(crate) unsafe fn overlay_cut(c: *mut Client) -> Option<OverlayCut> {
 #[derive(Clone, Copy)]
 pub(crate) enum OverlayCut {
     /// A popup.
-    Popup(NonNull<popup_data>),
+    Popup(NonNull<PopupData>),
 }
 
 impl Overlay for OverlayCut {

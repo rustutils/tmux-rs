@@ -232,7 +232,7 @@ unsafe fn switch_draw(data: &mut SwitchData) {
             }
         }
 
-        (*s).mode |= mode_flag::MODE_CURSOR;
+        (*s).mode |= ModeFlag::MODE_CURSOR;
         let cx = prompt_draw(&raw const data.prompt, &raw mut data.state, &raw mut ctx, 0, sx, sy - 1);
         screen_write_cursormove(&raw mut ctx, cx as i32, (sy - 1) as i32, 0);
         screen_write_stop(&raw mut ctx);
@@ -262,10 +262,10 @@ unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut CmdFindStat
         } else {
             (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())
         };
-        let flags = prompt_flags::PROMPT_INCREMENTAL
-            | prompt_flags::PROMPT_NOFORMAT
-            | prompt_flags::PROMPT_ISMODE
-            | prompt_flags::PROMPT_EDITARROWS;
+        let flags = PromptFlags::PROMPT_INCREMENTAL
+            | PromptFlags::PROMPT_NOFORMAT
+            | PromptFlags::PROMPT_ISMODE
+            | PromptFlags::PROMPT_EDITARROWS;
         let setup = prompt_setup(s, fs, c!("(search) "), c!(""), PromptType::Search, flags);
         let mut prompt = Prompt::new(setup);
         prompt.update(b"(search) ".to_vec(), b"");

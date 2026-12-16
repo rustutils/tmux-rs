@@ -17,9 +17,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::menu::{Menu, menu_flags};
-use crate::popup::popup_flag;
-use crate::{ClientId, SessionId, box_lines};
+use crate::menu::{Menu, MenuFlags};
+use crate::popup::PopupFlag;
+use crate::{ClientId, SessionId, BoxLines};
 
 /// A menu to open in the target's window, for `client`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,12 +27,12 @@ pub struct MenuOpen {
     pub client: ClientId,
     /// The menu, its items expanded.
     pub menu: Menu,
-    pub flags: menu_flags,
+    pub flags: MenuFlags,
     /// The item chosen at first, -1 for none (-C -).
     pub starting_choice: i32,
     /// Where it goes in the window.
     pub at: (u32, u32),
-    pub lines: box_lines,
+    pub lines: BoxLines,
     /// -s, -H and -S, styles parsed when the menu is drawn.
     pub style: Option<Vec<u8>>,
     pub selected_style: Option<Vec<u8>>,
@@ -65,9 +65,9 @@ pub struct PopupModify {
     pub title: Vec<u8>,
     pub style: Option<Vec<u8>>,
     pub border_style: Option<Vec<u8>>,
-    pub lines: box_lines,
+    pub lines: BoxLines,
     /// The new flags, None to keep the popup's.
-    pub flags: Option<popup_flag>,
+    pub flags: Option<PopupFlag>,
 }
 
 /// What a popup runs.
@@ -90,8 +90,8 @@ pub struct PopupSpec {
     /// The target's session, whose options and environment the program
     /// gets.
     pub session: Option<SessionId>,
-    pub flags: popup_flag,
-    pub lines: box_lines,
+    pub flags: PopupFlag,
+    pub lines: BoxLines,
     /// Where on the terminal and how big.
     pub at: (u32, u32),
     pub size: (u32, u32),

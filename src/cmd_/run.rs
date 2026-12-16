@@ -213,7 +213,7 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
                 input_off: (*wp).flags.intersects(WindowPaneFlags::PANE_INPUTOFF),
                 bracket_paste: (*(*wp).screen)
                     .mode
-                    .intersects(mode_flag::MODE_BRACKETPASTE),
+                    .intersects(ModeFlag::MODE_BRACKETPASTE),
                 mode: (*wp).modes.first().map(|&wme| PaneMode {
                     name: (*(*wme).mode).name,
                     has_command: (*(*wme).mode).command.is_some(),

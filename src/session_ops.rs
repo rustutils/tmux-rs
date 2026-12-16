@@ -200,7 +200,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // Spawn the initial window. -e is in the session's environment
         // already, and -c is passed on as given.
         let spawn_dir = spawn_cwd(&op.spawn);
-        let mut sc = spawn_context_for(item, &op.spawn, &spawn_dir, spawn_flags::empty());
+        let mut sc = spawn_context_for(item, &op.spawn, &spawn_dir, SpawnFlags::empty());
         sc.environ = None;
         sc.s = Some((*s).sid());
         if !detached {

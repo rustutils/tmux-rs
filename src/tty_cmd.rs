@@ -23,7 +23,7 @@ use crate::tty_acs::acs_reverse_get;
 use crate::tty_draw::line::{self, LineSink, Span};
 use crate::tty_out::{CursorLook, OutStyle, TtyCtx, TtyOut, TtySink};
 use crate::window_visible::VisibleRanges;
-use crate::{Screen, term_flags, tty_code_code};
+use crate::{Screen, TermFlags, TtyCodeCode};
 
 /// What lies over a client's terminal (a popup, a menu).
 pub trait Overlay {
@@ -159,7 +159,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// Writes cell `gc` at the cursor (`tty_cell`).
     pub fn cell(&mut self, gc: &GridCell, style: &OutStyle<'_>) {
         // Skip last character if terminal is stupid.
-        if self.term.flags.intersects(term_flags::TERM_NOAM)
+        if self.term.flags.intersects(TermFlags::TERM_NOAM)
             && self.st.cy == self.st.sy.wrapping_sub(1)
             && self.st.cx == self.st.sx.wrapping_sub(1)
         {
@@ -363,7 +363,7 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Runs command `cmd` for the client that `d` describes.
     pub fn command(&mut self, cmd: &TtyCmd<'_>, d: &Draw<'_>) -> Outcome {
-        use tty_code_code::*;
+        use TtyCodeCode::*;
         match *cmd {
             TtyCmd::Cell { cell, invalidate } => self.cmd_cell(d, cell, invalidate),
             TtyCmd::Cells {
@@ -418,7 +418,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// Inserts or deletes `n` cells at the cursor with the terminal's
     /// capability `code` (or `code1` for one), or draws the row again
     /// (`tty_cmd_insertcharacter`, `tty_cmd_deletecharacter`).
-    fn cmd_shift_cells(&mut self, d: &Draw<'_>, bg: u32, n: u32, code: tty_code_code, code1: tty_code_code) {
+    fn cmd_shift_cells(&mut self, d: &Draw<'_>, bg: u32, n: u32, code: TtyCodeCode, code1: TtyCodeCode) {
         let ctx = &d.ctx;
         if ctx.view.bigger
             || !self.full_width(ctx)
@@ -445,14 +445,14 @@ impl<S: TtySink> TtyOut<'_, S> {
         d: &Draw<'_>,
         bg: u32,
         n: u32,
-        code: tty_code_code,
-        code1: tty_code_code,
+        code: TtyCodeCode,
+        code1: TtyCodeCode,
     ) -> Outcome {
         let ctx = &d.ctx;
         if ctx.view.bigger
             || !self.full_width(ctx)
             || self.fake_bce(d.style.defaults, bg)
-            || !self.term.has(tty_code_code::TTYC_CSR)
+            || !self.term.has(TtyCodeCode::TTYC_CSR)
             || !self.term.has(code1)
             || ctx.pos.sx == 1
             || ctx.pos.sy == 1
@@ -478,7 +478,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// something lies over them. `reverse` asks for the capabilities
     /// that scroll down.
     fn cannot_scroll(&self, d: &Draw<'_>, reverse: bool) -> bool {
-        use tty_code_code::*;
+        use TtyCodeCode::*;
         let ctx = &d.ctx;
         ctx.view.bigger
             || (!self.full_width(ctx) && !self.use_margin())
@@ -493,7 +493,7 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// Scrolls the region down one line when the cursor is at its top
     /// (`tty_cmd_reverseindex`).
     fn cmd_reverseindex(&mut self, d: &Draw<'_>, bg: u32) -> Outcome {
-        use tty_code_code::*;
+        use TtyCodeCode::*;
         let ctx = &d.ctx;
         if ctx.pos.ocy != ctx.pos.orupper {
             return Outcome::Done;
@@ -519,7 +519,7 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Scrolls the region up `n` lines (`tty_cmd_scrollup`).
     fn cmd_scrollup(&mut self, d: &Draw<'_>, bg: u32, n: u32) -> Outcome {
-        use tty_code_code::*;
+        use TtyCodeCode::*;
         let ctx = &d.ctx;
         if self.cannot_scroll(d, false) {
             return self.redraw_region(d);
@@ -552,7 +552,7 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Scrolls the region down `n` lines (`tty_cmd_scrolldown`).
     fn cmd_scrolldown(&mut self, d: &Draw<'_>, bg: u32, n: u32) -> Outcome {
-        use tty_code_code::*;
+        use TtyCodeCode::*;
         let ctx = &d.ctx;
         if self.cannot_scroll(d, true) {
             return self.redraw_region(d);
@@ -686,7 +686,7 @@ impl<S: TtySink> TtyOut<'_, S> {
         if ctx.view.bigger && (px < ctx.view.ox || px.wrapping_add(num) > ctx.view.ox.wrapping_add(ctx.view.sx)) {
             if !wrapped
                 || !self.full_width(ctx)
-                || self.term.flags.intersects(term_flags::TERM_NOAM)
+                || self.term.flags.intersects(TermFlags::TERM_NOAM)
                 || px != 0
                 || py != self.st.cy.wrapping_add(1)
                 || self.st.cx < self.st.sx
@@ -729,13 +729,13 @@ impl<S: TtySink> TtyOut<'_, S> {
         if !self.env.started {
             return;
         }
-        if !self.term.has(tty_code_code::TTYC_MS) {
+        if !self.term.has(TtyCodeCode::TTYC_MS) {
             return;
         }
 
         let encoded = b64_encode(data);
         self.sink.must_arrive();
-        self.putcode_ss(tty_code_code::TTYC_MS, flags, &encoded);
+        self.putcode_ss(TtyCodeCode::TTYC_MS, flags, &encoded);
     }
 }
 

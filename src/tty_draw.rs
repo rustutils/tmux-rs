@@ -16,7 +16,7 @@ use crate::*;
 pub fn tty_style_of<'a>(
     s: &'a Screen,
     defaults: &'a GridCell,
-    palette: Option<&'a colour_palette>,
+    palette: Option<&'a ColourPalette>,
 ) -> OutStyle<'a> {
     OutStyle {
         defaults,
