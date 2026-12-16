@@ -51,7 +51,6 @@ use crate::options::{
     Options, option_id, options_create, options_free, options_get_number_as, options_get_number_id,
 };
 use crate::overlay::ClientOverlay;
-use crate::screen::screen_resize;
 use crate::screen_redraw::redraw_invalidate_scene;
 use crate::screen_write::screen_write_stop_sync;
 use crate::server::{MARKED_PANE, clients_iter, server_clear_marked};
@@ -1639,12 +1638,8 @@ pub unsafe fn window_pane_resize(wp: *mut WindowPane, sx: u32, sy: u32) {
             sx,
             sy,
         );
-        screen_resize(
-            &raw mut (*wp).term.base,
-            sx,
-            sy,
-            (*wp).term.base.saved_grid.is_none() as i32,
-        );
+        let reflow = (*wp).term.base.saved_grid.is_none();
+        (*wp).term.base.resize(sx, sy, reflow);
 
         if let Some(&wme) = (*wp).modes.first()
             && let Some(wme) = NonNull::new(wme) {
@@ -2360,7 +2355,7 @@ impl WindowPane {
 /// options.
 pub unsafe fn window_pane_default_cursor(wp: *mut WindowPane) {
     unsafe {
-        screen_set_default_cursor((*wp).screen, (*wp).options);
+        screen_set_default_cursor(&mut *(*wp).screen, (*wp).options);
     }
 }
 
@@ -2369,16 +2364,16 @@ pub unsafe fn window_pane_default_cursor(wp: *mut WindowPane) {
 /// (`screen_set_default_cursor`).
 ///
 /// # Safety
-/// `s` must be a valid screen and `oo` valid options.
-pub unsafe fn screen_set_default_cursor(s: *mut Screen, oo: *mut Options) {
+/// `oo` must be valid options.
+pub unsafe fn screen_set_default_cursor(s: &mut Screen, oo: *mut Options) {
     unsafe {
         let mut gc = GRID_DEFAULT_CELL;
         style_apply(&mut gc, oo, "cursor-colour", None);
-        (*s).default_ccolour = gc.fg.raw();
+        s.default_ccolour = gc.fg.raw();
 
         let c: i32 = options_get_number_as::<i32>(&*oo, "cursor-style");
-        (*s).default_mode = ModeFlag::empty();
-        crate::screen::cursor_style(c as u32, &mut (*s).default_cstyle, &mut (*s).default_mode);
+        s.default_mode = ModeFlag::empty();
+        crate::screen::cursor_style(c as u32, &mut s.default_cstyle, &mut s.default_mode);
     }
 }
 

@@ -352,13 +352,13 @@ impl PopupData {
                     // it does any place off the screen.
                     let (ox, oy) = self.geo.origin();
                     let (px, py) = (m.report.x.wrapping_sub(ox), m.report.y.wrapping_sub(oy));
-                    let Some(buf) = input_key_get_mouse(&raw mut self.s, m, px, py) else {
+                    let Some(buf) = input_key_get_mouse(&self.s, m, px, py) else {
                         return 0;
                     };
                     job_write(job, buf.as_ptr().cast(), buf.len());
                     return 0;
                 }
-                let s = &raw mut self.s;
+                let s = &self.s;
                 job_with_output(job, |out| input_key(s, out, event.key));
                 job_arm_write(job);
             }
@@ -637,7 +637,7 @@ pub unsafe fn popup_display(
             ly: 0,
             lb: 0,
         });
-        screen_set_default_cursor(&raw mut pd.s, GLOBAL_W_OPTIONS);
+        screen_set_default_cursor(&mut pd.s, GLOBAL_W_OPTIONS);
         // The job's callbacks find the popup again from its client's
         // overlay, by the client's ID.
         let cid = (*c).id;

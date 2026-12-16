@@ -509,7 +509,7 @@ unsafe fn window_tree_draw_picture(
     sy: u32,
     oo: *mut Options,
     ft: &FormatTree,
-    src: *mut Screen,
+    src: &Screen,
 ) {
     unsafe {
         let gc = window_tree_border_cell(oo, Some(ft));
@@ -519,7 +519,7 @@ unsafe fn window_tree_draw_picture(
 
         let (offset, width) = strip.slot(at);
         w.cursor_to(cx + offset, cy);
-        w.preview(&*src, width, sy);
+        w.preview(src, width, sy);
 
         let format = options_get_string(oo, "tree-mode-preview-format");
         if !format.is_empty() {
@@ -572,7 +572,7 @@ unsafe fn window_tree_draw_session(
             let win = winlink_window(wl);
             let mut ft = format_create(null_mut(), null_mut(), (FORMAT_WINDOW | (*win).id) as i32, FormatFlags::empty());
             format_defaults(&mut ft, null_mut(), NonNull::new(s), Some(wl.id), None);
-            let src = &raw mut (*window_active_pane(win)).term.base;
+            let src = &(*window_active_pane(win)).term.base;
             window_tree_draw_picture(w, &strip, at, (cx, cy), sy, (*win).options, &ft, src);
         }
     }
@@ -616,7 +616,7 @@ unsafe fn window_tree_draw_window(
             }
             let mut ft = format_create(null_mut(), null_mut(), (FORMAT_PANE | (*wp).id) as i32, FormatFlags::empty());
             format_defaults(&mut ft, null_mut(), NonNull::new(s), Some(wl.id), NonNull::new(wp));
-            window_tree_draw_picture(w, &strip, at, (cx, cy), sy, (*wp).options, &ft, &raw mut (*wp).term.base);
+            window_tree_draw_picture(w, &strip, at, (cx, cy), sy, (*wp).options, &ft, &(*wp).term.base);
         }
     }
 }

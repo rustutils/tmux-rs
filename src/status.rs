@@ -34,7 +34,6 @@ use crate::options::{
 use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt};
 use crate::prompt_draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};
-use crate::screen::screen_resize;
 use crate::screen_write::ScreenPen;
 use crate::server::clients_iter;
 use crate::server_client::{client_from_id, client_get_session, server_client_clear_overlay};
@@ -267,7 +266,7 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
         // Resize the target screen.
         let base: *mut Screen = (*c).status.base_mut();
         if (*base).size_x() != width || (*base).size_y() != lines {
-            screen_resize(base, width, lines, 0);
+            (*base).resize(width, lines, false);
             changed = true;
             force = true;
         }

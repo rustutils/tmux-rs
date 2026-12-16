@@ -849,7 +849,7 @@ pub unsafe fn window_customize_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy
 pub unsafe fn window_customize_update(wme: NonNull<WindowModeEntry>) {
     unsafe {
         if let Some(mode) = mode_tree_of::<Customize, Option<Item>>(wme) {
-            spawn::spawn_draw_editor_waiting(mode.screen(), mode.data().editor);
+            spawn::spawn_draw_editor_waiting(&mut *mode.screen(), mode.data().editor);
         }
     }
 }

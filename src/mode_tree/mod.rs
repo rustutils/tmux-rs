@@ -30,7 +30,6 @@ use crate::prompt_draw::{
     OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
 };
 use crate::prompt_history::{PromptType, prompt_history_add};
-use crate::screen::screen_resize;
 use crate::screen_write::{PenWriter, ScreenPen};
 use crate::server_client::{client_from_id, client_get_session, client_to_id};
 use crate::server_fn::{server_redraw_window, server_unzoom_window};
@@ -569,7 +568,7 @@ pub unsafe fn mode_tree_free<D, I>(mode: &ChooseMode<D, I>) {
 /// The mode's pane must be live.
 pub unsafe fn mode_tree_resize<D, I: Clone>(mode: &ChooseMode<D, I>, sx: u32, sy: u32) {
     unsafe {
-        screen_resize(mode.screen(), sx, sy, 0);
+        (*mode.screen()).resize(sx, sy, false);
 
         mode_tree_build(mode);
         mode_tree_draw(mode);
@@ -612,13 +611,12 @@ impl DrawFormats {
     /// Makes the format tree of pane `wp` for one draw on screen `s`.
     ///
     /// # Safety
-    /// `wp` must be a live pane and `s` a valid screen that outlives the
-    /// value.
-    unsafe fn new(wp: *mut WindowPane, s: *mut Screen) -> Self {
+    /// `wp` must be a live pane.
+    unsafe fn new(wp: *mut WindowPane, s: &Screen) -> Self {
         unsafe {
             Self {
                 ft: format_create_defaults(null_mut(), null_mut(), null_mut(), None, wp),
-                hyperlinks: (*s).hyperlinks().cloned(),
+                hyperlinks: s.hyperlinks().cloned(),
             }
         }
     }
@@ -667,7 +665,7 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
         // reach it only through the writer they are given.
         let mut pen = ScreenPen::new(WriteTarget::None);
         let (preview, help, cursor_y) = {
-            let mut host = DrawFormats::new(wp, s);
+            let mut host = DrawFormats::new(wp, &*s);
             let tree = mode.tree.borrow();
             let preview = tree
                 .draw(&mut pen.writer(&mut *s), &look, &mut host)
@@ -679,7 +677,7 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
             (mode.cbs.draw)(mode, &item, &mut pen.writer(&mut *s), sx, sy);
         }
         if help {
-            let mut host = DrawFormats::new(wp, s);
+            let mut host = DrawFormats::new(wp, &*s);
             let own = mode.cbs.help;
             draw_help(&mut pen.writer(&mut *s), own, &look.border, &mut host);
         }

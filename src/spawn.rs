@@ -704,41 +704,37 @@ pub fn spawn_editor_leaves_mode(key: KeyCode) -> bool {
 /// so, with its process (3.8's `window_buffer_draw_waiting` and
 /// `window_customize_draw_waiting`).
 ///
-/// # Safety
-/// `s` must be a valid screen.
-pub unsafe fn spawn_draw_editor_waiting(s: *mut Screen, editor: Option<Editor>) {
-    unsafe {
-        let Some(editor) = editor else {
-            return;
-        };
-        let (sx, sy) = ((*s).grid.sx, (*s).grid.sy);
-        if sx == 0 || sy == 0 {
-            return;
-        }
-        let text = if editor.pid == -1 {
-            "WAITING FOR EDITOR".to_string()
-        } else {
-            format!("WAITING FOR EDITOR (PID {})", editor.pid)
-        };
-        let len = text.len() as u32;
-        let (box_w, box_h) = (len + 4, 3);
-        if sx < box_w || sy < box_h {
-            return;
-        }
-        let (x, y) = ((sx - box_w) / 2, (sy - box_h) / 2);
-        let text_x = x + (box_w - len) / 2;
-
-        let gc = GRID_DEFAULT_CELL;
-        let mut pen = ScreenPen::new(WriteTarget::None);
-        let mut w = pen.writer(&mut *s);
-        w.cursor_to(x, y);
-        w.format_box(box_w, box_h, BoxLines::Default, Some(&gc), None);
-        w.cursor_to(x + 1, y + 1);
-        w.clear_character(box_w - 2, gc.bg.raw() as u32);
-        w.cursor_to(text_x, y + 1);
-        w.nputs((box_w - 2) as isize, &gc, text.as_bytes());
-        w.finish();
+pub fn spawn_draw_editor_waiting(s: &mut Screen, editor: Option<Editor>) {
+    let Some(editor) = editor else {
+        return;
+    };
+    let (sx, sy) = (s.grid.sx, s.grid.sy);
+    if sx == 0 || sy == 0 {
+        return;
     }
+    let text = if editor.pid == -1 {
+        "WAITING FOR EDITOR".to_string()
+    } else {
+        format!("WAITING FOR EDITOR (PID {})", editor.pid)
+    };
+    let len = text.len() as u32;
+    let (box_w, box_h) = (len + 4, 3);
+    if sx < box_w || sy < box_h {
+        return;
+    }
+    let (x, y) = ((sx - box_w) / 2, (sy - box_h) / 2);
+    let text_x = x + (box_w - len) / 2;
+
+    let gc = GRID_DEFAULT_CELL;
+    let mut pen = ScreenPen::new(WriteTarget::None);
+    let mut w = pen.writer(&mut *s);
+    w.cursor_to(x, y);
+    w.format_box(box_w, box_h, BoxLines::Default, Some(&gc), None);
+    w.cursor_to(x + 1, y + 1);
+    w.clear_character(box_w - 2, gc.bg.raw() as u32);
+    w.cursor_to(text_x, y + 1);
+    w.nputs((box_w - 2) as isize, &gc, text.as_bytes());
+    w.finish();
 }
 
 /// The editor in pane `wp`, the pane of an [`Editor`] if it is still

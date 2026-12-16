@@ -493,11 +493,6 @@ impl Screen {
     }
 }
 
-/// Resize screen.
-pub unsafe fn screen_resize(s: *mut Screen, sx: u32, sy: u32, reflow: i32) {
-    unsafe { (*s).resize(sx, sy, reflow != 0) }
-}
-
 
 /// Whether the cell at `px`, `py` is in the screen's selection (not when
 /// the selection is hidden).

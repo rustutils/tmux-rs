@@ -1254,7 +1254,7 @@ pub(crate) unsafe fn tty_write_image(target: WriteTarget, geo: Option<PaneGeomet
 /// # Safety
 /// `c`, `wp` and `s` must be valid.
 #[cfg(feature = "sixel")]
-pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut WindowPane, s: *mut Screen) {
+pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut WindowPane, s: &mut Screen) {
     unsafe {
         if winlink_window((*client_get_session(c)).curw_id()) != window_pane_window(wp) {
             return;
@@ -1262,8 +1262,8 @@ pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut WindowPane, s: *mut Scree
         if pane_layout_cell(wp).is_none() {
             return;
         }
-        let (rlower, rupper) = ((*s).rlower, (*s).rupper);
-        for im in crate::image::image_list(&mut *s) {
+        let (rlower, rupper) = (s.rlower, s.rupper);
+        for im in crate::image::image_list(s) {
             let (xoff, yoff) = ((*wp).xoff, (*wp).yoff);
             let mut ctx = TtyCtx {
                 pos: TtyPos { ocx: im.px, ocy: im.py, orupper: rupper, orlower: rlower, sx: (*wp).sx, sy: (*wp).sy },

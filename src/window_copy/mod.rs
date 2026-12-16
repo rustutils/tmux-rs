@@ -28,7 +28,6 @@ use crate::hyperlinks::HyperlinksRef;
 use crate::input::InputCtx;
 use crate::job::{job_run, job_write};
 use crate::paste::{paste_add, paste_get_top, paste_set};
-use crate::screen::screen_resize;
 use crate::status::status_message_set;
 use crate::style::style_apply;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
@@ -299,7 +298,7 @@ pub unsafe fn window_copy_common_init(
         }));
         // The mode's screen starts with the global cursor colour and
         // style, as 3.8 does.
-        screen_set_default_cursor(&raw mut (*data).mode.screen, GLOBAL_W_OPTIONS);
+        screen_set_default_cursor(&mut (*data).mode.screen, GLOBAL_W_OPTIONS);
         (*wme).data = data.cast();
 
         data
@@ -547,7 +546,7 @@ pub unsafe fn window_copy_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32
         let mut wy = 0;
         // int reflow;
 
-        screen_resize(s, sx, sy, 0);
+        (*s).resize(sx, sy, false);
         let mut cx = (*data).mode.cx;
         // The history may have shrunk below the scroll offset (upstream
         // 022b5cf1), which would underflow below.

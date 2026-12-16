@@ -44,7 +44,6 @@ use crate::format_draw::format_draw;
 use crate::layout::{Layout, LayoutCellId, pane_layout_cell, pane_saved_layout_cell};
 use crate::links::WinlinkId;
 use crate::options::options_get_string;
-use crate::screen::screen_resize;
 use crate::screen_write::{PenWriter, ScreenPen};
 use crate::server_fn::{
     server_redraw_window, server_redraw_window_borders, server_status_window, server_unzoom_window,
@@ -461,7 +460,7 @@ unsafe fn window_panes_free(wme: NonNull<WindowModeEntry>) {
 unsafe fn window_panes_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
     unsafe {
         let data = panes_data(wme);
-        screen_resize(&mut data.screen, sx, sy, 0);
+        data.screen.resize(sx, sy, false);
         panes_draw_screen(data);
     }
 }

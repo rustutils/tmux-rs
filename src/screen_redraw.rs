@@ -728,7 +728,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
         #[cfg(feature = "sixel")]
         for &loop_ in &panes {
             if wp.is_null() || loop_ == wp {
-                crate::tty::tty_draw_images(c, loop_, (*loop_).screen);
+                crate::tty::tty_draw_images(c, loop_, &mut *(*loop_).screen);
             }
         }
     }

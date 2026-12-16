@@ -24,7 +24,7 @@ use crate::format::{format_create_defaults};
 use crate::libc::{strlen, time_t};
 use crate::links::WinlinkId;
 use crate::options::options_get_number;
-use crate::screen::{screen_placeholder, screen_resize};
+use crate::screen::screen_placeholder;
 use crate::screen_write::ScreenPen;
 use crate::style::style_apply;
 use crate::window::{pane_ptr_from_id, window_pane_reset_mode, window_pane_window};
@@ -262,7 +262,7 @@ pub unsafe fn window_clock_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u3
         let data = (*wme.as_ptr()).data as *mut WindowClockModeData;
         let s = &raw mut (*data).screen;
 
-        screen_resize(s, sx, sy, 0);
+        (*s).resize(sx, sy, false);
         window_clock_draw_screen(wme);
     }
 }

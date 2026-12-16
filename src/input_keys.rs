@@ -230,7 +230,7 @@ pub unsafe fn input_key_pane(wp: *mut WindowPane, key: KeyCode, m: Option<&Mouse
             }
             return 0;
         }
-        let ret = input_key((*wp).screen, &mut (*wp).event_output, key);
+        let ret = input_key(&*(*wp).screen, &mut (*wp).event_output, key);
         // Arm the write IoHandle to flush output to the PTY fd.
         if !(*wp).event_output.is_empty() {
             window_pane_arm_write(wp);
@@ -404,7 +404,7 @@ fn backspace_byte(newkey: KeyCode) -> Option<u8> {
 }
 
 /// Translate a key code into an output key sequence.
-pub unsafe fn input_key(s: *mut Screen, bev: &mut Evbuffer, mut key: KeyCode) -> i32 {
+pub unsafe fn input_key(s: &Screen, bev: &mut Evbuffer, mut key: KeyCode) -> i32 {
     unsafe {
         let mut ike: Option<&CStr> = None;
         let mut ud = Utf8Data::ZERO;
@@ -442,7 +442,7 @@ pub unsafe fn input_key(s: *mut Screen, bev: &mut Evbuffer, mut key: KeyCode) ->
 
         // Is this backtab?
         if (key & KEYC_MASK_KEY) == Keyc::BTab as u64 {
-            if (*s).mode.intersects(EXTENDED_KEY_MODES) {
+            if s.mode.intersects(EXTENDED_KEY_MODES) {
                 // When in xterm extended mode, remap into S-Tab.
                 key = '\x09' as u64 | (key & !KEYC_MASK_KEY) | KEYC_SHIFT;
             } else {
@@ -473,10 +473,10 @@ pub unsafe fn input_key(s: *mut Screen, bev: &mut Evbuffer, mut key: KeyCode) ->
 
         // Look up the standard VT10x keys in the tree. If not in application
         // keypad or cursor mode, remove the respective flags from the key.
-        if !(*s).mode.intersects(ModeFlag::MODE_KKEYPAD) {
+        if !s.mode.intersects(ModeFlag::MODE_KKEYPAD) {
             key &= !KEYC_KEYPAD;
         }
-        if !(*s).mode.intersects(ModeFlag::MODE_KCURSOR) {
+        if !s.mode.intersects(ModeFlag::MODE_KCURSOR) {
             key &= !KEYC_CURSOR;
         }
         if ike.is_none() {
@@ -500,7 +500,7 @@ pub unsafe fn input_key(s: *mut Screen, bev: &mut Evbuffer, mut key: KeyCode) ->
             );
             let k = key & KEYC_MASK_KEY;
             if (k == Keyc::PasteStart as u64 || k == Keyc::PasteEnd as u64)
-                && !(*s).mode.intersects(ModeFlag::MODE_BRACKETPASTE)
+                && !s.mode.intersects(ModeFlag::MODE_BRACKETPASTE)
             {
                 return 0;
             }
@@ -524,7 +524,7 @@ pub unsafe fn input_key(s: *mut Screen, bev: &mut Evbuffer, mut key: KeyCode) ->
         // produced. For example Ctrl-Shift-2 is invalid (as there's
         // no way to enter it). The correct form is Ctrl-Shift-@, at
         // least in US English keyboard layout.
-        match (*s).mode & EXTENDED_KEY_MODES {
+        match s.mode & EXTENDED_KEY_MODES {
             ModeFlag::MODE_KEYS_EXTENDED_2 =>
             /*
              * The simplest mode to handle - *all* modified keys are
@@ -555,92 +555,87 @@ pub unsafe fn input_key(s: *mut Screen, bev: &mut Evbuffer, mut key: KeyCode) ->
 /// The bytes to send to an application for mouse event `m` at `x`, `y`,
 /// in the mouse protocol screen `s` asked for. `None` if the application
 /// does not want this event.
-///
-/// # Safety
-/// `s` and `m` must be valid.
-pub unsafe fn input_key_get_mouse(s: *mut Screen, m: &MouseEvent, x: u32, y: u32) -> Option<Vec<u8>> {
-    unsafe {
-        // If this pane is not in button or all mode, discard motion events.
-        if MOUSE_DRAG(m.report.b) && !(*s).mode.intersects(MOTION_MOUSE_MODES) {
-            return None;
-        }
-        if !(*s).mode.intersects(ALL_MOUSE_MODES) {
-            return None;
-        }
+pub fn input_key_get_mouse(s: &Screen, m: &MouseEvent, x: u32, y: u32) -> Option<Vec<u8>> {
+    // If this pane is not in button or all mode, discard motion events.
+    if MOUSE_DRAG(m.report.b) && !s.mode.intersects(MOTION_MOUSE_MODES) {
+        return None;
+    }
+    if !s.mode.intersects(ALL_MOUSE_MODES) {
+        return None;
+    }
 
-        // If this event is a release event and not in all mode, discard it.
-        // In SGR mode we can tell absolutely because a release is normally
-        // shown by the last character. Without SGR, we check if the last
-        // buttons was also a release.
-        if m.report.sgr_type != b' ' {
-            if MOUSE_DRAG(m.report.sgr_b)
-                && MOUSE_RELEASE(m.report.sgr_b)
-                && !(*s).mode.intersects(ModeFlag::MODE_MOUSE_ALL)
-            {
-                return None;
-            }
-        } else if MOUSE_DRAG(m.report.b)
-            && MOUSE_RELEASE(m.report.b)
-            && MOUSE_RELEASE(m.report.lb)
-            && !(*s).mode.intersects(ModeFlag::MODE_MOUSE_ALL)
+    // If this event is a release event and not in all mode, discard it.
+    // In SGR mode we can tell absolutely because a release is normally
+    // shown by the last character. Without SGR, we check if the last
+    // buttons was also a release.
+    if m.report.sgr_type != b' ' {
+        if MOUSE_DRAG(m.report.sgr_b)
+            && MOUSE_RELEASE(m.report.sgr_b)
+            && !s.mode.intersects(ModeFlag::MODE_MOUSE_ALL)
         {
             return None;
         }
+    } else if MOUSE_DRAG(m.report.b)
+        && MOUSE_RELEASE(m.report.b)
+        && MOUSE_RELEASE(m.report.lb)
+        && !s.mode.intersects(ModeFlag::MODE_MOUSE_ALL)
+    {
+        return None;
+    }
 
-        // Use the SGR (1006) extension only if the application requested it
-        // and the underlying terminal also sent the event in this format (this
-        // is because an old style mouse release event cannot be converted into
-        // the new SGR format, since the released button is unknown). Otherwise
-        // pretend that tmux doesn't speak this extension, and fall back to the
-        // UTF-8 (1005) extension if the application requested, or to the
-        // legacy format.
-        // A popup passes a place on its border as one before its screen,
-        // which wraps in C's unsigned arithmetic and is reported so.
-        let mut buf: Vec<u8> = Vec::with_capacity(40);
-        if m.report.sgr_type != b' ' && (*s).mode.intersects(ModeFlag::MODE_MOUSE_SGR) {
-            buf.extend_from_slice(
-                format!(
-                    "\x1b[<{};{};{}{}",
-                    m.report.sgr_b,
-                    x.wrapping_add(1),
-                    y.wrapping_add(1),
-                    m.report.sgr_type as char
-                )
-                .as_bytes(),
-            );
-        } else if (*s).mode.intersects(ModeFlag::MODE_MOUSE_UTF8) {
-            if m.report.b > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_BTN_OFF)
-                || x > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_POS_OFF)
-                || y > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_POS_OFF)
-            {
-                return None;
-            }
-            buf.extend_from_slice(b"\x1b[M");
-            input_key_split2(m.report.b + MOUSE_PARAM_BTN_OFF, &mut buf);
-            input_key_split2(x + MOUSE_PARAM_POS_OFF, &mut buf);
-            input_key_split2(y + MOUSE_PARAM_POS_OFF, &mut buf);
-        } else {
-            if m.report.b + MOUSE_PARAM_BTN_OFF > MOUSE_PARAM_MAX {
-                return None;
-            }
+    // Use the SGR (1006) extension only if the application requested it
+    // and the underlying terminal also sent the event in this format (this
+    // is because an old style mouse release event cannot be converted into
+    // the new SGR format, since the released button is unknown). Otherwise
+    // pretend that tmux doesn't speak this extension, and fall back to the
+    // UTF-8 (1005) extension if the application requested, or to the
+    // legacy format.
+    // A popup passes a place on its border as one before its screen,
+    // which wraps in C's unsigned arithmetic and is reported so.
+    let mut buf: Vec<u8> = Vec::with_capacity(40);
+    if m.report.sgr_type != b' ' && s.mode.intersects(ModeFlag::MODE_MOUSE_SGR) {
+        buf.extend_from_slice(
+            format!(
+                "\x1b[<{};{};{}{}",
+                m.report.sgr_b,
+                x.wrapping_add(1),
+                y.wrapping_add(1),
+                m.report.sgr_type as char
+            )
+            .as_bytes(),
+        );
+    } else if s.mode.intersects(ModeFlag::MODE_MOUSE_UTF8) {
+        if m.report.b > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_BTN_OFF)
+            || x > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_POS_OFF)
+            || y > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_POS_OFF)
+        {
+            return None;
+        }
+        buf.extend_from_slice(b"\x1b[M");
+        input_key_split2(m.report.b + MOUSE_PARAM_BTN_OFF, &mut buf);
+        input_key_split2(x + MOUSE_PARAM_POS_OFF, &mut buf);
+        input_key_split2(y + MOUSE_PARAM_POS_OFF, &mut buf);
+    } else {
+        if m.report.b + MOUSE_PARAM_BTN_OFF > MOUSE_PARAM_MAX {
+            return None;
+        }
 
-            buf.extend_from_slice(b"\x1b[M");
-            buf.push((m.report.b + MOUSE_PARAM_BTN_OFF) as u8);
+        buf.extend_from_slice(b"\x1b[M");
+        buf.push((m.report.b + MOUSE_PARAM_BTN_OFF) as u8);
 
-            // The incoming x and y may be out of the range which can be
-            // supported by the "normal" mouse protocol. Clamp the
-            // coordinates to the supported range.
-            for pos in [x, y] {
-                let pos = pos.wrapping_add(MOUSE_PARAM_POS_OFF);
-                if pos > MOUSE_PARAM_MAX {
-                    buf.push(MOUSE_PARAM_MAX as u8);
-                } else {
-                    buf.push(pos as u8);
-                }
+        // The incoming x and y may be out of the range which can be
+        // supported by the "normal" mouse protocol. Clamp the
+        // coordinates to the supported range.
+        for pos in [x, y] {
+            let pos = pos.wrapping_add(MOUSE_PARAM_POS_OFF);
+            if pos > MOUSE_PARAM_MAX {
+                buf.push(MOUSE_PARAM_MAX as u8);
+            } else {
+                buf.push(pos as u8);
             }
         }
-        Some(buf)
     }
+    Some(buf)
 }
 
 /// Translate mouse and output.
@@ -657,7 +652,7 @@ pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: &MouseEvent) {
         if !window_pane_visible(wp) {
             return;
         }
-        let Some(buf) = input_key_get_mouse(s, m, x, y) else {
+        let Some(buf) = input_key_get_mouse(&*s, m, x, y) else {
             return;
         };
         log_debug!("writing mouse {} to %{}", String::from_utf8_lossy(&buf), (*wp).id);
@@ -673,19 +668,16 @@ mod tests {
     fn mouse(mode: ModeFlag, b: u32, sgr_type: u8, x: u32, y: u32) -> Option<Vec<u8>> {
         let mut s = screen_placeholder();
         s.mode = mode;
-        // SAFETY: the screen is a local.
-        unsafe {
-            let m = MouseEvent {
-                report: crate::tty_keys::parser::MouseReport {
-                    b,
-                    sgr_b: b,
-                    sgr_type,
-                    ..Default::default()
-                },
-                ..MouseEvent::default()
-            };
-            input_key_get_mouse(&raw mut s, &m, x, y)
-        }
+        let m = MouseEvent {
+            report: crate::tty_keys::parser::MouseReport {
+                b,
+                sgr_b: b,
+                sgr_type,
+                ..Default::default()
+            },
+            ..MouseEvent::default()
+        };
+        input_key_get_mouse(&s, &m, x, y)
     }
 
     #[test]
