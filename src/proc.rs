@@ -11,6 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, c_int, c_void};
 use std::mem::{MaybeUninit, zeroed};
@@ -40,24 +41,29 @@ use crate::server_client::{client_from_id, server_client_dispatch};
 use crate::tmux::{getversion, socket_path};
 use crate::{_s, ClientId, libc};
 
+/// The client or the server process: its name, whether its loop is to
+/// end, and its signal events. There is one per process, in [`PROC`];
+/// a server forked from a client replaces the client's.
 pub struct TmuxProc {
     /// "client" or "server", for the log.
-    pub name: &'static CStr,
-    pub exit: i32,
+    name: &'static CStr,
+    /// Set by [`proc_exit`]: the loop ends after the current pass.
+    exit: bool,
+    /// The signals the process handles, registered with the loop.
+    signals: Vec<SignalHandle>,
+}
 
-    pub signalcb: Option<unsafe fn(i32)>,
+/// The signals a process handles through its event loop.
+const PROC_SIGNALS: [c_int; 8] = [SIGINT, SIGHUP, SIGCHLD, SIGCONT, SIGTERM, SIGUSR1, SIGUSR2, SIGWINCH];
 
-    pub ev_sigint: Option<SignalHandle>,
-    pub ev_sighup: Option<SignalHandle>,
-    pub ev_sigchld: Option<SignalHandle>,
-    pub ev_sigcont: Option<SignalHandle>,
-    pub ev_sigterm: Option<SignalHandle>,
-    pub ev_sigusr1: Option<SignalHandle>,
-    pub ev_sigusr2: Option<SignalHandle>,
-    pub ev_sigwinch: Option<SignalHandle>,
-
-    /// The peers of this process, oldest first.
-    pub peers: Vec<PeerId>,
+impl TmuxProc {
+    fn new(name: &'static CStr) -> Self {
+        Self {
+            name,
+            exit: false,
+            signals: Vec::new(),
+        }
+    }
 }
 
 pub const PEER_BAD: i32 = 0x1;
@@ -76,6 +82,13 @@ thread_local! {
         const { std::cell::RefCell::new(BTreeMap::new()) };
     /// The ID of the next peer.
     static NEXT_PEER: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
+    /// The process, from `proc_start` on.
+    static PROC: RefCell<Option<TmuxProc>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` on the process. Panics before `proc_start`.
+fn with_proc<R>(f: impl FnOnce(&mut TmuxProc) -> R) -> R {
+    PROC.with_borrow_mut(|p| f(p.as_mut().expect("proc_start was not called")))
 }
 
 /// The peer with `id`, if it was not removed.
@@ -95,7 +108,6 @@ pub enum PeerHandler {
 
 pub struct TmuxPeer {
     pub id: PeerId,
-    pub parent: *mut TmuxProc,
 
     pub ibuf: ImsgBuf,
     pub event: Option<IoHandle>,
@@ -257,7 +269,9 @@ pub unsafe fn proc_send(
     }
 }
 
-pub unsafe fn proc_start(name: &'static CStr) -> *mut TmuxProc {
+/// Starts the process `name`: opens its log and makes it the process
+/// of this thread, in place of any before.
+pub unsafe fn proc_start(name: &'static CStr) {
     unsafe {
         log_open(name);
         setproctitle_(
@@ -296,67 +310,47 @@ pub unsafe fn proc_start(name: &'static CStr) -> *mut TmuxProc {
             log_debug!("using utf8proc {}", _s(utf8proc_version()));
         }
 
-        // Lives as long as the process: CLIENT_PROC and SERVER_PROC keep it.
-        Box::leak(Box::new(TmuxProc {
-            name,
-            exit: 0,
-            signalcb: None,
-            ev_sigint: None,
-            ev_sighup: None,
-            ev_sigchld: None,
-            ev_sigcont: None,
-            ev_sigterm: None,
-            ev_sigusr1: None,
-            ev_sigusr2: None,
-            ev_sigwinch: None,
-            peers: Vec::new(),
-        }))
+        PROC.set(Some(TmuxProc::new(name)));
     }
 }
 
-pub unsafe fn proc_loop(tp: *mut TmuxProc, loopcb: Option<unsafe fn() -> i32>) {
+/// Runs the event loop until [`proc_exit`] is called or `loopcb`
+/// returns non-zero.
+pub unsafe fn proc_loop(loopcb: Option<unsafe fn() -> i32>) {
     unsafe {
-        log_debug!("{} loop enter", (*tp).name.to_string_lossy());
-        match loopcb {
-            None => loop {
-                event_loop(EVLOOP_ONCE);
-
-                if (*tp).exit != 0 {
-                    break;
-                }
-            },
-            Some(loopcb) => loop {
-                event_loop(EVLOOP_ONCE);
-
-                if (*tp).exit != 0 {
-                    break;
-                }
-
-                if loopcb() != 0 {
-                    break;
-                }
-            },
-        }
-        log_debug!("{} loop exit", (*tp).name.to_string_lossy());
-    }
-}
-
-pub unsafe fn proc_exit(tp: *mut TmuxProc) {
-    unsafe {
-        for &id in &(*tp).peers {
-            if let Some(peer) = peer_get(id) {
-                imsg_flush(&raw mut (*peer).ibuf);
+        let name = with_proc(|p| p.name);
+        log_debug!("{} loop enter", name.to_string_lossy());
+        loop {
+            event_loop(EVLOOP_ONCE);
+            if with_proc(|p| p.exit) {
+                break;
+            }
+            if let Some(loopcb) = loopcb
+                && loopcb() != 0
+            {
+                break;
             }
         }
-        (*tp).exit = 1;
+        log_debug!("{} loop exit", name.to_string_lossy());
     }
 }
 
-pub unsafe fn proc_set_signals(tp: *mut TmuxProc, signalcb: Option<unsafe fn(i32)>) {
+/// Writes what is queued for every peer and ends the loop after the
+/// current pass.
+pub unsafe fn proc_exit() {
+    unsafe {
+        for peer in PEERS.with_borrow(|peers| peers.values().copied().collect::<Vec<_>>()) {
+            imsg_flush(&raw mut (*peer).ibuf);
+        }
+        with_proc(|p| p.exit = true);
+    }
+}
+
+/// Ignores the signals tmux does not handle, and hands the ones it
+/// does to `signalcb` from the event loop.
+pub unsafe fn proc_set_signals(signalcb: unsafe fn(i32)) {
     unsafe {
         let mut sa: sigaction = zeroed();
-
-        (*tp).signalcb = signalcb;
 
         sigemptyset(&raw mut sa.sa_mask);
         sa.sa_flags = SA_RESTART;
@@ -368,32 +362,28 @@ pub unsafe fn proc_set_signals(tp: *mut TmuxProc, signalcb: Option<unsafe fn(i32
         sigaction(SIGTTOU, &sa, null_mut());
         sigaction(SIGQUIT, &sa, null_mut());
 
-        let cb = signalcb.unwrap();
-        (*tp).ev_sigint = signal_register(SIGINT, Box::new(move || cb(SIGINT)));
-        (*tp).ev_sighup = signal_register(SIGHUP, Box::new(move || cb(SIGHUP)));
-        (*tp).ev_sigchld = signal_register(SIGCHLD, Box::new(move || cb(SIGCHLD)));
-        (*tp).ev_sigcont = signal_register(SIGCONT, Box::new(move || cb(SIGCONT)));
-        (*tp).ev_sigterm = signal_register(SIGTERM, Box::new(move || cb(SIGTERM)));
-        (*tp).ev_sigusr1 = signal_register(SIGUSR1, Box::new(move || cb(SIGUSR1)));
-        (*tp).ev_sigusr2 = signal_register(SIGUSR2, Box::new(move || cb(SIGUSR2)));
-        (*tp).ev_sigwinch = signal_register(SIGWINCH, Box::new(move || cb(SIGWINCH)));
+        let signals = PROC_SIGNALS
+            .iter()
+            .filter_map(|&sig| signal_register(sig, Box::new(move || signalcb(sig))))
+            .collect();
+        with_proc(|p| p.signals = signals);
     }
 }
 
 /// Clear signal event registrations and optionally reset signal dispositions.
 ///
-/// When `defaults` is 0, this is called in the server process itself (e.g. after
+/// When `defaults` is false, this is called in the server process itself (e.g. after
 /// the initial fork in `server_start`) and we must go through `event_del` to
 /// properly unregister calloop sources from this process's event loop.
 ///
-/// When `defaults` is non-zero, this is called in a **forked child** that is
+/// When `defaults` is true, this is called in a **forked child** that is
 /// about to `exec()` (`spawn_pane`, `job_run`, pipe-pane, etc.).  In that case we
 /// must NOT call `event_del`, because calloop's unregister path issues
 /// `epoll_ctl(DEL)` which operates on the **shared kernel epoll instance**,
 /// removing the parent server's signal registrations.  The child's copies of
 /// the signalfd and epoll file descriptors will be closed by `closefrom()` or
 /// `exec()`'s CLOEXEC without affecting the parent.
-pub unsafe fn proc_clear_signals(tp: *mut TmuxProc, defaults: i32) {
+pub unsafe fn proc_clear_signals(defaults: bool) {
     unsafe {
         let mut sa: sigaction = zeroed();
 
@@ -404,30 +394,17 @@ pub unsafe fn proc_clear_signals(tp: *mut TmuxProc, defaults: i32) {
         sigaction(SIGPIPE, &raw mut sa, null_mut());
         sigaction(SIGTSTP, &raw mut sa, null_mut());
 
-        if defaults == 0 {
+        let signals = PROC.with_borrow_mut(|p| p.as_mut().map(|p| std::mem::take(&mut p.signals)));
+        if !defaults {
             // Server process: properly unregister from our own event loop.
-            (*tp).ev_sigint = None;
-            (*tp).ev_sighup = None;
-            (*tp).ev_sigchld = None;
-            (*tp).ev_sigcont = None;
-            (*tp).ev_sigterm = None;
-            (*tp).ev_sigusr1 = None;
-            (*tp).ev_sigusr2 = None;
-            (*tp).ev_sigwinch = None;
+            drop(signals);
         } else {
             // Forked child: reset signal dispositions to defaults.
             // Do NOT drop the SignalHandles. Their Drop impl would call
             // epoll_ctl(DEL) on the shared kernel epoll, corrupting the
             // parent's event loop.  Forget them instead. The child will
             // exec() shortly and the leaked memory is harmless.
-            std::mem::forget((*tp).ev_sigint.take());
-            std::mem::forget((*tp).ev_sighup.take());
-            std::mem::forget((*tp).ev_sigchld.take());
-            std::mem::forget((*tp).ev_sigcont.take());
-            std::mem::forget((*tp).ev_sigterm.take());
-            std::mem::forget((*tp).ev_sigusr1.take());
-            std::mem::forget((*tp).ev_sigusr2.take());
-            std::mem::forget((*tp).ev_sigwinch.take());
+            std::mem::forget(signals);
 
             sigaction(SIGINT, &sa, null_mut());
             sigaction(SIGQUIT, &sa, null_mut());
@@ -468,11 +445,8 @@ pub unsafe fn proc_unblock_signals() {
     }
 }
 
-/// Adds a peer on `fd` to `tp` and returns its ID.
-///
-/// # Safety
-/// `tp` must be the process and stay valid while the peer is there.
-pub unsafe fn proc_add_peer(tp: *mut TmuxProc, fd: i32, handler: PeerHandler) -> PeerId {
+/// Adds a peer on `fd` to the process and returns its ID.
+pub unsafe fn proc_add_peer(fd: i32, handler: PeerHandler) -> PeerId {
     unsafe {
         let id = PeerId(NEXT_PEER.get());
         NEXT_PEER.set(id.0 + 1);
@@ -485,7 +459,6 @@ pub unsafe fn proc_add_peer(tp: *mut TmuxProc, fd: i32, handler: PeerHandler) ->
             std::alloc::handle_alloc_error(layout);
         }
         (*peer).id = id;
-        (*peer).parent = tp;
 
         std::ptr::write(&raw mut (*peer).handler, handler);
 
@@ -498,7 +471,6 @@ pub unsafe fn proc_add_peer(tp: *mut TmuxProc, fd: i32, handler: PeerHandler) ->
         }
 
         log_debug!("add peer {:p}: {} ({:?})", peer, fd, handler);
-        (*tp).peers.push(id);
         PEERS.with_borrow_mut(|peers| peers.insert(id, peer));
 
         proc_update_event(peer);
@@ -510,13 +482,12 @@ pub unsafe fn proc_add_peer(tp: *mut TmuxProc, fd: i32, handler: PeerHandler) ->
 /// it is gone already.
 ///
 /// # Safety
-/// The peer's process must still be valid.
+/// Closes the peer's fd.
 pub unsafe fn proc_remove_peer(id: PeerId) {
     unsafe {
         let Some(peer) = PEERS.with_borrow_mut(|peers| peers.remove(&id)) else {
             return;
         };
-        (*(*peer).parent).peers.retain(|&p| p != id);
         log_debug!("remove peer {:p}", peer);
 
         (*peer).event = None;
@@ -549,10 +520,9 @@ pub unsafe fn proc_flush_peer(id: PeerId) {
     }
 }
 
-pub unsafe fn proc_toggle_log(tp: *mut TmuxProc) {
-    unsafe {
-        log_toggle((*tp).name);
-    }
+/// Turns the log on or off.
+pub fn proc_toggle_log() {
+    log_toggle(with_proc(|p| p.name));
 }
 
 /// Forks the server: the child detaches with daemon and keeps one end

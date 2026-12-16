@@ -31,7 +31,6 @@ use crate::libc::{
     socketpair, strerror,
 };
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
-use crate::server::SERVER_PROC;
 use crate::server_fn::server_destroy_pane;
 use crate::tmux::setblocking;
 use crate::window::{pane_from_id, window_pane_destroy_ready, window_pane_write_to_pty};
@@ -102,7 +101,7 @@ pub unsafe fn pane_pipe_open(wp: *mut WindowPane, start: Option<PipeStart>) -> R
                 Err(error)
             }
             0 => {
-                proc_clear_signals(SERVER_PROC, 1);
+                proc_clear_signals(true);
                 sigprocmask(SIG_SETMASK, &oldset, null_mut());
                 proc_unblock_signals();
                 close(pipe_fd[0]);

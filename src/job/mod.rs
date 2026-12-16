@@ -37,7 +37,6 @@ use crate::libc::{
 };
 use crate::options::{Options, options_get_string_};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
-use crate::server::SERVER_PROC;
 use crate::tmux::{GLOBAL_S_OPTIONS, checkshell_, find_home, ptm_fd, setblocking, shell_argv0};
 use crate::{_PATH_BSHELL, _PATH_DEVNULL, _s, JobFlag, Session, TTY_NAME_MAX, c, libc};
 
@@ -195,7 +194,7 @@ pub unsafe fn job_run(
                     break 'fail;
                 }
                 0 => {
-                    proc_clear_signals(SERVER_PROC, 1);
+                    proc_clear_signals(true);
                     sigprocmask(SIG_SETMASK, oldset.as_mut_ptr(), null_mut());
                     proc_unblock_signals();
 

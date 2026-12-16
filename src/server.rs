@@ -40,7 +40,7 @@ use crate::links::WinlinkId;
 use crate::message_log::message_log_reset;
 use crate::options::{options_get_number_, options_set_number};
 use crate::proc::{
-    TmuxProc, proc_clear_signals, proc_fork_and_daemon, proc_loop, proc_set_signals, proc_start,
+    proc_clear_signals, proc_fork_and_daemon, proc_loop, proc_set_signals, proc_start,
     proc_toggle_log,
 };
 use crate::server_acl::{server_acl_init, server_acl_join};
@@ -104,7 +104,6 @@ pub unsafe fn clients_count() -> usize {
             .count()
     }
 }
-pub static mut SERVER_PROC: *mut TmuxProc = null_mut();
 pub static mut SERVER_FD: c_int = -1;
 pub static mut SERVER_CLIENT_FLAGS: ClientFlag = ClientFlag::empty();
 pub static mut SERVER_EXIT: c_int = 0;
@@ -236,7 +235,6 @@ unsafe fn server_tidy_fire() {
 }
 
 pub unsafe fn server_start(
-    client: *mut TmuxProc,
     flags: ClientFlag,
     lockfd: c_int,
     lockfile: Option<&CStr>,
@@ -293,15 +291,15 @@ pub unsafe fn server_start(
         }));
 
         // now in child process i.e. server
-        proc_clear_signals(client, 0);
+        proc_clear_signals(false);
         SERVER_CLIENT_FLAGS = flags;
 
         if let Err(e) = event_reinit() {
             fatalx(&format!("event_reinit failed: {e}"));
         }
-        SERVER_PROC = proc_start(c"server");
+        proc_start(c"server");
 
-        proc_set_signals(SERVER_PROC, Some(server_signal));
+        proc_set_signals(server_signal);
         sigprocmask(SIG_SETMASK, &raw mut oldset, null_mut());
 
         if log_get_level() > 1 {
@@ -377,7 +375,7 @@ pub unsafe fn server_start(
         server_acl_init();
 
         server_add_accept(0);
-        proc_loop(SERVER_PROC, Some(server_loop));
+        proc_loop(Some(server_loop));
 
         job_kill_all();
         crate::prompt_history::prompt_history_save();
@@ -586,7 +584,7 @@ unsafe fn server_signal(sig: i32) {
                 }
                 server_add_accept(0);
             }
-            libc::SIGUSR2 => proc_toggle_log(SERVER_PROC),
+            libc::SIGUSR2 => proc_toggle_log(),
             _ => {
                 // nop
             }

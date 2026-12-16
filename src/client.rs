@@ -42,7 +42,7 @@ use crate::libc::{
 };
 use crate::options::options_free;
 use crate::proc::{
-    PeerHandler, PeerId, TmuxProc, proc_add_peer, proc_clear_signals, proc_exit, proc_flush_peer,
+    PeerHandler, PeerId, proc_add_peer, proc_clear_signals, proc_exit, proc_flush_peer,
     proc_loop, proc_send, proc_set_signals, proc_start, proc_unblock_signals,
 };
 use crate::server::server_start;
@@ -53,7 +53,6 @@ use crate::tmux::{
 use crate::tty_term::tty_term_read_list;
 use crate::{_s, ArgsValue, Client, ClientFiles, ClientFlag, CmdFlag, c, libc};
 
-pub static mut CLIENT_PROC: *mut TmuxProc = null_mut();
 pub static mut CLIENT_PEER: PeerId = PeerId(0);
 pub static mut CLIENT_FLAGS: ClientFlag = ClientFlag::empty();
 pub static mut CLIENT_SUSPENDED: i32 = 0;
@@ -175,7 +174,7 @@ pub unsafe fn client_connect(path: *const u8, flags: ClientFlag) -> i32 {
                         close(lockfd);
                         return -1;
                     }
-                    fd = server_start(CLIENT_PROC, flags, lockfd, lockfile.as_deref());
+                    fd = server_start(flags, lockfd, lockfile.as_deref());
                 }
 
                 break 'retry;
@@ -230,7 +229,7 @@ pub unsafe fn client_exit_message() -> Cow<'static, str> {
 unsafe fn client_exit() {
     unsafe {
         if file_write_left(&raw mut CLIENT_FILES) == 0 {
-            proc_exit(CLIENT_PROC);
+            proc_exit();
         }
     }
 }
@@ -272,8 +271,8 @@ pub unsafe fn client_main(
             // values Vec drops, freeing string allocations.
         }
 
-        CLIENT_PROC = proc_start(c"client");
-        proc_set_signals(CLIENT_PROC, Some(client_signal));
+        proc_start(c"client");
+        proc_set_signals(client_signal);
 
         // Like tmux 3.8, ask the server to wait for MSG_WRITE_DONE before it
         // treats a file write as finished, so write errors reach it.
@@ -290,7 +289,7 @@ pub unsafe fn client_main(
                 fn systemd_activated() -> i32;
             }
             if systemd_activated() != 0 {
-                fd = server_start(CLIENT_PROC, flags, 0, None);
+                fd = server_start(flags, 0, None);
             } else {
                 fd = client_connect(socket_path().as_ptr().cast(), CLIENT_FLAGS);
             }
@@ -311,7 +310,7 @@ pub unsafe fn client_main(
             }
             return 1;
         }
-        CLIENT_PEER = proc_add_peer(CLIENT_PROC, fd, PeerHandler::Client);
+        CLIENT_PEER = proc_add_peer(fd, PeerHandler::Client);
 
         let cwd =
             find_cwd().map(|e| CString::new(e.into_os_string().into_string().unwrap()).unwrap());
@@ -394,7 +393,7 @@ pub unsafe fn client_main(
             proc_send(CLIENT_PEER, msg, -1, null_mut(), 0);
         }
 
-        proc_loop(CLIENT_PROC, None);
+        proc_loop(None);
 
         if CLIENT_EXITTYPE == MsgType::Exec {
             if (*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROLCONTROL) {
@@ -631,7 +630,7 @@ unsafe fn client_exec(shell: &CStr, shellcmd: Option<&CStr>) {
 
         std::env::set_var("SHELL", <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(shell.to_bytes()));
 
-        proc_clear_signals(CLIENT_PROC, 1);
+        proc_clear_signals(true);
         proc_unblock_signals();
 
         setblocking(STDIN_FILENO, 1);
@@ -672,7 +671,7 @@ unsafe fn client_signal(sig: i32) {
             }
         } else if CLIENT_ATTACHED == 0 {
             if sig == SIGTERM || sig == SIGHUP {
-                proc_exit(CLIENT_PROC);
+                proc_exit();
             }
         } else {
             match sig {
@@ -734,7 +733,7 @@ pub(crate) unsafe fn client_dispatch(imsg: *mut Imsg) {
                 CLIENT_EXITREASON = ClientExitReason::LostServer;
                 CLIENT_EXITVAL = 1;
             }
-            proc_exit(CLIENT_PROC);
+            proc_exit();
             return;
         }
 
@@ -823,7 +822,7 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
                     (*imsg).hdr.peerid & 0xff,
                 );
                 CLIENT_EXITVAL = 1;
-                proc_exit(CLIENT_PROC);
+                proc_exit();
             }
             MsgType::Flags => {
                 if datalen != size_of::<u64>() {
@@ -850,7 +849,7 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
             MsgType::Detach | MsgType::DetachKill => {
                 proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
             }
-            MsgType::Exited => proc_exit(CLIENT_PROC),
+            MsgType::Exited => proc_exit(),
             MsgType::ReadOpen => {
                 file_read_open(
                     &raw mut CLIENT_FILES,
@@ -878,7 +877,7 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
             MsgType::WriteClose => file_write_close(&raw mut CLIENT_FILES, imsg),
             MsgType::OldStderr | MsgType::OldStdin | MsgType::OldStdout => {
                 eprintln!("server version is too old for client");
-                proc_exit(CLIENT_PROC);
+                proc_exit();
             }
             _ => (), // TODO
         }
@@ -950,7 +949,7 @@ unsafe fn client_dispatch_attached(imsg: *mut Imsg) {
                     fatalx("bad MSG_EXITED size");
                 }
 
-                proc_exit(CLIENT_PROC);
+                proc_exit();
             }
             MsgType::Shutdown => {
                 if datalen != 0 {

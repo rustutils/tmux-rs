@@ -46,7 +46,6 @@ use crate::screen_write::{
     screen_write_box, screen_write_clearcharacter, screen_write_cursormove, screen_write_nputs,
     screen_write_start, screen_write_stop,
 };
-use crate::server::SERVER_PROC;
 use crate::server_client::{client_from_id, client_get_session, server_client_get_cwd};
 use crate::session::{
     session_from_id, session_group_synchronize_from, session_select, session_set_curw_only,
@@ -599,7 +598,7 @@ pub unsafe fn spawn_pane(sc: *mut SpawnContext) -> Result<NonNull<WindowPane>, S
             }
 
             // Clean up file descriptors and signals and update the environment.
-            proc_clear_signals(SERVER_PROC, 1);
+            proc_clear_signals(true);
             closefrom(STDERR_FILENO + 1);
             sigprocmask(SIG_SETMASK, &raw mut oldset, null_mut());
             proc_unblock_signals();

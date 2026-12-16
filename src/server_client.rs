@@ -85,7 +85,7 @@ use crate::prompt::KeyResult;
 use crate::resize::{recalculate_size, recalculate_sizes, resize_window};
 use crate::screen_redraw::{redraw_pane, redraw_screen};
 use crate::server::{
-    CLIENT_REGISTRY, NEXT_CLIENT_ID, SERVER_PROC, clients_iter, server_add_accept,
+    CLIENT_REGISTRY, NEXT_CLIENT_ID, clients_iter, server_add_accept,
     server_update_socket,
 };
 use crate::server_fn::{
@@ -512,7 +512,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut Client {
         // c remains valid: the registry owns the box, whose heap address
         // is stable.
 
-        (*c).peer = proc_add_peer(SERVER_PROC, fd, PeerHandler::Server(id));
+        (*c).peer = proc_add_peer(fd, PeerHandler::Server(id));
 
         log_debug!("new client {:p} ({:?})", c, (*c).id);
         c
