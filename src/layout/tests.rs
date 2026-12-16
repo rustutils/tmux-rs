@@ -5,9 +5,9 @@ use super::set::{SetInput, LAYOUT_SETS};
 use super::tree::{Geometry, Layout, LayoutCellId, LayoutEvent};
 use crate::{PaneId, LayoutType, PaneStatus};
 
-const OFF: PaneStatus = PaneStatus::PANE_STATUS_OFF;
-const LR: LayoutType = LayoutType::LAYOUT_LEFTRIGHT;
-const TB: LayoutType = LayoutType::LAYOUT_TOPBOTTOM;
+const OFF: PaneStatus = PaneStatus::Off;
+const LR: LayoutType = LayoutType::LeftRight;
+const TB: LayoutType = LayoutType::TopBottom;
 
 fn p(n: u32) -> PaneId {
     PaneId(n)
@@ -44,7 +44,7 @@ fn places(l: &Layout, panes: &[u32], status: PaneStatus) -> String {
 /// between each, and lie where their offsets say.
 fn fills(l: &Layout, id: LayoutCellId) -> Result<(), String> {
     let c = l.cell(id).unwrap();
-    if c.type_ == LayoutType::LAYOUT_WINDOWPANE || !l.has_tiled_child(id) {
+    if c.type_ == LayoutType::WindowPane || !l.has_tiled_child(id) {
         return Ok(());
     }
     let mut at = if c.type_ == LR { c.xoff } else { c.yoff };
@@ -119,9 +119,9 @@ fn the_status_line_takes_a_line_from_the_top_cells() {
     let mut l = one(80, 24);
     split(&mut l, 0, 1, TB, -1, false).unwrap();
     split(&mut l, 0, 2, LR, -1, false).unwrap();
-    let top = PaneStatus::PANE_STATUS_TOP;
+    let top = PaneStatus::Top;
     assert_eq!(places(&l, &[0, 2, 1], top), "%0:0,1,40x11 %2:41,1,39x11 %1:0,13,80x11");
-    let bottom = PaneStatus::PANE_STATUS_BOTTOM;
+    let bottom = PaneStatus::Bottom;
     assert_eq!(places(&l, &[0, 2, 1], bottom), "%0:0,0,40x12 %2:41,0,39x12 %1:0,13,80x10");
 }
 
@@ -406,8 +406,8 @@ fn random_operations_keep_the_layout_whole() {
         let mut next = 1;
         for step in 0..60 {
             let status = match rng.below(3) {
-                0 => PaneStatus::PANE_STATUS_TOP,
-                1 => PaneStatus::PANE_STATUS_BOTTOM,
+                0 => PaneStatus::Top,
+                1 => PaneStatus::Bottom,
                 _ => OFF,
             };
             let pane = panes[rng.below(panes.len() as u64) as usize];
@@ -511,8 +511,8 @@ fn window_after(events: &[LayoutEvent], size: &mut (u32, u32)) {
 /// and this one's.
 fn replay(case: &super::cases38::Case) -> Option<(String, String, String)> {
     let status = match case.status {
-        "top" => PaneStatus::PANE_STATUS_TOP,
-        "bottom" => PaneStatus::PANE_STATUS_BOTTOM,
+        "top" => PaneStatus::Top,
+        "bottom" => PaneStatus::Bottom,
         _ => OFF,
     };
     let mut size = case.size;
@@ -576,8 +576,8 @@ fn replay(case: &super::cases38::Case) -> Option<(String, String, String)> {
                     // resize-pane -y counts the pane status line on an
                     // edge of the window (src/pane_ops.rs).
                     let (_, yoff, _, sy) = l.pane_place(pane(), status).unwrap();
-                    if (status == PaneStatus::PANE_STATUS_TOP && yoff == 1)
-                        || (status == PaneStatus::PANE_STATUS_BOTTOM && yoff + sy as i32 == size.1 as i32 - 1)
+                    if (status == PaneStatus::Top && yoff == 1)
+                        || (status == PaneStatus::Bottom && yoff + sy as i32 == size.1 as i32 - 1)
                     {
                         n += 1;
                     }
@@ -660,7 +660,7 @@ fn a_floating_pane_next_to_a_root_pane_gets_a_node_above_both() {
     assert_eq!(l.count_cells(root, true), 2);
     // A floating pane gives no line to the status line, the tiled one
     // still does.
-    let top = PaneStatus::PANE_STATUS_TOP;
+    let top = PaneStatus::Top;
     assert_eq!(places(&l, &[0, 1], top), "%0:0,1,80x23 %1:4,2,40x6");
     fills(&l, root).unwrap();
 }
@@ -680,7 +680,7 @@ fn a_floating_pane_takes_no_space_from_the_tiled_panes() {
     assert_eq!(places(&l, &[0, 2, 1], OFF), "%0:0,0,100x24 %2:0,25,100x5 %1:4,2,40x6");
     // The bottom tiled pane is at the bottom though a floating cell is
     // after it.
-    let bottom = PaneStatus::PANE_STATUS_BOTTOM;
+    let bottom = PaneStatus::Bottom;
     assert_eq!(places(&l, &[0, 2, 1], bottom), "%0:0,0,100x24 %2:0,25,100x4 %1:4,2,40x6");
     l.check().unwrap();
     fills(&l, l.root().unwrap()).unwrap();
@@ -810,8 +810,8 @@ fn random_operations_with_floating_panes_keep_the_layout_whole() {
         let mut next = 1;
         for step in 0..60 {
             let status = match rng.below(3) {
-                0 => PaneStatus::PANE_STATUS_TOP,
-                1 => PaneStatus::PANE_STATUS_BOTTOM,
+                0 => PaneStatus::Top,
+                1 => PaneStatus::Bottom,
                 _ => OFF,
             };
             let pane = panes[rng.below(panes.len() as u64) as usize];

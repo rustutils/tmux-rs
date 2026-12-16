@@ -478,26 +478,26 @@ mod tests {
                 assert!(ud.size > 0, "{name} border empty for cell type {i}");
             }
         }
-        assert_eq!(CellType::CELL_OUTSIDE as usize, 12);
+        assert_eq!(CellType::Outside as usize, 12);
     }
 
     #[test]
     fn double_borders_known_chars() {
-        let ud = tty_acs_double_borders(CellType::CELL_TOPLEFT);
+        let ud = tty_acs_double_borders(CellType::TopLeft);
         let s = std::str::from_utf8(&ud.data[..ud.size as usize]).unwrap();
         assert_eq!(s, "╔"); // U+2554
     }
 
     #[test]
     fn heavy_borders_known_chars() {
-        let ud = tty_acs_heavy_borders(CellType::CELL_TOPLEFT);
+        let ud = tty_acs_heavy_borders(CellType::TopLeft);
         let s = std::str::from_utf8(&ud.data[..ud.size as usize]).unwrap();
         assert_eq!(s, "┏"); // U+250F
     }
 
     #[test]
     fn rounded_borders_known_chars() {
-        let ud = tty_acs_rounded_borders(CellType::CELL_TOPLEFT);
+        let ud = tty_acs_rounded_borders(CellType::TopLeft);
         let s = std::str::from_utf8(&ud.data[..ud.size as usize]).unwrap();
         assert_eq!(s, "╭"); // U+256D
     }

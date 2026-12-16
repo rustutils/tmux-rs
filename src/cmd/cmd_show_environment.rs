@@ -30,7 +30,7 @@ pub static CMD_SHOW_ENVIRONMENT_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_SESSION,
+        CmdFindType::Session,
         CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 

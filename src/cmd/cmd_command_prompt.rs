@@ -48,7 +48,7 @@ pub static CMD_COMMAND_PROMPT_ENTRY: CmdEntry = CmdEntry {
 
 /// The template may be a command block.
 fn cmd_command_prompt_args_parse(_: CmdArgs<'_>, _: u32) -> ArgsParseType {
-    ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
+    ArgsParseType::CommandsOrString
 }
 
 /// command-prompt's errors.

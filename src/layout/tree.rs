@@ -183,7 +183,7 @@ impl Layout {
         self.cells.insert(
             id,
             Cell {
-                type_: LayoutType::LAYOUT_WINDOWPANE,
+                type_: LayoutType::WindowPane,
                 parent,
                 sx: u32::MAX,
                 sy: u32::MAX,
@@ -251,9 +251,9 @@ impl Layout {
     fn describe1(&self, id: LayoutCellId, n: usize, lines: &mut Vec<String>) {
         let lc = self.c(id);
         let type_ = match lc.type_ {
-            LayoutType::LAYOUT_LEFTRIGHT => "LEFTRIGHT",
-            LayoutType::LAYOUT_TOPBOTTOM => "TOPBOTTOM",
-            LayoutType::LAYOUT_WINDOWPANE => "WINDOWPANE",
+            LayoutType::LeftRight => "LEFTRIGHT",
+            LayoutType::TopBottom => "TOPBOTTOM",
+            LayoutType::WindowPane => "WINDOWPANE",
         };
         let pane = lc.pane.map_or_else(|| "none".to_string(), |p| format!("%{}", p.0));
         lines.push(format!(
@@ -291,17 +291,17 @@ impl Layout {
             };
             let l_cell = self.c(l);
             match lc.type_ {
-                LayoutType::LAYOUT_LEFTRIGHT => {
+                LayoutType::LeftRight => {
                     if x < c.xoff && x >= l_cell.xoff + l_cell.sx as i32 {
                         return Some(l);
                     }
                 }
-                LayoutType::LAYOUT_TOPBOTTOM => {
+                LayoutType::TopBottom => {
                     if y < c.yoff && y >= l_cell.yoff + l_cell.sy as i32 {
                         return Some(l);
                     }
                 }
-                LayoutType::LAYOUT_WINDOWPANE => (),
+                LayoutType::WindowPane => (),
             }
             last = Some(child);
         }
@@ -336,14 +336,14 @@ impl Layout {
         for child in std::mem::take(&mut self.cm(id).cells) {
             self.free_cell(child);
         }
-        self.cm(id).type_ = LayoutType::LAYOUT_WINDOWPANE;
+        self.cm(id).type_ = LayoutType::WindowPane;
         self.give_cell(pane, Some(id));
     }
 
     /// Makes a cell a node that splits in direction `type_`
     /// (`layout_make_node`). A pane it held is left without a cell.
     pub fn make_node(&mut self, id: LayoutCellId, type_: LayoutType) {
-        assert!(type_ != LayoutType::LAYOUT_WINDOWPANE, "bad layout type");
+        assert!(type_ != LayoutType::WindowPane, "bad layout type");
         for child in std::mem::take(&mut self.cm(id).cells) {
             self.free_cell(child);
         }
@@ -381,14 +381,14 @@ impl Layout {
     /// floating (`layout_cell_is_tiled`). A node is not tiled.
     pub fn is_tiled(&self, id: LayoutCellId) -> bool {
         let lc = self.c(id);
-        lc.type_ == LayoutType::LAYOUT_WINDOWPANE && !lc.floating
+        lc.type_ == LayoutType::WindowPane && !lc.floating
     }
 
     /// Whether a tiled cell is anywhere under node `id`
     /// (`layout_cell_has_tiled_child`).
     pub fn has_tiled_child(&self, id: LayoutCellId) -> bool {
         let lc = self.c(id);
-        lc.type_ != LayoutType::LAYOUT_WINDOWPANE
+        lc.type_ != LayoutType::WindowPane
             && lc.cells.iter().any(|&c| self.is_tiled(c) || self.has_tiled_child(c))
     }
 
@@ -422,14 +422,14 @@ impl Layout {
             return Some(id);
         }
         let lc = self.c(id);
-        if lc.type_ == LayoutType::LAYOUT_WINDOWPANE {
+        if lc.type_ == LayoutType::WindowPane {
             return None;
         }
         for &child in &lc.cells {
             if self.is_tiled(child) {
                 return Some(child);
             }
-            if self.c(child).type_ != LayoutType::LAYOUT_WINDOWPANE
+            if self.c(child).type_ != LayoutType::WindowPane
                 && let Some(found) = self.first_tiled(child)
             {
                 return Some(found);
@@ -464,7 +464,7 @@ impl Layout {
             let lc = self.c(id);
             (lc.type_, lc.xoff, lc.yoff)
         };
-        if type_ == LayoutType::LAYOUT_LEFTRIGHT {
+        if type_ == LayoutType::LeftRight {
             let mut x = xoff;
             for child in self.children(id) {
                 if !self.takes_space(child) {
@@ -474,7 +474,7 @@ impl Layout {
                 c.xoff = x;
                 c.yoff = yoff;
                 x += c.sx as i32 + 1;
-                if c.type_ != LayoutType::LAYOUT_WINDOWPANE {
+                if c.type_ != LayoutType::WindowPane {
                     self.fix_offsets1(child);
                 }
             }
@@ -488,7 +488,7 @@ impl Layout {
                 c.xoff = xoff;
                 c.yoff = y;
                 y += c.sy as i32 + 1;
-                if c.type_ != LayoutType::LAYOUT_WINDOWPANE {
+                if c.type_ != LayoutType::WindowPane {
                     self.fix_offsets1(child);
                 }
             }
@@ -516,7 +516,7 @@ impl Layout {
             let Some(next) = self.parent(id) else {
                 return false;
             };
-            if self.c(next).type_ == LayoutType::LAYOUT_TOPBOTTOM && !self.is_first_tiled(id) {
+            if self.c(next).type_ == LayoutType::TopBottom && !self.is_first_tiled(id) {
                 return false;
             }
             id = next;
@@ -531,7 +531,7 @@ impl Layout {
             let Some(next) = self.parent(id) else {
                 return false;
             };
-            if self.c(next).type_ == LayoutType::LAYOUT_TOPBOTTOM && !self.is_last_tiled(id) {
+            if self.c(next).type_ == LayoutType::TopBottom && !self.is_last_tiled(id) {
                 return false;
             }
             id = next;
@@ -546,8 +546,8 @@ impl Layout {
     /// hang under the saved root.
     pub fn add_horizontal_border(&self, root: LayoutCellId, id: LayoutCellId, status: PaneStatus) -> bool {
         match status {
-            PaneStatus::PANE_STATUS_TOP => self.is_top(root, id),
-            PaneStatus::PANE_STATUS_BOTTOM => self.is_bottom(root, id),
+            PaneStatus::Top => self.is_top(root, id),
+            PaneStatus::Bottom => self.is_bottom(root, id),
             _ => false,
         }
     }
@@ -561,7 +561,7 @@ impl Layout {
         let lc = self.c(id);
         let root = self.root.expect("a layout with a root");
         if !lc.floating && self.add_horizontal_border(root, id, status) {
-            let yoff = if status == PaneStatus::PANE_STATUS_TOP { lc.yoff + 1 } else { lc.yoff };
+            let yoff = if status == PaneStatus::Top { lc.yoff + 1 } else { lc.yoff };
             // 3.8 keeps a line for a cell of one line.
             Some((lc.xoff, yoff, lc.sx, if lc.sy > 1 { lc.sy - 1 } else { lc.sy }))
         } else {
@@ -574,7 +574,7 @@ impl Layout {
     pub fn count_cells(&self, id: LayoutCellId, with_floating: bool) -> u32 {
         let lc = self.c(id);
         match lc.type_ {
-            LayoutType::LAYOUT_WINDOWPANE => u32::from(with_floating || !lc.floating),
+            LayoutType::WindowPane => u32::from(with_floating || !lc.floating),
             _ => lc.cells.iter().map(|&c| self.count_cells(c, with_floating)).sum(),
         }
     }
@@ -587,9 +587,9 @@ impl Layout {
             return 0;
         }
         let lc = self.c(id);
-        if lc.type_ == LayoutType::LAYOUT_WINDOWPANE {
+        if lc.type_ == LayoutType::WindowPane {
             // Space available in this cell only.
-            let (available, minimum) = if type_ == LayoutType::LAYOUT_LEFTRIGHT {
+            let (available, minimum) = if type_ == LayoutType::LeftRight {
                 (lc.sx, PANE_MINIMUM)
             } else {
                 let root = self.root.expect("a layout with a root");
@@ -616,14 +616,14 @@ impl Layout {
     /// already fit what `resize_check` allows.
     pub fn resize_adjust(&mut self, id: LayoutCellId, type_: LayoutType, mut change: i32, status: PaneStatus) {
         let lc = self.cm(id);
-        if type_ == LayoutType::LAYOUT_LEFTRIGHT {
+        if type_ == LayoutType::LeftRight {
             lc.sx = lc.sx.wrapping_add_signed(change);
         } else {
             lc.sy = lc.sy.wrapping_add_signed(change);
         }
 
         // A leaf needs nothing more.
-        if lc.type_ == LayoutType::LAYOUT_WINDOWPANE {
+        if lc.type_ == LayoutType::WindowPane {
             return;
         }
 
@@ -698,7 +698,7 @@ impl Layout {
             if let Some(other) = self.neighbour(id) {
                 let ptype = self.c(parent).type_;
                 let lc = self.c(id);
-                let change = if ptype == LayoutType::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
+                let change = if ptype == LayoutType::LeftRight { lc.sx } else { lc.sy };
                 self.resize_adjust(other, ptype, change as i32 + 1, status);
             } else {
                 self.remove_tile(parent, status);
@@ -755,7 +755,7 @@ impl Layout {
                     // The cell and its border go to the neighbour.
                     let type_ = self.c(parent).type_;
                     let lc = self.c(id);
-                    let change = if type_ == LayoutType::LAYOUT_TOPBOTTOM { lc.sy } else { lc.sx };
+                    let change = if type_ == LayoutType::TopBottom { lc.sy } else { lc.sx };
                     self.resize_adjust(n, type_, change as i32 + 1, status);
                 }
             }
@@ -793,7 +793,7 @@ impl Layout {
                 // parent, then give the cell the parent's size.
                 self.insert_tile(parent, sx, sy, status);
                 let p = self.c(parent);
-                let size = if ptype == LayoutType::LAYOUT_LEFTRIGHT { p.sx } else { p.sy };
+                let size = if ptype == LayoutType::LeftRight { p.sx } else { p.sy };
                 self.resize_set_size(id, ptype, size, status);
             }
             Some(n) => {
@@ -810,10 +810,10 @@ impl Layout {
 
         // The other way the cell is as big as its parent.
         let p = self.c(parent);
-        let (size, type_) = if p.type_ == LayoutType::LAYOUT_LEFTRIGHT {
-            (p.sy, LayoutType::LAYOUT_TOPBOTTOM)
+        let (size, type_) = if p.type_ == LayoutType::LeftRight {
+            (p.sy, LayoutType::TopBottom)
         } else {
-            (p.sx, LayoutType::LAYOUT_LEFTRIGHT)
+            (p.sx, LayoutType::LeftRight)
         };
         self.resize_set_size(id, type_, size, status);
         true
@@ -823,7 +823,7 @@ impl Layout {
     /// (`layout_resize_set_size`).
     pub fn resize_set_size(&mut self, id: LayoutCellId, type_: LayoutType, size: u32, status: PaneStatus) {
         let lc = self.c(id);
-        let current = if type_ == LayoutType::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
+        let current = if type_ == LayoutType::LeftRight { lc.sx } else { lc.sy };
         // C's int change = size - lc->g.sx, with both unsigned.
         let change = size.wrapping_sub(current) as i32;
         self.resize_adjust(id, type_, change, status);
@@ -894,8 +894,8 @@ impl Layout {
         // difference between the minimum and the new size out
         // proportionately, which should leave the layout fitting the new
         // window size.
-        for (type_, size) in [(LayoutType::LAYOUT_LEFTRIGHT, sx), (LayoutType::LAYOUT_TOPBOTTOM, sy)] {
-            let current = if type_ == LayoutType::LAYOUT_LEFTRIGHT { self.c(root).sx } else { self.c(root).sy };
+        for (type_, size) in [(LayoutType::LeftRight, sx), (LayoutType::TopBottom, sy)] {
+            let current = if type_ == LayoutType::LeftRight { self.c(root).sx } else { self.c(root).sy };
             let mut change = size as i32 - current as i32;
             let limit = self.resize_check(root, type_, status) as i32;
             if change < 0 && change < -limit {
@@ -938,7 +938,7 @@ impl Layout {
         };
 
         // Work out the size adjustment.
-        let size = if type_ == LayoutType::LAYOUT_LEFTRIGHT { self.c(lc).sx } else { self.c(lc).sy };
+        let size = if type_ == LayoutType::LeftRight { self.c(lc).sx } else { self.c(lc).sy };
         let change = if self.is_last_tiled(lc) {
             size as i32 - new_size as i32
         } else {
@@ -1117,7 +1117,7 @@ impl Layout {
         // proportionate to the previous size.
         let lc = self.c(id);
         let mut min = (PANE_MINIMUM + 1) * (count_left - 1);
-        let current = if type_ == LayoutType::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
+        let current = if type_ == LayoutType::LeftRight { lc.sx } else { lc.sy };
         if current.wrapping_sub(available) > min {
             min = current.wrapping_sub(available);
         }
@@ -1141,7 +1141,7 @@ impl Layout {
     /// cell.
     fn fit_size(&self, id: LayoutCellId, type_: LayoutType) -> u32 {
         let lc = self.c(id);
-        if lc.type_ == LayoutType::LAYOUT_WINDOWPANE {
+        if lc.type_ == LayoutType::WindowPane {
             return PANE_MINIMUM;
         }
         let sizes = lc.cells.iter().map(|&c| self.fit_size(c, type_));
@@ -1158,7 +1158,7 @@ impl Layout {
         let lc = self.c(id);
 
         // A leaf only has to stay above the minimum.
-        if lc.type_ == LayoutType::LAYOUT_WINDOWPANE {
+        if lc.type_ == LayoutType::WindowPane {
             return size >= PANE_MINIMUM as i32;
         }
         let mut available = size as u32;
@@ -1169,7 +1169,7 @@ impl Layout {
             if available < (count * 2) - 1 {
                 return false;
             }
-            let previous = if type_ == LayoutType::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
+            let previous = if type_ == LayoutType::LeftRight { lc.sx } else { lc.sy };
             for (idx, &child) in lc.cells.iter().enumerate() {
                 let idx = idx as u32;
                 let new_size = self.new_pane_size(previous, child, type_, size as u32, count - idx, available, status);
@@ -1190,7 +1190,7 @@ impl Layout {
             }
         } else {
             for &child in &lc.cells {
-                if self.c(child).type_ == LayoutType::LAYOUT_WINDOWPANE {
+                if self.c(child).type_ == LayoutType::WindowPane {
                     continue;
                 }
                 if !self.set_size_check(child, type_, size, status) {
@@ -1223,7 +1223,7 @@ impl Layout {
             let lc = self.c(id);
             (lc.type_, lc.sx, lc.sy, lc.xoff, lc.yoff)
         };
-        if type_ == LayoutType::LAYOUT_WINDOWPANE {
+        if type_ == LayoutType::WindowPane {
             return;
         }
 
@@ -1234,21 +1234,21 @@ impl Layout {
         let mut previous: u32 = 0;
         for &child in &children {
             let c = self.c(child);
-            if type_ == LayoutType::LAYOUT_LEFTRIGHT {
+            if type_ == LayoutType::LeftRight {
                 previous += c.sx;
-            } else if type_ == LayoutType::LAYOUT_TOPBOTTOM {
+            } else if type_ == LayoutType::TopBottom {
                 previous += c.sy;
             }
         }
         previous = previous.wrapping_add(count.wrapping_sub(1));
 
         // And how much is available?
-        let mut available = if type_ == LayoutType::LAYOUT_LEFTRIGHT { sx } else { sy };
+        let mut available = if type_ == LayoutType::LeftRight { sx } else { sy };
 
         // Resize the children into the new size.
         for (idx, &child) in children.iter().enumerate() {
             let count_left = count - idx as u32;
-            if type_ == LayoutType::LAYOUT_TOPBOTTOM {
+            if type_ == LayoutType::TopBottom {
                 let c = self.cm(child);
                 c.sx = sx;
                 c.xoff = xoff;
@@ -1258,7 +1258,7 @@ impl Layout {
                 self.cm(child).sx = new;
                 available = available.wrapping_sub(new + 1);
             }
-            if type_ == LayoutType::LAYOUT_LEFTRIGHT {
+            if type_ == LayoutType::LeftRight {
                 let c = self.cm(child);
                 c.sy = sy;
                 c.yoff = yoff;
@@ -1278,8 +1278,8 @@ impl Layout {
         let lc = self.c(id);
         assert!(!lc.floating, "floating cells cannot be split");
         match type_ {
-            LayoutType::LAYOUT_LEFTRIGHT => lc.sx > PANE_MINIMUM * 2,
-            LayoutType::LAYOUT_TOPBOTTOM => {
+            LayoutType::LeftRight => lc.sx > PANE_MINIMUM * 2,
+            LayoutType::TopBottom => {
                 let root = self.root.expect("a layout with a root");
                 let minimum = if self.add_horizontal_border(root, id, status) {
                     PANE_MINIMUM * 2 + 2
@@ -1288,7 +1288,7 @@ impl Layout {
                 };
                 lc.sy >= minimum
             }
-            LayoutType::LAYOUT_WINDOWPANE => panic!("bad layout type"),
+            LayoutType::WindowPane => panic!("bad layout type"),
         }
     }
 
@@ -1298,7 +1298,7 @@ impl Layout {
     /// cell, after the old one or `before` it, or -1 for half.
     fn split_sizes(&self, id: LayoutCellId, size: i32, before: bool, type_: LayoutType) -> (u32, u32, u32) {
         let lc = self.c(id);
-        let saved_size = if type_ == LayoutType::LAYOUT_LEFTRIGHT { lc.sx } else { lc.sy };
+        let saved_size = if type_ == LayoutType::LeftRight { lc.sx } else { lc.sy };
         let mut size2 = if size < 0 {
             saved_size.div_ceil(2) - 1
         } else if before {
@@ -1377,7 +1377,7 @@ impl Layout {
             // A full size pane that splits the same way as the root goes
             // into the root instead of a new root. The layout is resized
             // first.
-            if type_ == LayoutType::LAYOUT_LEFTRIGHT {
+            if type_ == LayoutType::LeftRight {
                 self.cm(lc).sx = new_size;
                 self.resize_child_cells(lc, status);
                 self.cm(lc).sx = saved_size;
@@ -1391,7 +1391,7 @@ impl Layout {
             // Create the new cell.
             let new = self.create_cell(Some(lc));
             let size = saved_size - 1 - new_size;
-            if type_ == LayoutType::LAYOUT_LEFTRIGHT {
+            if type_ == LayoutType::LeftRight {
                 self.set_size(new, size, sy, 0, 0);
             } else {
                 self.set_size(new, sx, size, 0, 0);
@@ -1422,11 +1422,11 @@ impl Layout {
         let (lc1, lc2) = if before { (new, lc) } else { (lc, new) };
 
         // Set the new cell sizes.
-        if !resize_first && type_ == LayoutType::LAYOUT_LEFTRIGHT {
+        if !resize_first && type_ == LayoutType::LeftRight {
             self.set_size(lc1, size1, sy, xoff, yoff);
             let x = xoff + self.c(lc1).sx as i32 + 1;
             self.set_size(lc2, size2, sy, x, yoff);
-        } else if !resize_first && type_ == LayoutType::LAYOUT_TOPBOTTOM {
+        } else if !resize_first && type_ == LayoutType::TopBottom {
             self.set_size(lc1, sx, size1, xoff, yoff);
             let y = yoff + self.c(lc1).sy as i32 + 1;
             self.set_size(lc2, sx, size2, xoff, y);
@@ -1455,7 +1455,7 @@ impl Layout {
         };
         let parent = match self.parent(lc) {
             Some(p) => p,
-            None => self.replace_with_node(lc, LayoutType::LAYOUT_TOPBOTTOM),
+            None => self.replace_with_node(lc, LayoutType::TopBottom),
         };
         let new = self.create_cell(Some(parent));
         let cells = &mut self.cm(parent).cells;
@@ -1512,7 +1512,7 @@ impl Layout {
             return Err("size is too big or too small".to_string());
         }
         let lc = self.cm(id);
-        let current = if type_ == LayoutType::LAYOUT_TOPBOTTOM { &mut lc.sy } else { &mut lc.sx };
+        let current = if type_ == LayoutType::TopBottom { &mut lc.sy } else { &mut lc.sx };
         if *current == size {
             return Ok(false);
         }
@@ -1538,7 +1538,7 @@ impl Layout {
             return Ok(false);
         }
         let lc = self.cm(id);
-        let (size, off) = if type_ == LayoutType::LAYOUT_TOPBOTTOM {
+        let (size, off) = if type_ == LayoutType::TopBottom {
             (&mut lc.sy, &mut lc.yoff)
         } else {
             (&mut lc.sx, &mut lc.xoff)
@@ -1596,15 +1596,15 @@ impl Layout {
         let p = self.c(parent);
         let ptype = p.type_;
         let size = match ptype {
-            LayoutType::LAYOUT_LEFTRIGHT => p.sx,
-            LayoutType::LAYOUT_TOPBOTTOM => {
+            LayoutType::LeftRight => p.sx,
+            LayoutType::TopBottom => {
                 if self.add_horizontal_border(root, parent, status) {
                     p.sy - 1
                 } else {
                     p.sy
                 }
             }
-            LayoutType::LAYOUT_WINDOWPANE => return false,
+            LayoutType::WindowPane => return false,
         };
         if size < number - 1 {
             return false;
@@ -1630,14 +1630,14 @@ impl Layout {
             } else {
                 0
             };
-            let change = if ptype == LayoutType::LAYOUT_LEFTRIGHT {
+            let change = if ptype == LayoutType::LeftRight {
                 let change = (each + extra) as i32 - self.c(lc).sx as i32;
-                self.resize_adjust(lc, LayoutType::LAYOUT_LEFTRIGHT, change, status);
+                self.resize_adjust(lc, LayoutType::LeftRight, change, status);
                 change
             } else {
                 let this = if self.add_horizontal_border(root, lc, status) { each + 1 } else { each } + extra;
                 let change = this as i32 - self.c(lc).sy as i32;
-                self.resize_adjust(lc, LayoutType::LAYOUT_TOPBOTTOM, change, status);
+                self.resize_adjust(lc, LayoutType::TopBottom, change, status);
                 change
             };
             if change != 0 {
@@ -1758,7 +1758,7 @@ impl Layout {
             return Err(format!("{id:?} is gone but in the tree"));
         };
         match lc.type_ {
-            LayoutType::LAYOUT_WINDOWPANE => {
+            LayoutType::WindowPane => {
                 if !lc.cells.is_empty() {
                     return Err(format!("leaf {id:?} has children"));
                 }

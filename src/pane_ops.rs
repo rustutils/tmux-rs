@@ -520,9 +520,9 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
         if let Some(width) = &resize.width {
             x = size_percentage(width, (*w).state.sx).map_err(|cause| format!("width {cause}"))?;
             if floating {
-                resize_floating_to(&mut *w, resize.pane, LayoutType::LAYOUT_LEFTRIGHT, x as u32, no_lines)?;
+                resize_floating_to(&mut *w, resize.pane, LayoutType::LeftRight, x as u32, no_lines)?;
             } else {
-                layout_resize_pane_to(wp, LayoutType::LAYOUT_LEFTRIGHT, x as u32);
+                layout_resize_pane_to(wp, LayoutType::LeftRight, x as u32);
             }
         }
         if let Some(height) = &resize.height {
@@ -532,9 +532,9 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
                 y = y.saturating_add(1);
             }
             if floating {
-                resize_floating_to(&mut *w, resize.pane, LayoutType::LAYOUT_TOPBOTTOM, y as u32, no_lines)?;
+                resize_floating_to(&mut *w, resize.pane, LayoutType::TopBottom, y as u32, no_lines)?;
             } else {
-                layout_resize_pane_to(wp, LayoutType::LAYOUT_TOPBOTTOM, y as u32);
+                layout_resize_pane_to(wp, LayoutType::TopBottom, y as u32);
             }
         }
 
@@ -546,8 +546,8 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
             let mut adjust = tmux_compat::strtonum_(text, i32::MIN, i32::MAX)
                 .map_err(|errstr| format!("adjustment {}", errstr.to_string_lossy()))?;
             let type_ = match direction {
-                Direction::Left | Direction::Right => LayoutType::LAYOUT_LEFTRIGHT,
-                Direction::Up | Direction::Down => LayoutType::LAYOUT_TOPBOTTOM,
+                Direction::Left | Direction::Right => LayoutType::LeftRight,
+                Direction::Up | Direction::Down => LayoutType::TopBottom,
             };
             let opposite = matches!(direction, Direction::Left | Direction::Up);
             if floating {
@@ -608,10 +608,10 @@ fn size_percentage(value: &[u8], whole: u32) -> Result<i32, String> {
 /// is the window's last but one.
 fn status_line_next_to(status: PaneStatus, yoff: i32, sy: u32, window_sy: u32) -> bool {
     match status {
-        PaneStatus::PANE_STATUS_TOP => yoff == 1,
+        PaneStatus::Top => yoff == 1,
         // C's unsigned sum: a window of no lines wraps and matches nothing.
-        PaneStatus::PANE_STATUS_BOTTOM => (yoff as u32).wrapping_add(sy) == window_sy.wrapping_sub(1),
-        PaneStatus::PANE_STATUS_OFF => false,
+        PaneStatus::Bottom => (yoff as u32).wrapping_add(sy) == window_sy.wrapping_sub(1),
+        PaneStatus::Off => false,
     }
 }
 
@@ -666,10 +666,10 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: *mut MouseEvent
         for lc in cells {
             let parent = (*w).state.layout.cell(lc).and_then(|c| c.parent).expect("a border has a parent");
             let type_ = (*w).state.layout.cell(parent).expect("a parent cell").type_;
-            if y != ly && type_ == LayoutType::LAYOUT_TOPBOTTOM {
+            if y != ly && type_ == LayoutType::TopBottom {
                 layout_resize_layout(w, lc, type_, y as i32 - ly as i32, false);
                 resizes += 1;
-            } else if x != lx && type_ == LayoutType::LAYOUT_LEFTRIGHT {
+            } else if x != lx && type_ == LayoutType::LeftRight {
                 layout_resize_layout(w, lc, type_, x as i32 - lx as i32, false);
                 resizes += 1;
             }
@@ -926,9 +926,9 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
         }
 
         let type_ = if join.horizontal {
-            LayoutType::LAYOUT_LEFTRIGHT
+            LayoutType::LeftRight
         } else {
-            LayoutType::LAYOUT_TOPBOTTOM
+            LayoutType::TopBottom
         };
         let mut flags: SpawnFlags = SpawnFlags::empty();
         if join.before {
@@ -1336,9 +1336,9 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         let wp = window_pane_ptr(Some(split.pane));
 
         let type_ = if split.horizontal {
-            LayoutType::LAYOUT_LEFTRIGHT
+            LayoutType::LeftRight
         } else {
-            LayoutType::LAYOUT_TOPBOTTOM
+            LayoutType::TopBottom
         };
         let mut input = split.input;
         let mut flags = SpawnFlags::empty();
@@ -1581,13 +1581,12 @@ mod tests {
 
     #[test]
     fn a_pane_status_line_adds_a_line_at_its_edge() {
-        use PaneStatus::{PANE_STATUS_BOTTOM, PANE_STATUS_OFF, PANE_STATUS_TOP};
-        assert!(status_line_next_to(PANE_STATUS_TOP, 1, 10, 24));
-        assert!(!status_line_next_to(PANE_STATUS_TOP, 12, 10, 24));
-        assert!(status_line_next_to(PANE_STATUS_BOTTOM, 12, 11, 24));
-        assert!(!status_line_next_to(PANE_STATUS_BOTTOM, 0, 11, 24));
-        assert!(!status_line_next_to(PANE_STATUS_OFF, 1, 22, 24));
-        assert!(!status_line_next_to(PANE_STATUS_BOTTOM, 0, 0, 0));
+        assert!(status_line_next_to(PaneStatus::Top, 1, 10, 24));
+        assert!(!status_line_next_to(PaneStatus::Top, 12, 10, 24));
+        assert!(status_line_next_to(PaneStatus::Bottom, 12, 11, 24));
+        assert!(!status_line_next_to(PaneStatus::Bottom, 0, 11, 24));
+        assert!(!status_line_next_to(PaneStatus::Off, 1, 22, 24));
+        assert!(!status_line_next_to(PaneStatus::Bottom, 0, 0, 0));
     }
 
     #[test]

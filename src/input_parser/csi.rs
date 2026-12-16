@@ -490,7 +490,7 @@ impl InputParser {
             12 => {
                 // Cursor blink: what the program set, or else what the
                 // cursor-style option says.
-                if s.cstyle != crate::ScreenCursorStyle::SCREEN_CURSOR_DEFAULT
+                if s.cstyle != crate::ScreenCursorStyle::Default
                     || s.mode.intersects(ModeFlag::MODE_CURSOR_BLINKING_SET)
                 {
                     mode(ModeFlag::MODE_CURSOR_BLINKING)

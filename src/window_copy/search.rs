@@ -685,7 +685,7 @@ impl CopyMode {
             // direction, which means that we need to start the next search
             // after the term the cursor is currently on when searching
             // forward.
-            if keys == ModeKey::MODEKEY_VI {
+            if keys == ModeKey::Vi {
                 if self.searchmark.is_some() {
                     self.move_after_search_mark(&mut fx, &mut fy, wrap);
                 } else {
@@ -727,7 +727,7 @@ impl CopyMode {
 
             if direction != 0 {
                 // When in Emacs mode, position the cursor just after the mark.
-                if keys == ModeKey::MODEKEY_EMACS {
+                if keys == ModeKey::Emacs {
                     self.move_after_search_mark(&mut fx, &mut fy, wrap);
                     self.cx = fx;
                     // C's unsigned arithmetic: fy is below the history size
@@ -1027,8 +1027,8 @@ impl CopyMode {
     ) -> Action {
         let regex = self.searchregex as i32;
         let up = match self.searchtype {
-            WindowCopy::WINDOW_COPY_SEARCHUP => !reverse,
-            WindowCopy::WINDOW_COPY_SEARCHDOWN => reverse,
+            WindowCopy::SearchUp => !reverse,
+            WindowCopy::SearchDown => reverse,
             _ => return Action::Move,
         };
         for _ in 0..prefix {
@@ -1062,9 +1062,9 @@ impl CopyMode {
 
         if self.searchstr.is_some() {
             self.searchtype = if up {
-                WindowCopy::WINDOW_COPY_SEARCHUP
+                WindowCopy::SearchUp
             } else {
-                WindowCopy::WINDOW_COPY_SEARCHDOWN
+                WindowCopy::SearchDown
             };
             self.searchregex = regex;
             self.timeout = false;
@@ -1126,9 +1126,9 @@ impl CopyMode {
             _ => return action,
         };
         self.searchtype = if down {
-            WindowCopy::WINDOW_COPY_SEARCHDOWN
+            WindowCopy::SearchDown
         } else {
-            WindowCopy::WINDOW_COPY_SEARCHUP
+            WindowCopy::SearchUp
         };
         self.searchregex = false;
         self.searchstr = Some(rest_str.into_owned());
@@ -1161,8 +1161,8 @@ mod tests {
     use super::*;
     use crate::screen_writer::testing::Recorder;
 
-    const VI: ModeKey = ModeKey::MODEKEY_VI;
-    const EMACS: ModeKey = ModeKey::MODEKEY_EMACS;
+    const VI: ModeKey = ModeKey::Vi;
+    const EMACS: ModeKey = ModeKey::Emacs;
 
     /// Five lines on a screen of three: "one" and "two x" are history,
     /// the cursor is at the start of "three".

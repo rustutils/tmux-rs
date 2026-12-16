@@ -345,20 +345,19 @@ impl BorderMap {
 /// The character a border cell joining to the directions of `mask` is
 /// drawn with.
 fn border_cell_type(mask: u8) -> CellType {
-    use CellType::*;
     match mask {
-        m if m == L | R | U | D => CELL_JOIN,
-        m if m == L | R | U => CELL_BOTTOMJOIN,
-        m if m == L | R | D => CELL_TOPJOIN,
-        m if m == L | R || m == L || m == R => CELL_LEFTRIGHT,
-        m if m == L | U | D => CELL_RIGHTJOIN,
-        m if m == L | U => CELL_BOTTOMRIGHT,
-        m if m == L | D => CELL_TOPRIGHT,
-        m if m == R | U | D => CELL_LEFTJOIN,
-        m if m == R | U => CELL_BOTTOMLEFT,
-        m if m == R | D => CELL_TOPLEFT,
-        m if m == U | D || m == U || m == D => CELL_TOPBOTTOM,
-        _ => CELL_OUTSIDE,
+        m if m == L | R | U | D => CellType::Join,
+        m if m == L | R | U => CellType::BottomJoin,
+        m if m == L | R | D => CellType::TopJoin,
+        m if m == L | R || m == L || m == R => CellType::LeftRight,
+        m if m == L | U | D => CellType::RightJoin,
+        m if m == L | U => CellType::BottomRight,
+        m if m == L | D => CellType::TopRight,
+        m if m == R | U | D => CellType::LeftJoin,
+        m if m == R | U => CellType::BottomLeft,
+        m if m == R | D => CellType::TopLeft,
+        m if m == U | D || m == U || m == D => CellType::TopBottom,
+        _ => CellType::Outside,
     }
 }
 

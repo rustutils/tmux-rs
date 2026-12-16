@@ -196,7 +196,7 @@ impl Layout {
             xoff: lc.xoff,
             yoff: lc.yoff,
         };
-        if lc.type_ == LayoutType::LAYOUT_WINDOWPANE {
+        if lc.type_ == LayoutType::WindowPane {
             return (!lc.floating).then_some(Compat::Pane { g, pane: lc.pane });
         }
         let mut cells: Vec<Compat> = lc.cells.iter().filter_map(|&c| self.compat(c)).collect();
@@ -221,7 +221,7 @@ impl Layout {
                 }
             }
             Compat::Node { g, type_, cells } => {
-                let (open, close) = if *type_ == LayoutType::LAYOUT_LEFTRIGHT { ('{', '}') } else { ('[', ']') };
+                let (open, close) = if *type_ == LayoutType::LeftRight { ('{', '}') } else { ('[', ']') };
                 out.push_str(&format!("{}x{},{},{}{open}", g.sx, g.sy, g.xoff, g.yoff));
                 for child in cells {
                     Self::append(child, out);
@@ -257,15 +257,15 @@ impl Layout {
     ) -> Option<()> {
         let lc = self.cell(id).expect("a cell in the tree");
         let t = match lc.type_ {
-            LayoutType::LAYOUT_TOPBOTTOM => 'v',
-            LayoutType::LAYOUT_LEFTRIGHT => 'h',
-            LayoutType::LAYOUT_WINDOWPANE => 'p',
+            LayoutType::TopBottom => 'v',
+            LayoutType::LeftRight => 'h',
+            LayoutType::WindowPane => 'p',
         };
         out.push_str(&format!(
             "{{\"t\":\"{t}\",\"w\":{},\"h\":{},\"x\":{},\"y\":{}",
             lc.sx, lc.sy, lc.xoff, lc.yoff
         ));
-        if lc.type_ == LayoutType::LAYOUT_WINDOWPANE {
+        if lc.type_ == LayoutType::WindowPane {
             let pane = lc.pane?;
             let f = facts(id, pane)?;
             if f.active {
@@ -299,9 +299,9 @@ impl Layout {
     fn check_sizes(&self, id: LayoutCellId) -> bool {
         let lc = self.cell(id).expect("a cell in the tree");
         let across = match lc.type_ {
-            LayoutType::LAYOUT_WINDOWPANE => return true,
-            LayoutType::LAYOUT_LEFTRIGHT => true,
-            LayoutType::LAYOUT_TOPBOTTOM => false,
+            LayoutType::WindowPane => return true,
+            LayoutType::LeftRight => true,
+            LayoutType::TopBottom => false,
         };
         let mut n: u32 = 0;
         for &child in &lc.cells {
@@ -322,7 +322,7 @@ impl Layout {
     fn find_bottomright(&self, mut id: LayoutCellId) -> LayoutCellId {
         loop {
             let lc = self.cell(id).expect("a cell in the tree");
-            if lc.type_ == LayoutType::LAYOUT_WINDOWPANE {
+            if lc.type_ == LayoutType::WindowPane {
                 return id;
             }
             id = *lc.cells.last().expect("a node with children");
@@ -453,18 +453,18 @@ impl Layout {
             }
             let child = self.cell(child).expect("a cell in the tree");
             match c.type_ {
-                LayoutType::LAYOUT_WINDOWPANE => (),
-                LayoutType::LAYOUT_LEFTRIGHT => {
+                LayoutType::WindowPane => (),
+                LayoutType::LeftRight => {
                     sy = child.sy + 1;
                     sx += child.sx + 1;
                 }
-                LayoutType::LAYOUT_TOPBOTTOM => {
+                LayoutType::TopBottom => {
                     sx = child.sx + 1;
                     sy += child.sy + 1;
                 }
             }
         }
-        if c.type_ != LayoutType::LAYOUT_WINDOWPANE && sx != 0 && sy != 0 && (c.sx != sx || c.sy != sy) {
+        if c.type_ != LayoutType::WindowPane && sx != 0 && sy != 0 && (c.sx != sx || c.sy != sy) {
             let (xoff, yoff) = (c.xoff, c.yoff);
             self.set_size(lc, sx - 1, sy - 1, xoff, yoff);
         }
@@ -486,12 +486,12 @@ impl Layout {
         if floating.is_empty() {
             return;
         }
-        if self.c(root).type_ == LayoutType::LAYOUT_WINDOWPANE {
+        if self.c(root).type_ == LayoutType::WindowPane {
             // `layout_replace_with_node`.
             let c = self.c(root);
             let (sx, sy, xoff, yoff) = (c.sx, c.sy, c.xoff, c.yoff);
             let node = self.create_cell(None);
-            self.cm(node).type_ = LayoutType::LAYOUT_TOPBOTTOM;
+            self.cm(node).type_ = LayoutType::TopBottom;
             self.set_size(node, sx, sy, xoff, yoff);
             self.cm(root).parent = Some(node);
             self.push_child(node, root);
@@ -512,7 +512,7 @@ impl Layout {
     /// `layout_assign_fallback`).
     fn assign(&mut self, id: LayoutCellId, panes: &mut impl Iterator<Item = PaneId>) {
         let lc = self.cell(id).expect("a cell in the tree");
-        if lc.type_ == LayoutType::LAYOUT_WINDOWPANE {
+        if lc.type_ == LayoutType::WindowPane {
             let pane = panes.next().expect("a pane for every cell");
             self.make_leaf(id, pane);
         } else {
@@ -616,9 +616,9 @@ impl Layout {
     fn fill_json_cell(&mut self, lc: LayoutCellId, node: &Json, cells: &mut Vec<CellCtx>, active: &mut u32) -> Result<(), String> {
         let t = node.find_string("t")?;
         let type_ = match t {
-            b"p" => LayoutType::LAYOUT_WINDOWPANE,
-            b"v" => LayoutType::LAYOUT_TOPBOTTOM,
-            b"h" => LayoutType::LAYOUT_LEFTRIGHT,
+            b"p" => LayoutType::WindowPane,
+            b"v" => LayoutType::TopBottom,
+            b"h" => LayoutType::LeftRight,
             _ => return Err(format!("unknown cell type \"{}\"", String::from_utf8_lossy(t))),
         };
         let size = i64::from(PANE_MINIMUM)..=i64::from(PANE_MAXIMUM);
@@ -641,7 +641,7 @@ impl Layout {
         }
         self.set_size(lc, sx as u32, sy as u32, xoff as i32, yoff as i32);
 
-        if type_ == LayoutType::LAYOUT_WINDOWPANE {
+        if type_ == LayoutType::WindowPane {
             // "I" is ignored.
             if node.find("c").is_some() {
                 return Err("panes cannot have children".to_string());
@@ -751,8 +751,8 @@ impl Layout {
 
         let type_ = match at(*pos) {
             b',' | b'}' | b']' | b'\0' => return Some(lc),
-            b'{' => LayoutType::LAYOUT_LEFTRIGHT,
-            b'[' => LayoutType::LAYOUT_TOPBOTTOM,
+            b'{' => LayoutType::LeftRight,
+            b'[' => LayoutType::TopBottom,
             _ => {
                 self.free_cell(lc);
                 return None;
@@ -772,7 +772,7 @@ impl Layout {
             }
         }
 
-        let close = if type_ == LayoutType::LAYOUT_LEFTRIGHT { b'}' } else { b']' };
+        let close = if type_ == LayoutType::LeftRight { b'}' } else { b']' };
         if at(*pos) != close {
             self.free_cell(lc);
             return None;

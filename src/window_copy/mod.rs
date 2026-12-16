@@ -240,9 +240,9 @@ pub unsafe fn window_copy_common_init(
         let base = &raw mut (*wp).term.base;
 
         let (searchtype, searchregex, searchstr) = if (*wp).searchstr.is_some() {
-            (WindowCopy::WINDOW_COPY_SEARCHUP, (*wp).searchregex != 0, (*wp).searchstr.clone())
+            (WindowCopy::SearchUp, (*wp).searchregex != 0, (*wp).searchstr.clone())
         } else {
-            (WindowCopy::WINDOW_COPY_OFF, false, None)
+            (WindowCopy::Off, false, None)
         };
 
         let modekeys = ModeKey::try_from(
@@ -563,7 +563,7 @@ pub unsafe fn window_copy_key_table(wme: *mut WindowModeEntry) -> *const u8 {
             ModeKey::try_from(
                 options_get_number_((*window_pane_window(pane_ptr_from_id((*wme).wp))).options, "mode-keys") as i32
             ),
-            Ok(ModeKey::MODEKEY_VI)
+            Ok(ModeKey::Vi)
         ) {
             c!("copy-mode-vi")
         } else {

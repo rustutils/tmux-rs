@@ -44,7 +44,7 @@ pub static CMD_RUN_SHELL_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_PANE,
+        CmdFindType::Pane,
         CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
@@ -56,9 +56,9 @@ pub static CMD_RUN_SHELL_ENTRY: CmdEntry = CmdEntry {
 /// With -C the command may be a command block, otherwise it is a string.
 fn cmd_run_shell_args_parse(args: CmdArgs<'_>, _idx: u32) -> ArgsParseType {
     if args.has('C') {
-        ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
+        ArgsParseType::CommandsOrString
     } else {
-        ArgsParseType::ARGS_PARSE_STRING
+        ArgsParseType::String
     }
 }
 
@@ -274,12 +274,12 @@ mod tests {
         let t = args(&[('C', None)], &[]);
         assert!(matches!(
             cmd_run_shell_args_parse(CmdArgs::new(&t), 0),
-            ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
+            ArgsParseType::CommandsOrString
         ));
         let t = args(&[('b', None)], &[]);
         assert!(matches!(
             cmd_run_shell_args_parse(CmdArgs::new(&t), 0),
-            ArgsParseType::ARGS_PARSE_STRING
+            ArgsParseType::String
         ));
     }
 

@@ -46,7 +46,7 @@ pub static CMD_DISPLAY_MENU_ENTRY: CmdEntry = CmdEntry {
         Some(cmd_display_menu_args_parse),
     ),
     usage: "[-MO] [-b border-lines] [-c target-client] [-C starting-choice] [-H selected-style] [-s style] [-S border-style] [-t target-pane] [-T title] [-x position] [-y position] name [key] [command] ...",
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_CLIENT_CFLAG),
     exec: cmd_display_menu_exec,
@@ -59,7 +59,7 @@ pub static CMD_DISPLAY_POPUP_ENTRY: CmdEntry = CmdEntry {
 
     args: ArgsParse::new("Bb:Cc:d:e:Eh:kNs:S:t:T:w:x:y:", 0, -1, None),
     usage: "[-BCEkN] [-b border-lines] [-c target-client] [-d start-directory] [-e environment] [-h height] [-s style] [-S border-style] [-t target-pane] [-T title] [-w width] [-x position] [-y position] [shell-command [argument ...]]",
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_CLIENT_CFLAG),
     exec: cmd_display_popup_exec,
@@ -74,7 +74,7 @@ fn cmd_display_menu_args_parse(args: CmdArgs<'_>, idx: u32) -> ArgsParseType {
 
     let mut type_;
     loop {
-        type_ = ArgsParseType::ARGS_PARSE_STRING;
+        type_ = ArgsParseType::String;
         if i == idx {
             break;
         }
@@ -86,13 +86,13 @@ fn cmd_display_menu_args_parse(args: CmdArgs<'_>, idx: u32) -> ArgsParseType {
         }
         i += 1;
 
-        type_ = ArgsParseType::ARGS_PARSE_STRING;
+        type_ = ArgsParseType::String;
         if i == idx {
             break;
         }
         i += 1;
 
-        type_ = ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING;
+        type_ = ArgsParseType::CommandsOrString;
         if i == idx {
             break;
         }
@@ -129,7 +129,7 @@ fn border_lines(option: OptionId, value: &[u8]) -> Result<BoxLines, String> {
     let n = entry
         .find_choice(&String::from_utf8_lossy(value))
         .map_err(|e| e.to_string())?;
-    Ok(BoxLines::try_from(n as i32).unwrap_or(BoxLines::BOX_LINES_DEFAULT))
+    Ok(BoxLines::try_from(n as i32).unwrap_or(BoxLines::Default))
 }
 
 /// display-menu: a menu of the items in the arguments (a name, a key and
@@ -203,7 +203,7 @@ fn cmd_display_menu_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 
     let lines = match args.get('b') {
         Some(value) => border_lines(option_id!("menu-border-lines"), value).map_err(MenuError::BorderLines)?,
-        None => BoxLines::BOX_LINES_DEFAULT,
+        None => BoxLines::Default,
     };
 
     let mut flags = MenuFlags::empty();
@@ -293,11 +293,11 @@ fn cmd_display_popup_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     }
 
     let lines = if args.has('B') {
-        BoxLines::BOX_LINES_NONE
+        BoxLines::None
     } else if let Some(value) = args.get('b') {
         border_lines(option_id!("popup-border-lines"), value).map_err(PopupError::BorderLines)?
     } else {
-        BoxLines::BOX_LINES_DEFAULT
+        BoxLines::Default
     };
 
     // Without -T an open popup's title is cleared, as in 3.8.
@@ -367,7 +367,7 @@ mod tests {
             .map(|i| {
                 matches!(
                     cmd_display_menu_args_parse(CmdArgs::new(&t), i),
-                    ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
+                    ArgsParseType::CommandsOrString
                 )
             })
             .collect()
@@ -440,7 +440,7 @@ mod menu_tests {
         assert_eq!(open.at, (3, 4));
         assert_eq!(open.flags, MenuFlags::MENU_STAYOPEN | MenuFlags::MENU_NOMOUSE);
         assert_eq!(open.starting_choice, 0);
-        assert_eq!(open.lines, BoxLines::BOX_LINES_DEFAULT);
+        assert_eq!(open.lines, BoxLines::Default);
     }
 
     #[test]
@@ -476,7 +476,7 @@ mod menu_tests {
         assert_eq!((result, ops.len()), (Ok(()), 0));
         let (_, ops) = run(&[('b', Some("double"))], &["one", "a", "x"], Some(view()));
         let [OverlayOp::Menu(open)] = &ops[..] else { panic!("{ops:?}") };
-        assert_eq!(open.lines, BoxLines::BOX_LINES_DOUBLE);
+        assert_eq!(open.lines, BoxLines::Double);
     }
 }
 
@@ -606,6 +606,6 @@ mod popup_tests {
         let r = run(&[('b', Some("bogus"))], &[], OverlayState::None, false);
         assert_eq!(r.result, Err("popup-border-lines unknown value: bogus".to_string()));
         let r = run(&[('B', None), ('b', Some("bogus"))], &[], OverlayState::None, false);
-        assert_eq!(r.popup.unwrap().lines, BoxLines::BOX_LINES_NONE);
+        assert_eq!(r.popup.unwrap().lines, BoxLines::None);
     }
 }

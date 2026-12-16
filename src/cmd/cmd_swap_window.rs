@@ -28,8 +28,8 @@ pub static CMD_SWAP_WINDOW_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("ds:t:", 0, 0, None),
     usage: "[-d] [-s src-window] [-t dst-window]",
 
-    source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::CMD_FIND_DEFAULT_MARKED),
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
+    source: CmdEntryFlag::new(b's', CmdFindType::Window, CmdFindFlags::CMD_FIND_DEFAULT_MARKED),
+    target: CmdEntryFlag::new(b't', CmdFindType::Window, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_swap_window_exec,

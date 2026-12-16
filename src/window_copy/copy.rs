@@ -106,7 +106,7 @@ impl CopyMode {
     /// the cell at the cursor is part of it. None when there is nothing
     /// to copy.
     pub(crate) fn get_selection(&self, keys: ModeKey) -> Option<Vec<u8>> {
-        if self.screen.sel.is_none() && self.lineflag == LineSel::LINE_SEL_NONE {
+        if self.screen.sel.is_none() && self.lineflag == LineSel::None {
             return self.match_at_cursor().map(String::into_bytes);
         }
 
@@ -139,12 +139,12 @@ impl CopyMode {
         // keeping the top-left-most character, and dropping the
         // bottom-right-most, regardless of copy direction. If it is vi,
         // also keep bottom-right-most character.
-        let emacs = keys == ModeKey::MODEKEY_EMACS;
+        let emacs = keys == ModeKey::Emacs;
         let (lastex, restex, firstsx, restsx);
         if self.rectflag {
             // Need to ignore the column with the cursor in it, which for
             // rectangular copy means knowing which side the cursor is on.
-            let selx = if self.cursordrag == CursorDrag::CURSORDRAG_ENDSEL {
+            let selx = if self.cursordrag == CursorDrag::EndSel {
                 self.selx
             } else {
                 self.endselx
@@ -366,7 +366,7 @@ impl CopyMode {
         let (ocx, ocy, ooy) = (self.cx, self.cy, self.oy);
 
         if whole {
-            self.selflag = SelFlag::SEL_CHAR;
+            self.selflag = SelFlag::Char;
             self.cursor_start_of_line(sink, look, host);
         }
         self.start_selection(sink, look, host);
@@ -404,8 +404,8 @@ mod tests {
     use super::*;
     use crate::screen_writer::testing::Recorder;
 
-    const VI: ModeKey = ModeKey::MODEKEY_VI;
-    const EMACS: ModeKey = ModeKey::MODEKEY_EMACS;
+    const VI: ModeKey = ModeKey::Vi;
+    const EMACS: ModeKey = ModeKey::Emacs;
 
     /// Three lines on a screen of three, the cursor at the start of
     /// "one two".

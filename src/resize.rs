@@ -196,7 +196,7 @@ pub unsafe fn recalculate_size(w: *mut Window, now: i32) {
 
         let clients = size_clients(null_mut(), w, |c| recalculate_size_skip_client(c, current, w));
         let found = calculate_size(type_, Some(((*w).state.manual_sx, (*w).state.manual_sy)), &clients);
-        let manual = type_ == WindowSizeOption::WINDOW_SIZE_MANUAL;
+        let manual = type_ == WindowSizeOption::Manual;
         match (*w).state.size_change(found, now != 0, manual) {
             SizeChange::Same => {
                 log_debug!("{}: @{} no size change", __func__, (*w).id);

@@ -270,17 +270,17 @@ pub unsafe fn args_parse(
 
                 if let Some(cb) = (*parse).cb {
                     type_ = cb(crate::cmd::context::CmdArgs::new(args), args.values.len() as u32);
-                    if type_ == ArgsParseType::ARGS_PARSE_INVALID {
+                    if type_ == ArgsParseType::Invalid {
                         args_free(args);
                         return Err(None);
                     }
                 } else {
-                    type_ = ArgsParseType::ARGS_PARSE_STRING;
+                    type_ = ArgsParseType::String;
                 }
 
                 match type_ {
-                    ArgsParseType::ARGS_PARSE_INVALID => fatalx("unexpected argument type"),
-                    ArgsParseType::ARGS_PARSE_STRING => {
+                    ArgsParseType::Invalid => fatalx("unexpected argument type"),
+                    ArgsParseType::String => {
                         if !matches!(value, ArgsValue::String { .. }) {
                             let msg = format!(
                                 "argument {} must be \"string\"",
@@ -291,10 +291,10 @@ pub unsafe fn args_parse(
                         }
                         args.values.push(value.clone());
                     }
-                    ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING => {
+                    ArgsParseType::CommandsOrString => {
                         args.values.push(value.clone());
                     }
-                    ArgsParseType::ARGS_PARSE_COMMANDS => {
+                    ArgsParseType::Commands => {
                         if !matches!(value, ArgsValue::Commands { .. }) {
                             let msg = format!(
                                 "argument {} must be {{ commands }}",

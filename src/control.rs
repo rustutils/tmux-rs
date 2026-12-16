@@ -556,7 +556,7 @@ unsafe fn control_error(item: *mut CmdqItem, error: &ByteText) -> CmdRetval {
         control_write!(c, "parse error: {}", error);
         cmdq_guard(item, c!("error"), true);
     }
-    CmdRetval::CMD_RETURN_NORMAL
+    CmdRetval::Normal
 }
 
 /// Read callback: reads data from the control client fd, parses lines as commands.

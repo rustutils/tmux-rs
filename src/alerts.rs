@@ -19,12 +19,11 @@ use crate::options::{options_get_number___};
 /// Alert option values
 #[repr(i32)]
 #[derive(Copy, Clone, num_enum::TryFromPrimitive)]
-#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum AlertOption {
-    ALERT_NONE,
-    ALERT_ANY,
-    ALERT_CURRENT,
-    ALERT_OTHER,
+    None,
+    Any,
+    Current,
+    Other,
 }
 
 static ALERTS_FIRED: atomic::AtomicI32 = atomic::AtomicI32::new(0);
@@ -68,9 +67,9 @@ unsafe fn alerts_action_applies(wl: Winlink, name: &str) -> bool {
             return false;
         }
         match AlertOption::try_from(options_get_number___::<i32>(&*(*s).options, name)) {
-            Ok(AlertOption::ALERT_ANY) => true,
-            Ok(AlertOption::ALERT_CURRENT) => Some(wl.id) == (*s).curw_id(),
-            Ok(AlertOption::ALERT_OTHER) => Some(wl.id) != (*s).curw_id(),
+            Ok(AlertOption::Any) => true,
+            Ok(AlertOption::Current) => Some(wl.id) == (*s).curw_id(),
+            Ok(AlertOption::Other) => Some(wl.id) != (*s).curw_id(),
             _ => false,
         }
     }
@@ -298,11 +297,11 @@ unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
 
             if matches!(
                 visual,
-                Ok(VisualOption::VISUAL_OFF) | Ok(VisualOption::VISUAL_BOTH)
+                Ok(VisualOption::Off) | Ok(VisualOption::Both)
             ) {
                 (*c).with_tty(|tty| tty_putcode(tty, TtyCodeCode::Bel));
             }
-            if matches!(visual, Ok(VisualOption::VISUAL_OFF)) {
+            if matches!(visual, Ok(VisualOption::Off)) {
                 continue;
             }
             if (*client_get_session(c)).curw_id() == Some(wl.id) {

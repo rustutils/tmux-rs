@@ -27,7 +27,7 @@ pub static CMD_KILL_PANE_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("af:t:", 0, 0, None),
     usage: "[-a] [-f filter] [-t target-pane]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_kill_pane_exec,

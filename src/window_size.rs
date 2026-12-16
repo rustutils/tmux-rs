@@ -85,21 +85,20 @@ pub fn calculate_size(
     manual: Option<(u32, u32)>,
     clients: &[SizeClient],
 ) -> Option<Size> {
-    use WindowSizeOption::*;
     let has_window = manual.is_some();
     // Start with 0 for largest and the largest number for smallest or
     // latest.
     let (mut sx, mut sy) = match (kind, manual) {
-        (WINDOW_SIZE_LARGEST, _) => (0, 0),
-        (WINDOW_SIZE_MANUAL, Some(manual)) => manual,
+        (WindowSizeOption::Largest, _) => (0, 0),
+        (WindowSizeOption::Manual, Some(manual)) => manual,
         _ => (u32::MAX, u32::MAX),
     };
     let (mut xpixel, mut ypixel) = (0, 0);
 
-    if kind != WINDOW_SIZE_MANUAL {
+    if kind != WindowSizeOption::Manual {
         // For latest only the latest client counts when more than one
         // client has the window.
-        let with_window = if kind == WINDOW_SIZE_LATEST && has_window {
+        let with_window = if kind == WindowSizeOption::Latest && has_window {
             clients
                 .iter()
                 .filter(|c| !ignores_size(c, clients) && c.has_window)
@@ -108,7 +107,7 @@ pub fn calculate_size(
             0
         };
         for c in clients.iter().filter(|c| counts(c, clients)) {
-            if kind == WINDOW_SIZE_LATEST && with_window > 1 && !c.latest {
+            if kind == WindowSizeOption::Latest && with_window > 1 && !c.latest {
                 continue;
             }
             // The client's own size for the window when it has one.
@@ -116,7 +115,7 @@ pub fn calculate_size(
                 Some((wx, wy)) if has_window && wx != 0 && wy != 0 => (wx, wy),
                 _ => c.size,
             };
-            if kind == WINDOW_SIZE_LARGEST {
+            if kind == WindowSizeOption::Largest {
                 sx = sx.max(cx);
                 sy = sy.max(cy);
             } else {
@@ -146,8 +145,8 @@ pub fn calculate_size(
     }
 
     let found = match kind {
-        WINDOW_SIZE_MANUAL => has_window,
-        WINDOW_SIZE_LARGEST => sx != 0 && sy != 0,
+        WindowSizeOption::Manual => has_window,
+        WindowSizeOption::Largest => sx != 0 && sy != 0,
         _ => sx != u32::MAX && sy != u32::MAX,
     };
     found.then_some(Size { sx, sy, xpixel, ypixel })
@@ -166,7 +165,7 @@ pub fn default_size(
 ) -> Size {
     let given = clients.iter().find(|c| c.given);
     let mut size = match given {
-        Some(c) if kind == WindowSizeOption::WINDOW_SIZE_LATEST && !ignores_size(c, clients) => Size {
+        Some(c) if kind == WindowSizeOption::Latest && !ignores_size(c, clients) => Size {
             sx: c.size.0,
             sy: c.size.1,
             xpixel: c.pixels.0,
@@ -220,7 +219,6 @@ pub fn parse_size(text: &[u8]) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use WindowSizeOption::*;
 
     /// An attached client of `sx` by `sy` that has the window.
     fn client(sx: u32, sy: u32) -> SizeClient {
@@ -244,32 +242,32 @@ mod tests {
     #[test]
     fn largest_and_smallest_take_each_dimension_apart() {
         let clients = [client(100, 20), client(70, 30)];
-        assert_eq!(cells(calculate_size(WINDOW_SIZE_LARGEST, Some((80, 24)), &clients)), Some((100, 30)));
-        assert_eq!(cells(calculate_size(WINDOW_SIZE_SMALLEST, Some((80, 24)), &clients)), Some((70, 20)));
-        assert_eq!(calculate_size(WINDOW_SIZE_SMALLEST, Some((80, 24)), &[]), None);
-        assert_eq!(calculate_size(WINDOW_SIZE_LARGEST, Some((80, 24)), &[]), None);
+        assert_eq!(cells(calculate_size(WindowSizeOption::Largest, Some((80, 24)), &clients)), Some((100, 30)));
+        assert_eq!(cells(calculate_size(WindowSizeOption::Smallest, Some((80, 24)), &clients)), Some((70, 20)));
+        assert_eq!(calculate_size(WindowSizeOption::Smallest, Some((80, 24)), &[]), None);
+        assert_eq!(calculate_size(WindowSizeOption::Largest, Some((80, 24)), &[]), None);
     }
 
     #[test]
     fn latest_takes_the_latest_client_when_there_are_several() {
         let mut clients = [client(100, 30), client(70, 20)];
         clients[0].latest = true;
-        assert_eq!(cells(calculate_size(WINDOW_SIZE_LATEST, Some((80, 24)), &clients)), Some((100, 30)));
+        assert_eq!(cells(calculate_size(WindowSizeOption::Latest, Some((80, 24)), &clients)), Some((100, 30)));
         // With one client that has the window it is that one.
         clients[1].has_window = false;
         clients[1].skipped = true;
         clients[0].latest = false;
-        assert_eq!(cells(calculate_size(WINDOW_SIZE_LATEST, Some((80, 24)), &clients)), Some((100, 30)));
+        assert_eq!(cells(calculate_size(WindowSizeOption::Latest, Some((80, 24)), &clients)), Some((100, 30)));
     }
 
     #[test]
     fn manual_keeps_the_manual_size_unless_a_client_wants_less() {
         let mut clients = [client(100, 30)];
-        assert_eq!(cells(calculate_size(WINDOW_SIZE_MANUAL, Some((60, 15)), &clients)), Some((60, 15)));
-        assert_eq!(calculate_size(WINDOW_SIZE_MANUAL, None, &clients), None);
+        assert_eq!(cells(calculate_size(WindowSizeOption::Manual, Some((60, 15)), &clients)), Some((60, 15)));
+        assert_eq!(calculate_size(WindowSizeOption::Manual, None, &clients), None);
         clients[0].flags = ClientFlag::WINDOWSIZECHANGED;
         clients[0].window_size = Some((50, 0));
-        assert_eq!(cells(calculate_size(WINDOW_SIZE_MANUAL, Some((60, 15)), &clients)), Some((50, 15)));
+        assert_eq!(cells(calculate_size(WindowSizeOption::Manual, Some((60, 15)), &clients)), Some((50, 15)));
     }
 
     #[test]
@@ -280,9 +278,9 @@ mod tests {
         let clients = [big, client(120, 40)];
         // Its own size for the window replaces its terminal's, and no
         // client gets more.
-        assert_eq!(cells(calculate_size(WINDOW_SIZE_LARGEST, Some((80, 24)), &clients)), Some((60, 15)));
+        assert_eq!(cells(calculate_size(WindowSizeOption::Largest, Some((80, 24)), &clients)), Some((60, 15)));
         // Without a window there is no window size.
-        assert_eq!(cells(calculate_size(WINDOW_SIZE_LARGEST, None, &clients)), Some((120, 40)));
+        assert_eq!(cells(calculate_size(WindowSizeOption::Largest, None, &clients)), Some((120, 40)));
     }
 
     #[test]
@@ -296,10 +294,10 @@ mod tests {
         let mut skipped = client(200, 60);
         skipped.skipped = true;
         let mut clients = [gone, detached, control, skipped, client(90, 25)];
-        assert_eq!(cells(calculate_size(WINDOW_SIZE_LARGEST, Some((80, 24)), &clients)), Some((90, 25)));
+        assert_eq!(cells(calculate_size(WindowSizeOption::Largest, Some((80, 24)), &clients)), Some((90, 25)));
         // The given client counts all the same.
         clients[3].given = true;
-        assert_eq!(cells(calculate_size(WINDOW_SIZE_LARGEST, Some((80, 24)), &clients)), Some((200, 60)));
+        assert_eq!(cells(calculate_size(WindowSizeOption::Largest, Some((80, 24)), &clients)), Some((200, 60)));
     }
 
     #[test]
@@ -308,7 +306,7 @@ mod tests {
         ignoring.flags = ClientFlag::IGNORESIZE;
         let both = [ignoring, client(90, 25)];
         assert!(ignores_size(&both[0], &both));
-        assert_eq!(cells(calculate_size(WINDOW_SIZE_LARGEST, Some((80, 24)), &both)), Some((90, 25)));
+        assert_eq!(cells(calculate_size(WindowSizeOption::Largest, Some((80, 24)), &both)), Some((90, 25)));
         let alone = [ignoring];
         assert!(!ignores_size(&alone[0], &alone));
     }
@@ -319,7 +317,7 @@ mod tests {
         a.pixels = (8, 16);
         let mut b = client(80, 24);
         b.pixels = (10, 12);
-        let size = calculate_size(WINDOW_SIZE_SMALLEST, Some((80, 24)), &[a, b]).unwrap();
+        let size = calculate_size(WindowSizeOption::Smallest, Some((80, 24)), &[a, b]).unwrap();
         assert_eq!((size.xpixel, size.ypixel), (8, 16));
     }
 
@@ -328,19 +326,19 @@ mod tests {
         let mut given = client(100, 30);
         given.given = true;
         given.pixels = (9, 18);
-        let size = default_size(WINDOW_SIZE_LATEST, None, &[given, client(70, 20)], b"50x12");
+        let size = default_size(WindowSizeOption::Latest, None, &[given, client(70, 20)], b"50x12");
         assert_eq!(size, Size { sx: 100, sy: 30, xpixel: 9, ypixel: 18 });
-        let size = default_size(WINDOW_SIZE_MANUAL, None, &[given], b"50x12");
+        let size = default_size(WindowSizeOption::Manual, None, &[given], b"50x12");
         assert_eq!((size.sx, size.sy), (50, 12));
-        let size = default_size(WINDOW_SIZE_SMALLEST, None, &[], b"bad");
+        let size = default_size(WindowSizeOption::Smallest, None, &[], b"bad");
         assert_eq!((size.sx, size.sy), (80, 24));
         // A control client is never the given one.
         let mut control = given;
         control.flags = ClientFlag::CONTROL;
-        let size = default_size(WINDOW_SIZE_SMALLEST, None, &[control], b"50x12");
+        let size = default_size(WindowSizeOption::Smallest, None, &[control], b"50x12");
         assert_eq!((size.sx, size.sy), (50, 12));
         // The limits hold.
-        let size = default_size(WINDOW_SIZE_MANUAL, None, &[], b"0x99999999999");
+        let size = default_size(WindowSizeOption::Manual, None, &[], b"0x99999999999");
         assert_eq!((size.sx, size.sy), (WINDOW_MINIMUM, WINDOW_MAXIMUM));
     }
 

@@ -472,7 +472,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_WINDOW,
         choices: &OPTIONS_TABLE_POPUP_BORDER_LINES_LIST,
-        default_num: BoxLines::BOX_LINES_SINGLE as i64,
+        default_num: BoxLines::Single as i64,
         text: Some(
             "Type of characters used to draw menu border lines. Some of these are only supported on terminals with UTF-8 support."
         ),
@@ -803,7 +803,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_SESSION,
         choices: &OPTIONS_TABLE_BELL_ACTION_LIST,
-        default_num: AlertOption::ALERT_OTHER as i64,
+        default_num: AlertOption::Other as i64,
         text: Some("Action to take on an activity alert."),
         ..OptionsTableEntry::const_default()
     },
@@ -833,7 +833,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_SESSION,
         choices: &OPTIONS_TABLE_BELL_ACTION_LIST,
-        default_num: AlertOption::ALERT_ANY as i64,
+        default_num: AlertOption::Any as i64,
         text: Some("Action to take on a bell alert."),
         ..OptionsTableEntry::const_default()
     },
@@ -1067,7 +1067,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_SESSION,
         choices: &OPTIONS_TABLE_BELL_ACTION_LIST,
-        default_num: AlertOption::ALERT_OTHER as i64,
+        default_num: AlertOption::Other as i64,
         text: Some("Action to take on a silence alert."),
         ..OptionsTableEntry::const_default()
     },
@@ -1136,7 +1136,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_SESSION,
         choices: &OPTIONS_TABLE_STATUS_KEYS_LIST,
-        default_num: ModeKey::MODEKEY_EMACS as i64,
+        default_num: ModeKey::Emacs as i64,
         text: Some("Key set to use at the command prompt."),
         ..OptionsTableEntry::const_default()
     },
@@ -1277,7 +1277,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_SESSION,
         choices: &OPTIONS_TABLE_VISUAL_BELL_LIST,
-        default_num: VisualOption::VISUAL_OFF as i64,
+        default_num: VisualOption::Off as i64,
         text: Some(
             "How activity alerts should be shown: a message ('on'), a message and a bell ('both') or nothing ('off')."
         ),
@@ -1288,7 +1288,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_SESSION,
         choices: &OPTIONS_TABLE_VISUAL_BELL_LIST,
-        default_num: VisualOption::VISUAL_OFF as i64,
+        default_num: VisualOption::Off as i64,
         text: Some(
             "How bell alerts should be shown: a message ('on'), a message and a bell ('both') or nothing ('off')."
         ),
@@ -1299,7 +1299,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_SESSION,
         choices: &OPTIONS_TABLE_VISUAL_BELL_LIST,
-        default_num: VisualOption::VISUAL_OFF as i64,
+        default_num: VisualOption::Off as i64,
         text: Some(
             "How silence alerts should be shown: a message ('on'), a message and a bell ('both') or nothing ('off')."
         ),
@@ -1580,7 +1580,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_WINDOW,
         choices: &OPTIONS_TABLE_MODE_KEYS_LIST,
-        default_num: ModeKey::MODEKEY_EMACS as i64,
+        default_num: ModeKey::Emacs as i64,
         text: Some("Key set used in copy mode."),
         ..OptionsTableEntry::const_default()
     },
@@ -1686,7 +1686,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_WINDOW,
         choices: &OPTIONS_TABLE_PANE_BORDER_INDICATORS_LIST,
-        default_num: PaneBorderIndicator::PANE_BORDER_COLOUR as i64,
+        default_num: PaneBorderIndicator::Colour as i64,
         text: Some(
             "Whether to indicate the active pane by colouring border or displaying arrow markers."
         ),
@@ -1697,7 +1697,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
         choices: &OPTIONS_TABLE_PANE_BORDER_LINES_LIST,
-        default_num: PaneLines::PANE_LINES_SINGLE as i64,
+        default_num: PaneLines::Single as i64,
         text: Some(
             "Type of characters used to draw pane border lines. Some of these are only supported on terminals with UTF-8 support."
         ),
@@ -1708,7 +1708,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_WINDOW | OPTIONS_TABLE_PANE,
         choices: &OPTIONS_TABLE_PANE_STATUS_LIST,
-        default_num: PaneStatus::PANE_STATUS_OFF as i64,
+        default_num: PaneStatus::Off as i64,
         text: Some("Position of the pane status lines."),
         ..OptionsTableEntry::const_default()
     },
@@ -1756,7 +1756,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_WINDOW,
         choices: &OPTIONS_TABLE_POPUP_BORDER_LINES_LIST,
-        default_num: BoxLines::BOX_LINES_SINGLE as i64,
+        default_num: BoxLines::Single as i64,
         text: Some(
             "Type of characters used to draw popup border lines. Some of these are only supported on terminals with UTF-8 support."
         ),
@@ -1894,7 +1894,7 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         type_: OptionType::Choice,
         scope: OPTIONS_TABLE_WINDOW,
         choices: &OPTIONS_TABLE_WINDOW_SIZE_LIST,
-        default_num: WindowSizeOption::WINDOW_SIZE_LATEST as i64,
+        default_num: WindowSizeOption::Latest as i64,
         text: Some(
             "How window size is calculated. 'latest' uses the size of the most recently used client, 'largest' the largest client, 'smallest' the smallest client and 'manual' a size set by the 'resize-window' command."
         ),

@@ -387,7 +387,7 @@ impl Entry {
         match self.clear {
             Clear::Always => true,
             Clear::Never => false,
-            Clear::EmacsOnly => keys != ModeKey::MODEKEY_VI,
+            Clear::EmacsOnly => keys != ModeKey::Vi,
         }
     }
 }
@@ -479,8 +479,8 @@ impl CopyMode {
         if self.screen.sel.is_none() || input.dragging {
             return false;
         }
-        self.cursordrag = CursorDrag::CURSORDRAG_NONE;
-        self.lineflag = LineSel::LINE_SEL_NONE;
+        self.cursordrag = CursorDrag::None;
+        self.lineflag = LineSel::None;
         if down {
             self.scroll_up(sink, look, host, input.prefix);
         } else {
@@ -551,8 +551,8 @@ impl CopyMode {
             C::PipeAndCancel => return copy(self, sink, CopyKind::Pipe, After::Cancel),
             C::BackToIndentation => self.cursor_back_to_indentation(sink, look, host),
             C::BeginSelection => {
-                self.lineflag = LineSel::LINE_SEL_NONE;
-                self.selflag = SelFlag::SEL_CHAR;
+                self.lineflag = LineSel::None;
+                self.selflag = SelFlag::Char;
                 self.start_selection(sink, look, host);
                 return Action::Redraw;
             }
@@ -609,10 +609,10 @@ impl CopyMode {
             C::JumpBackward | C::JumpForward | C::JumpToBackward | C::JumpToForward => {
                 if !arg.is_empty() {
                     self.jumptype = match cmd {
-                        C::JumpBackward => WindowCopy::WINDOW_COPY_JUMPBACKWARD,
-                        C::JumpForward => WindowCopy::WINDOW_COPY_JUMPFORWARD,
-                        C::JumpToBackward => WindowCopy::WINDOW_COPY_JUMPTOBACKWARD,
-                        _ => WindowCopy::WINDOW_COPY_JUMPTOFORWARD,
+                        C::JumpBackward => WindowCopy::JumpBackward,
+                        C::JumpForward => WindowCopy::JumpForward,
+                        C::JumpToBackward => WindowCopy::JumpToBackward,
+                        _ => WindowCopy::JumpToForward,
                     };
                     // Only the first character of the argument is the jump's.
                     self.jumpchar = Some(first_character(arg));
@@ -654,7 +654,7 @@ impl CopyMode {
                 m.cursor_previous_word(s, look, host, separators, 1);
             }),
             C::OtherEnd => {
-                self.selflag = SelFlag::SEL_CHAR;
+                self.selflag = SelFlag::Char;
                 if !np.is_multiple_of(2) {
                     self.other_end(sink, look, host);
                 }
@@ -849,13 +849,13 @@ mod tests {
     #[test]
     fn search_commands_never_clear_the_marks_and_emacs_only_needs_emacs() {
         let clears = |name: &str, keys| find(name.as_bytes()).unwrap().clears_marks(keys);
-        assert!(!clears("search-again", ModeKey::MODEKEY_EMACS));
-        assert!(!clears("search-forward", ModeKey::MODEKEY_VI));
-        assert!(clears("cursor-down", ModeKey::MODEKEY_EMACS));
-        assert!(!clears("cursor-down", ModeKey::MODEKEY_VI));
-        assert!(clears("cancel", ModeKey::MODEKEY_VI));
-        assert!(!clears("toggle-position", ModeKey::MODEKEY_EMACS));
-        assert!(!clears("copy-selection-no-clear", ModeKey::MODEKEY_EMACS));
+        assert!(!clears("search-again", ModeKey::Emacs));
+        assert!(!clears("search-forward", ModeKey::Vi));
+        assert!(clears("cursor-down", ModeKey::Emacs));
+        assert!(!clears("cursor-down", ModeKey::Vi));
+        assert!(clears("cancel", ModeKey::Vi));
+        assert!(!clears("toggle-position", ModeKey::Emacs));
+        assert!(!clears("copy-selection-no-clear", ModeKey::Emacs));
     }
 
     #[test]
@@ -878,28 +878,28 @@ mod tests {
     #[test]
     fn a_motion_runs_as_often_as_the_prefix_says() {
         let mut m = numbers();
-        assert_eq!(run(&mut m, ModeKey::MODEKEY_VI, CoreCommand::CursorDown, 3, None), Action::Move);
+        assert_eq!(run(&mut m, ModeKey::Vi, CoreCommand::CursorDown, 3, None), Action::Move);
         assert_eq!((m.cx, m.cy), (0, 3));
-        run(&mut m, ModeKey::MODEKEY_VI, CoreCommand::CursorRight, 2, None);
+        run(&mut m, ModeKey::Vi, CoreCommand::CursorRight, 2, None);
         assert_eq!(m.cx, 2);
-        run(&mut m, ModeKey::MODEKEY_VI, CoreCommand::NextWord, 1, None);
+        run(&mut m, ModeKey::Vi, CoreCommand::NextWord, 1, None);
         assert_eq!(m.cx, 5);
     }
 
     #[test]
     fn commands_that_change_the_view_ask_for_a_redraw() {
         let mut m = numbers();
-        assert_eq!(run(&mut m, ModeKey::MODEKEY_VI, CoreCommand::HistoryTop, 1, None), Action::Redraw);
+        assert_eq!(run(&mut m, ModeKey::Vi, CoreCommand::HistoryTop, 1, None), Action::Redraw);
         assert_eq!(m.oy, 16);
-        assert_eq!(run(&mut m, ModeKey::MODEKEY_VI, CoreCommand::SetMark, 1, None), Action::Redraw);
-        assert_eq!(run(&mut m, ModeKey::MODEKEY_VI, CoreCommand::Cancel, 1, None), Action::Cancel);
+        assert_eq!(run(&mut m, ModeKey::Vi, CoreCommand::SetMark, 1, None), Action::Redraw);
+        assert_eq!(run(&mut m, ModeKey::Vi, CoreCommand::Cancel, 1, None), Action::Cancel);
     }
 
     #[test]
     fn scrolling_down_to_the_bottom_leaves_when_asked() {
         let mut m = numbers();
         m.oy = 2;
-        let vi = ModeKey::MODEKEY_VI;
+        let vi = ModeKey::Vi;
         assert_eq!(run(&mut m, vi, CoreCommand::ScrollDown, 1, None), Action::Move);
         assert_eq!(m.oy, 1);
         assert_eq!(run(&mut m, vi, CoreCommand::ScrollDownAndCancel, 1, None), Action::Cancel);
@@ -927,7 +927,7 @@ mod tests {
 
     #[test]
     fn with_a_selection_scrolling_moves_only_the_view() {
-        let vi = ModeKey::MODEKEY_VI;
+        let vi = ModeKey::Vi;
         let mut m = numbers();
         m.oy = 4;
         m.cy = 1;
@@ -940,7 +940,7 @@ mod tests {
         // The cursor keeps its row, the selection its ends.
         assert_eq!(m.cursor_line(), line - 2);
         assert_eq!((m.selx, m.sely, m.endsely), (selx, sely, sely));
-        assert!(m.cursordrag == CursorDrag::CURSORDRAG_NONE);
+        assert!(m.cursordrag == CursorDrag::None);
 
         assert_eq!(run(&mut m, vi, CoreCommand::ScrollDownAndCancel, 6, None), Action::Nothing);
         assert_eq!(m.oy, 0);
@@ -952,7 +952,7 @@ mod tests {
 
     #[test]
     fn while_dragging_scrolling_moves_the_cursor_too() {
-        let vi = ModeKey::MODEKEY_VI;
+        let vi = ModeKey::Vi;
         let mut m = numbers();
         m.oy = 4;
         m.cy = 1;
@@ -983,45 +983,45 @@ mod tests {
         assert_eq!(m.oy, 6);
         // With vi keys the cursor stays on its line of text.
         assert_eq!(m.cursor_line(), line);
-        assert!(m.cursordrag == CursorDrag::CURSORDRAG_ENDSEL);
+        assert!(m.cursordrag == CursorDrag::EndSel);
     }
 
     #[test]
     fn a_jump_keeps_its_character_and_kind() {
         let mut m = numbers();
-        let vi = ModeKey::MODEKEY_VI;
+        let vi = ModeKey::Vi;
         run(&mut m, vi, CoreCommand::JumpForward, 1, Some(b"e"));
         assert_eq!(m.cx, 3);
-        assert_eq!(m.jumptype, WindowCopy::WINDOW_COPY_JUMPFORWARD);
+        assert_eq!(m.jumptype, WindowCopy::JumpForward);
         assert_eq!(m.jumpchar.map(|ud| ud.data[0]), Some(b'e'));
 
         // An empty argument changes nothing.
         run(&mut m, vi, CoreCommand::JumpToBackward, 1, Some(b""));
-        assert_eq!(m.jumptype, WindowCopy::WINDOW_COPY_JUMPFORWARD);
+        assert_eq!(m.jumptype, WindowCopy::JumpForward);
         assert_eq!(m.cx, 3);
     }
 
     #[test]
     fn other_end_swaps_only_for_an_odd_prefix() {
         let mut m = numbers();
-        m.selflag = SelFlag::SEL_WORD;
-        run(&mut m, ModeKey::MODEKEY_VI, CoreCommand::OtherEnd, 2, None);
-        assert_eq!(m.selflag, SelFlag::SEL_CHAR);
+        m.selflag = SelFlag::Word;
+        run(&mut m, ModeKey::Vi, CoreCommand::OtherEnd, 2, None);
+        assert_eq!(m.selflag, SelFlag::Char);
     }
 
     #[test]
     fn goto_line_with_an_empty_argument_does_nothing() {
         let mut m = numbers();
-        run(&mut m, ModeKey::MODEKEY_VI, CoreCommand::GotoLine, 1, Some(b""));
+        run(&mut m, ModeKey::Vi, CoreCommand::GotoLine, 1, Some(b""));
         assert_eq!(m.oy, 0);
-        run(&mut m, ModeKey::MODEKEY_VI, CoreCommand::GotoLine, 1, Some(b"5"));
+        run(&mut m, ModeKey::Vi, CoreCommand::GotoLine, 1, Some(b"5"));
         assert_eq!(m.oy, 5);
     }
 
     #[test]
     fn recentre_puts_the_line_in_the_middle_then_top_then_bottom() {
         let mut m = numbers();
-        let vi = ModeKey::MODEKEY_VI;
+        let vi = ModeKey::Vi;
         run(&mut m, vi, CoreCommand::HistoryTop, 1, None);
         run(&mut m, vi, CoreCommand::CursorDown, 2, None);
         assert_eq!((m.cy, m.oy, m.cursor_line()), (2, 16, 2));
@@ -1044,17 +1044,17 @@ mod tests {
     #[test]
     fn selection_mode_names_and_line_widening() {
         let mut m = numbers();
-        let vi = ModeKey::MODEKEY_VI;
+        let vi = ModeKey::Vi;
         run(&mut m, vi, CoreCommand::SelectionMode, 1, Some(b"W"));
-        assert_eq!(m.selflag, SelFlag::SEL_WORD);
+        assert_eq!(m.selflag, SelFlag::Word);
         assert_eq!(m.separators.as_deref(), Some(c" ,"));
         run(&mut m, vi, CoreCommand::SelectionMode, 1, Some(b"bogus"));
-        assert_eq!(m.selflag, SelFlag::SEL_WORD);
+        assert_eq!(m.selflag, SelFlag::Word);
         run(&mut m, vi, CoreCommand::SelectionMode, 1, None);
-        assert_eq!(m.selflag, SelFlag::SEL_CHAR);
+        assert_eq!(m.selflag, SelFlag::Char);
         // Line without a selection only changes the kind.
         assert_eq!(run(&mut m, vi, CoreCommand::SelectionMode, 1, Some(b"l")), Action::Move);
-        assert_eq!(m.selflag, SelFlag::SEL_LINE);
+        assert_eq!(m.selflag, SelFlag::Line);
 
         // A selection from column 2 of line 14 to column 3 of line 15
         // becomes both lines whole.
@@ -1067,8 +1067,8 @@ mod tests {
         run(&mut m, vi, CoreCommand::CursorRight, 1, None);
         assert_eq!(run(&mut m, vi, CoreCommand::SelectionMode, 1, Some(b"Line")), Action::Redraw);
         assert_eq!((m.selx, m.sely), (0, 14));
-        assert_eq!(m.lineflag, LineSel::LINE_SEL_LEFT_RIGHT);
-        assert_eq!(m.cursordrag, CursorDrag::CURSORDRAG_ENDSEL);
+        assert_eq!(m.lineflag, LineSel::LeftRight);
+        assert_eq!(m.cursordrag, CursorDrag::EndSel);
         // The cursor goes to the last character of the end's line.
         assert_eq!((m.endsely, m.cx, m.cursor_line()), (15, 6, 15));
     }
@@ -1076,7 +1076,7 @@ mod tests {
     #[test]
     fn scroll_exit_commands_set_the_flag() {
         let mut m = numbers();
-        let vi = ModeKey::MODEKEY_VI;
+        let vi = ModeKey::Vi;
         run(&mut m, vi, CoreCommand::ScrollExitOn, 1, None);
         assert!(m.scroll_exit);
         run(&mut m, vi, CoreCommand::ScrollExitToggle, 1, None);
@@ -1089,7 +1089,7 @@ mod tests {
     #[test]
     fn centre_moves_the_cursor_to_the_middle() {
         let mut m = numbers();
-        let vi = ModeKey::MODEKEY_VI;
+        let vi = ModeKey::Vi;
         run(&mut m, vi, CoreCommand::CursorCentreVertical, 1, None);
         assert_eq!(m.cy, 2);
         // "line 18" (the cursor's) is 7 wide: the middle column of 20 is past its end,
@@ -1101,7 +1101,7 @@ mod tests {
     #[test]
     fn refresh_on_needs_a_mode_that_may_refresh() {
         let mut m = numbers();
-        let vi = ModeKey::MODEKEY_VI;
+        let vi = ModeKey::Vi;
         assert_eq!(run(&mut m, vi, CoreCommand::RefreshOn, 1, None), Action::Move);
         assert!(m.refresh_active);
         run(&mut m, vi, CoreCommand::RefreshToggle, 1, None);

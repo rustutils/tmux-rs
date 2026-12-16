@@ -112,9 +112,9 @@ pub fn attach(ctx: &mut CmdCtx<'_>, request: &AttachRequest<'_>) -> CmdResult {
     }
 
     let (kind, flags) = if request.target.is_some_and(|t| t.iter().any(|b| b":.".contains(b))) {
-        (CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty())
+        (CmdFindType::Pane, CmdFindFlags::empty())
     } else {
-        (CmdFindType::CMD_FIND_SESSION, CmdFindFlags::CMD_FIND_PREFER_UNATTACHED)
+        (CmdFindType::Session, CmdFindFlags::CMD_FIND_PREFER_UNATTACHED)
     };
     let Some(found) = ctx.host().find_target(request.target, kind, flags) else {
         return Err(QuietError.into());

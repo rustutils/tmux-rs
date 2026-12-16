@@ -147,7 +147,7 @@ unsafe fn redraw_scene_input(c: *mut Client, w: *mut Window) -> SceneInput {
         let wo = (*w).options;
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
         let indicators = PaneBorderIndicator::try_from(options_get_number_(wo, "pane-border-indicators") as i32)
-            .unwrap_or(PaneBorderIndicator::PANE_BORDER_OFF);
+            .unwrap_or(PaneBorderIndicator::Off);
         let geometry = window_geometry(w);
         SceneInput {
             wsx: geometry.sx,
@@ -367,7 +367,7 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut Client, span: &Span, 
             SpanData::Border(b) => Some(b),
             _ => None,
         };
-        let cell_type = border.map_or(CellType::CELL_OUTSIDE, |b| b.cell_type);
+        let cell_type = border.map_or(CellType::Outside, |b| b.cell_type);
         let wp = match &border {
             Some(b) => redraw_get_pane_for_border_style(d, b),
             None => None,
@@ -382,7 +382,7 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut Client, span: &Span, 
                     SpanData::Outside => window_get_fill_cell(&*d.w, false, &mut gc),
                     SpanData::Empty => window_get_fill_cell(&*d.w, true, &mut gc),
                     SpanData::Border(_) => window_get_border_cell(null_mut(), lines, cell_type, &mut gc),
-                    _ => window_get_border_cell(null_mut(), PaneLines::PANE_LINES_SINGLE, cell_type, &mut gc),
+                    _ => window_get_border_cell(null_mut(), PaneLines::Single, cell_type, &mut gc),
                 }
             }
             Some(wp) => {
@@ -398,7 +398,7 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut Client, span: &Span, 
             redraw_draw_border_arrow(d, b, &mut gc);
         }
 
-        let isolates = cell_type == CellType::CELL_TOPBOTTOM && d.isolates;
+        let isolates = cell_type == CellType::TopBottom && d.isolates;
         let plain = tty_out::OutStyle {
             defaults: &GRID_DEFAULT_CELL,
             palette: None,
@@ -554,9 +554,9 @@ unsafe fn redraw_draw_lines(d: &mut DrawCtx, c: *mut Client) {
 unsafe fn redraw_pane_status_line(scene: &Scene, wp: *mut WindowPane) -> Option<usize> {
     unsafe {
         let wy = match window_pane_get_pane_status(wp) {
-            PaneStatus::PANE_STATUS_OFF => return None,
-            PaneStatus::PANE_STATUS_TOP => (*wp).yoff - 1,
-            PaneStatus::PANE_STATUS_BOTTOM => (*wp).yoff + (*wp).sy as i32,
+            PaneStatus::Off => return None,
+            PaneStatus::Top => (*wp).yoff - 1,
+            PaneStatus::Bottom => (*wp).yoff + (*wp).sy as i32,
         };
         if wy < 0 {
             return None;

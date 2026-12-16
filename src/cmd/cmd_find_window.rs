@@ -27,7 +27,7 @@ pub static CMD_FIND_WINDOW_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("CiNrt:TZ", 1, 1, None),
     usage: "[-CiNrTZ] [-t target-pane] match-string",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::empty(),
     exec: cmd_find_window_exec,

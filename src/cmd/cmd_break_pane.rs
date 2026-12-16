@@ -28,10 +28,10 @@ pub static CMD_BREAK_PANE_ENTRY: CmdEntry = CmdEntry {
     usage: "[-abdPW] [-F format] [-n window-name] [-s src-pane] [-t dst-window] [-x width] [-y height] \
             [-X x-position] [-Y y-position]",
 
-    source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    source: CmdEntryFlag::new(b's', CmdFindType::Pane, CmdFindFlags::empty()),
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_WINDOW,
+        CmdFindType::Window,
         CmdFindFlags::CMD_FIND_WINDOW_INDEX,
     ),
 

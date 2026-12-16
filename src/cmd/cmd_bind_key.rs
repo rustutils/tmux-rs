@@ -36,7 +36,7 @@ pub static CMD_BIND_KEY_ENTRY: CmdEntry = CmdEntry {
 
 /// The command may be a command block.
 fn cmd_bind_key_args_parse(_args: CmdArgs<'_>, _idx: u32) -> ArgsParseType {
-    ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
+    ArgsParseType::CommandsOrString
 }
 
 /// Errors of bind-key, with C's messages.

@@ -39,7 +39,7 @@ pub static CMD_SET_OPTION_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_PANE,
+        CmdFindType::Pane,
         CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
@@ -57,7 +57,7 @@ pub static CMD_SET_WINDOW_OPTION_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_WINDOW,
+        CmdFindType::Window,
         CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
@@ -75,7 +75,7 @@ pub static CMD_SET_HOOK_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_PANE,
+        CmdFindType::Pane,
         CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
@@ -88,11 +88,11 @@ pub static CMD_SET_HOOK_ENTRY: CmdEntry = CmdEntry {
 /// block. With set-hook -B the only argument is the command.
 fn cmd_set_option_args_parse(args: CmdArgs<'_>, idx: u32) -> ArgsParseType {
     if args.has('B') {
-        return ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING;
+        return ArgsParseType::CommandsOrString;
     }
     match idx {
-        1 => ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING,
-        _ => ArgsParseType::ARGS_PARSE_STRING,
+        1 => ArgsParseType::CommandsOrString,
+        _ => ArgsParseType::String,
     }
 }
 

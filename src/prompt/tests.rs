@@ -41,11 +41,11 @@ fn prompt(flags: PromptFlags, keys: ModeKey, input: &str) -> Prompt {
 }
 
 fn emacs(input: &str) -> Prompt {
-    prompt(PromptFlags::empty(), ModeKey::MODEKEY_EMACS, input)
+    prompt(PromptFlags::empty(), ModeKey::Emacs, input)
 }
 
 fn vi(input: &str) -> Prompt {
-    prompt(PromptFlags::empty(), ModeKey::MODEKEY_VI, input)
+    prompt(PromptFlags::empty(), ModeKey::Vi, input)
 }
 
 const ENTER: KeyCode = b'\r' as KeyCode;
@@ -271,7 +271,7 @@ fn completion() {
     let mut p = emacs("set-buffer set-b");
     press(&mut p, &mut env, &[b'\t' as KeyCode]);
     assert_eq!(input(&p), "set-buffer set-b");
-    let mut p = prompt(PromptFlags::empty(), ModeKey::MODEKEY_EMACS, "");
+    let mut p = prompt(PromptFlags::empty(), ModeKey::Emacs, "");
     p.ty = PromptType::Search;
     press(&mut p, &mut env, &text("set-b\t"));
     assert_eq!(input(&p), "set-b", "Tab does nothing in a search prompt");
@@ -280,23 +280,23 @@ fn completion() {
 #[test]
 fn single_numeric_and_key_prompts() {
     let mut env = Env::default();
-    let mut p = prompt(PromptFlags::PROMPT_SINGLE, ModeKey::MODEKEY_EMACS, "");
+    let mut p = prompt(PromptFlags::PROMPT_SINGLE, ModeKey::Emacs, "");
     let out = p.key(b'q' as KeyCode, &mut env);
     assert_eq!(out.fires[0].text.as_deref(), Some(&b"q"[..]));
     assert_eq!(p.fired(&out.fires[0], CallbackResult::Continue, out.result), KeyResult::Handled);
     // Control keys come through as their character.
-    let mut p = prompt(PromptFlags::PROMPT_SINGLE, ModeKey::MODEKEY_EMACS, "");
+    let mut p = prompt(PromptFlags::PROMPT_SINGLE, ModeKey::Emacs, "");
     let out = p.key(ctrl(b'a'), &mut env);
     assert_eq!(out.fires[0].text.as_deref(), Some(&b"\x01"[..]));
 
-    let mut p = prompt(PromptFlags::PROMPT_NUMERIC, ModeKey::MODEKEY_EMACS, "");
+    let mut p = prompt(PromptFlags::PROMPT_NUMERIC, ModeKey::Emacs, "");
     press(&mut p, &mut env, &text("42"));
     let out = p.key(b'x' as KeyCode, &mut env);
     assert_eq!(out.fires[0].text.as_deref(), Some(&b"42"[..]));
     assert_eq!(p.fired(&out.fires[0], CallbackResult::Continue, out.result), KeyResult::NotHandled);
     assert!(p.closed(), "closes whatever the callback says");
 
-    let mut p = prompt(PromptFlags::PROMPT_KEY, ModeKey::MODEKEY_EMACS, "");
+    let mut p = prompt(PromptFlags::PROMPT_KEY, ModeKey::Emacs, "");
     let out = p.key(ctrl(b'x'), &mut env);
     assert_eq!(out.fires[0].text.as_deref(), Some(&b"C-x"[..]));
     assert_eq!(p.fired(&out.fires[0], CallbackResult::Continue, out.result), KeyResult::Close);
@@ -305,7 +305,7 @@ fn single_numeric_and_key_prompts() {
 #[test]
 fn incremental() {
     let mut env = Env::default();
-    let mut p = prompt(PromptFlags::PROMPT_INCREMENTAL, ModeKey::MODEKEY_EMACS, "old");
+    let mut p = prompt(PromptFlags::PROMPT_INCREMENTAL, ModeKey::Emacs, "old");
     assert_eq!(input(&p), "", "the input is kept for C-r and C-s");
     assert_eq!(p.incremental_start().unwrap().text.as_deref(), Some(&b"="[..]));
 
@@ -318,13 +318,13 @@ fn incremental() {
     assert_eq!(out.fires[0].text.as_deref(), Some(&b"+a"[..]));
 
     // C-r on an empty prompt brings back the input it started with.
-    let mut p = prompt(PromptFlags::PROMPT_INCREMENTAL, ModeKey::MODEKEY_EMACS, "old");
+    let mut p = prompt(PromptFlags::PROMPT_INCREMENTAL, ModeKey::Emacs, "old");
     let out = p.key(ctrl(b'r'), &mut env);
     assert_eq!(out.fires[0].text.as_deref(), Some(&b"=old"[..]));
 
     // Cursor keys leave the prompt and go on to the key bindings (3.8).
     for key in [UP, DOWN, LEFT, RIGHT, PPAGE, NPAGE] {
-        let mut p = prompt(PromptFlags::PROMPT_INCREMENTAL, ModeKey::MODEKEY_EMACS, "");
+        let mut p = prompt(PromptFlags::PROMPT_INCREMENTAL, ModeKey::Emacs, "");
         let out = p.key(key, &mut env);
         assert_eq!(out.result, KeyResult::Move);
         assert_eq!(out.fires[0].kind, KeyResult::Move);
@@ -337,10 +337,10 @@ fn incremental() {
     // With PROMPT_EDITARROWS Left and Right edit, the others still leave.
     let arrows = PromptFlags::PROMPT_INCREMENTAL | PromptFlags::PROMPT_EDITARROWS;
     for key in [LEFT, RIGHT] {
-        let mut p = prompt(arrows, ModeKey::MODEKEY_EMACS, "");
+        let mut p = prompt(arrows, ModeKey::Emacs, "");
         assert_eq!(p.key(key, &mut env).result, KeyResult::Handled);
     }
-    let mut p = prompt(arrows, ModeKey::MODEKEY_EMACS, "");
+    let mut p = prompt(arrows, ModeKey::Emacs, "");
     assert_eq!(p.key(UP, &mut env).result, KeyResult::Move);
 }
 
@@ -457,7 +457,7 @@ fn completion_cells_follow_the_cursor() {
 fn flags_string_names_flags_and_modes() {
     let p = prompt(
         PromptFlags::PROMPT_SINGLE | PromptFlags::PROMPT_ISPANE,
-        ModeKey::MODEKEY_EMACS,
+        ModeKey::Emacs,
         "",
     );
     assert_eq!(p.flags_string(), "SINGLE,ISPANE");
@@ -518,7 +518,7 @@ fn mouse_picks_a_completion() {
 #[test]
 fn backspace_exit() {
     let mut env = Env::default();
-    let mut p = prompt(PromptFlags::PROMPT_BSPACE_EXIT, ModeKey::MODEKEY_EMACS, "a");
+    let mut p = prompt(PromptFlags::PROMPT_BSPACE_EXIT, ModeKey::Emacs, "a");
     // Deletes while there is text.
     let out = press(&mut p, &mut env, &[BSPACE]);
     assert!(out.fires.is_empty());

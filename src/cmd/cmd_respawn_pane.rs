@@ -27,7 +27,7 @@ pub static CMD_RESPAWN_PANE_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("c:e:Ekt:", 0, -1, None),
     usage: "[-Ek] [-c start-directory] [-e environment] [-t target-pane] [shell-command [argument ...]]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::empty(),
     exec: cmd_respawn_pane_exec,

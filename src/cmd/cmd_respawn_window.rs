@@ -28,7 +28,7 @@ pub static CMD_RESPAWN_WINDOW_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("c:e:Ekt:", 0, -1, None),
     usage: "[-Ek] [-c start-directory] [-e environment] [-t target-window] [shell-command [argument ...]]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Window, CmdFindFlags::empty()),
     source: CmdEntryFlag::zeroed(),
 
     flags: CmdFlag::empty(),

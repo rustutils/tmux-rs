@@ -330,14 +330,10 @@ const NAME_INTERVAL: std::time::Duration = std::time::Duration::from_micros(5000
 /// Visual option values
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum VisualOption {
-    VISUAL_OFF,
-    VISUAL_ON,
-    VISUAL_BOTH,
+    Off,
+    On,
+    Both,
 }
 
 // No key or unknown key: the first two keys of the function type.
@@ -709,13 +705,9 @@ enum TtyCodeCode {
 
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum ModeKey {
-    MODEKEY_EMACS = 0,
-    MODEKEY_VI = 1,
+    Emacs = 0,
+    Vi = 1,
 }
 
 bitflags::bitflags! {
@@ -782,27 +774,23 @@ pub use tmux_types::{
 /// Cell positions.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum CellType {
     /// Inside a pane. Nothing asks for this one since the redraw scene
     /// knows what is a pane, it keeps the numbers of the others.
     #[expect(dead_code, reason = "keeps the numbers of the other variants")]
-    CELL_INSIDE = 0,
-    CELL_TOPBOTTOM = 1,
-    CELL_LEFTRIGHT = 2,
-    CELL_TOPLEFT = 3,
-    CELL_TOPRIGHT = 4,
-    CELL_BOTTOMLEFT = 5,
-    CELL_BOTTOMRIGHT = 6,
-    CELL_TOPJOIN = 7,
-    CELL_BOTTOMJOIN = 8,
-    CELL_LEFTJOIN = 9,
-    CELL_RIGHTJOIN = 10,
-    CELL_JOIN = 11,
-    CELL_OUTSIDE = 12,
+    Inside = 0,
+    TopBottom = 1,
+    LeftRight = 2,
+    TopLeft = 3,
+    TopRight = 4,
+    BottomLeft = 5,
+    BottomRight = 6,
+    TopJoin = 7,
+    BottomJoin = 8,
+    LeftJoin = 9,
+    RightJoin = 10,
+    Join = 11,
+    Outside = 12,
 }
 
 /// Cell borders.
@@ -842,15 +830,11 @@ type Images = Vec<Image>;
 /// Cursor style.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum ScreenCursorStyle {
-    SCREEN_CURSOR_DEFAULT,
-    SCREEN_CURSOR_BLOCK,
-    SCREEN_CURSOR_UNDERLINE,
-    SCREEN_CURSOR_BAR,
+    Default,
+    Block,
+    Underline,
+    Bar,
 }
 
 /// Virtual screen.
@@ -1001,52 +985,40 @@ impl ScreenWriteCtx {
 /// Box border lines option.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, num_enum::TryFromPrimitive)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum BoxLines {
     #[default]
-    BOX_LINES_DEFAULT = -1,
-    BOX_LINES_SINGLE,
-    BOX_LINES_DOUBLE,
-    BOX_LINES_HEAVY,
-    BOX_LINES_SIMPLE,
-    BOX_LINES_ROUNDED,
-    BOX_LINES_PADDED,
-    BOX_LINES_NONE,
+    Default = -1,
+    Single,
+    Double,
+    Heavy,
+    Simple,
+    Rounded,
+    Padded,
+    None,
 }
 
 /// Pane border lines option.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, num_enum::TryFromPrimitive)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum PaneLines {
     #[default]
-    PANE_LINES_SINGLE,
-    PANE_LINES_DOUBLE,
-    PANE_LINES_HEAVY,
-    PANE_LINES_SIMPLE,
-    PANE_LINES_NUMBER,
-    PANE_LINES_SPACES,
+    Single,
+    Double,
+    Heavy,
+    Simple,
+    Number,
+    Spaces,
     /// Spaces for a tiled pane, no border for a floating one.
-    PANE_LINES_NONE,
+    None,
 }
 
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum PaneBorderIndicator {
-    PANE_BORDER_OFF,
-    PANE_BORDER_COLOUR,
-    PANE_BORDER_ARROWS,
-    PANE_BORDER_BOTH,
+    Off,
+    Colour,
+    Arrows,
+    Both,
 }
 
 // Screen redraw context.
@@ -1406,28 +1378,20 @@ const WINLINK_ALERTFLAGS: WinlinkFlags = WinlinkFlags::WINLINK_BELL
 /// Window size option.
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum WindowSizeOption {
-    WINDOW_SIZE_LARGEST,
-    WINDOW_SIZE_SMALLEST,
-    WINDOW_SIZE_MANUAL,
-    WINDOW_SIZE_LATEST,
+    Largest,
+    Smallest,
+    Manual,
+    Latest,
 }
 
 /// Pane border status option.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum PaneStatus {
-    PANE_STATUS_OFF,
-    PANE_STATUS_TOP,
-    PANE_STATUS_BOTTOM,
+    Off,
+    Top,
+    Bottom,
 }
 
 /// pane-border-status values past [`PaneStatus`]: a status line at the
@@ -1439,14 +1403,10 @@ const PANE_STATUS_BOTTOM_FLOATING: i64 = 4;
 /// Layout direction.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum LayoutType {
-    LAYOUT_LEFTRIGHT,
-    LAYOUT_TOPBOTTOM,
-    LAYOUT_WINDOWPANE,
+    LeftRight,
+    TopBottom,
+    WindowPane,
 }
 
 const SESSION_ALERTED: i32 = 0x2;
@@ -1814,16 +1774,12 @@ impl Drop for ArgsValue {
 /// Arguments parsing type.
 
 #[derive(Eq, PartialEq)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum ArgsParseType {
-    ARGS_PARSE_INVALID,
-    ARGS_PARSE_STRING,
-    ARGS_PARSE_COMMANDS_OR_STRING,
+    Invalid,
+    String,
+    CommandsOrString,
     #[expect(dead_code)]
-    ARGS_PARSE_COMMANDS,
+    Commands,
 }
 
 /// A command's argument parse callback: given the arguments parsed so far
@@ -1852,15 +1808,11 @@ impl ArgsParse {
 /// Command find structures.
 
 #[derive(Copy, Clone, Default)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum CmdFindType {
     #[default]
-    CMD_FIND_PANE,
-    CMD_FIND_WINDOW,
-    CMD_FIND_SESSION,
+    Pane,
+    Window,
+    Session,
 }
 
 #[derive(Copy, Clone, Default)]
@@ -1901,15 +1853,11 @@ struct CmdListInner {
 // Command return values.
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum CmdRetval {
-    CMD_RETURN_ERROR = -1,
-    CMD_RETURN_NORMAL = 0,
-    CMD_RETURN_WAIT,
-    CMD_RETURN_STOP,
+    Error = -1,
+    Normal = 0,
+    Wait,
+    Stop,
 }
 
 type CmdParseResult = Result<*mut CmdListInner, CString>;
@@ -2007,7 +1955,7 @@ impl CmdEntryFlag {
     const fn zeroed() -> Self {
         Self {
             flag: b'\0',
-            type_: CmdFindType::CMD_FIND_PANE,
+            type_: CmdFindType::Pane,
             flags: CmdFindFlags::empty(),
         }
     }
@@ -2399,14 +2347,10 @@ const WINDOW_MINIMUM: u32 = PANE_MINIMUM;
 const WINDOW_MAXIMUM: u32 = 10_000;
 
 #[repr(i32)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 enum ExitType {
-    CLIENT_EXIT_RETURN,
-    CLIENT_EXIT_SHUTDOWN,
-    CLIENT_EXIT_DETACH,
+    Return,
+    Shutdown,
+    Detach,
 }
 
 bitflags::bitflags! {

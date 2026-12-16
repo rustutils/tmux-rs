@@ -34,16 +34,16 @@ pub static CFG_FILES: Mutex<Vec<CString>> = Mutex::new(Vec::new());
 
 fn cfg_client_done(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
     if !CFG_FINISHED.load(atomic::Ordering::Acquire) {
-        CmdRetval::CMD_RETURN_WAIT
+        CmdRetval::Wait
     } else {
-        CmdRetval::CMD_RETURN_NORMAL
+        CmdRetval::Normal
     }
 }
 
 unsafe fn cfg_done(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
     unsafe {
         if CFG_FINISHED.load(atomic::Ordering::Acquire) {
-            return CmdRetval::CMD_RETURN_NORMAL;
+            return CmdRetval::Normal;
         }
         CFG_FINISHED.store(true, atomic::Ordering::Release);
 
@@ -55,7 +55,7 @@ unsafe fn cfg_done(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
 
         crate::prompt_history::prompt_history_load();
 
-        CmdRetval::CMD_RETURN_NORMAL
+        CmdRetval::Normal
     }
 }
 
@@ -308,7 +308,7 @@ unsafe fn source_file_done_cb(item: *mut CmdqItem, data: *mut c_void) -> CmdRetv
             }
         }
         cfg_print_causes(item);
-        CmdRetval::CMD_RETURN_NORMAL
+        CmdRetval::Normal
     }
 }
 

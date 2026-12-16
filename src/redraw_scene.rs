@@ -105,12 +105,12 @@ impl Border {
         left: None,
         right: None,
         style: None,
-        cell_type: CellType::CELL_OUTSIDE,
+        cell_type: CellType::Outside,
         mask: 0,
-        top_lines: PaneLines::PANE_LINES_SINGLE,
-        bottom_lines: PaneLines::PANE_LINES_SINGLE,
-        left_lines: PaneLines::PANE_LINES_SINGLE,
-        right_lines: PaneLines::PANE_LINES_SINGLE,
+        top_lines: PaneLines::Single,
+        bottom_lines: PaneLines::Single,
+        left_lines: PaneLines::Single,
+        right_lines: PaneLines::Single,
         arrow: false,
     };
 
@@ -308,18 +308,18 @@ fn cell_type_of(mask: u8) -> CellType {
     const U: u8 = BORDER_U;
     const D: u8 = BORDER_D;
     match mask {
-        m if m == L | R | U | D => CellType::CELL_JOIN,
-        m if m == L | R | U => CellType::CELL_BOTTOMJOIN,
-        m if m == L | R | D => CellType::CELL_TOPJOIN,
-        m if m == L | R || m == L || m == R => CellType::CELL_LEFTRIGHT,
-        m if m == L | U | D => CellType::CELL_RIGHTJOIN,
-        m if m == L | U => CellType::CELL_BOTTOMRIGHT,
-        m if m == L | D => CellType::CELL_TOPRIGHT,
-        m if m == R | U | D => CellType::CELL_LEFTJOIN,
-        m if m == R | U => CellType::CELL_BOTTOMLEFT,
-        m if m == R | D => CellType::CELL_TOPLEFT,
-        m if m == U | D || m == U || m == D => CellType::CELL_TOPBOTTOM,
-        _ => CellType::CELL_OUTSIDE,
+        m if m == L | R | U | D => CellType::Join,
+        m if m == L | R | U => CellType::BottomJoin,
+        m if m == L | R | D => CellType::TopJoin,
+        m if m == L | R || m == L || m == R => CellType::LeftRight,
+        m if m == L | U | D => CellType::RightJoin,
+        m if m == L | U => CellType::BottomRight,
+        m if m == L | D => CellType::TopRight,
+        m if m == R | U | D => CellType::LeftJoin,
+        m if m == R | U => CellType::BottomLeft,
+        m if m == R | D => CellType::TopLeft,
+        m if m == U | D || m == U || m == D => CellType::TopBottom,
+        _ => CellType::Outside,
     }
 }
 
@@ -466,9 +466,9 @@ impl Build<'_> {
     /// (`redraw_mark_border_status`).
     fn mark_status(&mut self, p: &ScenePane, right: i32, top: i32, bottom: i32) {
         let wy = match p.status {
-            PaneStatus::PANE_STATUS_OFF => return,
-            PaneStatus::PANE_STATUS_TOP => top,
-            PaneStatus::PANE_STATUS_BOTTOM => bottom,
+            PaneStatus::Off => return,
+            PaneStatus::Top => top,
+            PaneStatus::Bottom => bottom,
         };
         let sx = p.rect.xoff + 2;
         let ex = right - 1;
@@ -491,7 +491,7 @@ impl Build<'_> {
     fn mark_arrows(&mut self, p: &ScenePane, left: i32, right: i32, top: i32, bottom: i32) {
         if !matches!(
             self.input.indicators,
-            PaneBorderIndicator::PANE_BORDER_ARROWS | PaneBorderIndicator::PANE_BORDER_BOTH
+            PaneBorderIndicator::Arrows | PaneBorderIndicator::Both
         ) {
             return;
         }
@@ -551,9 +551,9 @@ impl Build<'_> {
         } else {
             mark_right = right <= wsx;
             mark_bottom = bottom <= wsy;
-            if p.status == PaneStatus::PANE_STATUS_TOP && bottom < wsy {
+            if p.status == PaneStatus::Top && bottom < wsy {
                 mark_bottom = false;
-            } else if p.status == PaneStatus::PANE_STATUS_BOTTOM {
+            } else if p.status == PaneStatus::Bottom {
                 mark_top = false;
             }
         }
@@ -629,7 +629,7 @@ impl Build<'_> {
         let i = self.input;
         if !matches!(
             i.indicators,
-            PaneBorderIndicator::PANE_BORDER_COLOUR | PaneBorderIndicator::PANE_BORDER_BOTH
+            PaneBorderIndicator::Colour | PaneBorderIndicator::Both
         ) {
             return;
         }
@@ -643,10 +643,10 @@ impl Build<'_> {
                 };
                 let (wx, wy) = (i.ox + x, i.oy + y);
                 match kind {
-                    LayoutType::LAYOUT_LEFTRIGHT if b.left.is_some() && b.right.is_some() => {
+                    LayoutType::LeftRight if b.left.is_some() && b.right.is_some() => {
                         b.style = if wy <= i.wsy / 2 { b.left } else { b.right };
                     }
-                    LayoutType::LAYOUT_TOPBOTTOM if b.top.is_some() && b.bottom.is_some() => {
+                    LayoutType::TopBottom if b.top.is_some() && b.bottom.is_some() => {
                         b.style = if wx <= i.wsx / 2 { b.top } else { b.bottom };
                     }
                     _ => {}
@@ -756,9 +756,9 @@ impl Scene {
     pub fn status_cell_type(&self, y: usize, pane: u32, x: u32) -> CellType {
         self.status_spans(y, pane)
             .find(|(offset, span)| x >= *offset && x < offset + span.width)
-            .map_or(CellType::CELL_LEFTRIGHT, |(_, span)| match span.data {
+            .map_or(CellType::LeftRight, |(_, span)| match span.data {
                 SpanData::Status { cell_type, .. } => cell_type,
-                _ => CellType::CELL_LEFTRIGHT,
+                _ => CellType::LeftRight,
             })
     }
 

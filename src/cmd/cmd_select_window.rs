@@ -29,7 +29,7 @@ pub static CMD_SELECT_WINDOW_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("lnpTt:", 0, 0, None),
     usage: "[-lnpT] [-t target-window]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Window, CmdFindFlags::empty()),
 
     flags: CmdFlag::empty(),
     exec: cmd_select_window_exec,
@@ -43,7 +43,7 @@ pub static CMD_NEXT_WINDOW_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("at:", 0, 0, None),
     usage: "[-a] [-t target-session]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Session, CmdFindFlags::empty()),
 
     flags: CmdFlag::empty(),
     exec: cmd_next_window_exec,
@@ -57,7 +57,7 @@ pub static CMD_PREVIOUS_WINDOW_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("at:", 0, 0, None),
     usage: "[-a] [-t target-session]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Session, CmdFindFlags::empty()),
 
     flags: CmdFlag::empty(),
     exec: cmd_previous_window_exec,
@@ -71,7 +71,7 @@ pub static CMD_LAST_WINDOW_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("t:", 0, 0, None),
     usage: "[-t target-session]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Session, CmdFindFlags::empty()),
 
     flags: CmdFlag::empty(),
     exec: cmd_last_window_exec,

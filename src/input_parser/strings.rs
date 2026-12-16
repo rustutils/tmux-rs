@@ -108,9 +108,7 @@ impl InputParser {
     /// (`DCS $ q SP q ST`), answered with its DECSCUSR number. Anything
     /// else gets the answer for a query that is not recognised.
     fn decrqss<S: WriterSink, H: InputHost>(&mut self, w: &ScreenWriter<'_, S>, host: &mut H) {
-        use crate::ScreenCursorStyle::{
-            SCREEN_CURSOR_BAR, SCREEN_CURSOR_BLOCK, SCREEN_CURSOR_UNDERLINE,
-        };
+        use crate::ScreenCursorStyle;
 
         if self.input.len() < 3 || self.input[1] != b' ' || self.input[2] != b'q' {
             self.reply(host, "\x1bP0$r\x1b\\".to_string());
@@ -120,21 +118,21 @@ impl InputParser {
         let s = w.screen();
         let blinking = s.mode.intersects(crate::ModeFlag::MODE_CURSOR_BLINKING);
         let ps = match s.cstyle {
-            SCREEN_CURSOR_BLOCK => {
+            ScreenCursorStyle::Block => {
                 if blinking {
                     1
                 } else {
                     2
                 }
             }
-            SCREEN_CURSOR_UNDERLINE => {
+            ScreenCursorStyle::Underline => {
                 if blinking {
                     3
                 } else {
                     4
                 }
             }
-            SCREEN_CURSOR_BAR => {
+            ScreenCursorStyle::Bar => {
                 if blinking {
                     5
                 } else {

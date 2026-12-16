@@ -261,7 +261,7 @@ pub unsafe fn layout_get_tiled_cell(
             return Err("can't split a floating pane".to_string());
         }
         let (pane, whole) = match type_ {
-            LayoutType::LAYOUT_TOPBOTTOM => ((*wp).sy, (*w).state.sy),
+            LayoutType::TopBottom => ((*wp).sy, (*w).state.sy),
             _ => ((*wp).sx, (*w).state.sx),
         };
         let curval = if flags.intersects(SPAWN_FULLSIZE) { whole } else { pane };
@@ -310,7 +310,7 @@ pub unsafe fn layout_floating_args_parse(
         let mut room = layout::floating::FloatingRoom {
             sx: state.sx,
             sy: state.sy,
-            border: lines != PaneLines::PANE_LINES_NONE,
+            border: lines != PaneLines::None,
             last_x: state.last_new_pane.0,
             last_y: state.last_new_pane.1,
         };
@@ -362,7 +362,7 @@ pub unsafe fn layout_get_floating_cell(
                 before: flags.intersects(SPAWN_BEFORE),
                 full: flags.intersects(SPAWN_FULLSIZE),
             };
-            let (old, new) = layout::floating::split_geometry(old, state.sx, state.sy, lines != PaneLines::PANE_LINES_NONE, how)?;
+            let (old, new) = layout::floating::split_geometry(old, state.sx, state.sy, lines != PaneLines::None, how)?;
             state.layout.set_size(lc, old.sx, old.sy, old.xoff, old.yoff);
             new
         } else {

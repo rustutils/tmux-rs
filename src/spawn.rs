@@ -733,7 +733,7 @@ pub unsafe fn spawn_draw_editor_waiting(s: *mut Screen, editor: Option<Editor>) 
         let mut ctx = ScreenWriteCtx::new();
         screen_write_start(&raw mut ctx, s);
         screen_write_cursormove(&raw mut ctx, x as i32, y as i32, 0);
-        screen_write_box(&raw mut ctx, box_w, box_h, BoxLines::BOX_LINES_DEFAULT, &raw const gc, None);
+        screen_write_box(&raw mut ctx, box_w, box_h, BoxLines::Default, &raw const gc, None);
         screen_write_cursormove(&raw mut ctx, x as i32 + 1, y as i32 + 1, 0);
         screen_write_clearcharacter(&raw mut ctx, box_w - 2, gc.bg.raw() as u32);
         screen_write_cursormove(&raw mut ctx, text_x as i32, y as i32 + 1, 0);

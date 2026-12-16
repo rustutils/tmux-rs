@@ -31,15 +31,15 @@ pub static CMD_DISPLAY_PANES_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("d:kNs:t:Z", 0, 1, Some(cmd_display_panes_args_parse)),
     usage: "[-kNZ] [-d duration] [-s source-window] [-t target-pane] [template]",
 
-    source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    source: CmdEntryFlag::new(b's', CmdFindType::Window, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_display_panes_exec,
 };
 
 fn cmd_display_panes_args_parse(_: CmdArgs<'_>, _: u32) -> ArgsParseType {
-    ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
+    ArgsParseType::CommandsOrString
 }
 
 /// The template run for the chosen pane without one.

@@ -35,7 +35,7 @@ pub static CMD_SHOW_OPTIONS_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_PANE,
+        CmdFindType::Pane,
         CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
@@ -53,7 +53,7 @@ pub static CMD_SHOW_WINDOW_OPTIONS_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_WINDOW,
+        CmdFindType::Window,
         CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
@@ -72,7 +72,7 @@ pub static CMD_SHOW_HOOKS_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_PANE,
+        CmdFindType::Pane,
         CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 

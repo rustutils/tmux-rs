@@ -271,7 +271,7 @@ pub unsafe fn window_pane_get_pane_status(wp: *mut WindowPane) -> PaneStatus {
             && (*(*wme).mode).flags.intersects(WindowModeFlags::HIDE_PANE_STATUS)
             && (*wp).flags.intersects(WindowPaneFlags::PANE_ZOOMED)
         {
-            return PaneStatus::PANE_STATUS_OFF;
+            return PaneStatus::Off;
         }
         let w = &*window_pane_window(wp);
         if !window_pane_is_floating(w, PaneId((*wp).id)) {
@@ -288,16 +288,16 @@ pub unsafe fn window_pane_get_pane_status(wp: *mut WindowPane) -> PaneStatus {
 /// pane-border-status, with top-floating and bottom-floating as top and
 /// bottom.
 pub fn floating_pane_status(lines: PaneLines, status: i64) -> PaneStatus {
-    if lines == PaneLines::PANE_LINES_NONE {
-        return PaneStatus::PANE_STATUS_OFF;
+    if lines == PaneLines::None {
+        return PaneStatus::Off;
     }
     match status {
-        PANE_STATUS_TOP_FLOATING => PaneStatus::PANE_STATUS_TOP,
-        PANE_STATUS_BOTTOM_FLOATING => PaneStatus::PANE_STATUS_BOTTOM,
+        PANE_STATUS_TOP_FLOATING => PaneStatus::Top,
+        PANE_STATUS_BOTTOM_FLOATING => PaneStatus::Bottom,
         n => i32::try_from(n)
             .ok()
             .and_then(|n| PaneStatus::try_from(n).ok())
-            .unwrap_or(PaneStatus::PANE_STATUS_OFF),
+            .unwrap_or(PaneStatus::Off),
     }
 }
 
@@ -331,7 +331,7 @@ pub fn window_get_pane_lines(w: &Window) -> PaneLines {
 /// pane-border-lines are not none). This matters to floating panes: a
 /// tiled pane with none has its border drawn as spaces.
 pub fn window_pane_has_border(w: &Window, wp: &WindowPane) -> bool {
-    window_pane_get_pane_lines(w, wp) != PaneLines::PANE_LINES_NONE
+    window_pane_get_pane_lines(w, wp) != PaneLines::None
 }
 
 /// Where window `w`'s pane status lines are (`window_get_pane_status`):
@@ -340,7 +340,7 @@ pub fn window_pane_has_border(w: &Window, wp: &WindowPane) -> bool {
 pub fn window_get_pane_status(w: &Window) -> PaneStatus {
     // SAFETY: a window's options are allocated with it.
     let status: i32 = unsafe { options_get_number___(&*w.options, "pane-border-status") };
-    PaneStatus::try_from(status).unwrap_or(PaneStatus::PANE_STATUS_OFF)
+    PaneStatus::try_from(status).unwrap_or(PaneStatus::Off)
 }
 
 /// The index `winlink_add` would use for `idx` in a session (a negative one
@@ -992,8 +992,8 @@ pub unsafe fn window_find_string(w: &Window, s: &str) -> *mut WindowPane {
         let status: Result<PaneStatus, _> =
             options_get_number___::<i32>(&*w.options, "pane-border-status").try_into();
         match status {
-            Ok(PaneStatus::PANE_STATUS_TOP) => top += 1,
-            Ok(PaneStatus::PANE_STATUS_BOTTOM) => bottom -= 1,
+            Ok(PaneStatus::Top) => top += 1,
+            Ok(PaneStatus::Bottom) => bottom -= 1,
             _ => (),
         }
 
@@ -2068,7 +2068,7 @@ pub unsafe fn window_geometry(w: *mut Window) -> window_visible::WindowGeometry 
                 window_visible::PaneRect {
                     visible: window_pane_visible(wp),
                     floating,
-                    no_border: floating && window_pane_get_pane_lines(&*w, &*wp) == PaneLines::PANE_LINES_NONE,
+                    no_border: floating && window_pane_get_pane_lines(&*w, &*wp) == PaneLines::None,
                     ..window_visible::PaneRect::tiled(id.0, (*wp).xoff, (*wp).yoff, (*wp).sx, (*wp).sy)
                 }
             })
@@ -2338,15 +2338,13 @@ mod tests {
 
     #[test]
     fn a_floating_pane_has_its_own_status_line() {
-        use PaneLines::{PANE_LINES_NONE, PANE_LINES_SINGLE};
-        use PaneStatus::{PANE_STATUS_BOTTOM, PANE_STATUS_OFF, PANE_STATUS_TOP};
-        assert_eq!(floating_pane_status(PANE_LINES_SINGLE, 0), PANE_STATUS_OFF);
-        assert_eq!(floating_pane_status(PANE_LINES_SINGLE, 1), PANE_STATUS_TOP);
-        assert_eq!(floating_pane_status(PANE_LINES_SINGLE, 2), PANE_STATUS_BOTTOM);
-        assert_eq!(floating_pane_status(PANE_LINES_SINGLE, PANE_STATUS_TOP_FLOATING), PANE_STATUS_TOP);
-        assert_eq!(floating_pane_status(PANE_LINES_SINGLE, PANE_STATUS_BOTTOM_FLOATING), PANE_STATUS_BOTTOM);
+        assert_eq!(floating_pane_status(PaneLines::Single, 0), PaneStatus::Off);
+        assert_eq!(floating_pane_status(PaneLines::Single, 1), PaneStatus::Top);
+        assert_eq!(floating_pane_status(PaneLines::Single, 2), PaneStatus::Bottom);
+        assert_eq!(floating_pane_status(PaneLines::Single, PANE_STATUS_TOP_FLOATING), PaneStatus::Top);
+        assert_eq!(floating_pane_status(PaneLines::Single, PANE_STATUS_BOTTOM_FLOATING), PaneStatus::Bottom);
         // Without a border there is nowhere to put it.
-        assert_eq!(floating_pane_status(PANE_LINES_NONE, PANE_STATUS_TOP_FLOATING), PANE_STATUS_OFF);
-        assert_eq!(floating_pane_status(PANE_LINES_SINGLE, 99), PANE_STATUS_OFF);
+        assert_eq!(floating_pane_status(PaneLines::None, PANE_STATUS_TOP_FLOATING), PaneStatus::Off);
+        assert_eq!(floating_pane_status(PaneLines::Single, 99), PaneStatus::Off);
     }
 }

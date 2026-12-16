@@ -29,10 +29,10 @@ pub static CMD_SWAP_PANE_ENTRY: CmdEntry = CmdEntry {
 
     source: CmdEntryFlag::new(
         b's',
-        CmdFindType::CMD_FIND_PANE,
+        CmdFindType::Pane,
         CmdFindFlags::CMD_FIND_DEFAULT_MARKED,
     ),
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::empty(),
     exec: cmd_swap_pane_exec,

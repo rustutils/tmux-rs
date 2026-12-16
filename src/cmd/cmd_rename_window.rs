@@ -28,7 +28,7 @@ pub static CMD_RENAME_WINDOW_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("t:", 1, 1, None),
     usage: "[-t target-window] new-name",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Window, CmdFindFlags::empty()),
     source: CmdEntryFlag::zeroed(),
 
     flags: CmdFlag::CMD_AFTERHOOK,

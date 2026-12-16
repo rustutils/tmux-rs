@@ -929,9 +929,9 @@ impl WindowState {
         let (edge, along_x) = match dir {
             Direction::Up => {
                 let edge = match status {
-                    PaneStatus::PANE_STATUS_TOP if y == 1 => wsy + 1,
-                    PaneStatus::PANE_STATUS_BOTTOM if y == 0 => wsy,
-                    PaneStatus::PANE_STATUS_OFF if y == 0 => wsy + 1,
+                    PaneStatus::Top if y == 1 => wsy + 1,
+                    PaneStatus::Bottom if y == 0 => wsy,
+                    PaneStatus::Off if y == 0 => wsy + 1,
                     _ => y,
                 };
                 (edge, true)
@@ -939,9 +939,9 @@ impl WindowState {
             Direction::Down => {
                 let edge = y + h + 1;
                 let edge = match status {
-                    PaneStatus::PANE_STATUS_TOP if edge >= wsy => 1,
-                    PaneStatus::PANE_STATUS_BOTTOM if edge >= wsy - 1 => 0,
-                    PaneStatus::PANE_STATUS_OFF if edge >= wsy => 0,
+                    PaneStatus::Top if edge >= wsy => 1,
+                    PaneStatus::Bottom if edge >= wsy - 1 => 0,
+                    PaneStatus::Off if edge >= wsy => 0,
                     _ => edge,
                 };
                 (edge, true)
@@ -1178,7 +1178,7 @@ mod tests {
         for i in 1..n {
             let lc = s
                 .layout
-                .split_pane(PaneId(i - 1), crate::LayoutType::LAYOUT_LEFTRIGHT, -1, false, false, OFF)
+                .split_pane(PaneId(i - 1), crate::LayoutType::LeftRight, -1, false, false, PaneStatus::Off)
                 .expect("room");
             let _ = s.layout.assign_pane(lc, PaneId(i), false);
             s.add_pane(PaneId(i), Some(PaneId(i - 1)), false, false, false);
@@ -1274,7 +1274,7 @@ mod tests {
     fn a_pane_floats_and_tiles_again() {
         let mut s = with_floating();
         let g = Geometry { sx: 30, sy: 10, xoff: 5, yoff: 3 };
-        s.float_pane(PaneId(1), g, OFF);
+        s.float_pane(PaneId(1), g, PaneStatus::Off);
         assert!(s.is_floating(PaneId(1)));
         assert_eq!(s.panes.z_ids()[0], PaneId(1));
         // Pane 0 takes the whole window.
@@ -1282,7 +1282,7 @@ mod tests {
         assert_eq!((c.sx, c.sy), (80, 24));
         s.layout.check().unwrap();
 
-        s.tile_pane(PaneId(1), OFF).unwrap();
+        s.tile_pane(PaneId(1), PaneStatus::Off).unwrap();
         assert!(!s.is_floating(PaneId(1)));
         assert_eq!(s.panes.z_ids().last(), Some(&PaneId(1)));
         // It keeps where it floated, for the next float.
@@ -1429,14 +1429,14 @@ mod tests {
     /// A cell split off `at` for a pane to join.
     fn cell_next_to(s: &mut WindowState, at: u32) -> LayoutCellId {
         s.layout
-            .split_pane(PaneId(at), crate::LayoutType::LAYOUT_TOPBOTTOM, -1, false, false, OFF)
+            .split_pane(PaneId(at), crate::LayoutType::TopBottom, -1, false, false, PaneStatus::Off)
             .expect("room")
     }
 
     #[test]
     fn join_within_a_window_keeps_the_active_pane() {
         let mut s = laid_out(3);
-        let events = s.take_pane(PaneId(0), false, OFF);
+        let events = s.take_pane(PaneId(0), false, PaneStatus::Off);
         // Only the layout: the pane is not lost.
         assert!(matches!(events[..], [WindowEvent::Layout(_)]));
         assert_eq!(s.panes.ids(), ids(&[1, 2]).as_slice());
@@ -1446,7 +1446,7 @@ mod tests {
         assert_eq!(s.active, Some(PaneId(0)));
         check(&s).unwrap();
         let lc = cell_next_to(&mut s, 1);
-        s.take_pane(PaneId(2), false, OFF);
+        s.take_pane(PaneId(2), false, PaneStatus::Off);
         s.join_in(PaneId(2), PaneId(1), true, lc);
         assert_eq!(s.panes.ids(), ids(&[2, 1, 0]).as_slice());
         check(&s).unwrap();
@@ -1461,7 +1461,7 @@ mod tests {
         b.add_pane(PaneId(10), None, false, false, false);
         let _ = b.layout.init(PaneId(10), 80, 24);
         b.set_active(PaneId(10), false);
-        let events = changes(a.take_pane(PaneId(1), true, OFF));
+        let events = changes(a.take_pane(PaneId(1), true, PaneStatus::Off));
         // The pane active before it takes its place.
         assert_eq!(
             events,
@@ -1470,7 +1470,7 @@ mod tests {
                 lost: PaneId(1)
             }]
         );
-        assert!(matches!(a.take_pane(PaneId(0), true, OFF)[..], [WindowEvent::Layout(_)]));
+        assert!(matches!(a.take_pane(PaneId(0), true, PaneStatus::Off)[..], [WindowEvent::Layout(_)]));
         assert_eq!(a.panes.ids(), ids(&[2]).as_slice());
         check(&a).unwrap();
         let lc = cell_next_to(&mut b, 10);
@@ -1484,7 +1484,7 @@ mod tests {
     fn break_loses_the_pane_before_its_cell_closes() {
         let mut s = laid_out(3);
         s.set_active(PaneId(1), false);
-        let events = changes(s.break_out(PaneId(1), OFF));
+        let events = changes(s.break_out(PaneId(1), PaneStatus::Off));
         // The pane active before it takes its place.
         assert_eq!(
             events,
@@ -1493,7 +1493,7 @@ mod tests {
                 lost: PaneId(1)
             }]
         );
-        assert!(matches!(s.break_out(PaneId(2), OFF).last(), Some(WindowEvent::Layout(_))));
+        assert!(matches!(s.break_out(PaneId(2), PaneStatus::Off).last(), Some(WindowEvent::Layout(_))));
         assert_eq!(s.panes.ids(), ids(&[0]).as_slice());
         check(&s).unwrap();
         let mut new = WindowState::new(80, 24, 0, 0);
@@ -1680,12 +1680,12 @@ mod tests {
                         let _ = s.unzoom(true);
                         let at = pick(&mut rng, &s);
                         let type_ = if rng.below(2) == 0 {
-                            crate::LayoutType::LAYOUT_LEFTRIGHT
+                            crate::LayoutType::LeftRight
                         } else {
-                            crate::LayoutType::LAYOUT_TOPBOTTOM
+                            crate::LayoutType::TopBottom
                         };
                         let (before, full) = (rng.below(3) == 0, rng.below(5) == 0);
-                        if let Some(lc) = s.layout.split_pane(at, type_, -1, before, full, OFF) {
+                        if let Some(lc) = s.layout.split_pane(at, type_, -1, before, full, PaneStatus::Off) {
                             let new = PaneId(next);
                             next += 1;
                             s.add_pane(new, Some(at), before, full, false);
@@ -1698,7 +1698,7 @@ mod tests {
                     2 if s.panes.len() > 1 => {
                         let _ = s.unzoom(true);
                         let gone = pick(&mut rng, &s);
-                        let _ = s.layout.close_pane(gone, OFF);
+                        let _ = s.layout.close_pane(gone, PaneStatus::Off);
                         s.lose_pane(gone);
                         s.panes.remove(gone);
                     }
@@ -1735,13 +1735,13 @@ mod tests {
                         let (a, b) = (pick(&mut rng, &s), pick(&mut rng, &s));
                         if a != b {
                             let type_ = if rng.below(2) == 0 {
-                                crate::LayoutType::LAYOUT_LEFTRIGHT
+                                crate::LayoutType::LeftRight
                             } else {
-                                crate::LayoutType::LAYOUT_TOPBOTTOM
+                                crate::LayoutType::TopBottom
                             };
                             let before = rng.below(2) == 0;
-                            if let Some(lc) = s.layout.split_pane(b, type_, -1, before, false, OFF) {
-                                s.take_pane(a, false, OFF);
+                            if let Some(lc) = s.layout.split_pane(b, type_, -1, before, false, PaneStatus::Off) {
+                                s.take_pane(a, false, PaneStatus::Off);
                                 s.join_in(a, b, before, lc);
                                 s.set_active(a, true);
                             }
@@ -1750,7 +1750,7 @@ mod tests {
                     9 if s.panes.len() > 1 => {
                         let _ = s.unzoom(true);
                         let gone = pick(&mut rng, &s);
-                        s.break_out(gone, OFF);
+                        s.break_out(gone, PaneStatus::Off);
                     }
                     _ => {
                         let _ = s.push_zoom(rng.below(2) == 0, rng.below(2) == 0);
@@ -1774,31 +1774,30 @@ mod tests {
         assert_eq!((s.manual_sx, s.manual_sy), (80, 24));
     }
 
-    use PaneStatus::{PANE_STATUS_BOTTOM as BOTTOM, PANE_STATUS_OFF as OFF, PANE_STATUS_TOP as TOP};
 
     #[test]
     fn side_by_side_panes_find_each_other_and_wrap() {
         // 0 | 1 in a window of 81 columns.
         let (s, spots) = window(81, 24, &[(0, 0, 40, 24, 1), (41, 0, 40, 24, 2)]);
-        assert_eq!(find(&s, &spots, 0, Direction::Right, OFF), Some(1));
-        assert_eq!(find(&s, &spots, 1, Direction::Left, OFF), Some(0));
+        assert_eq!(find(&s, &spots, 0, Direction::Right, PaneStatus::Off), Some(1));
+        assert_eq!(find(&s, &spots, 1, Direction::Left, PaneStatus::Off), Some(0));
         // At the edge they look along the other edge.
-        assert_eq!(find(&s, &spots, 1, Direction::Right, OFF), Some(0));
-        assert_eq!(find(&s, &spots, 0, Direction::Left, OFF), Some(1));
+        assert_eq!(find(&s, &spots, 1, Direction::Right, PaneStatus::Off), Some(0));
+        assert_eq!(find(&s, &spots, 0, Direction::Left, PaneStatus::Off), Some(1));
         // A pane is never its own neighbour.
-        assert_eq!(find(&s, &spots, 0, Direction::Up, OFF), None);
-        assert_eq!(find(&s, &spots, 0, Direction::Down, OFF), None);
+        assert_eq!(find(&s, &spots, 0, Direction::Up, PaneStatus::Off), None);
+        assert_eq!(find(&s, &spots, 0, Direction::Down, PaneStatus::Off), None);
     }
 
     #[test]
     fn the_pane_active_last_wins_and_the_first_on_a_tie() {
         // 0 on top, 1 and 2 below it side by side.
         let (s, spots) = window(81, 24, &[(0, 0, 81, 12, 0), (0, 13, 40, 11, 3), (41, 13, 40, 11, 5)]);
-        assert_eq!(find(&s, &spots, 0, Direction::Down, OFF), Some(2));
-        assert_eq!(find(&s, &spots, 0, Direction::Up, OFF), Some(2));
+        assert_eq!(find(&s, &spots, 0, Direction::Down, PaneStatus::Off), Some(2));
+        assert_eq!(find(&s, &spots, 0, Direction::Up, PaneStatus::Off), Some(2));
         let (s, spots) = window(81, 24, &[(0, 0, 81, 12, 0), (0, 13, 40, 11, 4), (41, 13, 40, 11, 4)]);
-        assert_eq!(find(&s, &spots, 0, Direction::Down, OFF), Some(1));
-        assert_eq!(find(&s, &spots, 2, Direction::Up, OFF), Some(0));
+        assert_eq!(find(&s, &spots, 0, Direction::Down, PaneStatus::Off), Some(1));
+        assert_eq!(find(&s, &spots, 2, Direction::Up, PaneStatus::Off), Some(0));
     }
 
     #[test]
@@ -1807,22 +1806,22 @@ mod tests {
         // column 40, one past 0's last column, and still counts: C
         // compares with the left edge plus the width.
         let (s, spots) = window(81, 24, &[(0, 0, 40, 12, 0), (40, 13, 41, 11, 9), (0, 13, 39, 11, 1)]);
-        assert_eq!(find(&s, &spots, 0, Direction::Down, OFF), Some(1));
+        assert_eq!(find(&s, &spots, 0, Direction::Down, PaneStatus::Off), Some(1));
         // One column further it does not.
         let (s, spots) = window(81, 24, &[(0, 0, 40, 12, 0), (41, 13, 40, 11, 9), (0, 13, 40, 11, 1)]);
-        assert_eq!(find(&s, &spots, 0, Direction::Down, OFF), Some(2));
+        assert_eq!(find(&s, &spots, 0, Direction::Down, PaneStatus::Off), Some(2));
     }
 
     #[test]
     fn border_status_lines_move_the_wrapping_edge() {
         // With status top the panes start on row 1.
         let (s, spots) = window(80, 25, &[(0, 1, 80, 11, 0), (0, 13, 80, 12, 1)]);
-        assert_eq!(find(&s, &spots, 0, Direction::Up, TOP), Some(1));
-        assert_eq!(find(&s, &spots, 1, Direction::Down, TOP), Some(0));
-        assert_eq!(find(&s, &spots, 0, Direction::Down, TOP), Some(1));
+        assert_eq!(find(&s, &spots, 0, Direction::Up, PaneStatus::Top), Some(1));
+        assert_eq!(find(&s, &spots, 1, Direction::Down, PaneStatus::Top), Some(0));
+        assert_eq!(find(&s, &spots, 0, Direction::Down, PaneStatus::Top), Some(1));
         // With status bottom the last row is a status line.
         let (s, spots) = window(80, 25, &[(0, 0, 80, 11, 0), (0, 12, 80, 12, 1)]);
-        assert_eq!(find(&s, &spots, 0, Direction::Up, BOTTOM), Some(1));
-        assert_eq!(find(&s, &spots, 1, Direction::Down, BOTTOM), Some(0));
+        assert_eq!(find(&s, &spots, 0, Direction::Up, PaneStatus::Bottom), Some(1));
+        assert_eq!(find(&s, &spots, 1, Direction::Down, PaneStatus::Bottom), Some(0));
     }
 }

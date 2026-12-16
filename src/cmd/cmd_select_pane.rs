@@ -27,7 +27,7 @@ pub static CMD_SELECT_PANE_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("DdegLlMmP:RT:t:UZ", 0, 0, None), // -P and -g deprecated
     usage: "[-DdeLlMmRUZ] [-T title] [-t target-pane]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::empty(),
     exec: cmd_select_pane_exec,
@@ -43,7 +43,7 @@ pub static CMD_LAST_PANE_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_WINDOW,
+        CmdFindType::Window,
         CmdFindFlags::empty(),
     ),
 

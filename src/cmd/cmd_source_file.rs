@@ -44,7 +44,7 @@ pub static CMD_SOURCE_FILE_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_PANE,
+        CmdFindType::Pane,
         CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 

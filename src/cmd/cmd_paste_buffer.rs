@@ -30,7 +30,7 @@ pub static CMD_PASTE_BUFFER_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("db:prSs:t:", 0, 0, None),
     usage: "[-dprS] [-s separator] [-b buffer-name] [-t target-pane]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_paste_buffer_exec,

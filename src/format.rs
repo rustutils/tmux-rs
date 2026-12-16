@@ -50,12 +50,11 @@ pub use crate::format_vars::VarValue as format_table_type;
 
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq)]
-#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub enum FormatType {
-    FORMAT_TYPE_UNKNOWN,
-    FORMAT_TYPE_SESSION,
-    FORMAT_TYPE_WINDOW,
-    FORMAT_TYPE_PANE,
+    Unknown,
+    Session,
+    Window,
+    Pane,
 }
 
 /// An entry that `format_add`, `format_add_time` or `format_add_cb` put in a
@@ -147,7 +146,7 @@ pub unsafe fn format_create(
     let item_id = unsafe { item.as_ref() }.map(|item| item.id);
     debug_assert!(item_id.is_none_or(|id| item_from_id(id).is_some()), "a format tree's item is registered");
     let ft = Box::into_raw(Box::new(FormatTree {
-        type_: FormatType::FORMAT_TYPE_UNKNOWN,
+        type_: FormatType::Unknown,
         c: None,
         s: None,
         wl: None,
@@ -823,13 +822,13 @@ pub unsafe fn format_defaults(
         }
 
         (*ft).type_ = if !wp.is_null() {
-            FormatType::FORMAT_TYPE_PANE
+            FormatType::Pane
         } else if wl.is_some() {
-            FormatType::FORMAT_TYPE_WINDOW
+            FormatType::Window
         } else if !s.is_null() {
-            FormatType::FORMAT_TYPE_SESSION
+            FormatType::Session
         } else {
-            FormatType::FORMAT_TYPE_UNKNOWN
+            FormatType::Unknown
         };
 
         if s.is_null() && !c.is_null() {

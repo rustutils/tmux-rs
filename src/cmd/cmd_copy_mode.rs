@@ -27,8 +27,8 @@ pub static CMD_COPY_MODE_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("dekHMqs:t:u", 0, 0, None),
     usage: "[-dekHMqu] [-s src-pane] [-t target-pane]",
 
-    source: CmdEntryFlag::new(b's', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    source: CmdEntryFlag::new(b's', CmdFindType::Pane, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_READONLY),
     exec: cmd_copy_mode_exec,
@@ -41,7 +41,7 @@ pub static CMD_CLOCK_MODE_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("t:", 0, 0, None),
     usage: "[-t target-pane]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
     source: CmdEntryFlag::zeroed(),
 
     flags: CmdFlag::CMD_AFTERHOOK,

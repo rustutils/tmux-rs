@@ -111,12 +111,12 @@ impl Layout {
     #[must_use]
     pub fn set_select(&mut self, layout: usize, input: &SetInput<'_>) -> Vec<LayoutEvent> {
         match layout.min(LAYOUT_SETS.len() - 1) {
-            0 => self.set_even(LayoutType::LAYOUT_LEFTRIGHT, input),
-            1 => self.set_even(LayoutType::LAYOUT_TOPBOTTOM, input),
-            2 => self.set_main(LayoutType::LAYOUT_TOPBOTTOM, false, input),
-            3 => self.set_main(LayoutType::LAYOUT_TOPBOTTOM, true, input),
-            4 => self.set_main(LayoutType::LAYOUT_LEFTRIGHT, false, input),
-            5 => self.set_main(LayoutType::LAYOUT_LEFTRIGHT, true, input),
+            0 => self.set_even(LayoutType::LeftRight, input),
+            1 => self.set_even(LayoutType::TopBottom, input),
+            2 => self.set_main(LayoutType::TopBottom, false, input),
+            3 => self.set_main(LayoutType::TopBottom, true, input),
+            4 => self.set_main(LayoutType::LeftRight, false, input),
+            5 => self.set_main(LayoutType::LeftRight, true, input),
             _ => self.set_tiled(input),
         }
     }
@@ -196,7 +196,7 @@ impl Layout {
             return Vec::new();
         }
 
-        let (sx, sy) = if type_ == LayoutType::LAYOUT_LEFTRIGHT {
+        let (sx, sy) = if type_ == LayoutType::LeftRight {
             ((n * (PANE_MINIMUM + 1) - 1).max(input.sx), input.sy)
         } else {
             (input.sx, (n * (PANE_MINIMUM + 1) - 1).max(input.sy))
@@ -236,7 +236,7 @@ impl Layout {
         }
         // Take off the main pane.
         let n = n - 1;
-        let horizontal = type_ == LayoutType::LAYOUT_TOPBOTTOM;
+        let horizontal = type_ == LayoutType::TopBottom;
 
         // The size along the main split less one line for the border,
         // and the sizes of the main and other panes.
@@ -279,7 +279,7 @@ impl Layout {
             self.make_leaf(lcother, tiled[1]);
             self.push_child(root, lcother);
         } else {
-            let other_type = if horizontal { LayoutType::LAYOUT_LEFTRIGHT } else { LayoutType::LAYOUT_TOPBOTTOM };
+            let other_type = if horizontal { LayoutType::LeftRight } else { LayoutType::TopBottom };
             self.make_node(lcother, other_type);
             self.push_child(root, lcother);
 
@@ -343,7 +343,7 @@ impl Layout {
         // A new root.
         let sx = ((width + 1) * columns - 1).max(input.sx);
         let sy = ((height + 1) * rows - 1).max(input.sy);
-        let root = self.set_root(LayoutType::LAYOUT_TOPBOTTOM, sx, sy);
+        let root = self.set_root(LayoutType::TopBottom, sx, sy);
 
         // Make a grid of the cells.
         let mut panes = tiled.iter().copied().peekable();
@@ -365,7 +365,7 @@ impl Layout {
             }
 
             // Add the columns.
-            self.make_node(row, LayoutType::LAYOUT_LEFTRIGHT);
+            self.make_node(row, LayoutType::LeftRight);
             let mut i = 0;
             while i < columns {
                 let pane = panes.next().expect("a pane for the cell");
@@ -388,14 +388,14 @@ impl Layout {
                 continue;
             }
             let last = *self.cell(row).expect("a new row").cells.last().expect("a cell in the row");
-            self.resize_adjust(last, LayoutType::LAYOUT_LEFTRIGHT, (input.sx - used) as i32, input.status);
+            self.resize_adjust(last, LayoutType::LeftRight, (input.sx - used) as i32, input.status);
         }
 
         // Make the last row fill the window if needed.
         let used = rows * height + rows - 1;
         if input.sy > used {
             let last = *self.cell(root).expect("a new root").cells.last().expect("a row");
-            self.resize_adjust(last, LayoutType::LAYOUT_TOPBOTTOM, (input.sy - used) as i32, input.status);
+            self.resize_adjust(last, LayoutType::TopBottom, (input.sy - used) as i32, input.status);
         }
 
         self.set_link_floating(root, &all);

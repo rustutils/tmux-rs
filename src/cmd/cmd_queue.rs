@@ -36,10 +36,9 @@ pub const CMDQ_WAITING: i32 = 0x2;
 // Command queue item type.
 #[repr(i32)]
 #[derive(Copy, Clone)]
-#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub enum CmdqType {
-    CMDQ_COMMAND,
-    CMDQ_CALLBACK,
+    Command,
+    Callback,
 }
 
 /// A queue item's ID. Items live in the item registry (`ITEMS`) and
@@ -644,7 +643,7 @@ pub unsafe fn cmdq_remove_group(item: *mut CmdqItem) {
 
 /// The callback that stands for an empty command list.
 pub unsafe fn cmdq_empty_command(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
-    CmdRetval::CMD_RETURN_NORMAL
+    CmdRetval::Normal
 }
 
 /// Makes an item for every command of `cmdlist`, sharing `state` (a new
@@ -669,7 +668,7 @@ pub unsafe fn cmdq_get_command(cmdlist: *mut CmdListInner, state: Option<&Shared
         for &cmd in cmds {
             let entry = cmd_get_entry(cmd);
 
-            let mut item = item_new(entry.name, CmdqType::CMDQ_COMMAND, state.clone());
+            let mut item = item_new(entry.name, CmdqType::Command, state.clone());
             item.group = cmd_get_group(cmd);
             item.cmdlist = cmdlist;
             item.cmd = cmd;
@@ -690,17 +689,17 @@ pub unsafe fn cmdq_find_flag(
     unsafe {
         if (*flag).flag == 0 {
             cmd_find_from_client(fs, cmdq_get_target_client(item), CmdFindFlags::empty());
-            return CmdRetval::CMD_RETURN_NORMAL;
+            return CmdRetval::Normal;
         }
 
         let value = args_get(cmd_get_args((*item).cmd), (*flag).flag);
         let value = (!value.is_null()).then(|| CStr::from_ptr(value.cast()).to_bytes());
         if cmd_find_target(fs, item, value, (*flag).type_, (*flag).flags) != 0 {
             cmd_find_clear_state(fs, CmdFindFlags::empty());
-            return CmdRetval::CMD_RETURN_ERROR;
+            return CmdRetval::Error;
         }
 
-        CmdRetval::CMD_RETURN_NORMAL
+        CmdRetval::Normal
     }
 }
 
@@ -760,7 +759,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
         if let Some(c) = (*item).client.and_then(|id| client_from_id(id))
             && (*c).flags.intersects(ClientFlag::DEAD)
         {
-            return CmdRetval::CMD_RETURN_ERROR;
+            return CmdRetval::Error;
         }
 
         'out: {
@@ -786,7 +785,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                 && !entry.flags.intersects(CmdFlag::CMD_READONLY)
             {
                 cmdq_error!(item, "client is read-only");
-                retval = CmdRetval::CMD_RETURN_ERROR;
+                retval = CmdRetval::Error;
                 break 'out;
             }
 
@@ -804,7 +803,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                     cmd_find_client(item, value, quiet)
                 };
                 if tc.is_null() && quiet == 0 {
-                    retval = CmdRetval::CMD_RETURN_ERROR;
+                    retval = CmdRetval::Error;
                     break 'out;
                 }
             } else if entry.flags.intersects(CmdFlag::CMD_CLIENT_TFLAG) {
@@ -814,7 +813,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                     cmd_find_client(item, value, quiet)
                 };
                 if tc.is_null() && quiet == 0 {
-                    retval = CmdRetval::CMD_RETURN_ERROR;
+                    retval = CmdRetval::Error;
                     break 'out;
                 }
             } else {
@@ -823,18 +822,18 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
             (*item).target_client = client_to_id(tc);
 
             retval = cmdq_find_flag(item, &raw mut (*item).source, &entry.source);
-            if retval == CmdRetval::CMD_RETURN_ERROR {
+            if retval == CmdRetval::Error {
                 break 'out;
             }
             retval = cmdq_find_flag(item, &raw mut (*item).target, &entry.target);
-            if retval == CmdRetval::CMD_RETURN_ERROR {
+            if retval == CmdRetval::Error {
                 break 'out;
             }
 
             // log_debug_!("entry_name: {}", PercentS((*entry).name));
 
             retval = crate::cmd::run::cmd_run(item, entry.exec);
-            if retval == CmdRetval::CMD_RETURN_ERROR {
+            if retval == CmdRetval::Error {
                 break 'out;
             }
 
@@ -858,7 +857,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
         }
 
         (*item).client = saved;
-        if retval == CmdRetval::CMD_RETURN_ERROR {
+        if retval == CmdRetval::Error {
             fsp = null_mut();
             if cmd_find_valid_state(&raw mut (*item).target) {
                 fsp = &raw mut (*item).target;
@@ -893,7 +892,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
 pub unsafe fn cmdq_get_callback1(name: &'static str, cb: CmdqCb, data: *mut u8) -> NewItems {
     unsafe {
         let state = cmdq_new_state(null_mut(), null_mut(), CmdqStateFlags::empty());
-        let mut item = item_new(name, CmdqType::CMDQ_CALLBACK, state);
+        let mut item = item_new(name, CmdqType::Callback, state);
         debug_assert!(cb.is_some(), "a callback item has a callback");
         item.cb = ItemCallback::Fn(cb, data.cast());
         NewItems(vec![item_register(item)])
@@ -913,7 +912,7 @@ pub fn cmdq_get_closure(name: &'static str, f: impl FnOnce(*mut CmdqItem) -> Cmd
             ..CmdFindState::default()
         },
     }));
-    let mut item = item_new(name, CmdqType::CMDQ_CALLBACK, state);
+    let mut item = item_new(name, CmdqType::Callback, state);
     item.cb = ItemCallback::Closure(Box::new(f));
     NewItems(vec![item_register(item)])
 }
@@ -924,7 +923,7 @@ pub fn cmdq_get_error(error: &[u8]) -> NewItems {
     cmdq_get_closure("cmdq_error_callback", move |item| {
         // SAFETY: the queue passes the running item.
         unsafe { cmdq_error!(item, "{}", error) };
-        CmdRetval::CMD_RETURN_NORMAL
+        CmdRetval::Normal
     })
 }
 
@@ -941,7 +940,7 @@ pub fn cmdq_get_key(event: KeyEvent, bytes: KeyBytes) -> NewItems {
             ..CmdFindState::default()
         },
     }));
-    let mut item = item_new("server_client_key_callback", CmdqType::CMDQ_CALLBACK, state);
+    let mut item = item_new("server_client_key_callback", CmdqType::Callback, state);
     item.cb = ItemCallback::Key(event, bytes);
     NewItems(vec![item_register(item)])
 }
@@ -1014,18 +1013,18 @@ pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
                     (*item).number = NUMBER.get();
 
                     match (*item).type_ {
-                        CmdqType::CMDQ_COMMAND => {
+                        CmdqType::Command => {
                             retval = cmdq_fire_command(item);
 
-                            if retval == CmdRetval::CMD_RETURN_ERROR {
+                            if retval == CmdRetval::Error {
                                 cmdq_remove_group(item);
                             }
                         }
-                        CmdqType::CMDQ_CALLBACK => retval = cmdq_fire_callback(item),
+                        CmdqType::Callback => retval = cmdq_fire_callback(item),
                     }
                     (*item).flags |= CMDQ_FIRED;
 
-                    if retval == CmdRetval::CMD_RETURN_WAIT {
+                    if retval == CmdRetval::Wait {
                         (*item).flags |= CMDQ_WAITING;
                         break 'waiting;
                     }
@@ -1178,7 +1177,7 @@ mod tests {
     use super::*;
 
     fn nothing(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
-        CmdRetval::CMD_RETURN_NORMAL
+        CmdRetval::Normal
     }
 
     /// A callback item that is in the registry but in no queue.

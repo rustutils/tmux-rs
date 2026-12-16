@@ -25,61 +25,56 @@ use tmux_format::draw::Drawn;
 /// The kind of the last search or jump.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum WindowCopy {
-    WINDOW_COPY_OFF,
-    WINDOW_COPY_SEARCHUP,
-    WINDOW_COPY_SEARCHDOWN,
-    WINDOW_COPY_JUMPFORWARD,
-    WINDOW_COPY_JUMPBACKWARD,
-    WINDOW_COPY_JUMPTOFORWARD,
-    WINDOW_COPY_JUMPTOBACKWARD,
+    Off,
+    SearchUp,
+    SearchDown,
+    JumpForward,
+    JumpBackward,
+    JumpToForward,
+    JumpToBackward,
 }
 
 /// Where an end of the selection is, seen from the shown screen.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum WindowCopyRelPos {
-    WINDOW_COPY_REL_POS_ABOVE,
-    WINDOW_COPY_REL_POS_ON_SCREEN,
-    WINDOW_COPY_REL_POS_BELOW,
+    Above,
+    OnScreen,
+    Below,
 }
 
 /// What a selection is made of.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum SelFlag {
     /// select one char at a time
-    SEL_CHAR,
+    Char,
     /// select one word at a time
-    SEL_WORD,
+    Word,
     /// select one line at a time
-    SEL_LINE,
+    Line,
 }
 
 /// Which end of the selection follows the cursor.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum CursorDrag {
     /// selection is independent of cursor
-    CURSORDRAG_NONE,
+    None,
     /// end is synchronized with cursor
-    CURSORDRAG_ENDSEL,
+    EndSel,
     /// start is synchronized with cursor
-    CURSORDRAG_SEL,
+    Sel,
 }
 
 /// The direction of a line selection.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub(crate) enum LineSel {
-    LINE_SEL_NONE,
-    LINE_SEL_LEFT_RIGHT,
-    LINE_SEL_RIGHT_LEFT,
+    None,
+    LeftRight,
+    RightLeft,
 }
 
 /// The option values the drawing and the selection read, filled by the
@@ -440,13 +435,13 @@ impl CopyMode {
             sely: 0,
             endselx: 0,
             endsely: 0,
-            cursordrag: CursorDrag::CURSORDRAG_NONE,
+            cursordrag: CursorDrag::None,
             modekeys,
-            lineflag: LineSel::LINE_SEL_NONE,
+            lineflag: LineSel::None,
             rectflag: false,
             scroll_exit: false,
             hide_position: false,
-            selflag: SelFlag::SEL_CHAR,
+            selflag: SelFlag::Char,
             separators: None,
             dx: 0,
             dy: 0,
@@ -463,7 +458,7 @@ impl CopyMode {
             mx: 0,
             my: 0,
             showmark: false,
-            searchtype: WindowCopy::WINDOW_COPY_OFF,
+            searchtype: WindowCopy::Off,
             searchdirection: 0,
             searchregex: false,
             searchstr: None,
@@ -476,7 +471,7 @@ impl CopyMode {
             searcho: -1,
             searchgen: 0,
             timeout: false,
-            jumptype: WindowCopy::WINDOW_COPY_OFF,
+            jumptype: WindowCopy::Off,
             jumpchar: None,
             line_numbers: 1,
         }
@@ -616,7 +611,7 @@ impl CopyMode {
             v.push(("selection_end_y", self.endsely.to_string()));
             v.push((
                 "selection_active",
-                flag(self.cursordrag != CursorDrag::CURSORDRAG_NONE),
+                flag(self.cursordrag != CursorDrag::None),
             ));
             v.push((
                 "selection_present",
@@ -628,9 +623,9 @@ impl CopyMode {
         }
 
         let mode = match self.selflag {
-            SelFlag::SEL_CHAR => "char",
-            SelFlag::SEL_WORD => "word",
-            SelFlag::SEL_LINE => "line",
+            SelFlag::Char => "char",
+            SelFlag::Word => "word",
+            SelFlag::Line => "line",
         };
         v.push(("selection_mode", mode.to_string()));
 
@@ -690,7 +685,7 @@ impl CopyMode {
     /// last character, as in vi(1), unless `allow_onemore`. Otherwise it
     /// is the column after the text.
     pub(crate) fn cursor_limit(&self, py: u32, allow_onemore: bool, keys: ModeKey) -> u32 {
-        if allow_onemore || keys != ModeKey::MODEKEY_VI {
+        if allow_onemore || keys != ModeKey::Vi {
             return self.find_length(py);
         }
         self.backing.grid.line_limit(py)
@@ -938,7 +933,7 @@ pub(crate) mod testing {
             w.collect_end();
             w.collect_flush(false, "test");
         }
-        CopyMode::new(Screen::new(sx, sy, 0), backing, ModeKey::MODEKEY_VI)
+        CopyMode::new(Screen::new(sx, sy, 0), backing, ModeKey::Vi)
     }
 
     /// Row `y` of the shown screen as text, without trailing spaces.
@@ -1032,7 +1027,7 @@ mod tests {
     fn positions_count_from_the_bottom_unless_line_numbers_are_absolute() {
         let mut m = mode(10, 2, &["a", "b", "c", "d", "e"]);
         m.oy = 1;
-        let mut look = look(ModeKey::MODEKEY_VI);
+        let mut look = look(ModeKey::Vi);
         assert_eq!(value(&m, &look, "copy_position").as_deref(), Some("1"));
         assert_eq!(value(&m, &look, "copy_position_limit").as_deref(), Some("3"));
         assert_eq!(value(&m, &look, "copy_line_numbers").as_deref(), Some("0"));
@@ -1095,7 +1090,7 @@ mod tests {
     #[test]
     fn the_search_count_is_a_format_only_when_known() {
         let mut m = mode(10, 2, &["a", "b"]);
-        let look = look(ModeKey::MODEKEY_VI);
+        let look = look(ModeKey::Vi);
         m.searchcount = -1;
         assert_eq!(value(&m, &look, "search_count"), None);
         m.searchcount = 7;

@@ -38,7 +38,7 @@ pub static CMD_IF_SHELL_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_PANE,
+        CmdFindType::Pane,
         CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 
@@ -50,9 +50,9 @@ pub static CMD_IF_SHELL_ENTRY: CmdEntry = CmdEntry {
 /// The two commands may be command blocks.
 fn cmd_if_shell_args_parse(_: CmdArgs<'_>, idx: u32) -> ArgsParseType {
     if idx == 1 || idx == 2 {
-        ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
+        ArgsParseType::CommandsOrString
     } else {
-        ArgsParseType::ARGS_PARSE_STRING
+        ArgsParseType::String
     }
 }
 

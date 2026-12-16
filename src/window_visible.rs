@@ -298,7 +298,7 @@ impl WindowGeometry {
 
         let past = |v: u32, off: i32, size: u32| v > (off as u32).wrapping_add(size);
         let (xi, yi) = (x as i32, y as i32);
-        let top = status == crate::PaneStatus::PANE_STATUS_TOP;
+        let top = status == crate::PaneStatus::Top;
         if top {
             // A pane's own status line first.
             for wp in &self.panes {
@@ -584,8 +584,8 @@ mod tests {
 
     #[test]
     fn the_pane_at_a_place_is_the_top_one() {
-        let top = crate::PaneStatus::PANE_STATUS_TOP;
-        let off = crate::PaneStatus::PANE_STATUS_OFF;
+        let top = crate::PaneStatus::Top;
+        let off = crate::PaneStatus::Off;
         // Two tiled panes above each other, the border at row 12.
         let mut w = WindowGeometry {
             sx: 80,

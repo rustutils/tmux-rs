@@ -190,7 +190,7 @@ pub unsafe fn key_bindings_remove_table(name: &[u8]) {
 
 unsafe fn key_bindings_init_done(_item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
     with_key_tables(KeyTables::snapshot_defaults);
-    CmdRetval::CMD_RETURN_NORMAL
+    CmdRetval::Normal
 }
 
 macro_rules! DEFAULT_SESSION_MENU {
@@ -666,7 +666,7 @@ pub unsafe fn key_bindings_read_only(item: *mut CmdqItem, _data: *mut c_void) ->
     unsafe {
         cmdq_error!(item, "client is read-only");
     }
-    CmdRetval::CMD_RETURN_ERROR
+    CmdRetval::Error
 }
 
 pub unsafe fn key_bindings_dispatch(

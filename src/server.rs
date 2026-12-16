@@ -408,7 +408,7 @@ unsafe fn server_send_exit() {
                 server_client_lost(c);
             } else {
                 (*c).flags |= ClientFlag::EXIT;
-                (*c).exit_type = ExitType::CLIENT_EXIT_SHUTDOWN;
+                (*c).exit_type = ExitType::Shutdown;
             }
             (*c).session = None;
             clients_moved();

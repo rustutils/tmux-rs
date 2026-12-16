@@ -40,7 +40,7 @@ pub fn path(v: &Vars<'_>) -> VarValue {
 
 /// `session_format`: whether the tree was made for a session.
 pub fn format(v: &Vars<'_>) -> VarValue {
-    VarValue::flag(v.kind == crate::FormatType::FORMAT_TYPE_SESSION)
+    VarValue::flag(v.kind == crate::FormatType::Session)
 }
 
 /// `session_activity`.

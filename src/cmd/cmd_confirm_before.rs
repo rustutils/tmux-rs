@@ -42,7 +42,7 @@ pub static CMD_CONFIRM_BEFORE_ENTRY: CmdEntry = CmdEntry {
 
 /// The command may be a command block.
 fn cmd_confirm_before_args_parse(_: CmdArgs<'_>, _: u32) -> ArgsParseType {
-    ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
+    ArgsParseType::CommandsOrString
 }
 
 /// confirm-before's errors.

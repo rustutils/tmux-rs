@@ -31,7 +31,7 @@ pub static CMD_CHOOSE_TREE_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("F:f:GhK:kNO:rst:wyZ", 0, 1, Some(cmd_choose_tree_args_parse)),
     usage: "[-GhkNrswZ] [-F format] [-f filter] [-K key-format] [-O sort-order] [-t target-pane] [template]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
     source: CmdEntryFlag::zeroed(),
 
     flags: CmdFlag::empty(),
@@ -45,7 +45,7 @@ pub static CMD_CHOOSE_CLIENT_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("F:f:hiK:kNO:rt:yZ", 0, 1, Some(cmd_choose_tree_args_parse)),
     usage: "[-hikNrZ] [-F format] [-f filter] [-K key-format] [-O sort-order] [-t target-pane] [template]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
     source: CmdEntryFlag::zeroed(),
 
     flags: CmdFlag::empty(),
@@ -59,7 +59,7 @@ pub static CMD_CHOOSE_BUFFER_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("F:f:K:kNO:rt:yZ", 0, 1, Some(cmd_choose_tree_args_parse)),
     usage: "[-kNrZ] [-F format] [-f filter] [-K key-format] [-O sort-order] [-t target-pane] [template]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
     source: CmdEntryFlag::zeroed(),
 
     flags: CmdFlag::empty(),
@@ -73,7 +73,7 @@ pub static CMD_CUSTOMIZE_MODE_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("F:f:kNt:yZ", 0, 0, None),
     usage: "[-kNZ] [-F format] [-f filter] [-t target-pane]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
     source: CmdEntryFlag::zeroed(),
 
     flags: CmdFlag::empty(),
@@ -87,7 +87,7 @@ pub static CMD_SWITCH_MODE_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("F:kst:wZ", 0, 1, Some(cmd_choose_tree_args_parse)),
     usage: "[-kswZ] [-F format] [-t target-pane] [command]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
     source: CmdEntryFlag::zeroed(),
 
     flags: CmdFlag::empty(),
@@ -96,7 +96,7 @@ pub static CMD_SWITCH_MODE_ENTRY: CmdEntry = CmdEntry {
 
 /// The template is a command to run on the chosen item.
 fn cmd_choose_tree_args_parse(_args: CmdArgs<'_>, _idx: u32) -> ArgsParseType {
-    ArgsParseType::ARGS_PARSE_COMMANDS_OR_STRING
+    ArgsParseType::CommandsOrString
 }
 
 /// Checks -O (3.8 does before anything else) and starts `mode` in the

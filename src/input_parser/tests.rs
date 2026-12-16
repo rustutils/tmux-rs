@@ -1785,16 +1785,16 @@ fn extended_keys_follow_the_option() {
 
 #[test]
 fn the_cursor_style_sets_shape_and_blinking() {
-    use crate::ScreenCursorStyle::*;
+    use crate::ScreenCursorStyle;
     let mut p = Term::new(20, 5);
     p.feed(b"\x1b[3 q");
-    assert!(p.screen.cstyle == SCREEN_CURSOR_UNDERLINE);
+    assert!(p.screen.cstyle == ScreenCursorStyle::Underline);
     assert!(p.mode().intersects(ModeFlag::MODE_CURSOR_BLINKING));
     p.feed(b"\x1b[6 q");
-    assert!(p.screen.cstyle == SCREEN_CURSOR_BAR);
+    assert!(p.screen.cstyle == ScreenCursorStyle::Bar);
     assert!(!p.mode().intersects(ModeFlag::MODE_CURSOR_BLINKING));
     p.feed(b"\x1b[0 q");
-    assert!(p.screen.cstyle == SCREEN_CURSOR_DEFAULT);
+    assert!(p.screen.cstyle == ScreenCursorStyle::Default);
 }
 
 #[test]

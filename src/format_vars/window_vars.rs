@@ -68,7 +68,7 @@ pub fn zoomed_flag(v: &Vars<'_>) -> VarValue {
 
 /// `window_format`: whether the tree was made for a window.
 pub fn format(v: &Vars<'_>) -> VarValue {
-    VarValue::flag(v.kind == crate::FormatType::FORMAT_TYPE_WINDOW)
+    VarValue::flag(v.kind == crate::FormatType::Window)
 }
 
 /// The layout under `root` of `w`: JSON, or the old format when the
@@ -93,7 +93,7 @@ pub fn visible_layout(v: &Vars<'_>) -> VarValue {
 /// manual.
 fn manual(v: &Vars<'_>, size: impl FnOnce(&Window) -> u32) -> VarValue {
     of_window(v, |w| {
-        if v.host.window_option(w, "window-size") != WindowSizeOption::WINDOW_SIZE_MANUAL as i64 {
+        if v.host.window_option(w, "window-size") != WindowSizeOption::Manual as i64 {
             return "".into();
         }
         VarValue::number(size(w))

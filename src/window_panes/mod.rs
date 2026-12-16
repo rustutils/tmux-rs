@@ -96,9 +96,9 @@ fn map_cell(layout: &Layout, lc: LayoutCellId) -> MapCell {
     let cell = layout.cell(lc).expect("a cell in the tree");
     let children = || cell.cells.iter().map(|&child| map_cell(layout, child)).collect();
     let kind = match cell.type_ {
-        LayoutType::LAYOUT_WINDOWPANE => MapCellKind::Pane,
-        LayoutType::LAYOUT_LEFTRIGHT => MapCellKind::LeftRight(children()),
-        LayoutType::LAYOUT_TOPBOTTOM => MapCellKind::TopBottom(children()),
+        LayoutType::WindowPane => MapCellKind::Pane,
+        LayoutType::LeftRight => MapCellKind::LeftRight(children()),
+        LayoutType::TopBottom => MapCellKind::TopBottom(children()),
     };
     MapCell {
         kind,
@@ -285,9 +285,9 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
         };
         let pane_status = window_get_pane_status(&*w);
         let status = match pane_status {
-            PaneStatus::PANE_STATUS_TOP => StatusAt::Top,
-            PaneStatus::PANE_STATUS_BOTTOM => StatusAt::Bottom,
-            PaneStatus::PANE_STATUS_OFF => StatusAt::Off,
+            PaneStatus::Top => StatusAt::Top,
+            PaneStatus::Bottom => StatusAt::Bottom,
+            PaneStatus::Off => StatusAt::Off,
         };
         let cells = map_cell(&(*w).state.layout, root);
         let panes = map_panes(w, root, pane_status);

@@ -196,7 +196,7 @@ pub unsafe fn window_client_draw(
         screen_write_cursormove(ctx, cx as i32, (cy + layout.rule_at) as i32, 0);
         let mut gc = GRID_DEFAULT_CELL;
         style_apply(&mut gc, (*w).options, "tree-mode-border-style", null_mut());
-        screen_write_hline(ctx, sx, 0, 0, BoxLines::BOX_LINES_DEFAULT, &gc);
+        screen_write_hline(ctx, sx, 0, 0, BoxLines::Default, &gc);
 
         screen_write_cursormove(ctx, cx as i32, (cy + layout.status_at) as i32, 0);
         screen_write_fast_copy(ctx, (*c).status.base_mut(), 0, 0, sx, layout.status_rows);

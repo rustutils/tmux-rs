@@ -28,7 +28,7 @@ pub static CMD_KILL_WINDOW_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("af:t:", 0, 0, None),
     usage: "[-a] [-f filter] [-t target-window]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Window, CmdFindFlags::empty()),
 
     flags: CmdFlag::empty(),
     exec: cmd_kill_window_exec,
@@ -42,7 +42,7 @@ pub static CMD_UNLINK_WINDOW_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("kt:", 0, 0, None),
     usage: "[-k] [-t target-window]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Window, CmdFindFlags::empty()),
 
     flags: CmdFlag::empty(),
     exec: cmd_unlink_window_exec,

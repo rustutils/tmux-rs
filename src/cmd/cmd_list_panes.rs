@@ -33,7 +33,7 @@ pub static CMD_LIST_PANES_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_WINDOW,
+        CmdFindType::Window,
         CmdFindFlags::empty(),
     ),
 

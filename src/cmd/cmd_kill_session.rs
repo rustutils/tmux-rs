@@ -27,7 +27,7 @@ pub static CMD_KILL_SESSION_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("aCgf:t:", 0, 0, None),
     usage: "[-aCg] [-f filter] [-t target-session]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Session, CmdFindFlags::empty()),
     source: CmdEntryFlag::zeroed(),
 
     flags: CmdFlag::empty(),

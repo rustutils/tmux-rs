@@ -42,7 +42,7 @@ pub static CMD_LOCK_SESSION_ENTRY: CmdEntry = CmdEntry {
 
     target: CmdEntryFlag::new(
         b't',
-        CmdFindType::CMD_FIND_SESSION,
+        CmdFindType::Session,
         CmdFindFlags::empty(),
     ),
 

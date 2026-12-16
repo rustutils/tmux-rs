@@ -27,7 +27,7 @@ pub static CMD_RESIZE_PANE_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("D::L::MR::Tt:U::x:y:Z", 0, 1, None),
     usage: "[-MTZ] [-D lines] [-L columns] [-R columns] [-U lines] [-x width] [-y height] [-t target-pane]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_resize_pane_exec,

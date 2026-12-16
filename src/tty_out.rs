@@ -81,7 +81,7 @@ impl Default for TtyState {
             sy: 0,
             cx: 0,
             cy: 0,
-            cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
+            cstyle: ScreenCursorStyle::Default,
             ccolour: 0,
             mode: ModeFlag::empty(),
             fg: 0,
@@ -599,7 +599,7 @@ impl<S: TtySink> TtyOut<'_, S> {
             None => self.st.cstyle,
             Some(look) => {
                 let mut cstyle = look.cstyle;
-                if cstyle == ScreenCursorStyle::SCREEN_CURSOR_DEFAULT {
+                if cstyle == ScreenCursorStyle::Default {
                     if !cmode.intersects(ModeFlag::MODE_CURSOR_BLINKING_SET) {
                         if look.default_mode.intersects(ModeFlag::MODE_CURSOR_BLINKING) {
                             cmode |= ModeFlag::MODE_CURSOR_BLINKING;
@@ -627,8 +627,8 @@ impl<S: TtySink> TtyOut<'_, S> {
         self.putcode(TtyCodeCode::Cnorm);
         let blinking = cmode.intersects(ModeFlag::MODE_CURSOR_BLINKING);
         match cstyle {
-            ScreenCursorStyle::SCREEN_CURSOR_DEFAULT => {
-                if self.st.cstyle != ScreenCursorStyle::SCREEN_CURSOR_DEFAULT {
+            ScreenCursorStyle::Default => {
+                if self.st.cstyle != ScreenCursorStyle::Default {
                     if self.term.has(TtyCodeCode::Se) {
                         self.putcode(TtyCodeCode::Se);
                     } else {
@@ -641,14 +641,14 @@ impl<S: TtySink> TtyOut<'_, S> {
                     self.putcode(TtyCodeCode::Cvvis);
                 }
             }
-            ScreenCursorStyle::SCREEN_CURSOR_BLOCK
-            | ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE
-            | ScreenCursorStyle::SCREEN_CURSOR_BAR => {
+            ScreenCursorStyle::Block
+            | ScreenCursorStyle::Underline
+            | ScreenCursorStyle::Bar => {
                 // The number DECSCUSR takes for the blinking form. The
                 // steady form is one more.
                 let n = match cstyle {
-                    ScreenCursorStyle::SCREEN_CURSOR_BLOCK => 1,
-                    ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE => 3,
+                    ScreenCursorStyle::Block => 1,
+                    ScreenCursorStyle::Underline => 3,
                     _ => 5,
                 };
                 if self.term.has(TtyCodeCode::Ss) {
@@ -1809,7 +1809,7 @@ pub(crate) mod tests {
             sy: 24,
             cx: 0,
             cy: 0,
-            cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
+            cstyle: ScreenCursorStyle::Default,
             ccolour: -1,
             mode: ModeFlag::MODE_CURSOR,
             fg: -1,
@@ -2760,8 +2760,8 @@ pub(crate) mod tests {
         let mut look = CursorLook {
             ccolour: -1,
             default_ccolour: -1,
-            cstyle: ScreenCursorStyle::SCREEN_CURSOR_BAR,
-            default_cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
+            cstyle: ScreenCursorStyle::Bar,
+            default_cstyle: ScreenCursorStyle::Default,
             default_mode: ModeFlag::empty(),
         };
         let cursor = ModeFlag::MODE_CURSOR;
@@ -2770,15 +2770,15 @@ pub(crate) mod tests {
             written(&mut st, &term, |o| o.update_mode(cursor, Some(&look))),
             "^[[?25h^[[6 q"
         );
-        assert_eq!(st.cstyle, ScreenCursorStyle::SCREEN_CURSOR_BAR);
+        assert_eq!(st.cstyle, ScreenCursorStyle::Bar);
         assert_eq!(
             written(&mut st, &term, |o| o
                 .update_mode(cursor | ModeFlag::MODE_CURSOR_BLINKING, Some(&look))),
             "^[[?25h^[[5 q"
         );
         // Back to the default style, which the option makes a block.
-        look.cstyle = ScreenCursorStyle::SCREEN_CURSOR_DEFAULT;
-        look.default_cstyle = ScreenCursorStyle::SCREEN_CURSOR_BLOCK;
+        look.cstyle = ScreenCursorStyle::Default;
+        look.default_cstyle = ScreenCursorStyle::Block;
         assert_eq!(
             written(&mut st, &term, |o| o.update_mode(cursor, Some(&look))),
             "^[[?25h^[[2 q"
@@ -2798,7 +2798,7 @@ pub(crate) mod tests {
         // Without Ss a blinking cursor is the very visible one.
         let none = self::term(&["Ss", "Se"], "");
         let mut st = state();
-        look.default_cstyle = ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE;
+        look.default_cstyle = ScreenCursorStyle::Underline;
         look.default_mode = ModeFlag::MODE_CURSOR_BLINKING;
         assert_eq!(
             written(&mut st, &none, |o| o

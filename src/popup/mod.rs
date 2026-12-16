@@ -205,7 +205,7 @@ pub unsafe fn popup_draw_cb(c: *mut Client, pd: *mut PopupData) {
         screen_write_start(&raw mut ctx, s);
         screen_write_clearscreen(&raw mut ctx, 8);
 
-        if (*pd).border_lines == BoxLines::BOX_LINES_NONE {
+        if (*pd).border_lines == BoxLines::None {
             screen_write_cursormove(&raw mut ctx, 0, 0, 0);
             screen_write_fast_copy(&raw mut ctx, &raw mut (*pd).s, 0, 0, sx, sy);
         } else if sx > 2 && sy > 2 {
@@ -508,11 +508,11 @@ pub unsafe fn popup_modify(
             (*pd).style = Some(style.to_owned());
             apply(&mut (*pd).defaults, style);
         }
-        if lines != BoxLines::BOX_LINES_DEFAULT {
+        if lines != BoxLines::Default {
             let (sx, sy) = ((*pd).geo.sx, (*pd).geo.sy);
-            let inside = if lines == BoxLines::BOX_LINES_NONE && (*pd).border_lines != lines {
+            let inside = if lines == BoxLines::None && (*pd).border_lines != lines {
                 Some((sx, sy))
-            } else if (*pd).border_lines == BoxLines::BOX_LINES_NONE && (*pd).border_lines != lines {
+            } else if (*pd).border_lines == BoxLines::None && (*pd).border_lines != lines {
                 // C subtracts without a check, a popup this small cannot
                 // have a border.
                 (sx > 2 && sy > 2).then(|| (sx - 2, sy - 2))
@@ -526,7 +526,7 @@ pub unsafe fn popup_modify(
                 }
             }
             (*pd).border_lines = lines;
-            (*pd).geo.border = lines != BoxLines::BOX_LINES_NONE;
+            (*pd).geo.border = lines != BoxLines::None;
             (*c).with_tty(tty_resize);
         }
         if let Some(flags) = flags {
@@ -562,15 +562,15 @@ pub unsafe fn popup_display(
             (*winlink_window((*client_get_session(c)).curw_id())).options
         };
 
-        lines = if lines == BoxLines::BOX_LINES_DEFAULT {
+        lines = if lines == BoxLines::Default {
             (options_get_number_(o, "popup-border-lines") as i32)
                 .try_into()
-                .unwrap_or(BoxLines::BOX_LINES_ROUNDED) // TODO
+                .unwrap_or(BoxLines::Rounded) // TODO
         } else {
             lines
         };
 
-        let (jx, jy) = if lines == BoxLines::BOX_LINES_NONE {
+        let (jx, jy) = if lines == BoxLines::None {
             if sx < 1 || sy < 1 {
                 return -1;
             }
@@ -622,7 +622,7 @@ pub unsafe fn popup_display(
             job: None,
             ictx: None,
             status: 128 + SIGHUP,
-            geo: PopupGeometry::new(px, py, sx, sy, lines != BoxLines::BOX_LINES_NONE),
+            geo: PopupGeometry::new(px, py, sx, sy, lines != BoxLines::None),
             lx: 0,
             ly: 0,
             lb: 0,

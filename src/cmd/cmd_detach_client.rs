@@ -28,7 +28,7 @@ pub static CMD_DETACH_CLIENT_ENTRY: CmdEntry = CmdEntry {
 
     source: CmdEntryFlag::new(
         b's',
-        CmdFindType::CMD_FIND_SESSION,
+        CmdFindType::Session,
         CmdFindFlags::CMD_FIND_CANFAIL,
     ),
 

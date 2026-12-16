@@ -27,7 +27,7 @@ pub static CMD_SELECT_LAYOUT_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("Enopt:", 0, 1, None),
     usage: "[-Enop] [-t target-pane] [layout-name]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_select_layout_exec,
@@ -41,7 +41,7 @@ pub static CMD_NEXT_LAYOUT_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("t:", 0, 0, None),
     usage: "[-t target-window]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Window, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_next_layout_exec,
@@ -55,7 +55,7 @@ pub static CMD_PREVIOUS_LAYOUT_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("t:", 0, 0, None),
     usage: "[-t target-window]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Window, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_previous_layout_exec,

@@ -163,10 +163,10 @@ pub unsafe fn prompt_setup(
             format_free(ft);
             out
         };
-        let keys = if options_get_number_(oo, "status-keys") == ModeKey::MODEKEY_VI as i64 {
-            ModeKey::MODEKEY_VI
+        let keys = if options_get_number_(oo, "status-keys") == ModeKey::Vi as i64 {
+            ModeKey::Vi
         } else {
-            ModeKey::MODEKEY_EMACS
+            ModeKey::Emacs
         };
         let separators = CStr::from_ptr(options_get_string_(oo, "word-separators").cast());
         PromptSetup {
@@ -306,7 +306,7 @@ pub unsafe fn prompt_draw(
     unsafe {
         let s = (*ctx).s;
         let (cursor_style, cursor_colour) = (*pr).cursor();
-        (*s).default_cstyle = ScreenCursorStyle::SCREEN_CURSOR_DEFAULT;
+        (*s).default_cstyle = ScreenCursorStyle::Default;
         (*s).default_mode = ModeFlag::empty();
         crate::screen::cursor_style(cursor_style, &mut (*s).default_cstyle, &mut (*s).default_mode);
         (*s).default_ccolour = cursor_colour;

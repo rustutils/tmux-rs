@@ -29,7 +29,7 @@ pub static CMD_NEW_WINDOW_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("abc:de:EF:kn:PSt:", 0, -1, None),
     usage: "[-abdEkPS] [-c start-directory] [-e environment] [-F format] [-n window-name] [-t target-window] [shell-command [argument ...]]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::CMD_FIND_WINDOW_INDEX),
+    target: CmdEntryFlag::new(b't', CmdFindType::Window, CmdFindFlags::CMD_FIND_WINDOW_INDEX),
 
     flags: CmdFlag::empty(),
     exec: cmd_new_window_exec,

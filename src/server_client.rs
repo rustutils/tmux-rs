@@ -367,7 +367,7 @@ impl Client {
             status: status_line::StatusLine::new(Screen::new(80, 1, 0), GridCell::ZERO),
             status_timer: None,
             flags: ClientFlag::FOCUSED,
-            exit_type: ExitType::CLIENT_EXIT_RETURN,
+            exit_type: ExitType::Return,
             exit_msgtype: MsgType::Zero,
             exit_session: None,
             exit_message: None,
@@ -893,7 +893,7 @@ pub unsafe fn server_client_detach(c: *mut Client, msgtype: MsgType) {
 
         (*c).flags |= ClientFlag::EXIT;
 
-        (*c).exit_type = ExitType::CLIENT_EXIT_DETACH;
+        (*c).exit_type = ExitType::Detach;
         (*c).exit_msgtype = msgtype;
         (*c).exit_session = Some((*s).name.to_string());
     }
@@ -1030,7 +1030,7 @@ unsafe fn server_client_mouse_view(c: *mut Client, s: *mut Session) -> MouseView
             visible: window_pane_visible(wp),
             floating: window_pane_is_floating(&*window_pane_window(wp), PaneId((*wp).id)),
             no_border: window_pane_is_floating(&*window_pane_window(wp), PaneId((*wp).id))
-                && window_pane_get_pane_lines(&*window_pane_window(wp), &*wp) == PaneLines::PANE_LINES_NONE,
+                && window_pane_get_pane_lines(&*window_pane_window(wp), &*wp) == PaneLines::None,
             status: window_pane_get_pane_status(wp),
             ranges: (*wp)
                 .status_ranges
@@ -1136,7 +1136,7 @@ pub unsafe fn server_client_update_latest(c: *mut Client) {
         (*w).latest = Some((*c).id);
 
         if WindowSizeOption::try_from(options_get_number_((*w).options, "window-size") as i32)
-            == Ok(WindowSizeOption::WINDOW_SIZE_LATEST)
+            == Ok(WindowSizeOption::Latest)
         {
             recalculate_size(w, 0);
         }
@@ -1161,7 +1161,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         let ec = match (*event).client {
             Some(id) => match client_from_id(id) {
                 Some(ec) => ec,
-                None => return CmdRetval::CMD_RETURN_NORMAL,
+                None => return CmdRetval::Normal,
             },
             None => null_mut(),
         };
@@ -1340,7 +1340,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         if !s.is_null() && key != Keyc::FocusOut as u64 {
             server_client_update_latest(c);
         }
-        CmdRetval::CMD_RETURN_NORMAL
+        CmdRetval::Normal
     }
 }
 
@@ -2106,7 +2106,7 @@ pub unsafe fn server_client_check_exit(c: *mut Client, force: bool) {
         server_client_start_exit_timer(c);
 
         match (*c).exit_type {
-            ExitType::CLIENT_EXIT_RETURN => {
+            ExitType::Return => {
                 // Pack as: i32 retval followed by an optional NUL-terminated message
                 let msg_with_nul: Option<std::ffi::CString> = (*c)
                     .exit_message
@@ -2118,10 +2118,10 @@ pub unsafe fn server_client_check_exit(c: *mut Client, force: bool) {
                 }
                 proc_send((*c).peer, MsgType::Exit, -1, data.as_ptr().cast(), data.len());
             }
-            ExitType::CLIENT_EXIT_SHUTDOWN => {
+            ExitType::Shutdown => {
                 proc_send((*c).peer, MsgType::Shutdown, -1, null(), 0);
             }
-            ExitType::CLIENT_EXIT_DETACH => {
+            ExitType::Detach => {
                 let name_c = std::ffi::CString::new((*c).exit_session.as_deref().unwrap_or(""))
                     .unwrap_or_default();
                 proc_send(
@@ -2469,7 +2469,7 @@ unsafe fn server_client_dispatch_message(c: *mut Client, imsg: *mut Imsg) -> i32
 pub unsafe fn server_client_read_only(item: *mut CmdqItem, _data: *mut c_void) -> CmdRetval {
     unsafe {
         cmdq_error!(item, "client is read-only");
-        CmdRetval::CMD_RETURN_ERROR
+        CmdRetval::Error
     }
 }
 
@@ -2488,7 +2488,7 @@ unsafe fn server_client_default_command(item: *mut CmdqItem, _data: *mut c_void)
             cmdq_get_command(cmdlist.as_ptr(), None)
         };
         cmdq_insert_after(item, new_item);
-        CmdRetval::CMD_RETURN_NORMAL
+        CmdRetval::Normal
     }
 }
 
@@ -2505,7 +2505,7 @@ pub unsafe fn server_client_command_done(item: *mut CmdqItem, _data: *mut c_void
             }
             (*c).with_tty(tty_send_requests);
         }
-        CmdRetval::CMD_RETURN_NORMAL
+        CmdRetval::Normal
     }
 }
 

@@ -227,7 +227,7 @@ pub unsafe fn menu_update(md: *mut MenuData) {
         screen_write_start(ctx, s);
         screen_write_clearscreen(ctx, 8);
 
-        if (*md).border_lines != BoxLines::BOX_LINES_NONE {
+        if (*md).border_lines != BoxLines::None {
             screen_write_box(
                 ctx,
                 sx,
@@ -400,7 +400,7 @@ pub unsafe fn menu_display(
         (*w).menu_last_px = state.px;
         (*w).menu_last_py = state.py;
 
-        if lines == BoxLines::BOX_LINES_DEFAULT {
+        if lines == BoxLines::Default {
             lines = BoxLines::try_from(options_get_number_(o, "menu-border-lines") as i32).unwrap();
         }
 
@@ -475,7 +475,7 @@ mod tests {
                 0,
                 0,
                 null_mut(),
-                BoxLines::BOX_LINES_DEFAULT,
+                BoxLines::Default,
                 null(),
                 null(),
                 null(),

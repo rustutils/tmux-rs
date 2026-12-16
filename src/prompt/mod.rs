@@ -907,7 +907,7 @@ impl Prompt {
         }
 
         let mut redraw = false;
-        if self.keys == ModeKey::MODEKEY_VI {
+        if self.keys == ModeKey::Vi {
             match self.translate_vi(key, &mut redraw) {
                 Translated::Process(k) => key = k,
                 Translated::Append(k) => return self.append(k, b'='),

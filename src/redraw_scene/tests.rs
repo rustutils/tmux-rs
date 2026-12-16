@@ -7,8 +7,8 @@ fn pane(id: u32, xoff: i32, yoff: i32, sx: u32, sy: u32) -> ScenePane {
             yoff,
             ..PaneRect::tiled(id, 0, 0, sx, sy)
         },
-        lines: PaneLines::PANE_LINES_SINGLE,
-        status: PaneStatus::PANE_STATUS_OFF,
+        lines: PaneLines::Single,
+        status: PaneStatus::Off,
         scrollbar_overlay: false,
     }
 }
@@ -28,7 +28,7 @@ fn input(wsx: u32, wsy: u32, panes: Vec<ScenePane>) -> SceneInput {
         oy: 0,
         sx: wsx,
         sy: wsy,
-        indicators: PaneBorderIndicator::PANE_BORDER_OFF,
+        indicators: PaneBorderIndicator::Off,
         scrollbars_left: false,
         panes,
         two_panes: None,
@@ -54,17 +54,17 @@ fn picture(scene: &Scene) -> Vec<String> {
                         SpanData::Status { .. } => 's',
                         SpanData::Border(b) if b.arrow => '*',
                         SpanData::Border(b) => match b.cell_type {
-                            CellType::CELL_TOPBOTTOM => '│',
-                            CellType::CELL_LEFTRIGHT => '─',
-                            CellType::CELL_TOPLEFT => '┌',
-                            CellType::CELL_TOPRIGHT => '┐',
-                            CellType::CELL_BOTTOMLEFT => '└',
-                            CellType::CELL_BOTTOMRIGHT => '┘',
-                            CellType::CELL_TOPJOIN => '┬',
-                            CellType::CELL_BOTTOMJOIN => '┴',
-                            CellType::CELL_LEFTJOIN => '├',
-                            CellType::CELL_RIGHTJOIN => '┤',
-                            CellType::CELL_JOIN => '┼',
+                            CellType::TopBottom => '│',
+                            CellType::LeftRight => '─',
+                            CellType::TopLeft => '┌',
+                            CellType::TopRight => '┐',
+                            CellType::BottomLeft => '└',
+                            CellType::BottomRight => '┘',
+                            CellType::TopJoin => '┬',
+                            CellType::BottomJoin => '┴',
+                            CellType::LeftJoin => '├',
+                            CellType::RightJoin => '┤',
+                            CellType::Join => '┼',
                             _ => '?',
                         },
                         SpanData::Scrollbar { .. } => '#',
@@ -177,13 +177,13 @@ fn four_panes_meet_in_a_cross() {
 #[test]
 fn each_side_keeps_the_line_style_of_its_pane() {
     let mut panes = three();
-    panes[1].lines = PaneLines::PANE_LINES_DOUBLE;
-    panes[2].lines = PaneLines::PANE_LINES_HEAVY;
+    panes[1].lines = PaneLines::Double;
+    panes[2].lines = PaneLines::Heavy;
     let scene = Scene::build(&input(12, 6, panes));
     let b = border(&scene, 9, 2);
-    assert!(b.top_lines == PaneLines::PANE_LINES_DOUBLE && b.bottom_lines == PaneLines::PANE_LINES_HEAVY);
+    assert!(b.top_lines == PaneLines::Double && b.bottom_lines == PaneLines::Heavy);
     let b = border(&scene, 6, 0);
-    assert!(b.left_lines == PaneLines::PANE_LINES_SINGLE && b.right_lines == PaneLines::PANE_LINES_DOUBLE);
+    assert!(b.left_lines == PaneLines::Single && b.right_lines == PaneLines::Double);
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn a_status_line_takes_the_border_above_its_pane() {
     // With status lines at the top every pane has a row above it.
     let mut panes = vec![pane(0, 0, 1, 6, 5), pane(1, 7, 1, 5, 1), pane(2, 7, 3, 5, 3)];
     for p in &mut panes {
-        p.status = PaneStatus::PANE_STATUS_TOP;
+        p.status = PaneStatus::Top;
     }
     let scene = Scene::build(&input(12, 6, panes));
     assert_eq!(
@@ -209,7 +209,7 @@ fn a_status_line_takes_the_border_above_its_pane() {
                 data: SpanData::Status {
                     pane: 0,
                     offset: 0,
-                    cell_type: CellType::CELL_LEFTRIGHT
+                    cell_type: CellType::LeftRight
                 }
             },
             Span {
@@ -218,7 +218,7 @@ fn a_status_line_takes_the_border_above_its_pane() {
                 data: SpanData::Status {
                     pane: 1,
                     offset: 0,
-                    cell_type: CellType::CELL_LEFTRIGHT
+                    cell_type: CellType::LeftRight
                 }
             },
         ]
@@ -227,15 +227,15 @@ fn a_status_line_takes_the_border_above_its_pane() {
     assert_eq!(scene.status_width(0, 1), 3);
     assert_eq!(scene.status_width(2, 2), 3);
     assert_eq!(scene.status_width(0, 2), 0);
-    assert!(scene.status_cell_type(0, 0, 1) == CellType::CELL_LEFTRIGHT);
-    assert!(scene.status_cell_type(0, 0, 40) == CellType::CELL_LEFTRIGHT);
+    assert!(scene.status_cell_type(0, 0, 1) == CellType::LeftRight);
+    assert!(scene.status_cell_type(0, 0, 40) == CellType::LeftRight);
 }
 
 #[test]
 fn a_status_line_at_the_bottom_is_below_its_pane() {
     let mut panes = vec![pane(0, 0, 0, 6, 5), pane(1, 7, 0, 5, 2), pane(2, 7, 3, 5, 2)];
     for p in &mut panes {
-        p.status = PaneStatus::PANE_STATUS_BOTTOM;
+        p.status = PaneStatus::Bottom;
     }
     let scene = Scene::build(&input(12, 6, panes));
     assert_eq!(
@@ -251,7 +251,7 @@ fn a_status_line_keeps_the_border_character_under_it() {
     // junction of their border.
     let mut panes = vec![pane(0, 0, 1, 4, 2), pane(1, 5, 1, 4, 2), pane(2, 0, 4, 9, 2)];
     for p in &mut panes {
-        p.status = PaneStatus::PANE_STATUS_TOP;
+        p.status = PaneStatus::Top;
     }
     let scene = Scene::build(&input(9, 6, panes));
     assert_eq!(
@@ -259,8 +259,8 @@ fn a_status_line_keeps_the_border_character_under_it() {
         ["──ss┬──ss", "0000│1111", "0000│1111", "──sssssss", "222222222", "222222222"]
     );
     // Offset 2 of pane 2's line is where the border above ends.
-    assert!(scene.status_cell_type(3, 2, 2) == CellType::CELL_BOTTOMJOIN);
-    assert!(scene.status_cell_type(3, 2, 3) == CellType::CELL_LEFTRIGHT);
+    assert!(scene.status_cell_type(3, 2, 2) == CellType::BottomJoin);
+    assert!(scene.status_cell_type(3, 2, 3) == CellType::LeftRight);
     // The spans are cut where the character changes.
     assert_eq!(scene.lines()[3].spans(SpanType::Status).len(), 3);
     assert_eq!(scene.status_width(3, 2), 7);
@@ -269,7 +269,7 @@ fn a_status_line_keeps_the_border_character_under_it() {
 #[test]
 fn arrows_go_on_the_borders_next_to_a_pane() {
     let mut i = input(12, 6, three());
-    i.indicators = PaneBorderIndicator::PANE_BORDER_ARROWS;
+    i.indicators = PaneBorderIndicator::Arrows;
     let scene = Scene::build(&i);
     assert_eq!(
         picture(&scene),
@@ -287,8 +287,8 @@ fn arrows_go_on_the_borders_next_to_a_pane() {
 fn two_panes_give_half_of_their_border_to_each() {
     let panes = || vec![pane(0, 0, 0, 5, 6), pane(1, 6, 0, 5, 6)];
     let mut i = input(11, 6, panes());
-    i.indicators = PaneBorderIndicator::PANE_BORDER_COLOUR;
-    i.two_panes = Some(LayoutType::LAYOUT_LEFTRIGHT);
+    i.indicators = PaneBorderIndicator::Colour;
+    i.two_panes = Some(LayoutType::LeftRight);
     let scene = Scene::build(&i);
     // Rows up to half the window's height take the left pane's style.
     assert_eq!(border(&scene, 5, 0).style, Some(0));
@@ -296,8 +296,8 @@ fn two_panes_give_half_of_their_border_to_each() {
     assert_eq!(border(&scene, 5, 4).style, Some(1));
     // One above the other, the two halves are on one line.
     let mut i = input(11, 5, vec![pane(0, 0, 0, 11, 2), pane(1, 0, 3, 11, 2)]);
-    i.indicators = PaneBorderIndicator::PANE_BORDER_BOTH;
-    i.two_panes = Some(LayoutType::LAYOUT_TOPBOTTOM);
+    i.indicators = PaneBorderIndicator::Both;
+    i.two_panes = Some(LayoutType::TopBottom);
     let scene = Scene::build(&i);
     assert_eq!(border(&scene, 5, 2).style, Some(0));
     assert_eq!(border(&scene, 6, 2).style, Some(1));
@@ -308,10 +308,10 @@ fn two_panes_give_half_of_their_border_to_each() {
     // Without colour indicators, or with more panes, the scene decides
     // nothing.
     let mut i = input(11, 6, panes());
-    i.two_panes = Some(LayoutType::LAYOUT_LEFTRIGHT);
+    i.two_panes = Some(LayoutType::LeftRight);
     assert_eq!(border(&Scene::build(&i), 5, 0).style, None);
     let mut i = input(11, 6, panes());
-    i.indicators = PaneBorderIndicator::PANE_BORDER_COLOUR;
+    i.indicators = PaneBorderIndicator::Colour;
     assert_eq!(border(&Scene::build(&i), 5, 0).style, None);
 }
 
@@ -469,7 +469,7 @@ fn every_cell_is_in_one_span() {
     let mut i = input(12, 6, three());
     i.sx = 15;
     i.sy = 8;
-    i.indicators = PaneBorderIndicator::PANE_BORDER_BOTH;
+    i.indicators = PaneBorderIndicator::Both;
     let rows = picture(&Scene::build(&i));
     assert_eq!(rows.len(), 8);
     assert!(rows.iter().all(|r| r.chars().count() == 15 && !r.contains('?')));

@@ -31,7 +31,7 @@ pub static CMD_NEW_SESSION_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("Ac:dDe:EF:f:n:Ps:t:x:Xy:", 0, -1, None),
     usage: "[-AdDEPX] [-c start-directory] [-e environment] [-F format] [-f flags] [-n window-name] [-s session-name] [-t target-session] [-x width] [-y height] [shell-command [argument ...]]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::CMD_FIND_CANFAIL),
+    target: CmdEntryFlag::new(b't', CmdFindType::Session, CmdFindFlags::CMD_FIND_CANFAIL),
 
     flags: CmdFlag::CMD_STARTSERVER,
     exec: cmd_new_session_exec,
@@ -45,7 +45,7 @@ pub static CMD_HAS_SESSION_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("t:", 0, 0, None),
     usage: "[-t target-session]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_SESSION, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Session, CmdFindFlags::empty()),
 
     flags: CmdFlag::empty(),
     exec: cmd_has_session_exec,

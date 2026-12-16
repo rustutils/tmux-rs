@@ -1281,26 +1281,26 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
         let item = waiter_item(place.item);
         let file_path = |path: Vec<u8>| CString::new(path).unwrap_or_default();
         match result {
-            Err(error) if error.is::<QuietError>() => CmdRetval::CMD_RETURN_ERROR,
+            Err(error) if error.is::<QuietError>() => CmdRetval::Error,
             Err(error) => {
                 cmd_report_error(place, &error);
-                CmdRetval::CMD_RETURN_ERROR
+                CmdRetval::Error
             }
-            Ok(CmdFlow::Done) if place.waits => CmdRetval::CMD_RETURN_WAIT,
-            Ok(CmdFlow::Done) => CmdRetval::CMD_RETURN_NORMAL,
-            Ok(CmdFlow::Stop) => CmdRetval::CMD_RETURN_STOP,
+            Ok(CmdFlow::Done) if place.waits => CmdRetval::Wait,
+            Ok(CmdFlow::Done) => CmdRetval::Normal,
+            Ok(CmdFlow::Stop) => CmdRetval::Stop,
             Ok(CmdFlow::PaneInput(pane)) => {
                 debug_assert!(!item.is_null(), "a detached context reads no input");
                 let Some(wp) = pane_from_id(pane) else {
-                    return CmdRetval::CMD_RETURN_NORMAL;
+                    return CmdRetval::Normal;
                 };
                 match window_pane_start_input(wp, item) {
                     Err(cause) => {
                         cmdq_error!(item, "{}", cause);
-                        CmdRetval::CMD_RETURN_ERROR
+                        CmdRetval::Error
                     }
-                    Ok(0) => CmdRetval::CMD_RETURN_WAIT,
-                    Ok(_) => CmdRetval::CMD_RETURN_NORMAL,
+                    Ok(0) => CmdRetval::Wait,
+                    Ok(_) => CmdRetval::Normal,
                 }
             }
             Ok(CmdFlow::ReadFile { path, then }) => {
@@ -1313,7 +1313,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
                     Some(cmd_file_done),
                     wait.cast(),
                 );
-                CmdRetval::CMD_RETURN_WAIT
+                CmdRetval::Wait
             }
             Ok(CmdFlow::WriteFile {
                 path,
@@ -1334,7 +1334,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
                     Some(cmd_file_done),
                     wait.cast(),
                 );
-                CmdRetval::CMD_RETURN_WAIT
+                CmdRetval::Wait
             }
             Ok(CmdFlow::Wait { on, background }) => {
                 // In the background the continuation runs detached, for
@@ -1359,25 +1359,25 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
                         } else {
                             cmdq_error!(item, "{error}");
                         }
-                        CmdRetval::CMD_RETURN_ERROR
+                        CmdRetval::Error
                     }
-                    Ok(true) if waits => CmdRetval::CMD_RETURN_WAIT,
-                    Ok(_) => CmdRetval::CMD_RETURN_NORMAL,
+                    Ok(true) if waits => CmdRetval::Wait,
+                    Ok(_) => CmdRetval::Normal,
                 }
             }
             Ok(CmdFlow::Channel { name, lock }) => {
                 let c = if item.is_null() { null_mut() } else { cmdq_get_client(item) };
                 debug_assert!(!c.is_null(), "wait-for checks for a client");
                 if c.is_null() {
-                    return CmdRetval::CMD_RETURN_ERROR;
+                    return CmdRetval::Error;
                 }
                 let waiter = Waiter {
                     item: (*item).id,
                     client: (*c).id,
                 };
                 match wait_channel_start(waiter, &name, lock) {
-                    WaitOutcome::Done => CmdRetval::CMD_RETURN_NORMAL,
-                    WaitOutcome::Wait => CmdRetval::CMD_RETURN_WAIT,
+                    WaitOutcome::Done => CmdRetval::Normal,
+                    WaitOutcome::Wait => CmdRetval::Wait,
                 }
             }
             Ok(CmdFlow::Event {
@@ -1388,10 +1388,10 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
                 let c = if item.is_null() { null_mut() } else { cmdq_get_client(item) };
                 debug_assert!(!c.is_null(), "wait-for checks for a client");
                 if c.is_null() {
-                    return CmdRetval::CMD_RETURN_ERROR;
+                    return CmdRetval::Error;
                 }
                 wait_event_start((*item).id, (*c).id, &name, filter, verbose);
-                CmdRetval::CMD_RETURN_WAIT
+                CmdRetval::Wait
             }
         }
     }
@@ -1438,7 +1438,7 @@ unsafe fn cmd_resume(mut place: Place, f: impl FnOnce(&mut CmdCtx<'_>) -> CmdRes
         let result = cmd_with_ctx_result(&mut place, f);
         let retval = cmd_finish(place, result);
         if let Some(id) = place.item
-            && retval != CmdRetval::CMD_RETURN_WAIT
+            && retval != CmdRetval::Wait
         {
             cmdq_continue(id);
         }

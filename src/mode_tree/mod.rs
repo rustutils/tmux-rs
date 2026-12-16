@@ -761,7 +761,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
                 if mode.prompt.borrow().is_some() && !c.is_null() {
                     mode_tree_key(&mode, c, &mut key, null_mut(), None, None);
                 }
-                CmdRetval::CMD_RETURN_NORMAL
+                CmdRetval::Normal
             });
             cmdq_append(c, accept);
         }
@@ -1058,7 +1058,7 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
             x.wrapping_add_signed(xoff),
             y.wrapping_add_signed(yoff),
             c,
-            BoxLines::BOX_LINES_DEFAULT,
+            BoxLines::Default,
             null_mut(),
             null_mut(),
             null_mut(),

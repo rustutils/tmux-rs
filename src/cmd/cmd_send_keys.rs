@@ -36,7 +36,7 @@ pub static CMD_SEND_KEYS_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("c:FHKlMN:Rt:X", 0, -1, None),
     usage: "[-FHKlMRX] [-c target-client] [-N repeat-count] [-t target-pane] [key ...]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK
         .union(CmdFlag::CMD_CLIENT_CFLAG)
@@ -54,7 +54,7 @@ pub static CMD_SEND_PREFIX_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("2t:", 0, 0, None),
     usage: "[-2] [-t target-pane]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_send_prefix_exec,

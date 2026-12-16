@@ -38,7 +38,7 @@ impl CopyMode {
         let py = self.cursor_line();
 
         let mut gr = GridReader::new(&mut self.backing.grid, px, py);
-        if keys == ModeKey::MODEKEY_VI {
+        if keys == ModeKey::Vi {
             if !gr.in_set(WHITESPACE) {
                 gr.cursor_right(0, 0, false);
             }
@@ -60,7 +60,7 @@ impl CopyMode {
         let mut xx = self.cx;
         let mut yy = self.cursor_line();
         match self.selflag {
-            SelFlag::SEL_WORD => {
+            SelFlag::Word => {
                 if !no_reset {
                     // A word is selected with its separators read before.
                     debug_assert!(self.separators.is_some());
@@ -86,7 +86,7 @@ impl CopyMode {
                     }
                 }
             }
-            SelFlag::SEL_LINE => {
+            SelFlag::Line => {
                 if !no_reset {
                     begin = false;
                     if self.dy > yy {
@@ -110,7 +110,7 @@ impl CopyMode {
                     }
                 }
             }
-            SelFlag::SEL_CHAR => (),
+            SelFlag::Char => (),
         }
         if begin {
             self.selx = xx;
@@ -125,9 +125,9 @@ impl CopyMode {
     /// (`window_copy_synchronize_cursor`).
     fn synchronize_cursor(&mut self, no_reset: bool, keys: ModeKey) {
         match self.cursordrag {
-            CursorDrag::CURSORDRAG_ENDSEL => self.synchronize_cursor_end(false, no_reset, keys),
-            CursorDrag::CURSORDRAG_SEL => self.synchronize_cursor_end(true, no_reset, keys),
-            CursorDrag::CURSORDRAG_NONE => (),
+            CursorDrag::EndSel => self.synchronize_cursor_end(false, no_reset, keys),
+            CursorDrag::Sel => self.synchronize_cursor_end(true, no_reset, keys),
+            CursorDrag::None => (),
         }
     }
 
@@ -145,7 +145,7 @@ impl CopyMode {
         self.endselx = self.selx;
         self.endsely = self.sely;
 
-        self.cursordrag = CursorDrag::CURSORDRAG_ENDSEL;
+        self.cursordrag = CursorDrag::EndSel;
 
         self.set_selection(sink, look, host, true, false);
     }
@@ -163,19 +163,19 @@ impl CopyMode {
 
         let ty = self.backing.grid.hsize - self.oy;
         if sy < ty {
-            relpos = WindowCopyRelPos::WINDOW_COPY_REL_POS_ABOVE;
+            relpos = WindowCopyRelPos::Above;
             if !self.rectflag {
                 sx = 0;
             }
             sy = 0;
         } else if sy > ty + s.grid.sy - 1 {
-            relpos = WindowCopyRelPos::WINDOW_COPY_REL_POS_BELOW;
+            relpos = WindowCopyRelPos::Below;
             if !self.rectflag {
                 sx = s.grid.sx - 1;
             }
             sy = s.grid.sy - 1;
         } else {
-            relpos = WindowCopyRelPos::WINDOW_COPY_REL_POS_ON_SCREEN;
+            relpos = WindowCopyRelPos::OnScreen;
             sy -= ty;
         }
 
@@ -192,7 +192,7 @@ impl CopyMode {
         may_redraw: bool,
         no_reset: bool,
     ) -> bool {
-        if self.screen.sel.is_none() && self.lineflag == LineSel::LINE_SEL_NONE {
+        if self.screen.sel.is_none() && self.lineflag == LineSel::None {
             return false;
         }
         self.set_selection(sink, look, host, may_redraw, no_reset)
@@ -222,7 +222,7 @@ impl CopyMode {
 
         // Selection is outside of the current screen
         if startrelpos == endrelpos
-            && startrelpos != WindowCopyRelPos::WINDOW_COPY_REL_POS_ON_SCREEN
+            && startrelpos != WindowCopyRelPos::OnScreen
         {
             self.screen.hide_selection();
             return false;
@@ -257,7 +257,7 @@ impl CopyMode {
             // rectangle selection - find the highest line and the number
             // of lines, and redraw just past that in both directions
             let cy = self.cy;
-            if self.cursordrag == CursorDrag::CURSORDRAG_ENDSEL {
+            if self.cursordrag == CursorDrag::EndSel {
                 if sy < cy {
                     self.redraw_lines(sink, look, host, sy, cy - sy + 1);
                 } else {
@@ -284,9 +284,9 @@ impl CopyMode {
     ) {
         self.screen.clear_selection();
 
-        self.cursordrag = CursorDrag::CURSORDRAG_NONE;
-        self.lineflag = LineSel::LINE_SEL_NONE;
-        self.selflag = SelFlag::SEL_CHAR;
+        self.cursordrag = CursorDrag::None;
+        self.lineflag = LineSel::None;
+        self.selflag = SelFlag::Char;
 
         let py = self.cursor_line();
         let px = self.cursor_limit(py, self.rectflag, look.keys);
@@ -326,7 +326,7 @@ impl CopyMode {
         look: &CopyLook,
         host: &H,
     ) {
-        self.lineflag = LineSel::LINE_SEL_NONE;
+        self.lineflag = LineSel::None;
         self.rectangle_set(sink, look, host, true);
     }
 
@@ -338,7 +338,7 @@ impl CopyMode {
         look: &CopyLook,
         host: &H,
     ) {
-        self.lineflag = LineSel::LINE_SEL_NONE;
+        self.lineflag = LineSel::None;
         self.rectangle_set(sink, look, host, false);
     }
 
@@ -350,16 +350,16 @@ impl CopyMode {
         look: &CopyLook,
         host: &H,
     ) {
-        self.lineflag = LineSel::LINE_SEL_NONE;
+        self.lineflag = LineSel::None;
         self.rectangle_set(sink, look, host, !self.rectflag);
     }
 
     /// Lets the selection stand where it is: neither end follows the
     /// cursor any more (the `stop-selection` command).
     pub(crate) fn stop_selection(&mut self) {
-        self.cursordrag = CursorDrag::CURSORDRAG_NONE;
-        self.lineflag = LineSel::LINE_SEL_NONE;
-        self.selflag = SelFlag::SEL_CHAR;
+        self.cursordrag = CursorDrag::None;
+        self.lineflag = LineSel::None;
+        self.selflag = SelFlag::Char;
     }
 
     /// Updates the selection as `update_selection` does, but when no
@@ -373,7 +373,7 @@ impl CopyMode {
         may_redraw: bool,
         no_reset: bool,
     ) -> bool {
-        if self.cursordrag != CursorDrag::CURSORDRAG_NONE {
+        if self.cursordrag != CursorDrag::None {
             return self.update_selection(sink, look, host, may_redraw, no_reset);
         }
         let ends = (self.selx, self.sely, self.endselx, self.endsely);
@@ -398,18 +398,18 @@ impl CopyMode {
     ) -> bool {
         let is = |names: &[&[u8]]| kind.is_some_and(|k| names.iter().any(|n| k.eq_ignore_ascii_case(n)));
         if kind.is_none() || is(&[b"char", b"c"]) {
-            self.selflag = SelFlag::SEL_CHAR;
+            self.selflag = SelFlag::Char;
             return false;
         }
         if is(&[b"word", b"w"]) {
             self.separators = Some(separators.to_owned());
-            self.selflag = SelFlag::SEL_WORD;
+            self.selflag = SelFlag::Word;
             return false;
         }
         if !is(&[b"line", b"l"]) {
             return false;
         }
-        self.selflag = SelFlag::SEL_LINE;
+        self.selflag = SelFlag::Line;
         if self.screen.sel.is_none() {
             return false;
         }
@@ -418,7 +418,7 @@ impl CopyMode {
         // up the reset positions used when the cursor changes
         // direction. Do the same when changing an existing selection to
         // line mode.
-        let (fx, fy) = if self.cursordrag == CursorDrag::CURSORDRAG_SEL {
+        let (fx, fy) = if self.cursordrag == CursorDrag::Sel {
             (self.endselx, self.endsely)
         } else {
             (self.selx, self.sely)
@@ -447,19 +447,19 @@ impl CopyMode {
         let y = self.cursor_line();
         self.dx = fx;
         self.dy = fy;
-        if self.cursordrag != CursorDrag::CURSORDRAG_NONE && (y < fy || (y == fy && x < fx)) {
-            self.lineflag = LineSel::LINE_SEL_RIGHT_LEFT;
-            self.cursordrag = CursorDrag::CURSORDRAG_SEL;
+        if self.cursordrag != CursorDrag::None && (y < fy || (y == fy && x < fx)) {
+            self.lineflag = LineSel::RightLeft;
+            self.cursordrag = CursorDrag::Sel;
             self.scroll_to(sink, look, host, sx, sy, true);
         } else {
-            self.lineflag = LineSel::LINE_SEL_LEFT_RIGHT;
-            if self.cursordrag != CursorDrag::CURSORDRAG_NONE {
-                self.cursordrag = CursorDrag::CURSORDRAG_ENDSEL;
+            self.lineflag = LineSel::LeftRight;
+            if self.cursordrag != CursorDrag::None {
+                self.cursordrag = CursorDrag::EndSel;
                 let x = self.cursor_limit(ey, false, look.keys);
                 self.scroll_to(sink, look, host, x, ey, true);
             }
         }
-        if self.cursordrag == CursorDrag::CURSORDRAG_NONE {
+        if self.cursordrag == CursorDrag::None {
             self.set_selection(sink, look, host, false, false);
         }
         true
@@ -498,7 +498,7 @@ mod tests {
     fn drawn() -> (CopyMode, Recorder, CopyLook) {
         let mut m = mode(16, 3, &LINES);
         let mut sink = Recorder::default();
-        let vi = look(ModeKey::MODEKEY_VI);
+        let vi = look(ModeKey::Vi);
         m.redraw_screen(&mut sink, &vi, &TestHost::default());
         (m, sink, vi)
     }
@@ -528,9 +528,9 @@ mod tests {
     #[test]
     fn with_emacs_keys_the_last_cell_is_left_out() {
         let mut m = mode(16, 3, &LINES);
-        m.modekeys = ModeKey::MODEKEY_EMACS;
+        m.modekeys = ModeKey::Emacs;
         let mut sink = Recorder::default();
-        let emacs = look(ModeKey::MODEKEY_EMACS);
+        let emacs = look(ModeKey::Emacs);
         m.start_selection(&mut sink, &emacs, &TestHost::default());
         m.cx = 3;
         m.update_selection(&mut sink, &emacs, &TestHost::default(), true, false);
@@ -562,7 +562,7 @@ mod tests {
         m.cx = 6;
         m.start_selection(&mut sink, &vi, &TestHost::default());
         // The selection stops following the cursor and the view leaves it.
-        m.cursordrag = CursorDrag::CURSORDRAG_NONE;
+        m.cursordrag = CursorDrag::None;
         m.endselx = 3;
         m.endsely = 1;
         m.oy = 0;
@@ -610,20 +610,20 @@ mod tests {
         m.cx = 9;
         m.cy = 1;
         m.start_selection(&mut sink, &vi, &TestHost::default());
-        m.lineflag = LineSel::LINE_SEL_LEFT_RIGHT;
-        m.selflag = SelFlag::SEL_LINE;
+        m.lineflag = LineSel::LeftRight;
+        m.selflag = SelFlag::Line;
 
         m.clear_selection(&mut sink, &vi, &TestHost::default());
         assert!(m.screen.sel.is_none());
-        assert!(m.cursordrag == CursorDrag::CURSORDRAG_NONE);
-        assert!(m.lineflag == LineSel::LINE_SEL_NONE);
-        assert!(m.selflag == SelFlag::SEL_CHAR);
+        assert!(m.cursordrag == CursorDrag::None);
+        assert!(m.lineflag == LineSel::None);
+        assert!(m.selflag == SelFlag::Char);
         // The last character with vi keys, after it with emacs keys.
         assert_eq!((m.cx, m.cy), (2, 1));
         assert!(!m.update_selection(&mut sink, &vi, &TestHost::default(), true, false));
 
         m.cx = 9;
-        let emacs = look(ModeKey::MODEKEY_EMACS);
+        let emacs = look(ModeKey::Emacs);
         m.clear_selection(&mut sink, &emacs, &TestHost::default());
         assert_eq!((m.cx, m.cy), (3, 1));
     }
@@ -634,8 +634,8 @@ mod tests {
         // The cursor on the "u" of "four" in "three four five".
         m.cx = 8;
         assert_eq!(m.previous_word_pos(c""), (6, 2));
-        assert_eq!(m.next_word_end_pos(c"", ModeKey::MODEKEY_VI), (9, 2));
-        assert_eq!(m.next_word_end_pos(c"", ModeKey::MODEKEY_EMACS), (10, 2));
+        assert_eq!(m.next_word_end_pos(c"", ModeKey::Vi), (9, 2));
+        assert_eq!(m.next_word_end_pos(c"", ModeKey::Emacs), (10, 2));
     }
 
     #[test]
@@ -643,8 +643,8 @@ mod tests {
         let (mut m, mut sink, vi) = drawn();
         // "four" was selected by a double click: columns 6 to 9 of line 2.
         m.separators = Some(c"".to_owned());
-        m.selflag = SelFlag::SEL_WORD;
-        m.lineflag = LineSel::LINE_SEL_LEFT_RIGHT;
+        m.selflag = SelFlag::Word;
+        m.lineflag = LineSel::LeftRight;
         (m.dx, m.dy) = (6, 2);
         (m.selrx, m.selry) = (6, 2);
         (m.endselrx, m.endselry) = (9, 2);
@@ -670,8 +670,8 @@ mod tests {
     fn a_line_selection_grows_by_lines() {
         let (mut m, mut sink, vi) = drawn();
         // Line 3 ("six") was selected.
-        m.selflag = SelFlag::SEL_LINE;
-        m.lineflag = LineSel::LINE_SEL_LEFT_RIGHT;
+        m.selflag = SelFlag::Line;
+        m.lineflag = LineSel::LeftRight;
         (m.dx, m.dy) = (0, 3);
         (m.selrx, m.selry) = (0, 3);
         (m.endselrx, m.endselry) = (3, 3);

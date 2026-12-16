@@ -62,9 +62,9 @@ fn cmd_switch_client_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 
     let target = args.get('t');
     let (kind, flags) = if target.is_some_and(|t| t.iter().any(|b| b":.%".contains(b)) || t == b"=") {
-        (CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty())
+        (CmdFindType::Pane, CmdFindFlags::empty())
     } else {
-        (CmdFindType::CMD_FIND_SESSION, CmdFindFlags::CMD_FIND_PREFER_UNATTACHED)
+        (CmdFindType::Session, CmdFindFlags::CMD_FIND_PREFER_UNATTACHED)
     };
     let Some(found) = ctx.host().find_target(target, kind, flags) else {
         return Err(QuietError.into());

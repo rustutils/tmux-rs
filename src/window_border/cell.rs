@@ -12,10 +12,10 @@ use crate::{CELL_BORDERS, GRID_DEFAULT_CELL, GridAttr, GridCell, SIMPLE_BORDERS,
 /// border belongs to, for the number style, when there is one.
 pub fn border_cell(lines: PaneLines, cell_type: CellType, index: Option<u32>, gc: &mut GridCell) {
     match lines {
-        PaneLines::PANE_LINES_NUMBER => {
-            if cell_type == CellType::CELL_OUTSIDE {
+        PaneLines::Number => {
+            if cell_type == CellType::Outside {
                 gc.attr |= GridAttr::GRID_ATTR_CHARSET;
-                gc.data = Utf8Data::single(CELL_BORDERS[CellType::CELL_OUTSIDE as usize]);
+                gc.data = Utf8Data::single(CELL_BORDERS[CellType::Outside as usize]);
                 return;
             }
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
@@ -24,23 +24,23 @@ pub fn border_cell(lines: PaneLines, cell_type: CellType, index: Option<u32>, gc
                 None => Utf8Data::single(b'*'),
             };
         }
-        PaneLines::PANE_LINES_DOUBLE => {
+        PaneLines::Double => {
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
             gc.data = *tty_acs_double_borders(cell_type);
         }
-        PaneLines::PANE_LINES_HEAVY => {
+        PaneLines::Heavy => {
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
             gc.data = *tty_acs_heavy_borders(cell_type);
         }
-        PaneLines::PANE_LINES_SIMPLE => {
+        PaneLines::Simple => {
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
             gc.data = Utf8Data::single(SIMPLE_BORDERS[cell_type as usize]);
         }
-        PaneLines::PANE_LINES_NONE | PaneLines::PANE_LINES_SPACES => {
+        PaneLines::None | PaneLines::Spaces => {
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
             gc.data = Utf8Data::single(b' ');
         }
-        PaneLines::PANE_LINES_SINGLE => {
+        PaneLines::Single => {
             gc.attr |= GridAttr::GRID_ATTR_CHARSET;
             gc.data = Utf8Data::single(CELL_BORDERS[cell_type as usize]);
         }
@@ -52,7 +52,7 @@ pub fn border_cell(lines: PaneLines, cell_type: CellType, index: Option<u32>, gc
 pub fn default_fill() -> GridCell {
     let mut gc = GRID_DEFAULT_CELL;
     gc.attr |= GridAttr::GRID_ATTR_CHARSET;
-    gc.data = Utf8Data::single(CELL_BORDERS[CellType::CELL_OUTSIDE as usize]);
+    gc.data = Utf8Data::single(CELL_BORDERS[CellType::Outside as usize]);
     gc
 }
 
@@ -91,15 +91,15 @@ mod tests {
         };
         let charset = |gc: &GridCell| gc.attr.intersects(GridAttr::GRID_ATTR_CHARSET);
 
-        let gc = cell(PaneLines::PANE_LINES_SINGLE, CellType::CELL_LEFTRIGHT, None);
+        let gc = cell(PaneLines::Single, CellType::LeftRight, None);
         assert!(charset(&gc) && text(&gc) == b"q");
-        let gc = cell(PaneLines::PANE_LINES_DOUBLE, CellType::CELL_LEFTRIGHT, None);
+        let gc = cell(PaneLines::Double, CellType::LeftRight, None);
         assert!(!charset(&gc) && text(&gc) == "\u{2550}".as_bytes());
-        let gc = cell(PaneLines::PANE_LINES_HEAVY, CellType::CELL_LEFTRIGHT, None);
+        let gc = cell(PaneLines::Heavy, CellType::LeftRight, None);
         assert!(!charset(&gc) && text(&gc) == "\u{2501}".as_bytes());
-        let gc = cell(PaneLines::PANE_LINES_SIMPLE, CellType::CELL_TOPBOTTOM, None);
+        let gc = cell(PaneLines::Simple, CellType::TopBottom, None);
         assert!(!charset(&gc) && text(&gc) == b"|");
-        let gc = cell(PaneLines::PANE_LINES_SPACES, CellType::CELL_JOIN, None);
+        let gc = cell(PaneLines::Spaces, CellType::Join, None);
         assert!(!charset(&gc) && text(&gc) == b" ");
     }
 
@@ -107,13 +107,13 @@ mod tests {
     fn numbered_lines_show_the_index_of_the_pane() {
         let mut gc = GRID_DEFAULT_CELL;
         gc.attr |= GridAttr::GRID_ATTR_CHARSET;
-        border_cell(PaneLines::PANE_LINES_NUMBER, CellType::CELL_LEFTRIGHT, Some(13), &mut gc);
+        border_cell(PaneLines::Number, CellType::LeftRight, Some(13), &mut gc);
         assert_eq!(text(&gc), b"3");
         assert!(!gc.attr.intersects(GridAttr::GRID_ATTR_CHARSET));
-        border_cell(PaneLines::PANE_LINES_NUMBER, CellType::CELL_LEFTRIGHT, None, &mut gc);
+        border_cell(PaneLines::Number, CellType::LeftRight, None, &mut gc);
         assert_eq!(text(&gc), b"*");
         // Where no border is, the cell is the same as with single lines.
-        border_cell(PaneLines::PANE_LINES_NUMBER, CellType::CELL_OUTSIDE, Some(1), &mut gc);
+        border_cell(PaneLines::Number, CellType::Outside, Some(1), &mut gc);
         assert_eq!(text(&gc), b"~");
         assert!(gc.attr.intersects(GridAttr::GRID_ATTR_CHARSET));
     }
@@ -123,7 +123,7 @@ mod tests {
         let mut gc = GRID_DEFAULT_CELL;
         gc.fg = Colour::from_raw(2);
         gc.attr = GridAttr::GRID_ATTR_BRIGHT;
-        border_cell(PaneLines::PANE_LINES_SINGLE, CellType::CELL_JOIN, None, &mut gc);
+        border_cell(PaneLines::Single, CellType::Join, None, &mut gc);
         assert_eq!(gc.fg, Colour::from_raw(2));
         assert_eq!(gc.attr, GridAttr::GRID_ATTR_BRIGHT | GridAttr::GRID_ATTR_CHARSET);
     }

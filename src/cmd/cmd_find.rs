@@ -1036,9 +1036,9 @@ pub unsafe fn cmd_find_target(
         }
 
         let s = match type_ {
-            CmdFindType::CMD_FIND_PANE => "pane",
-            CmdFindType::CMD_FIND_WINDOW => "window",
-            CmdFindType::CMD_FIND_SESSION => "session",
+            CmdFindType::Pane => "pane",
+            CmdFindType::Window => "window",
+            CmdFindType::Session => "session",
         };
 
         tmp[0] = b'\0';
@@ -1132,7 +1132,7 @@ pub unsafe fn cmd_find_target(
         if target == "=" || target == "{mouse}" {
             m = &raw mut (*cmdq_get_event(item)).m;
             match type_ {
-                CmdFindType::CMD_FIND_PANE => {
+                CmdFindType::Pane => {
                     let mut s_tmp: *mut Session = (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
                     { let __p: *mut WindowPane = transmute_ptr(cmd_mouse_pane(&*m, &raw mut s_tmp, &raw mut (*fs).wl)); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
                     (*fs).s = if s_tmp.is_null() { None } else { Some(SessionId((*s_tmp).id)) };
@@ -1153,7 +1153,7 @@ pub unsafe fn cmd_find_target(
                         }
                     }
                 }
-                CmdFindType::CMD_FIND_WINDOW | CmdFindType::CMD_FIND_SESSION => {
+                CmdFindType::Window | CmdFindType::Session => {
                     let mut s_tmp: *mut Session = (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
                     (*fs).wl = cmd_mouse_window(&*m, &raw mut s_tmp).map(|wl| wl.id);
                     (*fs).s = if s_tmp.is_null() { None } else { Some(SessionId((*s_tmp).id)) };
@@ -1221,9 +1221,9 @@ pub unsafe fn cmd_find_target(
                 Some('@') => window = Some(copy),
                 Some('%') => pane = Some(copy),
                 _ => match type_ {
-                    CmdFindType::CMD_FIND_SESSION => session = Some(copy),
-                    CmdFindType::CMD_FIND_WINDOW => window = Some(copy),
-                    CmdFindType::CMD_FIND_PANE => pane = Some(copy),
+                    CmdFindType::Session => session = Some(copy),
+                    CmdFindType::Window => window = Some(copy),
+                    CmdFindType::Pane => pane = Some(copy),
                 },
             },
         }

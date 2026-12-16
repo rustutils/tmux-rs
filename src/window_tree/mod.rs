@@ -417,7 +417,7 @@ unsafe fn window_tree_draw_label(
         };
 
         screen_write_cursormove(ctx, (px + ox - 2) as i32, (py + oy - 1) as i32, 0);
-        screen_write_box(ctx, width + 4, 3, BoxLines::BOX_LINES_DEFAULT, border_gc, None);
+        screen_write_box(ctx, width + 4, 3, BoxLines::Default, border_gc, None);
         screen_write_cursormove(ctx, (px + ox - 1) as i32, (py + oy) as i32, 0);
         screen_write_clearcharacter(ctx, width + 2, border_gc.bg.raw() as u32);
         screen_write_cursormove(ctx, (px + ox) as i32, (py + oy) as i32, 0);
@@ -644,7 +644,7 @@ unsafe fn window_tree_draw_info(
                 tree_preview::InfoRow::Rule => {
                     let mut gc = window_tree_border_cell(mode_options, null_mut());
                     screen_write_cursormove(ctx, cx as i32, y, 0);
-                    screen_write_hline(ctx, sx, 0, 0, BoxLines::BOX_LINES_DEFAULT, &gc);
+                    screen_write_hline(ctx, sx, 0, 0, BoxLines::Default, &gc);
                     if sx > 14 {
                         gc.attr |= GridAttr::GRID_ATTR_CHARSET;
                         screen_write_cursormove(ctx, (cx + 14) as i32, y, 0);
@@ -1002,7 +1002,7 @@ unsafe fn window_tree_command_done(mode: &TreeMode) -> CmdRetval {
             (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
         }
 
-        CmdRetval::CMD_RETURN_NORMAL
+        CmdRetval::Normal
     }
 }
 

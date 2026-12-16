@@ -26,7 +26,7 @@ pub static CMD_PIPE_PANE_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("IOot:", 0, 1, None),
     usage: "[-IOo] [-t target-pane] [shell-command]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_PANE, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
     source: CmdEntryFlag::zeroed(),
 
     flags: CmdFlag::CMD_AFTERHOOK,

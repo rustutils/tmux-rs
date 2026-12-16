@@ -59,28 +59,28 @@ pub fn text_width(text: &[u8]) -> usize {
 /// style `lines` (`screen_write_box_border_set`).
 pub fn box_border_set(lines: BoxLines, cell_type: CellType, gc: &mut GridCell) {
     match lines {
-        BoxLines::BOX_LINES_NONE => (),
-        BoxLines::BOX_LINES_DOUBLE => {
+        BoxLines::None => (),
+        BoxLines::Double => {
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
             gc.data = *tty_acs_double_borders(cell_type);
         }
-        BoxLines::BOX_LINES_HEAVY => {
+        BoxLines::Heavy => {
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
             gc.data = *tty_acs_heavy_borders(cell_type);
         }
-        BoxLines::BOX_LINES_ROUNDED => {
+        BoxLines::Rounded => {
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
             gc.data = *tty_acs_rounded_borders(cell_type);
         }
-        BoxLines::BOX_LINES_SIMPLE => {
+        BoxLines::Simple => {
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
             gc.data = Utf8Data::single(SIMPLE_BORDERS[cell_type as usize]);
         }
-        BoxLines::BOX_LINES_PADDED => {
+        BoxLines::Padded => {
             gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
             gc.data = Utf8Data::single(PADDED_BORDERS[cell_type as usize]);
         }
-        BoxLines::BOX_LINES_SINGLE | BoxLines::BOX_LINES_DEFAULT => {
+        BoxLines::Single | BoxLines::Default => {
             gc.attr |= GridAttr::GRID_ATTR_CHARSET;
             gc.data = Utf8Data::single(CELL_BORDERS[cell_type as usize]);
         }
@@ -364,18 +364,18 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
             if join {
                 piece
             } else {
-                CellType::CELL_LEFTRIGHT
+                CellType::LeftRight
             }
         };
-        box_border_set(lines, end(left, CellType::CELL_LEFTJOIN), &mut gc);
+        box_border_set(lines, end(left, CellType::LeftJoin), &mut gc);
         self.cell(&gc);
 
-        box_border_set(lines, CellType::CELL_LEFTRIGHT, &mut gc);
+        box_border_set(lines, CellType::LeftRight, &mut gc);
         for _ in 1..nx.saturating_sub(1) {
             self.cell(&gc);
         }
 
-        box_border_set(lines, end(right, CellType::CELL_RIGHTJOIN), &mut gc);
+        box_border_set(lines, end(right, CellType::RightJoin), &mut gc);
         self.cell(&gc);
 
         self.set_cursor(c_int(cx), c_int(cy));
@@ -417,28 +417,28 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
         gc.flags |= GridFlag::NOPALETTE;
 
         // Draw top border.
-        box_border_set(lines, CellType::CELL_TOPLEFT, &mut gc);
+        box_border_set(lines, CellType::TopLeft, &mut gc);
         self.cell(&gc);
-        box_border_set(lines, CellType::CELL_LEFTRIGHT, &mut gc);
+        box_border_set(lines, CellType::LeftRight, &mut gc);
         for _ in 1..nx.saturating_sub(1) {
             self.cell(&gc);
         }
-        box_border_set(lines, CellType::CELL_TOPRIGHT, &mut gc);
+        box_border_set(lines, CellType::TopRight, &mut gc);
         self.cell(&gc);
 
         // Draw bottom border.
         self.set_cursor(c_int(cx), c_int((cy + ny).wrapping_sub(1)));
-        box_border_set(lines, CellType::CELL_BOTTOMLEFT, &mut gc);
+        box_border_set(lines, CellType::BottomLeft, &mut gc);
         self.cell(&gc);
-        box_border_set(lines, CellType::CELL_LEFTRIGHT, &mut gc);
+        box_border_set(lines, CellType::LeftRight, &mut gc);
         for _ in 1..nx.saturating_sub(1) {
             self.cell(&gc);
         }
-        box_border_set(lines, CellType::CELL_BOTTOMRIGHT, &mut gc);
+        box_border_set(lines, CellType::BottomRight, &mut gc);
         self.cell(&gc);
 
         // Draw sides.
-        box_border_set(lines, CellType::CELL_TOPBOTTOM, &mut gc);
+        box_border_set(lines, CellType::TopBottom, &mut gc);
         for i in 1..ny.saturating_sub(1) {
             self.set_cursor(c_int(cx), c_int(cy + i));
             self.cell(&gc);
@@ -737,14 +737,14 @@ mod tests {
         w.draw_box(
             8,
             3,
-            BoxLines::BOX_LINES_SIMPLE,
+            BoxLines::Simple,
             None,
             Some("hi"),
             &mut plain,
         );
         assert_eq!((w.position().ocx, w.position().ocy), (1, 0));
         w.cursor_move(Some(1), Some(3), false);
-        w.hline(8, true, false, BoxLines::BOX_LINES_SIMPLE, None);
+        w.hline(8, true, false, BoxLines::Simple, None);
 
         assert_eq!(rows(&s), [" +-hi---+", " |      |", " +------+", " +-------"]);
     }
@@ -770,7 +770,7 @@ mod tests {
         w.menu(
             &m,
             0,
-            BoxLines::BOX_LINES_SIMPLE,
+            BoxLines::Simple,
             &GRID_DEFAULT_CELL,
             None,
             &chosen,

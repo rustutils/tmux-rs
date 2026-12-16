@@ -31,7 +31,7 @@ pub static CMD_RESIZE_WINDOW_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("aADLRt:Ux:y:", 0, 1, None),
     usage: "[-aADLRU] [-x width] [-y height] [-t target-window] [adjustment]",
 
-    target: CmdEntryFlag::new(b't', CmdFindType::CMD_FIND_WINDOW, CmdFindFlags::empty()),
+    target: CmdEntryFlag::new(b't', CmdFindType::Window, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_resize_window_exec,

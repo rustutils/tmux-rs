@@ -84,10 +84,10 @@ pub fn cursor_colour(v: &Vars<'_>) -> VarValue {
 pub fn cursor_shape(v: &Vars<'_>) -> VarValue {
     of_shown(v, |s| {
         match s.cstyle {
-            ScreenCursorStyle::SCREEN_CURSOR_BLOCK => "block",
-            ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE => "underline",
-            ScreenCursorStyle::SCREEN_CURSOR_BAR => "bar",
-            ScreenCursorStyle::SCREEN_CURSOR_DEFAULT => "default",
+            ScreenCursorStyle::Block => "block",
+            ScreenCursorStyle::Underline => "underline",
+            ScreenCursorStyle::Bar => "bar",
+            ScreenCursorStyle::Default => "default",
         }
         .into()
     })

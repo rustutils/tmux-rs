@@ -53,8 +53,8 @@ impl Screen {
             grid: Box::new(grid),
             cx: 0,
             cy: 0,
-            cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
-            default_cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
+            cstyle: ScreenCursorStyle::Default,
+            default_cstyle: ScreenCursorStyle::Default,
             ccolour: 0,
             default_ccolour: 0,
             rupper: 0,
@@ -236,29 +236,29 @@ impl Screen {
 /// The cursor style and blinking mode of a DECSCUSR parameter.
 pub fn cursor_style(style: u32, cstyle: &mut ScreenCursorStyle, mode: &mut ModeFlag) {
     match style {
-        0 => *cstyle = ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
+        0 => *cstyle = ScreenCursorStyle::Default,
         1 => {
-            *cstyle = ScreenCursorStyle::SCREEN_CURSOR_BLOCK;
+            *cstyle = ScreenCursorStyle::Block;
             *mode |= ModeFlag::MODE_CURSOR_BLINKING;
         }
         2 => {
-            *cstyle = ScreenCursorStyle::SCREEN_CURSOR_BLOCK;
+            *cstyle = ScreenCursorStyle::Block;
             *mode &= !ModeFlag::MODE_CURSOR_BLINKING;
         }
         3 => {
-            *cstyle = ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE;
+            *cstyle = ScreenCursorStyle::Underline;
             *mode |= ModeFlag::MODE_CURSOR_BLINKING;
         }
         4 => {
-            *cstyle = ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE;
+            *cstyle = ScreenCursorStyle::Underline;
             *mode &= !ModeFlag::MODE_CURSOR_BLINKING;
         }
         5 => {
-            *cstyle = ScreenCursorStyle::SCREEN_CURSOR_BAR;
+            *cstyle = ScreenCursorStyle::Bar;
             *mode |= ModeFlag::MODE_CURSOR_BLINKING;
         }
         6 => {
-            *cstyle = ScreenCursorStyle::SCREEN_CURSOR_BAR;
+            *cstyle = ScreenCursorStyle::Bar;
             *mode &= !ModeFlag::MODE_CURSOR_BLINKING;
         }
         _ => (),
@@ -554,7 +554,7 @@ fn screen_check_selection(s: &Screen, px: u32, py: u32) -> c_int {
                         return 0;
                     }
 
-                    if sel.modekeys == ModeKey::MODEKEY_EMACS {
+                    if sel.modekeys == ModeKey::Emacs {
                         xx = if sel.ex == 0 { 0 } else { sel.ex - 1 };
                     } else {
                         xx = sel.ex;
@@ -573,7 +573,7 @@ fn screen_check_selection(s: &Screen, px: u32, py: u32) -> c_int {
                         return 0;
                     }
 
-                    if sel.modekeys == ModeKey::MODEKEY_EMACS {
+                    if sel.modekeys == ModeKey::Emacs {
                         // C's unsigned sum wraps: with sx 0 the check below
                         // returns before xx is read.
                         xx = sel.sx.wrapping_sub(1);
@@ -592,7 +592,7 @@ fn screen_check_selection(s: &Screen, px: u32, py: u32) -> c_int {
 
                     if sel.ex < sel.sx {
                         // cursor (ex) is on the left
-                        if sel.modekeys == ModeKey::MODEKEY_EMACS {
+                        if sel.modekeys == ModeKey::Emacs {
                             // As above: with sx 0 nothing is past xx, as in C.
                             xx = sel.sx.wrapping_sub(1);
                         } else {
@@ -603,7 +603,7 @@ fn screen_check_selection(s: &Screen, px: u32, py: u32) -> c_int {
                         }
                     } else {
                         // selection start (sx) is on the left
-                        if sel.modekeys == ModeKey::MODEKEY_EMACS {
+                        if sel.modekeys == ModeKey::Emacs {
                             xx = if sel.ex == 0 { 0 } else { sel.ex - 1 };
                         } else {
                             xx = sel.ex;
@@ -982,41 +982,41 @@ pub(crate) mod tests {
 
     #[test]
     fn screen_set_cursor_style_mappings() {
-        let mut style = ScreenCursorStyle::SCREEN_CURSOR_DEFAULT;
+        let mut style = ScreenCursorStyle::Default;
         let mut mode = ModeFlag::empty();
 
         // Style 0 → DEFAULT
         cursor_style(0, &mut style, &mut mode);
-        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_DEFAULT);
+        assert_eq!(style, ScreenCursorStyle::Default);
 
         // Style 1 → BLOCK with BLINKING
         cursor_style(1, &mut style, &mut mode);
-        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_BLOCK);
+        assert_eq!(style, ScreenCursorStyle::Block);
         assert!(mode.contains(ModeFlag::MODE_CURSOR_BLINKING));
 
         // Style 2 → BLOCK, no blinking
         cursor_style(2, &mut style, &mut mode);
-        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_BLOCK);
+        assert_eq!(style, ScreenCursorStyle::Block);
         assert!(!mode.contains(ModeFlag::MODE_CURSOR_BLINKING));
 
         // Style 3 → UNDERLINE with BLINKING
         cursor_style(3, &mut style, &mut mode);
-        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE);
+        assert_eq!(style, ScreenCursorStyle::Underline);
         assert!(mode.contains(ModeFlag::MODE_CURSOR_BLINKING));
 
         // Style 4 → UNDERLINE, no blinking
         cursor_style(4, &mut style, &mut mode);
-        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_UNDERLINE);
+        assert_eq!(style, ScreenCursorStyle::Underline);
         assert!(!mode.contains(ModeFlag::MODE_CURSOR_BLINKING));
 
         // Style 5 → BAR with BLINKING
         cursor_style(5, &mut style, &mut mode);
-        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_BAR);
+        assert_eq!(style, ScreenCursorStyle::Bar);
         assert!(mode.contains(ModeFlag::MODE_CURSOR_BLINKING));
 
         // Style 6 → BAR, no blinking
         cursor_style(6, &mut style, &mut mode);
-        assert_eq!(style, ScreenCursorStyle::SCREEN_CURSOR_BAR);
+        assert_eq!(style, ScreenCursorStyle::Bar);
         assert!(!mode.contains(ModeFlag::MODE_CURSOR_BLINKING));
 
         // Style 99 → no change (unknown)
@@ -1035,7 +1035,7 @@ pub(crate) mod tests {
         let gc = GRID_DEFAULT_CELL;
 
         // Set a rectangular selection from (2,1) to (5,3).
-        s.set_selection(2, 1, 5, 3, 1, 0, ModeKey::MODEKEY_EMACS, &gc);
+        s.set_selection(2, 1, 5, 3, 1, 0, ModeKey::Emacs, &gc);
 
         // Inside selection.
         assert_ne!(screen_check_selection(&s, 3, 2), 0);
@@ -1056,7 +1056,7 @@ pub(crate) mod tests {
         let mut s = Screen::new(80, 24, 0);
         let gc = GRID_DEFAULT_CELL;
 
-        s.set_selection(0, 0, 10, 10, 1, 0, ModeKey::MODEKEY_EMACS, &gc);
+        s.set_selection(0, 0, 10, 10, 1, 0, ModeKey::Emacs, &gc);
         assert_ne!(screen_check_selection(&s, 5, 5), 0);
 
         s.clear_selection();
@@ -1069,7 +1069,7 @@ pub(crate) mod tests {
         let mut s = Screen::new(80, 24, 0);
         let gc = GRID_DEFAULT_CELL;
 
-        s.set_selection(0, 0, 10, 10, 1, 0, ModeKey::MODEKEY_EMACS, &gc);
+        s.set_selection(0, 0, 10, 10, 1, 0, ModeKey::Emacs, &gc);
         assert_ne!(screen_check_selection(&s, 5, 5), 0);
 
         s.hide_selection();
@@ -1083,7 +1083,7 @@ pub(crate) mod tests {
         let gc = GRID_DEFAULT_CELL;
 
         // Linear (non-rectangle) selection from (5,2) to (10,4) in vi mode.
-        s.set_selection(5, 2, 10, 4, 0, 0, ModeKey::MODEKEY_VI, &gc);
+        s.set_selection(5, 2, 10, 4, 0, 0, ModeKey::Vi, &gc);
 
         // Start line, before sx.
         assert_eq!(screen_check_selection(&s, 4, 2), 0);

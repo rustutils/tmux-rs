@@ -205,7 +205,7 @@ fn winlink(idx: i32, flags: WinlinkFlags) -> Winlink {
 fn get(name: &str, s: Option<&Session>, host: &TestHost) -> VarValue {
     let mouse = MouseEvent::default();
     let vars = Vars {
-        kind: FormatType::FORMAT_TYPE_SESSION,
+        kind: FormatType::Session,
         session: s,
         winlink: None,
         window: None,
@@ -271,7 +271,7 @@ fn session_variables_need_a_session() {
             let f = var.get;
             let mouse = MouseEvent::default();
             let vars = Vars {
-                kind: FormatType::FORMAT_TYPE_UNKNOWN,
+                kind: FormatType::Unknown,
                 session: None,
                 winlink: None,
                 window: None,
@@ -400,7 +400,7 @@ fn buffer_variables() {
     let host = TestHost::default();
     let mouse = MouseEvent::default();
     let vars = Vars {
-        kind: FormatType::FORMAT_TYPE_UNKNOWN,
+        kind: FormatType::Unknown,
         session: None,
         winlink: None,
         window: None,
@@ -471,7 +471,7 @@ fn window(name: &str, zoomed: bool) -> Window {
 fn get_window(name: &str, w: &Window, wl: Option<Winlink>, host: &TestHost) -> Option<String> {
     let mouse = MouseEvent::default();
     let vars = Vars {
-        kind: FormatType::FORMAT_TYPE_WINDOW,
+        kind: FormatType::Window,
         session: None,
         winlink: wl,
         window: Some(w),
@@ -489,7 +489,7 @@ fn get_window(name: &str, w: &Window, wl: Option<Winlink>, host: &TestHost) -> O
 fn window_variables() {
     let w = window("editor", true);
     let host = TestHost {
-        window_size: crate::WindowSizeOption::WINDOW_SIZE_MANUAL as i64,
+        window_size: crate::WindowSizeOption::Manual as i64,
         ..TestHost::default()
     };
     let cases = [
@@ -653,7 +653,7 @@ fn pane() -> WindowPane {
 fn get_pane(name: &str, wp: &WindowPane, host: &TestHost) -> Option<String> {
     let mouse = MouseEvent::default();
     let vars = Vars {
-        kind: FormatType::FORMAT_TYPE_PANE,
+        kind: FormatType::Pane,
         session: None,
         winlink: None,
         window: host.pane_window.as_ref(),
@@ -682,7 +682,7 @@ fn pane_variables_need_a_pane() {
     let host = TestHost::default();
     let mouse = MouseEvent::default();
     let vars = Vars {
-        kind: FormatType::FORMAT_TYPE_PANE,
+        kind: FormatType::Pane,
         session: None,
         winlink: None,
         window: None,
@@ -875,7 +875,7 @@ fn client_variables_need_a_client() {
     let host = TestHost::default();
     let mouse = MouseEvent::default();
     let vars = Vars {
-        kind: FormatType::FORMAT_TYPE_UNKNOWN,
+        kind: FormatType::Unknown,
         session: None,
         winlink: None,
         window: None,
@@ -902,7 +902,7 @@ fn copy_mode_variables_need_the_mode() {
     let host = TestHost::default();
     let mouse = MouseEvent::default();
     let vars = Vars {
-        kind: FormatType::FORMAT_TYPE_PANE,
+        kind: FormatType::Pane,
         session: None,
         winlink: None,
         window: None,
@@ -923,7 +923,7 @@ fn copy_mode_variables_need_the_mode() {
 fn get_client(name: &str, c: &Client, host: &TestHost) -> Option<String> {
     let mouse = MouseEvent::default();
     let vars = Vars {
-        kind: FormatType::FORMAT_TYPE_UNKNOWN,
+        kind: FormatType::Unknown,
         session: None,
         winlink: None,
         window: None,

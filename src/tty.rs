@@ -121,7 +121,7 @@ pub fn tty_init(tty: &mut Tty, fd: std::os::fd::OwnedFd) -> std::io::Result<()> 
     // read.
     *tty = Tty {
         state: tty_out::TtyState {
-            cstyle: ScreenCursorStyle::SCREEN_CURSOR_DEFAULT,
+            cstyle: ScreenCursorStyle::Default,
             ccolour: -1,
             fg: -1,
             bg: -1,
@@ -595,7 +595,7 @@ pub fn tty_stop_tty(tty: &mut Tty) {
     if clear_on_attach {
         raw(TtyCodeCode::Clear);
     }
-    if tty.state.cstyle != ScreenCursorStyle::SCREEN_CURSOR_DEFAULT {
+    if tty.state.cstyle != ScreenCursorStyle::Default {
         if tty_term_has(term, TtyCodeCode::Se) {
             raw(TtyCodeCode::Se);
         } else if tty_term_has(term, TtyCodeCode::Ss) {

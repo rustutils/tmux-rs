@@ -278,7 +278,7 @@ impl<T> ModeTree<T> {
 
         w.cursor_move(Some(0), Some(h), false);
         let mut no_titles = |_: &GridCell, _: u32, _: &str| Drawn::default();
-        w.draw_box(width, sy - h, BoxLines::BOX_LINES_DEFAULT, Some(&look.border), None, &mut no_titles);
+        w.draw_box(width, sy - h, BoxLines::Default, Some(&look.border), None, &mut no_titles);
 
         let title = if self.sort_crit.order_seq.is_empty() {
             format!(" {}", item.name)
@@ -477,7 +477,7 @@ pub fn draw_help<S: WriterSink>(
 
     w.cursor_move(Some(x), Some(y), false);
     let mut no_titles = |_: &GridCell, _: u32, _: &str| Drawn::default();
-    w.draw_box(box_w, box_h, BoxLines::BOX_LINES_DEFAULT, Some(border), None, &mut no_titles);
+    w.draw_box(box_w, box_h, BoxLines::Default, Some(border), None, &mut no_titles);
 
     let gc = GRID_DEFAULT_CELL;
     let x = x + 1;

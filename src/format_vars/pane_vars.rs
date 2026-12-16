@@ -33,7 +33,7 @@ fn window_status(v: &Vars<'_>, w: &Window) -> PaneStatus {
     i32::try_from(n)
         .ok()
         .and_then(|n| PaneStatus::try_from(n).ok())
-        .unwrap_or(PaneStatus::PANE_STATUS_OFF)
+        .unwrap_or(PaneStatus::Off)
 }
 
 /// Where pane `wp`'s status line is: none for a zoomed pane whose mode
@@ -45,7 +45,7 @@ fn pane_status_of(v: &Vars<'_>, wp: &WindowPane, w: &Window) -> PaneStatus {
         .pane_mode(wp)
         .is_some_and(|mode| mode.flags.intersects(WindowModeFlags::HIDE_PANE_STATUS));
     if hides && wp.flags.intersects(WindowPaneFlags::PANE_ZOOMED) {
-        return PaneStatus::PANE_STATUS_OFF;
+        return PaneStatus::Off;
     }
     if !window_pane_is_floating(w, PaneId(wp.id)) {
         return window_status(v, w);
@@ -85,7 +85,7 @@ pub fn index(v: &Vars<'_>) -> VarValue {
 
 /// `pane_format`: whether the tree was made for a pane.
 pub fn format(v: &Vars<'_>) -> VarValue {
-    VarValue::flag(v.kind == FormatType::FORMAT_TYPE_PANE)
+    VarValue::flag(v.kind == FormatType::Pane)
 }
 
 /// `pane_width`.
@@ -132,7 +132,7 @@ pub fn at_right(v: &Vars<'_>) -> VarValue {
 /// is the status line's.
 pub fn at_top(v: &Vars<'_>) -> VarValue {
     of_pane_window(v, |wp, w| {
-        let top = i32::from(pane_status_of(v, wp, w) == PaneStatus::PANE_STATUS_TOP);
+        let top = i32::from(pane_status_of(v, wp, w) == PaneStatus::Top);
         VarValue::flag(wp.yoff == top)
     })
 }
@@ -143,7 +143,7 @@ pub fn at_bottom(v: &Vars<'_>) -> VarValue {
     of_pane_window(v, |wp, w| {
         // Signed as in C.
         let sy = w.state.sy as i32;
-        let bottom = if pane_status_of(v, wp, w) == PaneStatus::PANE_STATUS_BOTTOM { sy.wrapping_sub(1) } else { sy };
+        let bottom = if pane_status_of(v, wp, w) == PaneStatus::Bottom { sy.wrapping_sub(1) } else { sy };
         VarValue::flag(wp.yoff.wrapping_add(wp.sy as i32) == bottom)
     })
 }

@@ -35,20 +35,19 @@ pub static mut CLIENT_SUSPENDED: i32 = 0;
 
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq)]
-#[expect(non_camel_case_types, reason = "the variants keep their C names until ENG-837")]
 pub enum ClientExitReason {
-    CLIENT_EXIT_NONE,
-    CLIENT_EXIT_DETACHED,
-    CLIENT_EXIT_DETACHED_HUP,
-    CLIENT_EXIT_LOST_TTY,
-    CLIENT_EXIT_TERMINATED,
-    CLIENT_EXIT_LOST_SERVER,
-    CLIENT_EXIT_EXITED,
-    CLIENT_EXIT_SERVER_EXITED,
-    CLIENT_EXIT_MESSAGE_PROVIDED,
+    None,
+    Detached,
+    DetachedHup,
+    LostTty,
+    Terminated,
+    LostServer,
+    Exited,
+    ServerExited,
+    MessageProvided,
 }
 
-pub static mut CLIENT_EXITREASON: ClientExitReason = ClientExitReason::CLIENT_EXIT_NONE;
+pub static mut CLIENT_EXITREASON: ClientExitReason = ClientExitReason::None;
 pub static mut CLIENT_EXITFLAG: i32 = 0;
 pub static mut CLIENT_EXITVAL: i32 = 0;
 static mut CLIENT_EXITTYPE: MsgType = MsgType::Zero; // TODO
@@ -175,7 +174,7 @@ pub unsafe fn client_connect(base: *mut EventBase, path: *const u8, flags: Clien
 
 pub unsafe fn client_exit_message() -> Cow<'static, str> {
     match unsafe { CLIENT_EXITREASON } {
-        ClientExitReason::CLIENT_EXIT_DETACHED => {
+        ClientExitReason::Detached => {
             unsafe {
                 if let Some(session) = &*&raw const CLIENT_EXITSESSION {
                     return format!("detached (from session {session})").into();
@@ -183,7 +182,7 @@ pub unsafe fn client_exit_message() -> Cow<'static, str> {
             }
             "detached".into()
         }
-        ClientExitReason::CLIENT_EXIT_DETACHED_HUP => {
+        ClientExitReason::DetachedHup => {
             unsafe {
                 if let Some(session) = &*&raw const CLIENT_EXITSESSION {
                     return format!("detached and SIGHUP (from session {session})").into();
@@ -191,15 +190,15 @@ pub unsafe fn client_exit_message() -> Cow<'static, str> {
             }
             "detached and SIGHUP".into()
         }
-        ClientExitReason::CLIENT_EXIT_LOST_TTY => "lost tty".into(),
-        ClientExitReason::CLIENT_EXIT_TERMINATED => "terminated".into(),
-        ClientExitReason::CLIENT_EXIT_LOST_SERVER => "server exited unexpectedly".into(),
-        ClientExitReason::CLIENT_EXIT_EXITED => "exited".into(),
-        ClientExitReason::CLIENT_EXIT_SERVER_EXITED => "server exited".into(),
-        ClientExitReason::CLIENT_EXIT_MESSAGE_PROVIDED => unsafe {
+        ClientExitReason::LostTty => "lost tty".into(),
+        ClientExitReason::Terminated => "terminated".into(),
+        ClientExitReason::LostServer => "server exited unexpectedly".into(),
+        ClientExitReason::Exited => "exited".into(),
+        ClientExitReason::ServerExited => "server exited".into(),
+        ClientExitReason::MessageProvided => unsafe {
             (*&raw const CLIENT_EXITMESSAGE).clone().unwrap_or_default().into()
         },
-        ClientExitReason::CLIENT_EXIT_NONE => "unknown reason".into(),
+        ClientExitReason::None => "unknown reason".into(),
     }
 }
 
@@ -389,7 +388,7 @@ pub unsafe fn client_main(
         // first, the exit message is written to the fd directly.
         let _ = std::io::Write::flush(&mut std::io::stdout());
         if CLIENT_ATTACHED != 0 {
-            if CLIENT_EXITREASON != ClientExitReason::CLIENT_EXIT_NONE {
+            if CLIENT_EXITREASON != ClientExitReason::None {
                 client_write_all(STDOUT_FILENO, format!("[{}]\n", client_exit_message()).as_bytes());
             }
 
@@ -398,7 +397,7 @@ pub unsafe fn client_main(
                 kill(ppid, SIGHUP);
             }
         } else if (*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROL) {
-            if CLIENT_EXITREASON != ClientExitReason::CLIENT_EXIT_NONE {
+            if CLIENT_EXITREASON != ClientExitReason::None {
                 client_write_all(STDOUT_FILENO, format!("%exit {}\n", client_exit_message()).as_bytes());
             } else {
                 client_write_all(STDOUT_FILENO, b"%exit\n");
@@ -410,7 +409,7 @@ pub unsafe fn client_main(
                 client_write_all(STDOUT_FILENO, b"\x1b\\");
                 tcsetattr(STDOUT_FILENO, TCSAFLUSH, &raw mut saved_tio);
             }
-        } else if CLIENT_EXITREASON != ClientExitReason::CLIENT_EXIT_NONE {
+        } else if CLIENT_EXITREASON != ClientExitReason::None {
             client_write_all(STDERR_FILENO, format!("{}\n", client_exit_message()).as_bytes());
         }
 
@@ -654,13 +653,13 @@ unsafe fn client_signal(sig: i32) {
         } else {
             match sig {
                 SIGHUP => {
-                    CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_LOST_TTY;
+                    CLIENT_EXITREASON = ClientExitReason::LostTty;
                     CLIENT_EXITVAL = 1;
                     proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
                 }
                 SIGTERM => {
                     if CLIENT_SUSPENDED == 0 {
-                        CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_TERMINATED;
+                        CLIENT_EXITREASON = ClientExitReason::Terminated;
                     }
                     CLIENT_EXITVAL = 1;
                     proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
@@ -708,7 +707,7 @@ pub(crate) unsafe fn client_dispatch(imsg: *mut Imsg) {
     unsafe {
         if imsg.is_null() {
             if CLIENT_EXITFLAG == 0 {
-                CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_LOST_SERVER;
+                CLIENT_EXITREASON = ClientExitReason::LostServer;
                 CLIENT_EXITVAL = 1;
             }
             proc_exit(CLIENT_PROC);
@@ -747,7 +746,7 @@ unsafe fn client_dispatch_exit_message(mut data: *const u8, mut datalen: usize) 
             let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
             CLIENT_EXITMESSAGE = Some(String::from_utf8_lossy(&bytes[..end]).into_owned());
 
-            CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_MESSAGE_PROVIDED;
+            CLIENT_EXITREASON = ClientExitReason::MessageProvided;
         }
     }
 }
@@ -899,9 +898,9 @@ unsafe fn client_dispatch_attached(imsg: *mut Imsg) {
                 CLIENT_EXITSESSION = Some(CStr::from_ptr(data.cast()).to_string_lossy().into_owned());
                 CLIENT_EXITTYPE = mht;
                 if (*imsg).hdr.type_ == MsgType::DetachKill as u32 {
-                    CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_DETACHED_HUP;
+                    CLIENT_EXITREASON = ClientExitReason::DetachedHup;
                 } else {
-                    CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_DETACHED;
+                    CLIENT_EXITREASON = ClientExitReason::Detached;
                 }
                 proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
             }
@@ -917,8 +916,8 @@ unsafe fn client_dispatch_attached(imsg: *mut Imsg) {
             }
             MsgType::Exit => {
                 client_dispatch_exit_message(data, datalen);
-                if CLIENT_EXITREASON == ClientExitReason::CLIENT_EXIT_NONE {
-                    CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_EXITED;
+                if CLIENT_EXITREASON == ClientExitReason::None {
+                    CLIENT_EXITREASON = ClientExitReason::Exited;
                 }
                 proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
             }
@@ -935,7 +934,7 @@ unsafe fn client_dispatch_attached(imsg: *mut Imsg) {
                 }
 
                 proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
-                CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_SERVER_EXITED;
+                CLIENT_EXITREASON = ClientExitReason::ServerExited;
                 CLIENT_EXITVAL = 1;
             }
             MsgType::Suspend => {
