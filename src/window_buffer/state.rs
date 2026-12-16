@@ -10,7 +10,8 @@
 
 use std::ffi::CString;
 
-use crate::{PaneId, CmdFindState, KeyCode};
+use crate::key_codes::KeyCode;
+use crate::{CmdFindState, PaneId};
 
 /// A line of the buffer mode: a paste buffer by its name, and its order
 /// number, which tells a buffer from a later one of the same name.
@@ -88,7 +89,7 @@ pub fn edited<'a>(old: &[u8], new: &'a [u8]) -> Option<&'a [u8]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::KEYC_META;
+    use crate::key_codes::KEYC_META;
 
     #[test]
     fn keys_edit_delete_and_paste() {

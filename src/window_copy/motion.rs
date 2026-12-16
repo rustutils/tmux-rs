@@ -27,7 +27,7 @@ use tmux_grid::{GridFlag, GridLineFlag, GridReader, WHITESPACE};
 use super::state::{
     CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, Recentre, SelFlag, WindowCopy,
 };
-use crate::ModeKey;
+use crate::key_bindings::ModeKey;
 use crate::screen_writer::WriterSink;
 
 /// The opening brackets the bracket motions know, with C's terminator: a

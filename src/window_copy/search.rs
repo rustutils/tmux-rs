@@ -23,8 +23,9 @@ use tmux_regsub::Regex;
 use super::command::{Action, CommandInput};
 use super::draw::Offline;
 use super::state::{CopyHost, CopyLook, CopyMode, WindowCopy, window_copy_mark};
+use crate::Screen;
+use crate::key_bindings::ModeKey;
 use crate::screen_writer::{ScreenWriter, WriterSink, WriterState, make_collect_list};
-use crate::{ModeKey, Screen};
 
 /// How long a search may take in all, in milliseconds.
 const SEARCH_TIMEOUT: u64 = 10000;

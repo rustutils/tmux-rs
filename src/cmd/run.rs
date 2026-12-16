@@ -85,6 +85,7 @@ use crate::key_bindings::{
     key_bindings_remove_table,
 };
 use crate::key_bytes::KeyBytes;
+use crate::key_codes::{KEYC_NONE, KEYC_SENT, KeyCode, KeyEvent};
 use crate::libc::{
     EINVAL, ENOENT, ENOMEM, GLOB_NOMATCH, GLOB_NOSPACE, O_APPEND, O_TRUNC, getgrgid, getgrnam,
     getpwnam, getpwuid, getuid, glob_paths, strerror,
@@ -130,8 +131,8 @@ use crate::window::{
 use crate::window_copy::{window_copy_add, window_copy_view_mode};
 use crate::{
     ArgsValue, Client, ClientFlag, ClientId, CmdFindFlags, CmdFindState, CmdFindType,
-    CmdParseInputFlags, CmdRetval, JobFlag, KEYC_NONE, KEYC_SENT, KeyCode, KeyEvent, ModeFlag,
-    PaneId, SessionId, WindowId, WindowPaneFlags, libc, pane_prompt,
+    CmdParseInputFlags, CmdRetval, JobFlag, ModeFlag, PaneId, SessionId, WindowId, WindowPaneFlags,
+    libc, pane_prompt,
 };
 
 /// Where a command or its continuation runs: for a queue item, or

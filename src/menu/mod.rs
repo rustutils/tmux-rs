@@ -21,15 +21,15 @@ use std::ptr::null_mut;
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
+use crate::client_mouse::MouseEvent;
 use crate::cmd::cmd_find::cmd_find_copy_state;
 use crate::cmd::cmd_queue::{
     CmdqItem, cmdq_append, cmdq_get_error, cmdq_get_event, cmdq_new_state,
 };
 use crate::cmd_parse::cmd_parse_and_append;
-use crate::format::{
-    FormatTree, format_create_defaults, format_single, format_single_from_state,
-};
+use crate::format::{FormatTree, format_create_defaults, format_single, format_single_from_state};
 use crate::format_draw::format_width;
+use crate::key_codes::{KEYC_NONE, KeyCode, KeyEvent};
 use crate::options::{Options, options_get_number};
 use crate::screen_redraw::redraw_invalidate_scene;
 use crate::screen_write::ScreenPen;
@@ -39,8 +39,8 @@ use crate::session::session_from_id;
 use crate::style::{style_apply, style_take_colours};
 use crate::window::{pane_from_id, window_from_id, window_update_focus, winlink_window};
 use crate::{
-    BoxLines, Client, CmdFindFlags, CmdFindState, CmdqStateFlags, KEYC_NONE, KeyCode, KeyEvent,
-    ModeFlag, ModeMenuItem, MouseEvent, Screen, Window, WindowId, WriteTarget,
+    BoxLines, Client, CmdFindFlags, CmdFindState, CmdqStateFlags, ModeFlag, ModeMenuItem, Screen,
+    Window, WindowId, WriteTarget,
 };
 
 pub mod state;

@@ -18,6 +18,7 @@ use std::rc::Rc;
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 
 use crate::arguments::{Args, args_has};
+use crate::client_mouse::MouseEvent;
 use crate::cmd::cmd_queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
 use crate::ffi::{cstring_concat, opt_as_ptr};
 use crate::format::{
@@ -25,6 +26,7 @@ use crate::format::{
     format_defaults, format_expand, format_single, format_true,
 };
 use crate::format_draw::format_draw;
+use crate::key_codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode, Keyc};
 use crate::key_string::key_string_lookup_string;
 use crate::links::{Winlink, WinlinkId};
 use crate::mode_tree::{
@@ -63,9 +65,9 @@ use crate::window::{
     winlink_window,
 };
 use crate::{
-    BoxLines, Client, CmdFindFlags, CmdFindState, CmdRetval, KEYC_IS_MOUSE, KEYC_NONE, KeyCode,
-    Keyc, ModeMenuItem, MouseEvent, PaneId, PromptFlags, Screen, Session, SessionId, Window,
-    WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, tree_preview,
+    BoxLines, Client, CmdFindFlags, CmdFindState, CmdRetval, ModeMenuItem, PaneId, PromptFlags,
+    Screen, Session, SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
+    WindowPaneFlags, tree_preview,
 };
 
 mod state;

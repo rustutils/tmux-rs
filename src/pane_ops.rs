@@ -14,15 +14,15 @@
 //! Carries out the pane commands' [`PaneOp`] values: the adapter between
 //! the commands and the C-shaped window, layout and spawn code.
 
-use std::ffi::{CString};
+use std::ffi::CString;
 use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::Grid;
 
 use crate::arguments::string_percentage;
+use crate::client_mouse::{MouseDrag, MouseEvent};
 use crate::cmd::cmd_queue::{
-    CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_get_event, cmdq_insert_hook,
-    cmdq_print_bytes,
+    CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_get_event, cmdq_insert_hook, cmdq_print_bytes,
 };
 use crate::cmd::context::QuietError;
 use crate::cmd::pane_op::{
@@ -34,7 +34,8 @@ use crate::colour::colour_palette_from_option;
 use crate::environ::{Environ, EnvironFlags};
 use crate::events::events_fire_window;
 use crate::format::{
-    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_single, format_single_from_target, format_true,
+    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_single,
+    format_single_from_target, format_true,
 };
 use crate::input::input_fire_pane_title_changed;
 use crate::layout::{
@@ -76,11 +77,11 @@ use crate::window::{
 };
 use crate::window_border::window_set_fill_cells;
 use crate::{
-    Client, ClientFlag, CmdFindFlags, CmdFindState, LayoutType, MouseDrag, MouseEvent,
-    PANE_MAXIMUM, PANE_MINIMUM, PaneId, PaneLines, PaneStatus, SPAWN_BEFORE, SPAWN_DETACHED,
-    SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_KILL,
-    SPAWN_RESPAWN, SPAWN_SPLIT, SPAWN_ZOOM, Session, SpawnContext, SpawnFlags, Window, WindowId,
-    WindowPane, WindowPaneFlags, layout,
+    Client, ClientFlag, CmdFindFlags, CmdFindState, LayoutType, PANE_MAXIMUM, PANE_MINIMUM, PaneId,
+    PaneLines, PaneStatus, SPAWN_BEFORE, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING,
+    SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_KILL, SPAWN_RESPAWN, SPAWN_SPLIT,
+    SPAWN_ZOOM, Session, SpawnContext, SpawnFlags, Window, WindowId, WindowPane, WindowPaneFlags,
+    layout,
 };
 
 /// The spawn context for `req` from the command of `item`, with

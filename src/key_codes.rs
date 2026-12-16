@@ -21,8 +21,8 @@
 //! - [`KeyType::Unicode`] (type 0): an ASCII key, or a character outside
 //!   ASCII as the packed character (`utf8_char`) its bytes were read into.
 //! - [`KeyType::User`]: a user key, its number (User0 to User1000).
-//! - [`KeyType::Function`]: the special keys of the `keyc` enum in
-//!   lib.rs (`KEYC_NONE` and `KEYC_UNKNOWN` first, then focus, paste,
+//! - [`KeyType::Function`]: the special keys of the `Keyc` enum
+//!   (`KEYC_NONE` and `KEYC_UNKNOWN` first, then focus, paste,
 //!   `BSpace`, F1 and on).
 //! - a mouse type (`MouseMove` to TripleClick): a mouse key, whose button
 //!   is bits 8 to 15 and whose location ([`MouseLocation`]) bits 0 to 7.
@@ -32,7 +32,149 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{KEYC_MASK_TYPE, KeyCode};
+use crate::ClientId;
+use crate::client_mouse::MouseEvent;
+
+// No key or unknown key: the first two keys of the function type.
+pub const KEYC_NONE: u64 = KeyType::Function.base();
+pub const KEYC_UNKNOWN: u64 = KEYC_NONE + 1;
+
+/// The first user key (User0). Its number is the rest of the key.
+pub const KEYC_USER: u64 = KeyType::User.base();
+/// One past the last user key. 3.8 takes User0 to User1000 (one more
+/// than `KEYC_NUSER`, its check is `<=`), so this does too.
+pub const KEYC_USER_END: u64 = KEYC_USER + KEYC_NUSER + 1;
+
+// Key modifier bits
+pub const KEYC_META: u64 = 0x00100000000000;
+pub const KEYC_CTRL: u64 = 0x00200000000000;
+pub const KEYC_SHIFT: u64 = 0x00400000000000;
+
+// Key flag bits.
+pub const KEYC_LITERAL: u64 = 0x01000000000000;
+pub const KEYC_KEYPAD: u64 = 0x02000000000000;
+pub const KEYC_CURSOR: u64 = 0x04000000000000;
+pub const KEYC_IMPLIED_META: u64 = 0x08000000000000;
+pub const KEYC_BUILD_MODIFIERS: u64 = 0x10000000000000;
+pub const KEYC_VI: u64 = 0x20000000000000;
+pub const KEYC_SENT: u64 = 0x40000000000000;
+
+// Masks for key bits (3.8's layout, see key_codes.rs).
+pub const KEYC_MASK_TYPE: u64 = 0x0000ff00000000;
+pub const KEYC_MASK_MODIFIERS: u64 = 0x00ff0000000000;
+pub const KEYC_MASK_FLAGS: u64 = 0xff000000000000;
+pub const KEYC_MASK_KEY: u64 = 0x0000ffffffffff;
+
+pub const KEYC_NUSER: u64 = 1000;
+
+/// Whether `key` is the start or the end of a bracketed paste.
+#[expect(non_snake_case)]
+#[inline]
+pub fn KEYC_IS_PASTE(key: KeyCode) -> bool {
+    let key = key & KEYC_MASK_KEY;
+    key == Keyc::PasteStart as KeyCode || key == Keyc::PasteEnd as KeyCode
+}
+
+/// Whether `key` is a mouse key: the unclassified mouse event, or a key
+/// of one of the mouse types.
+#[expect(non_snake_case)]
+#[inline]
+pub fn KEYC_IS_MOUSE(key: KeyCode) -> bool {
+    (key & KEYC_MASK_KEY) == Keyc::Mouse as KeyCode
+        || KeyType::of(key).is_some_and(KeyType::is_mouse)
+}
+
+/// Whether `key` is a character outside ASCII (a packed `utf8_char`).
+#[expect(non_snake_case)]
+#[inline]
+pub fn KEYC_IS_UNICODE(key: KeyCode) -> bool {
+    (key & KEYC_MASK_TYPE) == KeyType::Unicode.base() && (key & KEYC_MASK_KEY) > 0x7f
+}
+
+/// Whether `key` is a user key (User0 to User1000).
+#[expect(non_snake_case)]
+#[inline]
+pub fn KEYC_IS_USER(key: KeyCode) -> bool {
+    (key & KEYC_MASK_TYPE) == KEYC_USER
+}
+
+/// Whether `key` is a special key (the function type: the keyc enum).
+#[expect(non_snake_case)]
+#[inline]
+pub fn KEYC_IS_SPECIAL(key: KeyCode) -> bool {
+    (key & KEYC_MASK_TYPE) == KeyType::Function.base()
+}
+
+pub const KEYC_CLICK_TIMEOUT: i32 = 300;
+
+/// A single key: a type, the key, modifiers and flags (the layout is in
+/// `key_codes.rs`).
+pub type KeyCode = u64;
+
+// C0 control characters
+#[repr(u64)]
+#[derive(Copy, Clone)]
+pub enum C0 {
+    Nul,
+    Soh,
+    Stx,
+    Etx,
+    Eot,
+    Enq,
+    Asc,
+    Bel,
+    Bs,
+    Ht,
+    Lf,
+    Vt,
+    Ff,
+    Cr,
+    So,
+    Si,
+    Dle,
+    Dc1,
+    Dc2,
+    Dc3,
+    Dc4,
+    Nak,
+    Syn,
+    Etb,
+    Can,
+    Em,
+    Sub,
+    Esc,
+    Fs,
+    Gs,
+    Rs,
+    Us,
+}
+
+include!("keyc.rs");
+
+/// A key event: the key, its mouse event and, for a key queued after
+/// another item, its client. A plain value: the key's queue item holds
+/// it with the bytes it was read from (`key_bytes::KeyBytes`), and command
+/// lists run by a binding keep a copy in their state.
+#[derive(Copy, Clone)]
+pub struct KeyEvent {
+    /// The client to handle the key for, when the key was queued after
+    /// another item instead of on the client's own queue (send-keys -K).
+    /// None otherwise.
+    pub client: Option<ClientId>,
+    pub key: KeyCode,
+    pub m: MouseEvent,
+}
+
+impl KeyEvent {
+    /// A key with no mouse event, for no client in particular.
+    pub fn new(key: KeyCode) -> Self {
+        Self {
+            client: None,
+            key,
+            m: MouseEvent::default(),
+        }
+    }
+}
 
 /// What the low 32 bits of a key code are (3.8's `enum key_code_type`).
 /// The order is 3.8's: list-keys sorts by it.

@@ -19,10 +19,11 @@
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 
-use crate::key_codes::{KEYC_WHEELDOWN_PANE, KEYC_WHEELUP_PANE};
+use crate::key_codes::{
+    KEYC_META, KEYC_NONE, KEYC_UNKNOWN, KEYC_WHEELDOWN_PANE, KEYC_WHEELUP_PANE, KeyCode,
+};
 use crate::key_string::key_string_lookup_key;
 use crate::sort::SortCriteria;
-use crate::{KEYC_META, KEYC_NONE, KEYC_UNKNOWN, KeyCode};
 
 /// An item of the tree, valid until the next build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -707,9 +708,9 @@ impl<T> ModeTree<T> {
     /// up. Returns whether the help closed.
     pub fn help_key(&mut self, key: KeyCode) -> bool {
         debug_assert!(self.help);
-        if crate::KEYC_IS_MOUSE(key)
-            || key == crate::Keyc::FocusIn as KeyCode
-            || key == crate::Keyc::FocusOut as KeyCode
+        if crate::key_codes::KEYC_IS_MOUSE(key)
+            || key == crate::key_codes::Keyc::FocusIn as KeyCode
+            || key == crate::key_codes::Keyc::FocusOut as KeyCode
         {
             return false;
         }
@@ -859,7 +860,7 @@ impl<T> ModeTree<T> {
 
 /// The keys of the tree, as patterns.
 mod keys {
-    use crate::{KEYC_CTRL, KEYC_META, KEYC_SHIFT, KeyCode, Keyc};
+    use crate::key_codes::{KEYC_CTRL, KEYC_META, KEYC_SHIFT, KeyCode, Keyc};
 
     const fn k(c: u8) -> KeyCode {
         c as KeyCode

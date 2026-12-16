@@ -35,7 +35,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use crate::KeyCode;
+use crate::key_codes::KeyCode;
 
 /// Identifies a key table. Never reused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

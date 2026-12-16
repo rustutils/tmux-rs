@@ -10,14 +10,13 @@
 
 #![forbid(unsafe_code)]
 
+use super::state::{Change, Item, Listed, Scope};
 use crate::cmd::options_access::OptionAccess;
 use crate::customize_input::{self, EnvironInput};
 use crate::environ::{Environ, EnvironEntry, EnvironFlags};
-use crate::KeyCode;
+use crate::key_codes::KeyCode;
 use crate::options::options_match;
 use crate::options::store::ArrayKey;
-
-use super::state::{Change, Item, Listed, Scope};
 
 /// What the answers ask of the server.
 pub trait CustomizeHost {

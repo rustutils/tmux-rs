@@ -28,6 +28,7 @@ use crate::compat::fdforkpty::getptmfd;
 use crate::compat::getprogname::getprogname;
 use crate::environ::{EnvironFlags, global_environ_put, global_environ_set, global_environ_value};
 use crate::ffi::{_s, c, cstr_to_str};
+use crate::key_bindings::ModeKey;
 use crate::libc::{
     _PATH_BSHELL, CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE,
     LC_TIME, O_NONBLOCK, S_IRWXO, S_IRWXU, X_OK, access, clock_gettime, environ, errno, fcntl,
@@ -38,7 +39,7 @@ use crate::options::store::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS
 use crate::options::{Options, options_create, options_set_string};
 use crate::options_table::OPTIONS_TABLE;
 use crate::timestamp::Timestamp;
-use crate::{ClientFlag, ModeKey, libc, tty_features};
+use crate::{ClientFlag, libc, tty_features};
 
 macro_rules! env_or {
     ($key:literal, $default:expr) => {

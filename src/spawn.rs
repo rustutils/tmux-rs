@@ -30,6 +30,7 @@ use crate::events::{events_fire_window, events_fire_winlink};
 use crate::ffi::{c, path_from_bytes};
 use crate::format::format_single;
 use crate::input::input_free_pane;
+use crate::key_codes::KeyCode;
 use crate::layout::{layout_assign_pane, layout_free, layout_init};
 #[cfg(any(target_os = "freebsd", target_os = "dragonfly"))]
 use crate::libc::VERASE2;
@@ -73,10 +74,10 @@ use crate::window::{
 };
 use crate::window_border::window_set_fill_cells;
 use crate::{
-    BoxLines, Client, CmdFindFlags, CmdFindState, KeyCode, ModeFlag, PaneId, SPAWN_DETACHED,
-    SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_KILL, SPAWN_NONOTIFY, SPAWN_RESPAWN,
-    SPAWN_ZOOM, Screen, SpawnContext, SpawnFlags, WINLINK_ALERTFLAGS, Window, WindowPane,
-    WindowPaneFlags, WriteTarget, layout, libc,
+    BoxLines, Client, CmdFindFlags, CmdFindState, ModeFlag, PaneId, SPAWN_DETACHED, SPAWN_EMPTY,
+    SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_KILL, SPAWN_NONOTIFY, SPAWN_RESPAWN, SPAWN_ZOOM,
+    Screen, SpawnContext, SpawnFlags, WINLINK_ALERTFLAGS, Window, WindowPane, WindowPaneFlags,
+    WriteTarget, layout, libc,
 };
 
 pub unsafe fn spawn_log(from: &str, sc: &SpawnContext) {
@@ -846,7 +847,7 @@ pub unsafe fn spawn_editor(c: *mut Client, buf: &[u8], done: EditorDone) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::KEYC_META;
+    use crate::key_codes::KEYC_META;
     #[test]
     fn while_editing_only_q_escape_and_c_c_do_something() {
         for key in ['q', '\x1b', '\x03'] {

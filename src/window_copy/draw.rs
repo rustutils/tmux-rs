@@ -12,11 +12,12 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridCell, GridFlag};
 use tmux_types::Colour;
 
 use super::state::{CopyHost, CopyLook, CopyMode, LineNumbers, LineSel, SelFlag, window_copy_mark};
+use crate::Screen;
+use crate::key_bindings::ModeKey;
 use crate::screen_writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
 };
 use crate::window_visible::{PaneFrame, VisibleRanges, WindowGeometry};
-use crate::{ModeKey, Screen};
 
 /// A sink for drawing on the mode's screen without a terminal, over the
 /// pane's sink (where 3.8 calls `screen_write_start` without a pane and

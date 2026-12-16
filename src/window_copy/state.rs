@@ -23,7 +23,8 @@ use tmux_grid::{GridCell, GridFlag, GridFlags};
 use tmux_utf8::Utf8Data;
 
 use super::search::SavedSearch;
-use crate::{ModeKey, Screen};
+use crate::Screen;
+use crate::key_bindings::ModeKey;
 
 /// The kind of the last search or jump.
 #[repr(i32)]
@@ -968,7 +969,7 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::*;
     use super::{CopyLook, CopyMode, LineNumbers, clone_screen};
-    use crate::ModeKey;
+    use crate::key_bindings::ModeKey;
 
     /// The text of the absolute line `y` of `s`.
     fn line(s: &crate::Screen, y: u32) -> String {

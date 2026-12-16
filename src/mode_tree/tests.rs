@@ -3,8 +3,8 @@
 use tmux_types::Colour;
 
 use super::tree::{ModeTree, Preview, SearchDir, TreeItemId, TreeKey, swap_partner};
+use crate::key_codes::{KEYC_CTRL, KEYC_META, KEYC_NONE, KeyCode, Keyc};
 use crate::sort::SortCriteria;
-use crate::{KEYC_CTRL, KEYC_META, KEYC_NONE, KeyCode, Keyc};
 
 /// An item to build: its name, tag and children.
 #[derive(Clone)]
@@ -153,7 +153,7 @@ fn a_mode_may_choose_its_keys() {
     tree.begin_build();
     tree.add(None, "x", 1, "one", None, None);
     tree.add(None, "y", 2, "two", None, None);
-    let mut keys = |data: &&str, _line: u32| if *data == "x" { ch('x') } else { crate::KEYC_UNKNOWN };
+    let mut keys = |data: &&str, _line: u32| if *data == "x" { ch('x') } else { crate::key_codes::KEYC_UNKNOWN };
     tree.build_lines(Some(&mut keys));
     assert_eq!(tree.item(tree.lines[0].item).key, ch('x'));
     assert_eq!(tree.item(tree.lines[1].item).key, KEYC_NONE);

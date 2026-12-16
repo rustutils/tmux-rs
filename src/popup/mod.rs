@@ -22,15 +22,20 @@ use tmux_event::Evbuffer;
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_types::Colour;
 
+use crate::client_mouse::{
+    MOUSE_BUTTON_1, MOUSE_BUTTON_3, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_MASK_META,
+    MOUSE_MASK_MODIFIERS, MouseEvent,
+};
 use crate::colour::{ColourPalette, colour_palette_from_option, colour_palette_init};
 use crate::environ::Environ;
 use crate::format::{FormatTree, format_create_defaults};
 use crate::input::InputCtx;
 use crate::input_keys::{input_key, input_key_get_mouse};
 use crate::job::{
-    JobId, job_arm_write, job_free, job_get_status, job_resize, job_run,
-    job_with_input, job_with_output, job_write,
+    JobId, job_arm_write, job_free, job_get_status, job_resize, job_run, job_with_input,
+    job_with_output, job_write,
 };
+use crate::key_codes::{KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KeyEvent};
 use crate::libc::{SIGHUP, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG};
 use crate::options::{Options, options_get_number};
 use crate::overlay::ClientOverlay;
@@ -44,11 +49,7 @@ use crate::tmux::GLOBAL_W_OPTIONS;
 use crate::tty::tty_resize;
 use crate::tty_draw::{tty_draw_line_cut, tty_style_of};
 use crate::window::{screen_set_default_cursor, winlink_window};
-use crate::{
-    BoxLines, Client, ClientFlag, ClientId, JobFlag, KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE,
-    KeyEvent, MOUSE_BUTTON_1, MOUSE_BUTTON_3, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_MASK_META,
-    MOUSE_MASK_MODIFIERS, MouseEvent, Screen, Session, WriteTarget,
-};
+use crate::{BoxLines, Client, ClientFlag, ClientId, JobFlag, Screen, Session, WriteTarget};
 
 pub mod geometry;
 use geometry::{Border, DragOutcome, Dragging, PopupGeometry};

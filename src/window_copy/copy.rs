@@ -16,8 +16,9 @@ use tmux_utf8::Utf8Data;
 
 use super::command::{Action, CommandInput};
 use super::state::{CopyEffect, CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag};
+use crate::key_bindings::ModeKey;
 use crate::screen_writer::WriterSink;
-use crate::{ModeKey, tty_acs};
+use crate::tty_acs;
 
 /// Which copy command runs, for `CopyMode::copy_command`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]

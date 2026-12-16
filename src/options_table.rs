@@ -12,6 +12,8 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::alerts::AlertOption;
+use crate::key_bindings::ModeKey;
+use crate::key_codes::{KEYC_CTRL, KEYC_NONE};
 use crate::libc::{_PATH_BSHELL_STR, _PATH_VI};
 use crate::options::store::{
     OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_COLOUR, OPTIONS_TABLE_IS_HOOK, OPTIONS_TABLE_IS_STYLE,
@@ -20,8 +22,8 @@ use crate::options::store::{
 };
 use crate::tmux::{TMUX_LOCK_CMD, TMUX_TERM};
 use crate::{
-    BoxLines, KEYC_CTRL, KEYC_NONE, ModeKey, OptionsTableEntry, PaneBorderIndicator, PaneLines,
-    PaneStatus, VisualOption, WindowSizeOption,
+    BoxLines, OptionsTableEntry, PaneBorderIndicator, PaneLines, PaneStatus, VisualOption,
+    WindowSizeOption,
 };
 
 // This file has a tables with all the server, session and window

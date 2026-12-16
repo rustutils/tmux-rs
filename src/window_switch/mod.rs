@@ -30,14 +30,14 @@ use tmux_style::Style;
 
 use self::state::{Action, Kind, Switch, action, filter_from_answer};
 use crate::arguments::{Args, args_has};
+use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::cmd::cmd_mouse_at;
-use crate::format::{
-    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand,
-};
+use crate::format::{FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand};
 use crate::format_draw::format_draw;
 use crate::fuzzy::FuzzyMatch;
 use crate::key_codes::{
-    KEYC_DOUBLECLICK1_PANE, KEYC_MOUSEDOWN1_PANE, KEYC_WHEELDOWN_PANE, KEYC_WHEELUP_PANE,
+    KEYC_DOUBLECLICK1_PANE, KEYC_IS_MOUSE, KEYC_MOUSEDOWN1_PANE, KEYC_WHEELDOWN_PANE,
+    KEYC_WHEELUP_PANE, KeyCode,
 };
 use crate::links::WinlinkId;
 use crate::mode_tree::{mode_tree_arg, mode_tree_run_command, mode_tree_template};
@@ -55,9 +55,8 @@ use crate::window::{
     winlink_find_by_index,
 };
 use crate::{
-    Client, CmdFindFlags, CmdFindState, KEYC_IS_MOUSE, KeyCode, MOUSE_BUTTON_1, MOUSE_BUTTONS,
-    MOUSE_DRAG, MOUSE_RELEASE, ModeFlag, MouseEvent, PaneId, PromptFlags, Screen,
-    Session, SessionId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, WriteTarget,
+    Client, CmdFindFlags, CmdFindState, ModeFlag, PaneId, PromptFlags, Screen, Session, SessionId,
+    WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, WriteTarget,
 };
 
 const WINDOW_SWITCH_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";

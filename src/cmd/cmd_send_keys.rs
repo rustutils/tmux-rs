@@ -25,11 +25,10 @@
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, SentKey};
 use crate::cmd::options_access::OptionTree;
 use crate::compat::strtonum_;
+use crate::key_codes::{KEYC_LITERAL, KeyCode};
 use crate::key_string::{key_string_lookup_bytes, key_string_lookup_name};
 use crate::utf8::utf8_decode;
-use crate::{
-    ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, KEYC_LITERAL, KeyCode,
-};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SEND_KEYS_ENTRY: CmdEntry = CmdEntry {
     name: "send-keys",
@@ -266,7 +265,7 @@ fn cmd_send_prefix_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let key = ctx
         .options()
         .get(OptionTree::Session(session), name)
-        .map_or(crate::KEYC_NONE, |view| key_string_lookup_name(&view.value));
+        .map_or(crate::key_codes::KEYC_NONE, |view| key_string_lookup_name(&view.value));
     let tc = ctx.target_client().map(|tc| tc.id);
     ctx.send_keys(pane.id, tc, false, vec![SentKey::Key(key)], 1, true);
     Ok(CmdFlow::Done)
@@ -283,7 +282,8 @@ mod tests {
     };
     use crate::cmd::options_access::{OptionView, TestOptions};
     use crate::environ::Environ;
-    use crate::{ClientId, KEYC_CTRL, PaneId, SessionId};
+    use crate::{ClientId, PaneId, SessionId};
+    use crate::key_codes::KEYC_CTRL;
 
     fn client(id: u64, read_only: bool) -> ClientInfo {
         ClientInfo {

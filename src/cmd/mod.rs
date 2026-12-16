@@ -11,11 +11,12 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::{CString};
+use std::ffi::CString;
 use std::ptr::NonNull;
 use std::rc::Rc;
 
 use crate::arguments::{Args, args_copy, args_escape, args_parse, args_print};
+use crate::client_mouse::MouseEvent;
 use crate::links::Winlink;
 use crate::session::session_find_by_id;
 use crate::text_bytes::ByteText;
@@ -24,10 +25,7 @@ use crate::window::{
     window_active_pane, window_find_by_id, window_has_pane, window_pane_find_by_id,
     winlink_find_by_window, winlink_window,
 };
-use crate::{
-    ArgsValue, CmdEntry, CmdFlag, CmdParseInputFlags, MouseEvent, Session,
-    WindowId, WindowPane,
-};
+use crate::{ArgsValue, CmdEntry, CmdFlag, CmdParseInputFlags, Session, WindowId, WindowPane};
 
 pub mod cmd_attach_session;
 pub mod cmd_bind_key;

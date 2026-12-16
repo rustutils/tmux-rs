@@ -16,6 +16,7 @@ use std::time::Duration;
 use tmux_event::{TimerHandle, timer_add};
 
 use crate::arguments::{Args, args_count, args_has, args_parse, args_string, args_values};
+use crate::client_mouse::{MOUSE_WHEEL, MouseDrag, MouseEvent};
 use crate::cmd::{MousePane, cmd_mouse_at, cmd_mouse_pane};
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add, format_add_cb, format_create,
@@ -25,6 +26,7 @@ use crate::format_draw::format_drawer;
 use crate::hyperlinks::HyperlinksRef;
 use crate::input::InputCtx;
 use crate::job::{job_run, job_write};
+use crate::key_bindings::ModeKey;
 use crate::paste::{paste_add, paste_get_top, paste_set};
 use crate::status::status_message_set;
 use crate::style::style_apply;
@@ -34,9 +36,8 @@ use crate::window::{
     window_pane_reset_mode, window_pane_set_mode, window_pane_window,
 };
 use crate::{
-    Client, ClientFlag, CmdFindState, JobFlag, MOUSE_WHEEL, ModeKey, MouseDrag, MouseEvent, PaneId,
-    Screen, Session, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
-    WriteTarget,
+    Client, ClientFlag, CmdFindState, JobFlag, PaneId, Screen, Session, WindowMode,
+    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WriteTarget,
 };
 
 mod command;

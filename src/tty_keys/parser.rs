@@ -12,12 +12,14 @@
 use tmux_utf8::{Utf8Data, Utf8State};
 
 use super::table::{KeyTable, Lookup};
+use crate::client_mouse::MOUSE_WHEEL;
+use crate::input_keys::{MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF};
+use crate::key_codes::{
+    C0, KEYC_CTRL, KEYC_IMPLIED_META, KEYC_IS_UNICODE, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS,
+    KEYC_META, KEYC_SHIFT, KeyCode, Keyc,
+};
 use crate::libc::wchar_t;
 use crate::tty_features::Features;
-use crate::{
-    C0, KEYC_CTRL, KEYC_IMPLIED_META, KEYC_IS_UNICODE, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS,
-    KEYC_META, KEYC_SHIFT, KeyCode, Keyc, MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF, MOUSE_WHEEL,
-};
 
 /// What the parser may know about the terminal besides its bytes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -1056,7 +1058,7 @@ impl KeyParser {
 mod tests {
     use super::*;
     use crate::tty_term::desc::Term;
-    use crate::{KEYC_CURSOR, KEYC_USER};
+    use crate::key_codes::{KEYC_CURSOR, KEYC_USER};
 
     const ERASE: KeyConfig = KeyConfig { erase: Some(0x7f) };
     const ASKED: Queries = Queries {

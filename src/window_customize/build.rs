@@ -15,10 +15,10 @@
 use std::hash::{Hash, Hasher};
 
 use super::state::{Customize, Item, Listed, Scope, Target};
-use crate::KeyCode;
 use crate::cmd::options_access::OptionTree;
 use crate::customize_preview::OptionKind;
 use crate::environ::Environ;
+use crate::key_codes::KeyCode;
 use crate::mode_tree::{ModeTree, TreeItemId};
 use crate::options::store::{
     ArrayKey, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,

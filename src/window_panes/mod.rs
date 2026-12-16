@@ -35,12 +35,14 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_utf8::utf8_set;
 
 use crate::arguments::Args;
+use crate::client_mouse::MouseEvent;
 use crate::cmd::cmd_mouse_at;
 use crate::cmd::cmd_queue::{cmdq_append, cmdq_get_command, cmdq_get_error};
 use crate::cmd::mode_op::PanesStart;
 use crate::cmd::wait::PreparedCommands;
 use crate::format::{format_create_defaults, format_single};
 use crate::format_draw::format_draw;
+use crate::key_codes::{KEYC_IS_MOUSE, KeyCode};
 use crate::layout::{Layout, LayoutCellId, pane_layout_cell, pane_saved_layout_cell};
 use crate::links::WinlinkId;
 use crate::options::options_get_string;
@@ -56,9 +58,9 @@ use crate::window::{
     window_panes, window_unzoom, window_zoom, winlink_find_by_window,
 };
 use crate::{
-    CELL_BORDERS, Client, CmdFindState, KEYC_IS_MOUSE, KeyCode, LayoutType, ModeFlag, MouseEvent,
-    PaneId, PaneStatus, Screen, Session, SessionId, Window, WindowId, WindowMode,
-    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WriteTarget,
+    CELL_BORDERS, Client, CmdFindState, LayoutType, ModeFlag, PaneId, PaneStatus, Screen, Session,
+    SessionId, Window, WindowId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
+    WindowPaneFlags, WriteTarget,
 };
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {

@@ -19,6 +19,7 @@
 //! in sort.rs stay safe and testable.
 
 use crate::key_bindings::{KeyBinding, key_bindings_list, key_bindings_table_names};
+use crate::key_codes::KEYC_MASK_MODIFIERS;
 use crate::links::Winlink;
 use crate::paste::PasteBuffer;
 use crate::server::clients_iter;
@@ -28,9 +29,7 @@ use crate::sort::{
     would_window_tree_swap,
 };
 use crate::window::{window_panes, winlink_window};
-use crate::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, KEYC_MASK_MODIFIERS, Session, Window, WindowPane,
-};
+use crate::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, Session, Window, WindowPane};
 
 /// Paste buffers, given newest first, sorted by `criteria`.
 pub fn sort_buffers(buffers: Vec<PasteBuffer>, criteria: &SortCriteria) -> Vec<PasteBuffer> {

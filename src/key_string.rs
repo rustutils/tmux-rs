@@ -16,13 +16,13 @@ use std::mem::MaybeUninit;
 
 use tmux_utf8::{Utf8Data, Utf8State};
 
-use crate::libc::{sscanf, strlen, wchar_t, wctomb};
-use crate::utf8::utf8_decode;
-use crate::{
+use crate::key_codes::{
     C0, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR, KEYC_IMPLIED_META, KEYC_IS_UNICODE,
     KEYC_KEYPAD, KEYC_LITERAL, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_META, KEYC_NONE, KEYC_NUSER,
     KEYC_SENT, KEYC_SHIFT, KEYC_UNKNOWN, KEYC_USER, KEYC_USER_END, KeyCode, Keyc,
 };
+use crate::libc::{sscanf, strlen, wchar_t, wctomb};
+use crate::utf8::utf8_decode;
 
 unsafe impl Sync for KeyStringTableEntry {}
 #[derive(Copy, Clone)]

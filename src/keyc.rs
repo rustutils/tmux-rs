@@ -15,7 +15,7 @@
 /// The special keys: the key codes of the function type
 /// (`KeyType::Function` in `key_codes.rs`), in 3.8's order, which is the
 /// order list-keys shows them in. `KEYC_NONE` and `KEYC_UNKNOWN` come first
-/// (constants in lib.rs). Mouse keys are made from a type, a button and
+/// (constants beside this enum). Mouse keys are made from a type, a button and
 /// a location (`key_codes::mouse_key`).
 #[repr(u64)]
 pub(crate) enum Keyc {

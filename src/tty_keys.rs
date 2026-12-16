@@ -16,11 +16,13 @@ use std::time::Duration;
 
 use tmux_event::timer_add;
 
+use crate::client_mouse::MouseEvent;
 use crate::colour::colour_parse_x11;
 use crate::compat::b64::b64_pton;
 use crate::events::events_fire_client;
 use crate::input::{InputRequestData, input_request_reply};
 use crate::key_bytes::KeyBytes;
+use crate::key_codes::{KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc};
 use crate::options::{ArrayKey, global_option_array_strings, global_option_number};
 use crate::paste::paste_add;
 use crate::server_client::{
@@ -31,10 +33,7 @@ use crate::session::session_theme_changed;
 use crate::tty::{tty_invalidate, tty_set_size, tty_update_features};
 use crate::tty_term::{tty_default_features, tty_parse_client_features};
 use crate::window::{window_update_focus, winlink_window};
-use crate::{
-    Client, ClientFlag, ClientId, KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc, MouseEvent, Tty, TtyFlags,
-    libc,
-};
+use crate::{Client, ClientFlag, ClientId, Tty, TtyFlags, libc};
 
 pub mod parser;
 pub mod table;

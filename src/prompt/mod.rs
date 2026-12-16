@@ -32,13 +32,15 @@ use std::rc::Rc;
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
+use crate::PromptFlags;
+use crate::key_bindings::ModeKey;
+use crate::key_codes::{
+    KEYC_CTRL, KEYC_IS_UNICODE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META,
+    KEYC_VI, KeyCode, Keyc,
+};
 use crate::key_string::key_string_lookup_key;
 use crate::prompt_history::{HistoryPositions, PromptType};
 use crate::utf8::{Utf8Data, utf8_decode};
-use crate::{
-    KEYC_CTRL, KEYC_IS_UNICODE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META,
-    KEYC_VI, KeyCode, Keyc, ModeKey, PromptFlags,
-};
 
 /// What a key did, as the owner sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

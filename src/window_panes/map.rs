@@ -23,7 +23,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{PaneId, CellType, KeyCode};
+use crate::key_codes::KeyCode;
+use crate::{CellType, PaneId};
 
 /// A cell of the window's layout, as the map reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -445,10 +446,10 @@ pub fn key_index(key: KeyCode) -> Option<u32> {
     if (KeyCode::from(b'0')..=KeyCode::from(b'9')).contains(&key) {
         return Some((key - KeyCode::from(b'0')) as u32);
     }
-    if key & crate::KEYC_MASK_MODIFIERS != 0 {
+    if key & crate::key_codes::KEYC_MASK_MODIFIERS != 0 {
         return None;
     }
-    let key = key & crate::KEYC_MASK_KEY;
+    let key = key & crate::key_codes::KEYC_MASK_KEY;
     (KeyCode::from(b'a')..=KeyCode::from(b'z'))
         .contains(&key)
         .then(|| 10 + (key - KeyCode::from(b'a')) as u32)
@@ -640,7 +641,7 @@ mod tests {
         assert_eq!(key_index(KeyCode::from(b'a')), Some(10));
         assert_eq!(key_index(KeyCode::from(b'z')), Some(35));
         assert_eq!(key_index(KeyCode::from(b'A')), None);
-        assert_eq!(key_index(KeyCode::from(b'a') | crate::KEYC_META), None);
+        assert_eq!(key_index(KeyCode::from(b'a') | crate::key_codes::KEYC_META), None);
     }
 
     #[test]

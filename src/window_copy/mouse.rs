@@ -197,7 +197,7 @@ mod tests {
     use super::super::state::LineNumbers;
     use super::super::state::testing::{TestHost, look, mode};
     use super::*;
-    use crate::ModeKey;
+    use crate::key_bindings::ModeKey;
     use crate::screen_writer::testing::Recorder;
 
     const VI: ModeKey = ModeKey::Vi;

@@ -17,11 +17,13 @@ use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_protocol::MsgType;
 
 use crate::arguments::{Args, args_has};
+use crate::client_mouse::MouseEvent;
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,
     format_expand, format_single, format_true,
 };
 use crate::format_draw::format_draw;
+use crate::key_codes::{KEYC_NONE, KeyCode};
 use crate::key_string::key_string_lookup_string;
 use crate::links::WinlinkId;
 use crate::mode_tree::{
@@ -45,9 +47,9 @@ use crate::window::{
     window_pane_reset_mode, winlink_window,
 };
 use crate::{
-    BoxLines, CLIENT_UNATTACHEDFLAGS, Client, CmdFindState, KEYC_NONE, KeyCode, ModeMenuItem,
-    MouseEvent, PaneId, Screen, Session, TermFlags, WindowMode, WindowModeEntry,
-    WindowModeFlags, WindowPane, WindowPaneFlags, tree_preview,
+    BoxLines, CLIENT_UNATTACHEDFLAGS, Client, CmdFindState, ModeMenuItem, PaneId, Screen, Session,
+    TermFlags, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
+    tree_preview,
 };
 
 mod state;

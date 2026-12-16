@@ -32,7 +32,7 @@
 #![forbid(unsafe_code)]
 
 use crate::key_bindings::KeyTableRef;
-use crate::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KeyCode, Keyc};
+use crate::key_codes::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KeyCode, Keyc};
 
 /// What a client remembers between keys.
 #[derive(Debug)]

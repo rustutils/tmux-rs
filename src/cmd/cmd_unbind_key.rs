@@ -17,9 +17,10 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, QuietError};
+use crate::key_codes::KEYC_MASK_FLAGS;
 use crate::key_string::key_string_lookup_bytes;
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag, KEYC_MASK_FLAGS};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_UNBIND_KEY_ENTRY: CmdEntry = CmdEntry {
     name: "unbind-key",

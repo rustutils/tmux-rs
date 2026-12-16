@@ -42,8 +42,9 @@ use tmux_types::Colour;
 
 use super::TreeItemId;
 use super::tree::{ModeTree, Preview};
+use crate::BoxLines;
+use crate::key_codes::KEYC_NONE;
 use crate::screen_writer::{ScreenWriter, WriterSink};
-use crate::{BoxLines, KEYC_NONE};
 
 /// The style the prefix is drawn in (`MODE_TREE_PREFIX_STYLE`).
 macro_rules! prefix_style {

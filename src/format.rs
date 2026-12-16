@@ -22,6 +22,7 @@ use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
 use crate::cfg::CFG_FILES;
+use crate::client_mouse::MouseEvent;
 use crate::cmd::cmd_queue::{
     CmdqItem, ItemId, cmdq_get_client, cmdq_get_event, cmdq_get_target, cmdq_get_target_client,
     cmdq_merge_formats, item_from_id,
@@ -53,8 +54,8 @@ use crate::window::{
     window_linked_sessions, window_pane_window, winlink_get, winlink_window,
 };
 use crate::{
-    Client, ClientFlag, ClientId, CmdFindState, MouseEvent, PaneId, Screen, Session, SessionId,
-    Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, format_vars, libc, window_copy,
+    Client, ClientFlag, ClientId, CmdFindState, PaneId, Screen, Session, SessionId, Window,
+    WindowId, WindowMode, WindowPane, WindowPaneFlags, format_vars, libc, window_copy,
 };
 
 bitflags::bitflags! {

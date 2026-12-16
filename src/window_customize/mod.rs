@@ -18,11 +18,11 @@ use std::rc::Rc;
 use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_types::Colour;
 
-use crate::arguments::args_get;
-use crate::arguments::{Args, args_has};
+use crate::arguments::{Args, args_get, args_has};
+use crate::client_mouse::MouseEvent;
 use crate::cmd::cmd_find::cmd_find_valid_state;
 use crate::cmd::cmd_list_print;
-use crate::cmd::options_access::OptionTree;
+use crate::cmd::options_access::{OptionAccess, OptionTree};
 use crate::cmd_parse::cmd_parse_from_string;
 use crate::customize_input::{BindingLook, binding_is_changed};
 use crate::customize_preview::{self, EnvironFacts, KeyFacts, OptionFacts, OptionKind, Para};
@@ -38,6 +38,7 @@ use crate::key_bindings::{
     key_bindings_list, key_bindings_remove, key_bindings_reset, key_bindings_set_commands,
     key_bindings_set_note, key_bindings_set_repeat, key_bindings_table_names,
 };
+use crate::key_codes::{KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc};
 use crate::key_string::{key_string_lookup_key, key_string_lookup_string};
 use crate::links::WinlinkId;
 use crate::mode_tree::{
@@ -68,9 +69,8 @@ use crate::window::{
     window_pane_reset_mode, winlink_of,
 };
 use crate::{
-    Client, CmdFindFlags, CmdFindState, KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc, ModeMenuItem,
-    MouseEvent, PaneId, PromptFlags, Screen, Session, WindowMode, WindowModeEntry,
-    WindowModeFlags, WindowPane, WindowPaneFlags, spawn,
+    Client, CmdFindFlags, CmdFindState, ModeMenuItem, PaneId, PromptFlags, Screen, Session,
+    WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, spawn,
 };
 
 mod answer;
@@ -82,7 +82,6 @@ use self::answer::{BindingView, CustomizeHost};
 use self::ask::Asked;
 use self::build::{BindingLine, BuildHost, OptionLine};
 use self::state::{Customize, Item, KeyAction, Scope, Target};
-use crate::cmd::options_access::OptionAccess;
 use crate::options::access::ServerOptions;
 
 static WINDOW_CUSTOMIZE_DEFAULT_FORMAT: &str = concat!(

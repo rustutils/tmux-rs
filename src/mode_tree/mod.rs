@@ -16,13 +16,14 @@ use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::GridCell;
 
-use crate::arguments::args_get;
-use crate::arguments::{Args, args_count, args_has, args_string};
+use crate::arguments::{Args, args_count, args_get, args_has, args_string};
+use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::cmd::cmd_queue::{cmdq_append, cmdq_get_client, cmdq_get_closure, cmdq_new_state};
 use crate::cmd::{cmd_mouse_at, cmd_template_replace};
 use crate::cmd_parse::cmd_parse_and_append;
 use crate::format::{FormatTree, format_add_bytes, format_create_defaults};
 use crate::hyperlinks::HyperlinksRef;
+use crate::key_codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode};
 use crate::menu::{MenuFlags, MenuOutcome, MenuOwner, menu_add_items, menu_create, menu_display};
 use crate::options::options_get_number;
 use crate::prompt::{CallbackResult, Fire, KeyResult};
@@ -42,10 +43,8 @@ use crate::window::{
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, window_pane_window, window_zoom,
 };
 use crate::{
-    BoxLines, Client, ClientId, CmdFindState, CmdRetval, CmdqStateFlags, KEYC_IS_MOUSE, KEYC_NONE,
-    KeyCode, MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, ModeFlag, ModeMenuItem,
-    MouseEvent, PaneId, PromptFlags, Screen, WindowModeEntry, WindowPane,
-    WindowPaneFlags, WriteTarget,
+    BoxLines, Client, ClientId, CmdFindState, CmdRetval, CmdqStateFlags, ModeFlag, ModeMenuItem,
+    PaneId, PromptFlags, Screen, WindowModeEntry, WindowPane, WindowPaneFlags, WriteTarget,
 };
 
 mod draw;

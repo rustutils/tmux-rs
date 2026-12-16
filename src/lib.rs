@@ -29,12 +29,14 @@ use tmux_types::ThemeColours;
 
 use crate::arguments::Args;
 use crate::bitstr::BitStr;
+use crate::client_mouse::MouseEvent;
 use crate::cmd::cmd_queue::{CmdqItem, CmdqList, ItemId};
 use crate::control::ControlState;
 use crate::environ::Environ;
 use crate::format::FormatTree;
 use crate::hyperlinks::HyperlinksRef;
 use crate::job::JobId;
+use crate::key_codes::KeyCode;
 use crate::layout::LayoutCellId;
 use crate::libc::TTY_NAME_MAX;
 use crate::libc::{pid_t, time_t};
@@ -221,123 +223,7 @@ enum VisualOption {
     Both,
 }
 
-// No key or unknown key: the first two keys of the function type.
-const KEYC_NONE: u64 = key_codes::KeyType::Function.base();
-const KEYC_UNKNOWN: u64 = KEYC_NONE + 1;
-
-/// The first user key (User0). Its number is the rest of the key.
-const KEYC_USER: u64 = key_codes::KeyType::User.base();
-/// One past the last user key. 3.8 takes User0 to User1000 (one more
-/// than `KEYC_NUSER`, its check is `<=`), so this does too.
-const KEYC_USER_END: u64 = KEYC_USER + KEYC_NUSER + 1;
-
-// Key modifier bits
-const KEYC_META: u64 = 0x00100000000000;
-const KEYC_CTRL: u64 = 0x00200000000000;
-const KEYC_SHIFT: u64 = 0x00400000000000;
-
-// Key flag bits.
-const KEYC_LITERAL: u64 = 0x01000000000000;
-const KEYC_KEYPAD: u64 = 0x02000000000000;
-const KEYC_CURSOR: u64 = 0x04000000000000;
-const KEYC_IMPLIED_META: u64 = 0x08000000000000;
-const KEYC_BUILD_MODIFIERS: u64 = 0x10000000000000;
-const KEYC_VI: u64 = 0x20000000000000;
-const KEYC_SENT: u64 = 0x40000000000000;
-
-// Masks for key bits (3.8's layout, see key_codes.rs).
-const KEYC_MASK_TYPE: u64 = 0x0000ff00000000;
-const KEYC_MASK_MODIFIERS: u64 = 0x00ff0000000000;
-const KEYC_MASK_FLAGS: u64 = 0xff000000000000;
-const KEYC_MASK_KEY: u64 = 0x0000ffffffffff;
-
-const KEYC_NUSER: u64 = 1000;
-
-/// Whether `key` is the start or the end of a bracketed paste.
-#[expect(non_snake_case)]
-#[inline]
-fn KEYC_IS_PASTE(key: KeyCode) -> bool {
-    let key = key & KEYC_MASK_KEY;
-    key == Keyc::PasteStart as KeyCode || key == Keyc::PasteEnd as KeyCode
-}
-
-/// Whether `key` is a mouse key: the unclassified mouse event, or a key
-/// of one of the mouse types.
-#[expect(non_snake_case)]
-#[inline]
-fn KEYC_IS_MOUSE(key: KeyCode) -> bool {
-    (key & KEYC_MASK_KEY) == Keyc::Mouse as KeyCode
-        || key_codes::KeyType::of(key).is_some_and(key_codes::KeyType::is_mouse)
-}
-
-/// Whether `key` is a character outside ASCII (a packed `utf8_char`).
-#[expect(non_snake_case)]
-#[inline]
-fn KEYC_IS_UNICODE(key: KeyCode) -> bool {
-    (key & KEYC_MASK_TYPE) == key_codes::KeyType::Unicode.base() && (key & KEYC_MASK_KEY) > 0x7f
-}
-
-/// Whether `key` is a user key (User0 to User1000).
-#[expect(non_snake_case)]
-#[inline]
-fn KEYC_IS_USER(key: KeyCode) -> bool {
-    (key & KEYC_MASK_TYPE) == KEYC_USER
-}
-
-/// Whether `key` is a special key (the function type: the keyc enum).
-#[expect(non_snake_case)]
-#[inline]
-fn KEYC_IS_SPECIAL(key: KeyCode) -> bool {
-    (key & KEYC_MASK_TYPE) == key_codes::KeyType::Function.base()
-}
-
-const KEYC_CLICK_TIMEOUT: i32 = 300;
-
-/// A single key: a type, the key, modifiers and flags (the layout is in
-/// `key_codes.rs`).
-type KeyCode = u64;
-
 // skipped C0 control characters
-
-// C0 control characters
-#[repr(u64)]
-#[derive(Copy, Clone)]
-enum C0 {
-    Nul,
-    Soh,
-    Stx,
-    Etx,
-    Eot,
-    Enq,
-    Asc,
-    Bel,
-    Bs,
-    Ht,
-    Lf,
-    Vt,
-    Ff,
-    Cr,
-    So,
-    Si,
-    Dle,
-    Dc1,
-    Dc2,
-    Dc3,
-    Dc4,
-    Nak,
-    Syn,
-    Etb,
-    Can,
-    Em,
-    Sub,
-    Esc,
-    Fs,
-    Gs,
-    Rs,
-    Us,
-}
-
-include!("keyc.rs");
 
 /// Termcap codes.
 #[repr(u32)]
@@ -585,13 +471,6 @@ enum TtyCodeCode {
     Xt,
 }
 
-#[repr(i32)]
-#[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
-enum ModeKey {
-    Emacs = 0,
-    Vi = 1,
-}
-
 bitflags::bitflags! {
     /// Grid flags.
     #[repr(transparent)]
@@ -636,12 +515,6 @@ const CURSOR_MODES: ModeFlag = ModeFlag::MODE_CURSOR
     .union(ModeFlag::MODE_CURSOR_VERY_VISIBLE);
 const EXTENDED_KEY_MODES: ModeFlag =
     ModeFlag::MODE_KEYS_EXTENDED.union(ModeFlag::MODE_KEYS_EXTENDED_2);
-
-// Mouse protocol constants.
-const MOUSE_PARAM_MAX: u32 = 0xff;
-const MOUSE_PARAM_UTF8_MAX: u32 = 0x7ff;
-const MOUSE_PARAM_BTN_OFF: u32 = 0x20;
-const MOUSE_PARAM_POS_OFF: u32 = 0x21;
 
 /// Cell positions.
 #[repr(i32)]
@@ -1283,125 +1156,6 @@ struct Session {
     environ: Rc<Environ>,
 }
 type Sessions = BTreeMap<String, *mut Session>;
-
-const MOUSE_MASK_BUTTONS: u32 = 195;
-const MOUSE_MASK_SHIFT: u32 = 4;
-const MOUSE_MASK_META: u32 = 8;
-const MOUSE_MASK_CTRL: u32 = 16;
-const MOUSE_MASK_DRAG: u32 = 32;
-const MOUSE_MASK_MODIFIERS: u32 = MOUSE_MASK_SHIFT | MOUSE_MASK_META | MOUSE_MASK_CTRL;
-
-// Mouse wheel type.
-const MOUSE_WHEEL_UP: u32 = 64;
-const MOUSE_WHEEL_DOWN: u32 = 65;
-
-// Mouse button type.
-const MOUSE_BUTTON_1: u32 = 0;
-const MOUSE_BUTTON_2: u32 = 1;
-const MOUSE_BUTTON_3: u32 = 2;
-const MOUSE_BUTTON_6: u32 = 66;
-const MOUSE_BUTTON_7: u32 = 67;
-const MOUSE_BUTTON_8: u32 = 128;
-const MOUSE_BUTTON_9: u32 = 129;
-const MOUSE_BUTTON_10: u32 = 130;
-const MOUSE_BUTTON_11: u32 = 131;
-
-// Mouse helpers.
-#[expect(non_snake_case)]
-#[inline]
-fn MOUSE_BUTTONS(b: u32) -> u32 {
-    b & MOUSE_MASK_BUTTONS
-}
-#[expect(non_snake_case)]
-#[inline]
-fn MOUSE_WHEEL(b: u32) -> bool {
-    ((b) & MOUSE_MASK_BUTTONS) == MOUSE_WHEEL_UP || ((b) & MOUSE_MASK_BUTTONS) == MOUSE_WHEEL_DOWN
-}
-#[expect(non_snake_case)]
-#[inline]
-fn MOUSE_DRAG(b: u32) -> bool {
-    b & MOUSE_MASK_DRAG != 0
-}
-#[expect(non_snake_case)]
-#[inline]
-fn MOUSE_RELEASE(b: u32) -> bool {
-    b & MOUSE_MASK_BUTTONS == 3
-}
-
-/// A mouse event: the report as the terminal sent it, and what the
-/// classification (`server_client_check_mouse`) worked out from it.
-#[derive(Copy, Clone, Default)]
-struct MouseEvent {
-    /// Whether this event came from the mouse (a key event without one
-    /// has a default, invalid event).
-    valid: bool,
-    /// A double click from the click timer, which a pane must not get
-    /// as a report.
-    ignore: bool,
-
-    /// The key the event became.
-    key: KeyCode,
-
-    /// The report: where and which buttons, and the report before it.
-    report: tty_keys::parser::MouseReport,
-
-    /// Where the status line was: its first row (-1 for none) and how
-    /// many rows it has.
-    statusat: i32,
-    statuslines: u32,
-
-    /// The client's view of the window: its offset.
-    ox: u32,
-    oy: u32,
-
-    /// The session, window and pane the event is for.
-    s: Option<SessionId>,
-    w: Option<WindowId>,
-    wp: Option<PaneId>,
-}
-
-/// What a mouse drag does once a command took it over (C's
-/// `mouse_drag_update` and `mouse_drag_release` callbacks).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MouseDrag {
-    /// resize-pane -M: moves the border under the mouse.
-    ResizePane,
-    /// Copy mode's selection follows the mouse and ends at the release.
-    CopySelection,
-    /// resize-pane -M on a floating pane: a border or corner resizes
-    /// it, its top border moves it.
-    ResizeFloating,
-    /// move-pane -M: the floating pane follows the mouse.
-    MoveFloating,
-    /// new-pane -M: the new floating pane spans from where the drag
-    /// started to the mouse.
-    NewPane,
-}
-
-/// A key event: the key, its mouse event and, for a key queued after
-/// another item, its client. A plain value: the key's queue item holds
-/// it with the bytes it was read from (`key_bytes::KeyBytes`), and command
-/// lists run by a binding keep a copy in their state.
-#[derive(Copy, Clone)]
-struct KeyEvent {
-    /// The client to handle the key for, when the key was queued after
-    /// another item instead of on the client's own queue (send-keys -K).
-    /// None otherwise.
-    client: Option<ClientId>,
-    key: KeyCode,
-    m: MouseEvent,
-}
-
-impl KeyEvent {
-    /// A key with no mouse event, for no client in particular.
-    fn new(key: KeyCode) -> Self {
-        Self {
-            client: None,
-            key,
-            m: MouseEvent::default(),
-        }
-    }
-}
 
 bitflags::bitflags! {
     #[repr(transparent)]

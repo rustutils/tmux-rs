@@ -22,9 +22,10 @@ use tmux_log::fatalx;
 use crate::bitstr::BitStr;
 use crate::ffi::function_name;
 use crate::hyperlinks::HyperlinksRef;
+use crate::key_bindings::ModeKey;
 use crate::options::global_option_number;
 use crate::{
-    EXTENDED_KEY_MODES, ModeFlag, ModeKey, ProgressBar, ProgressBarState, Screen, ScreenCursorStyle,
+    EXTENDED_KEY_MODES, ModeFlag, ProgressBar, ProgressBarState, Screen, ScreenCursorStyle,
 };
 
 /// Selected area in screen.

@@ -24,8 +24,10 @@
 
 use std::ptr::{null, null_mut};
 
+use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::cmd::cmd_mouse_at;
 use crate::events::{events_fire, payload_for_pane};
+use crate::key_codes::{KEYC_IS_MOUSE, KeyCode};
 use crate::prompt::{CallbackResult, KeyResult};
 use crate::prompt_draw::{
     OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
@@ -37,9 +39,8 @@ use crate::status::{status_at_line, status_line_size};
 use crate::tty_draw::{tty_draw_line_visible, tty_style_plain};
 use crate::window::pane_from_id;
 use crate::{
-    Client, ClientId, ClientView, CmdFindState, KEYC_IS_MOUSE, KeyCode, MOUSE_BUTTON_1,
-    MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent, PaneId, PromptFlags, Screen,
-    WindowPane, WindowPaneFlags, WriteTarget, prompt, screen_redraw,
+    Client, ClientId, ClientView, CmdFindState, PaneId, PromptFlags, Screen, WindowPane,
+    WindowPaneFlags, WriteTarget, prompt, screen_redraw,
 };
 
 /// The callback of a pane's prompt: gets the ID of the client that

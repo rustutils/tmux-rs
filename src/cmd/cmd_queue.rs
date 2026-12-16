@@ -36,6 +36,7 @@ use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add, format_create, format_merge,
 };
 use crate::key_bytes::KeyBytes;
+use crate::key_codes::{KEYC_NONE, KeyEvent};
 use crate::key_string::key_string_lookup_key;
 use crate::libc::{getpwuid, getuid, time_t, uid_t};
 use crate::message_log::server_add_message;
@@ -50,7 +51,7 @@ use crate::text_bytes::ByteText;
 use crate::utf8::utf8_sanitize;
 use crate::{
     ArgsValue, Client, ClientFlag, ClientId, CmdEntryFlag, CmdFindFlags, CmdFindState, CmdFlag,
-    CmdRetval, CmdqStateFlags, KEYC_NONE, KeyEvent, Session, libc,
+    CmdRetval, CmdqStateFlags, Session, libc,
 };
 
 

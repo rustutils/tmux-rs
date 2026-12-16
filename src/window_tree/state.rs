@@ -11,9 +11,10 @@
 
 use std::ffi::CString;
 
+use crate::key_codes::KeyCode;
 use crate::links::WinlinkId;
 use crate::tree_preview::Strip;
-use crate::{KeyCode, PaneId, PromptFlags, SessionId};
+use crate::{PaneId, PromptFlags, SessionId};
 
 /// What a line of the tree is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -344,7 +345,7 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::KEYC_META;
+    use crate::key_codes::KEYC_META;
 
     fn line(kind: Kind) -> Line {
         Line {

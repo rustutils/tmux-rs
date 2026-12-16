@@ -36,15 +36,13 @@ pub use table::TABLE;
 use tmux_grid::GridCell;
 use tmux_style::StyleRange;
 
+use crate::client_mouse::MouseEvent;
 use crate::format::FormatType;
 use crate::links::{Winlink, WinlinkId};
 use crate::paste::PasteBuffer;
 use crate::timestamp::Timestamp;
 use crate::window_copy::CopyMode;
-use crate::{
-    Client, MouseEvent, PaneId, Screen, Session, SessionId, Window, WindowId, WindowMode,
-    WindowPane,
-};
+use crate::{Client, PaneId, Screen, Session, SessionId, Window, WindowId, WindowMode, WindowPane};
 
 /// What a variable gives: nothing (the variable is not set), bytes
 /// (which need not be UTF-8, as option values and pane titles may not

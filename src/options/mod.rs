@@ -69,9 +69,10 @@ use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_style::Style;
 use tmux_types::Colour;
 
+use crate::OptionsTableEntry;
 pub use crate::cmd::CmdList;
+use crate::key_codes::KEYC_UNKNOWN;
 use crate::libc::fnmatch;
-use crate::{KEYC_UNKNOWN, OptionsTableEntry};
 
 /// The parts of options that are still C-shaped code.
 pub struct COptions;

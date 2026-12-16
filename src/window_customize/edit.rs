@@ -103,7 +103,7 @@ mod tests {
     use super::*;
     use crate::cmd::options_access::{OptionTree, TestOptions};
     use crate::environ::{EnvironEntry, EnvironFlags};
-    use crate::KeyCode;
+    use crate::key_codes::KeyCode;
     use crate::window_customize::answer::tests::{Host, array, option, plain};
     use crate::window_customize::state::Scope;
 

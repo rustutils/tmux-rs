@@ -54,6 +54,7 @@ use crate::global::{
     with_acl, with_event_waiters, with_global_environ, with_key_tables, with_message_log,
     with_paste, with_prompt_history, with_wait_channels,
 };
+use crate::key_codes::KeyCode;
 use crate::links::{Winlink, WinlinkId};
 use crate::message_log::Message;
 use crate::monitor::store::{MonitorFlags, MonitorTarget};
@@ -65,8 +66,7 @@ use crate::sort_get::sort_buffers;
 use crate::text_bytes::ByteText;
 use crate::wait_channel::{NotLocked, Waiter};
 use crate::{
-    ArgsValue, ClientId, CmdFindFlags, CmdFindType, CmdParseInputFlags, KeyCode, PaneId, SessionId,
-    WindowId,
+    ArgsValue, ClientId, CmdFindFlags, CmdFindType, CmdParseInputFlags, PaneId, SessionId, WindowId,
 };
 
 /// What a command returns.
@@ -1518,9 +1518,10 @@ pub(crate) mod testing {
     use crate::paste::PasteEvent;
     use crate::sort::SortCriteria;
     use crate::{
-        ArgsValue, ClientId, CmdFindFlags, CmdFindType, CmdParseInputFlags, KeyCode, PaneId,
-        SessionId, WindowId,
+        ArgsValue, ClientId, CmdFindFlags, CmdFindType, CmdParseInputFlags, PaneId, SessionId,
+        WindowId,
     };
+    use crate::key_codes::KeyCode;
 
     /// A host that answers from tables. An expansion is the template
     /// followed by what it was expanded for (`describe`), or only the
@@ -1910,7 +1911,7 @@ pub(crate) mod testing {
             now: 1000,
             buffer_limit: 50,
             parse_flags: CmdParseInputFlags::empty(),
-            event_key: crate::KEYC_NONE,
+            event_key: crate::key_codes::KEYC_NONE,
             in_global_queue: false,
         }
     }

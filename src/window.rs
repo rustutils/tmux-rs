@@ -27,6 +27,7 @@ use tmux_types::Colour;
 
 use crate::alerts::alerts_queue;
 use crate::arguments::{Args, args_has};
+use crate::client_mouse::MouseEvent;
 use crate::cmd::cmd_queue::{CmdqItem, ItemId, cmdq_continue, cmdq_get_client};
 use crate::colour::{
     colour_palette_free, colour_palette_from_option, colour_palette_get, colour_palette_init,
@@ -40,6 +41,7 @@ use crate::global::with_links;
 use crate::input::{input_free_pane, input_init_pane, input_parse_buffer, input_parse_pane};
 use crate::input_keys::input_key_pane;
 use crate::input_parser::InputParser;
+use crate::key_codes::{KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KeyCode, Keyc};
 use crate::layout::{Layout, layout_apply};
 use crate::libc::{
     FIONREAD, FNM_CASEFOLD, REG_EXTENDED, REG_ICASE, TIOCSWINSZ, TTY_NAME_MAX, close, fnmatch,
@@ -70,13 +72,12 @@ use crate::utempter::utempter_remove_record;
 use crate::window_border::window_set_fill_cells;
 use crate::window_state::{Direction, PaneSpot, WindowEvent, WindowState};
 use crate::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, CmdFindState, KEYC_IS_MOUSE, KEYC_MASK_FLAGS,
-    KEYC_MASK_KEY, KeyCode, Keyc, ModeFlag, MouseEvent, PANE_STATUS_BOTTOM_FLOATING,
-    PANE_STATUS_TOP_FLOATING, PaneId, PaneLines, PaneStatus, SPAWN_BEFORE, SPAWN_FLOATING,
-    SPAWN_FULLSIZE, Screen, Session, SessionId, SpawnFlags, Window, WindowFlag, WindowId,
-    WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WindowPaneOffset,
-    WindowPaneResize, WindowPaneTree, Windows, WinlinkFlags, clean_name, colour, libc, pane_prompt,
-    window_visible,
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, CmdFindState, ModeFlag,
+    PANE_STATUS_BOTTOM_FLOATING, PANE_STATUS_TOP_FLOATING, PaneId, PaneLines, PaneStatus,
+    SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, Screen, Session, SessionId, SpawnFlags, Window,
+    WindowFlag, WindowId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
+    WindowPaneFlags, WindowPaneOffset, WindowPaneResize, WindowPaneTree, Windows, WinlinkFlags,
+    clean_name, colour, libc, pane_prompt, window_visible,
 };
 
 /// Default pixel cell sizes.

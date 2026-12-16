@@ -32,7 +32,7 @@ use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
 use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
 use crate::client_mouse::{
-    ClickTimer, ClientMouse, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
+    ClickTimer, ClientMouse, MouseDrag, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
 };
 use crate::cmd::cmd_queue::{
     CmdqItem, CmdqList, cmdq_append, cmdq_error, cmdq_get_client, cmdq_get_closure,
@@ -65,6 +65,10 @@ use crate::key_bindings::{
     key_table_touch,
 };
 use crate::key_bytes::KeyBytes;
+use crate::key_codes::{
+    KEYC_CLICK_TIMEOUT, KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE,
+    KEYC_SENT, KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc,
+};
 use crate::key_string::key_string_lookup_key;
 use crate::libc::_PATH_TTY;
 use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
@@ -119,12 +123,10 @@ use crate::window_copy::{
 use crate::{
     ALL_MOUSE_MODES, CLIENT_ALLREDRAWFLAGS, CLIENT_NODETACHFLAGS, CLIENT_UNATTACHEDFLAGS,
     CURSOR_MODES, Client, ClientFlag, ClientId, ClientView, ClientWindow, CmdFindFlags,
-    CmdFindState, CmdFlag, CmdRetval, ExitType, KEYC_CLICK_TIMEOUT, KEYC_CTRL, KEYC_IS_MOUSE,
-    KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE, KEYC_SENT, KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc,
-    ModeFlag, MouseDrag, PaneId, PaneLines, ProgressBar, Screen, Session, SessionId, Tty,
-    TtyCodeCode, TtyFlags, TtySize, WINLINK_ALERTFLAGS, Window, WindowId, WindowModeEntry,
-    WindowPane, WindowPaneFlags, WindowSizeOption, colour, libc, pane_prompt, status_line, tty,
-    tty_features, tty_out, tty_term,
+    CmdFindState, CmdFlag, CmdRetval, ExitType, ModeFlag, PaneId, PaneLines, ProgressBar, Screen,
+    Session, SessionId, Tty, TtyCodeCode, TtyFlags, TtySize, WINLINK_ALERTFLAGS, Window, WindowId,
+    WindowModeEntry, WindowPane, WindowPaneFlags, WindowSizeOption, colour, libc, pane_prompt,
+    status_line, tty, tty_features, tty_out, tty_term,
 };
 
 /// Number of attached clients.

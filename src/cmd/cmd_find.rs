@@ -16,6 +16,7 @@ use std::ptr::{null, null_mut};
 
 use tmux_log::fatalx;
 
+use crate::client_mouse::MouseEvent;
 use crate::cmd::cmd_queue::{
     CmdqItem, cmdq_error, cmdq_get_client, cmdq_get_current, cmdq_get_event,
 };
@@ -39,8 +40,8 @@ use crate::window::{
 };
 use crate::window_state::Direction;
 use crate::{
-    Client, CmdFindFlags, CmdFindState, CmdFindType, MouseEvent, PaneId, Session, SessionId,
-    Window, WindowId, WindowPane, libc,
+    Client, CmdFindFlags, CmdFindState, CmdFindType, PaneId, Session, SessionId, Window, WindowId,
+    WindowPane, libc,
 };
 
 static CMD_FIND_SESSION_TABLE: [[&str; 2]; 0] = [];
