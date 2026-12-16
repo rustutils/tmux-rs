@@ -26,11 +26,12 @@ use tmux_protocol::{MsgType, PROTOCOL_VERSION};
 
 use crate::client::client_dispatch;
 use crate::compat::imsg::{
-    Imsg, ImsgBuf, Message, imsg_clear, imsg_compose, imsg_flush, imsg_free, imsg_get,
-    imsg_init, imsg_read,
+    Imsg, ImsgBuf, Message, imsg_clear, imsg_compose, imsg_flush, imsg_free, imsg_get, imsg_init,
+    imsg_read,
 };
 use crate::compat::imsg_buffer::msgbuf_write;
 use crate::compat::{getpeereid, setproctitle_};
+use crate::ffi::_s;
 use crate::libc::{
     AF_UNIX, EAGAIN, PF_UNSPEC, SA_RESTART, SIG_DFL, SIG_IGN, SIG_UNBLOCK, SIGCHLD, SIGCONT,
     SIGHUP, SIGINT, SIGPIPE, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2,
@@ -39,7 +40,7 @@ use crate::libc::{
 };
 use crate::server_client::{client_from_id, server_client_dispatch};
 use crate::tmux::{getversion, socket_path};
-use crate::{_s, ClientId, libc};
+use crate::{ClientId, libc};
 
 /// The client or the server process: its name, whether its loop is to
 /// end, and its signal events. There is one per process, in [`PROC`];

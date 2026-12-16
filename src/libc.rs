@@ -3,6 +3,17 @@
 // reexport everything in libc from this module, then override things we want to change the interface for
 pub use ::libc::*;
 
+use crate::ffi::c;
+
+// /usr/include/paths.h
+pub const _PATH_TTY: *const u8 = c!("/dev/tty");
+pub const _PATH_BSHELL: *const u8 = c!("/bin/sh");
+pub const _PATH_BSHELL_STR: &str = "/bin/sh";
+pub const _PATH_DEFPATH: *const u8 = c!("/usr/bin:/bin");
+pub const _PATH_DEVNULL: *const u8 = c!("/dev/null");
+pub const _PATH_VI: &str = "/usr/bin/vi";
+pub const TTY_NAME_MAX: usize = 32;
+
 /// Seconds since the epoch. Our own, shadowing the libc crate's alias,
 /// which is deprecated on musl because its width will change there. It is
 /// 64 bits on every target tmux-rs builds for (glibc and musl on 64-bit
@@ -162,7 +173,7 @@ pub unsafe fn strncmp(cs: *const u8, ct: *const u8, n: usize) -> i32 {
 }
 
 pub unsafe fn strerror<'a>(n: c_int) -> &'a str {
-    unsafe { crate::cstr_to_str(::libc::strerror(n).cast()) }
+    unsafe { crate::ffi::cstr_to_str(::libc::strerror(n).cast()) }
 }
 
 pub unsafe fn ttyname(fd: i32) -> *mut u8 {

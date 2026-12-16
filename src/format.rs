@@ -28,6 +28,7 @@ use crate::cmd::cmd_queue::{
 };
 use crate::cmd::{cmd_mouse_pane, cmd_stringify_argv};
 use crate::compat::HOST_NAME_MAX;
+use crate::ffi::{function_name, opt_as_ptr};
 use crate::format_env::{format_engine_expand, format_to_cstring};
 use crate::global::with_links;
 use crate::libc::{getpwuid, getuid, time_t, uid_t};
@@ -53,8 +54,7 @@ use crate::window::{
 };
 use crate::{
     Client, ClientFlag, ClientId, CmdFindState, MouseEvent, PaneId, Screen, Session, SessionId,
-    Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, format_vars, function_name, libc,
-    opt_as_ptr, window_copy,
+    Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, format_vars, libc, window_copy,
 };
 
 bitflags::bitflags! {

@@ -19,15 +19,13 @@ use std::sync::atomic;
 
 use tmux_log::fatalx;
 
-use crate::function_name;
 use crate::cmd::cmd_queue::{SharedCmdqState, cmdq_append, cmdq_get_command, cmdq_print};
-use crate::cmd::{CmdList, CmdListInner, cmd_get_alias, cmd_list_print};
+use crate::cmd::{CmdList, CmdListInner, cmd_get_alias, cmd_list_print, cmd_parse};
 use crate::environ::global_environ_value;
+use crate::ffi::{_s, c, function_name};
 use crate::libc::{strlen, wchar_t, wctomb};
 use crate::text_bytes::ByteText;
-use crate::{
-    _s, ArgsValue, Client, CmdParseInput, CmdParseInputFlags, CmdParseResult, c, libc,
-};
+use crate::{ArgsValue, Client, CmdParseInput, CmdParseInputFlags, CmdParseResult, libc};
 
 #[expect(unused_imports)]
 #[allow(clippy::all)]
@@ -39,7 +37,6 @@ mod lalrpop {
 }
 use lalrpop::cmd_parse;
 
-use crate::cmd::cmd_parse;
 
 fn yyparse(ps: &mut CmdParseState) -> Result<Option<Vec<ParsedCommand>>, ()> {
     let parser = cmd_parse::LinesParser::new();
@@ -614,15 +611,15 @@ mod lexer {
                 Tok::Endif => write!(f, "%endif"),
                 Tok::Format(v) => {
                     write!(f, "format({})", unsafe {
-                        crate::_s(v.as_ptr())
+                        crate::ffi::_s(v.as_ptr())
                     })
                 }
                 Tok::Token(v) => write!(f, "token({})", unsafe {
-                    crate::_s(v.as_ptr())
+                    crate::ffi::_s(v.as_ptr())
                 }),
                 Tok::Equals(v) => {
                     write!(f, "equals({})", unsafe {
-                        crate::_s(v.as_ptr())
+                        crate::ffi::_s(v.as_ptr())
                     })
                 }
             }

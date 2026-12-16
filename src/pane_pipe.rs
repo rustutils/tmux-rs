@@ -26,15 +26,15 @@ use tmux_event::{EV_READ, EV_WRITE, io_register};
 use crate::cmd::context::PipeStart;
 use crate::compat::closefrom;
 use crate::libc::{
-    _exit, AF_UNIX, O_WRONLY, PF_UNSPEC, SIG_BLOCK, SIG_SETMASK, STDERR_FILENO, STDIN_FILENO,
-    STDOUT_FILENO, close, dup2, errno, execl, open, sigfillset, sigprocmask, sigset_t,
-    socketpair, strerror,
+    _PATH_BSHELL, _PATH_DEVNULL, _exit, AF_UNIX, O_WRONLY, PF_UNSPEC, SIG_BLOCK, SIG_SETMASK,
+    STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, close, dup2, errno, execl, open, sigfillset,
+    sigprocmask, sigset_t, socketpair, strerror,
 };
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::server_fn::server_destroy_pane;
 use crate::tmux::setblocking;
 use crate::window::{pane_from_id, window_pane_destroy_ready, window_pane_write_to_pty};
-use crate::{_PATH_BSHELL, _PATH_DEVNULL, PaneId, WindowPane, libc};
+use crate::{PaneId, WindowPane, libc};
 
 /// Closes the pane's pipe and, as `start` says, opens a new one: forks
 /// `sh -c` with the command, its standard input the pane's output with

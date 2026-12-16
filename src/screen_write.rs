@@ -325,7 +325,7 @@ impl WriterSink for TargetSink {
 /// (mbtowc) needs. The server does this when it starts.
 #[cfg(test)]
 pub(crate) fn test_utf8_locale() {
-    use crate::c;
+    use crate::ffi::c;
     use crate::libc::{LC_CTYPE, setlocale};
     // SAFETY: setlocale is called with valid C strings. Each test runs
     // in its own process under nextest, and setting the same locale

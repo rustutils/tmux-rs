@@ -23,23 +23,25 @@ use std::sync::atomic;
 use tmux_event::{EV_READ, EV_WRITE, IoHandle, io_register};
 use tmux_log::fatal;
 
-use crate::function_name;
 use crate::cfg::CFG_FINISHED;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_print};
 use crate::cmd::{cmd_log_argv, cmd_stringify_argv};
 use crate::compat::fdforkpty::fdforkpty;
 use crate::compat::{closefrom, strlcpy};
 use crate::environ::{Environ, EnvironFlags, environ_for_session, environ_push};
+use crate::ffi::{_s, c, function_name};
 use crate::libc::{
-    AF_UNIX, O_RDWR, PF_UNSPEC, SHUT_WR, SIG_BLOCK, SIG_SETMASK, SIGCONT, SIGTERM, SIGTTIN,
-    SIGTTOU, SOCK_STREAM, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, TIOCSWINSZ, WIFSTOPPED,
-    WSTOPSIG, close, dup2, execl, execvp, fork, ioctl, kill, killpg, memset, open, pid_t, shutdown,
-    sigfillset, sigprocmask, sigset_t, socketpair, winsize,
+    _PATH_DEVNULL, AF_UNIX, O_RDWR, PF_UNSPEC, SHUT_WR, SIG_BLOCK, SIG_SETMASK, SIGCONT, SIGTERM,
+    SIGTTIN, SIGTTOU, SOCK_STREAM, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, TIOCSWINSZ,
+    TTY_NAME_MAX, WIFSTOPPED, WSTOPSIG, close, dup2, execl, execvp, fork, ioctl, kill, killpg,
+    memset, open, pid_t, shutdown, sigfillset, sigprocmask, sigset_t, socketpair, winsize,
 };
 use crate::options::{Options, options_get_string};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
-use crate::tmux::{GLOBAL_S_OPTIONS, find_home, ptm_fd, setblocking, shell_argv0, shell_or_default};
-use crate::{_PATH_DEVNULL, _s, JobFlag, Session, TTY_NAME_MAX, c, libc};
+use crate::tmux::{
+    GLOBAL_S_OPTIONS, find_home, ptm_fd, setblocking, shell_argv0, shell_or_default,
+};
+use crate::{JobFlag, Session, libc};
 
 mod info;
 pub use self::info::{JobId, JobInfo, JobStep};

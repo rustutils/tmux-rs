@@ -14,9 +14,10 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use tmux_types::{Colour, ThemeColours};
 
+use crate::TermFlags;
+use crate::ffi::_s;
 use crate::libc::{sscanf, strlen};
 use crate::options::{ArrayKey, Options, options_get};
-use crate::{_s, TermFlags};
 
 /// Whether colours are dark or light: what a terminal reports about
 /// itself, and what tmux tells a pane's program (`client_theme`).

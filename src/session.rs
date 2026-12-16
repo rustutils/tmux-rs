@@ -25,6 +25,7 @@ use tmux_event::{defer, timer_add};
 use crate::compat::strtonum_;
 use crate::environ::Environ;
 use crate::events::{events_fire_session, events_fire_winlink};
+use crate::ffi::opt_as_ptr;
 use crate::global::with_links;
 use crate::links::{LinkEvent, Winlink, WinlinkId};
 use crate::options::{
@@ -44,8 +45,8 @@ use crate::window::{
     winlink_add, winlink_find_by_index, winlink_get, winlink_remove, winlink_window,
 };
 use crate::{
-    CmdFindFlags, CmdFindState, Session, SessionId, Sessions, WINDOW_ALERTFLAGS, Window,
-    WindowId, WindowPaneFlags, opt_as_ptr,
+    CmdFindFlags, CmdFindState, Session, SessionId, Sessions, WINDOW_ALERTFLAGS, Window, WindowId,
+    WindowPaneFlags,
 };
 
 pub static mut SESSIONS: Sessions = BTreeMap::new();

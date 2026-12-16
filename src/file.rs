@@ -26,6 +26,7 @@ use tmux_protocol::{
 };
 
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE, Message};
+use crate::ffi::c;
 use crate::libc::{
     BUFSIZ, E2BIG, EBADF, EINTR, EINVAL, EIO, FILE, O_APPEND, O_CREAT, O_NONBLOCK, O_RDONLY,
     O_WRONLY, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, close, dup, errno, fclose, ferror, fopen,
@@ -35,7 +36,7 @@ use crate::proc::{PeerId, proc_send};
 use crate::server_client::{
     client_from_id, client_to_id, server_client_free_when_done, server_client_get_cwd,
 };
-use crate::{Client, ClientFlag, ClientId, c};
+use crate::{Client, ClientFlag, ClientId};
 
 pub static FILE_NEXT_STREAM: atomic::AtomicI32 = atomic::AtomicI32::new(3);
 

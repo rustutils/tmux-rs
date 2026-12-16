@@ -28,22 +28,22 @@ use tmux_types::Colour;
 use crate::alerts::alerts_queue;
 use crate::arguments::{Args, args_has};
 use crate::cmd::cmd_queue::{CmdqItem, ItemId, cmdq_continue, cmdq_get_client};
-use crate::input_parser::InputParser;
-use crate::pane_terminal::{PaneTerminal, SyncDirty};
 use crate::colour::{
     colour_palette_free, colour_palette_from_option, colour_palette_get, colour_palette_init,
 };
 use crate::compat::{HOST_NAME_MAX, strtonum_};
 use crate::control::control_write_output;
 use crate::events::{events_fire_pane, events_fire_window};
+use crate::ffi::{_s, ptr_to_ref};
 use crate::file::{FileCb, FileEvent, FileKey, file_cancel, file_read};
 use crate::global::with_links;
 use crate::input::{input_free_pane, input_init_pane, input_parse_buffer, input_parse_pane};
 use crate::input_keys::input_key_pane;
+use crate::input_parser::InputParser;
 use crate::layout::{Layout, layout_apply};
 use crate::libc::{
-    FIONREAD, FNM_CASEFOLD, REG_EXTENDED, REG_ICASE, TIOCSWINSZ, close, fnmatch, gethostname,
-    ioctl, isspace, memset, regcomp, regex_t, regexec, regfree, winsize,
+    FIONREAD, FNM_CASEFOLD, REG_EXTENDED, REG_ICASE, TIOCSWINSZ, TTY_NAME_MAX, close, fnmatch,
+    gethostname, ioctl, isspace, memset, regcomp, regex_t, regexec, regfree, winsize,
 };
 use crate::links::{Winlink, WinlinkId};
 use crate::menu::{menu_destroy, menu_resize};
@@ -51,6 +51,7 @@ use crate::options::{
     Options, option_id, options_create, options_free, options_get_number_as, options_get_number_id,
 };
 use crate::overlay::ClientOverlay;
+use crate::pane_terminal::{PaneTerminal, SyncDirty};
 use crate::screen_redraw::redraw_invalidate_scene;
 use crate::screen_write::screen_write_stop_sync;
 use crate::server::{MARKED_PANE, clients_iter, server_clear_marked};
@@ -69,13 +70,13 @@ use crate::utempter::utempter_remove_record;
 use crate::window_border::window_set_fill_cells;
 use crate::window_state::{Direction, PaneSpot, WindowEvent, WindowState};
 use crate::{
-    _s, TTY_NAME_MAX, CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, CmdFindState, KEYC_IS_MOUSE,
-    KEYC_MASK_FLAGS, KEYC_MASK_KEY, KeyCode, Keyc, ModeFlag, MouseEvent,
-    PANE_STATUS_BOTTOM_FLOATING, PANE_STATUS_TOP_FLOATING, PaneId, PaneLines, PaneStatus,
-    SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, Screen, Session, SessionId, SpawnFlags, Window,
-    WindowFlag, WindowId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
-    WindowPaneFlags, WindowPaneOffset, WindowPaneResize, WindowPaneTree, Windows, WinlinkFlags,
-    clean_name, colour, libc, pane_prompt, ptr_to_ref, window_visible,
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, CmdFindState, KEYC_IS_MOUSE, KEYC_MASK_FLAGS,
+    KEYC_MASK_KEY, KeyCode, Keyc, ModeFlag, MouseEvent, PANE_STATUS_BOTTOM_FLOATING,
+    PANE_STATUS_TOP_FLOATING, PaneId, PaneLines, PaneStatus, SPAWN_BEFORE, SPAWN_FLOATING,
+    SPAWN_FULLSIZE, Screen, Session, SessionId, SpawnFlags, Window, WindowFlag, WindowId,
+    WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WindowPaneOffset,
+    WindowPaneResize, WindowPaneTree, Windows, WinlinkFlags, clean_name, colour, libc, pane_prompt,
+    window_visible,
 };
 
 /// Default pixel cell sizes.

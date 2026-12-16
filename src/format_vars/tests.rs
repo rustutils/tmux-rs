@@ -594,7 +594,7 @@ fn pane() -> WindowPane {
         shell: None,
         cwd: Some("/work".into()),
         pid: 42,
-        tty: [0; crate::TTY_NAME_MAX],
+        tty: [0; crate::libc::TTY_NAME_MAX],
         status: 0,
         dead_time: Timestamp { sec: 900, usec: 0 },
         fd: 5,

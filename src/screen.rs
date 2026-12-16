@@ -13,14 +13,14 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::RefCell;
 use std::cmp;
-use std::ffi::{CString};
+use std::ffi::CString;
 use std::rc::Rc;
 
 use tmux_grid::{Grid, GridAttr, GridCell, GridFlags};
 use tmux_log::fatalx;
 
-use crate::function_name;
 use crate::bitstr::BitStr;
+use crate::ffi::function_name;
 use crate::hyperlinks::HyperlinksRef;
 use crate::options::global_option_number;
 use crate::{

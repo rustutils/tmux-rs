@@ -20,7 +20,8 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridFlag};
 
 use crate::arguments::Args;
 use crate::compat::strlcat;
-use crate::format::{format_create_defaults};
+use crate::ffi::c;
+use crate::format::format_create_defaults;
 use crate::libc::{strlen, time_t};
 use crate::links::WinlinkId;
 use crate::options::options_get_number;
@@ -29,9 +30,8 @@ use crate::screen_write::ScreenPen;
 use crate::style::style_apply;
 use crate::window::{pane_ptr_from_id, window_pane_reset_mode, window_pane_window};
 use crate::{
-    Client, CmdFindState, KeyCode, ModeFlag, MouseEvent, PaneId, Screen,
-    Session, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WriteTarget,
-    c, libc,
+    Client, CmdFindState, KeyCode, ModeFlag, MouseEvent, PaneId, Screen, Session, WindowMode,
+    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WriteTarget, libc,
 };
 
 pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {

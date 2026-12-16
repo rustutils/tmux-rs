@@ -18,19 +18,19 @@ use tmux_event::Evbuffer;
 use tmux_log::log_get_level;
 use tmux_utf8::Utf8Data;
 
-use crate::function_name;
 use crate::cmd::cmd_mouse_at;
+use crate::ffi::{SyncCharPtr, c, function_name};
 use crate::key_string::key_string_lookup_key;
 use crate::options::{option_id, options_get_number_id};
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::window::{window_pane_arm_write, window_pane_visible};
 use crate::{
-    ALL_MOUSE_MODES, C0, PaneId, EXTENDED_KEY_MODES, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR,
+    ALL_MOUSE_MODES, C0, EXTENDED_KEY_MODES, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR,
     KEYC_IMPLIED_META, KEYC_IS_MOUSE, KEYC_IS_SPECIAL, KEYC_IS_UNICODE, KEYC_IS_USER, KEYC_KEYPAD,
     KEYC_LITERAL, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META, KEYC_SHIFT,
     KeyCode, Keyc, MOTION_MOUSE_MODES, MOUSE_DRAG, MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_MAX,
-    MOUSE_PARAM_POS_OFF, MOUSE_PARAM_UTF8_MAX, MOUSE_RELEASE, ModeFlag, MouseEvent, Screen,
-    SyncCharPtr, WindowPane, c, libc,
+    MOUSE_PARAM_POS_OFF, MOUSE_PARAM_UTF8_MAX, MOUSE_RELEASE, ModeFlag, MouseEvent, PaneId, Screen,
+    WindowPane, libc,
 };
 
 // Entry in the key tree.

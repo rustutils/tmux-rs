@@ -16,8 +16,8 @@
 
 use std::ptr::null_mut;
 
-use crate::function_name;
 use crate::events::events_fire_window;
+use crate::ffi::function_name;
 use crate::layout::layout_resize;
 use crate::options::{options_get_number, options_get_string};
 use crate::server::clients_iter;

@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 use std::ffi::CString;
-use std::mem::{zeroed};
+use std::mem::zeroed;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::ptr::{NonNull, null, null_mut};
@@ -27,13 +27,21 @@ use crate::compat::closefrom;
 use crate::compat::fdforkpty::fdforkpty;
 use crate::environ::{Environ, EnvironFlags, environ_for_session, environ_log, environ_push};
 use crate::events::{events_fire_window, events_fire_winlink};
+use crate::ffi::{c, path_from_bytes};
 use crate::format::format_single;
 use crate::input::input_free_pane;
 use crate::layout::{layout_assign_pane, layout_free, layout_init};
-#[cfg(target_os = "linux")]
-use crate::libc::VSWTC;
 #[cfg(any(target_os = "freebsd", target_os = "dragonfly"))]
 use crate::libc::VERASE2;
+#[cfg(target_os = "linux")]
+use crate::libc::VSWTC;
+use crate::libc::{
+    _PATH_DEFPATH, _exit, SIG_BLOCK, SIG_SETMASK, SIGHUP, STDERR_FILENO, STDIN_FILENO, TCSANOW,
+    VDISCARD, VEOF, VEOL, VEOL2, VERASE, VINTR, VKILL, VLNEXT, VMIN, VQUIT, VREPRINT, VSTART,
+    VSTOP, VSUSP, VTIME, VWERASE, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, close, errno,
+    execl, execvp, memset0, pid_t, sigfillset, sigprocmask, strerror, tcgetattr, tcsetattr,
+    termios,
+};
 #[cfg(any(
     target_os = "macos",
     target_os = "freebsd",
@@ -42,12 +50,6 @@ use crate::libc::VERASE2;
     target_os = "dragonfly"
 ))]
 use crate::libc::{VDSUSP, VSTATUS};
-use crate::libc::{
-    _exit, SIG_BLOCK, SIG_SETMASK, SIGHUP, STDERR_FILENO, STDIN_FILENO, TCSANOW, VDISCARD, VEOF,
-    VEOL, VEOL2, VERASE, VINTR, VKILL, VLNEXT, VMIN, VQUIT, VREPRINT, VSTART, VSTOP, VSUSP,
-    VTIME, VWERASE, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, close, errno, execl, execvp,
-    memset0, pid_t, sigfillset, sigprocmask, strerror, tcgetattr, tcsetattr, termios,
-};
 use crate::links::WinlinkId;
 use crate::names::default_window_name;
 use crate::options::{options_get_number, options_get_string};
@@ -71,11 +73,10 @@ use crate::window::{
 };
 use crate::window_border::window_set_fill_cells;
 use crate::{
-    _PATH_DEFPATH, BoxLines, Client, CmdFindFlags, CmdFindState, KeyCode,
-    ModeFlag, PaneId, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_KILL,
-    SPAWN_NONOTIFY, SPAWN_RESPAWN, SPAWN_ZOOM, Screen, SpawnContext, SpawnFlags,
-    WINLINK_ALERTFLAGS, Window, WindowPane, WindowPaneFlags, WriteTarget, c, layout, libc,
-    path_from_bytes,
+    BoxLines, Client, CmdFindFlags, CmdFindState, KeyCode, ModeFlag, PaneId, SPAWN_DETACHED,
+    SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_KILL, SPAWN_NONOTIFY, SPAWN_RESPAWN,
+    SPAWN_ZOOM, Screen, SpawnContext, SpawnFlags, WINLINK_ALERTFLAGS, Window, WindowPane,
+    WindowPaneFlags, WriteTarget, layout, libc,
 };
 
 pub unsafe fn spawn_log(from: &str, sc: &SpawnContext) {

@@ -31,6 +31,7 @@ use crate::cmd::session_op::{
 };
 use crate::environ::{Environ, EnvironFlags, environ_update};
 use crate::events::{events_fire_client, events_fire_session};
+use crate::ffi::path_from_bytes;
 use crate::format::format_single;
 use crate::global::with_links;
 use crate::key_bindings::{KeyTableRef, key_bindings_has_table};
@@ -65,7 +66,7 @@ use crate::window::{
 };
 use crate::{
     ClientFlag, CmdFindFlags, CmdFindState, CmdqStateFlags, PaneId, SessionId, SpawnFlags,
-    WINDOW_ALERTFLAGS, WINLINK_ALERTFLAGS, libc, path_from_bytes,
+    WINDOW_ALERTFLAGS, WINLINK_ALERTFLAGS, libc,
 };
 
 /// Carries out `op` for the queue item `item`. An error is the

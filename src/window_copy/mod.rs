@@ -15,9 +15,7 @@ use std::time::Duration;
 
 use tmux_event::{TimerHandle, timer_add};
 
-use crate::arguments::{
-    Args, args_count, args_has, args_parse, args_string, args_values,
-};
+use crate::arguments::{Args, args_count, args_has, args_parse, args_string, args_values};
 use crate::cmd::{MousePane, cmd_mouse_at, cmd_mouse_pane};
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add, format_add_cb, format_create,
@@ -35,7 +33,11 @@ use crate::window::{
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, screen_set_default_cursor,
     window_pane_reset_mode, window_pane_set_mode, window_pane_window,
 };
-use crate::{ClientFlag, JobFlag, WindowModeFlags, WindowPaneFlags};
+use crate::{
+    Client, ClientFlag, CmdFindState, JobFlag, MOUSE_WHEEL, ModeKey, MouseDrag, MouseEvent, PaneId,
+    Screen, Session, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
+    WriteTarget,
+};
 
 mod command;
 mod copy;
@@ -61,14 +63,11 @@ use self::search::SavedSearch;
 pub(crate) use self::state::CopyMode;
 use self::state::{CopyEffect, CopyHost, CopyLook, LineNumbers, WindowCopy, clone_screen};
 use crate::events::events_fire_pane;
+use crate::ffi::c;
 use crate::format_env::format_engine_expand;
 use crate::links::WinlinkId;
 use crate::options::{Options, options_get_number, options_get_string};
 use crate::screen_write::TargetSink;
-use crate::{
-    Client, CmdFindState, MOUSE_WHEEL, ModeKey, MouseDrag, MouseEvent, PaneId, Screen, Session,
-    WindowMode, WindowModeEntry, WindowPane, WriteTarget, c,
-};
 
 pub static WINDOW_COPY_MODE: WindowMode = WindowMode {
     name: "copy-mode",

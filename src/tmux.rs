@@ -27,19 +27,35 @@ use crate::compat::S_ISDIR;
 use crate::compat::fdforkpty::getptmfd;
 use crate::compat::getprogname::getprogname;
 use crate::environ::{EnvironFlags, global_environ_put, global_environ_set, global_environ_value};
+use crate::ffi::{_s, c, cstr_to_str};
 use crate::libc::{
-    CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE, LC_TIME,
-    O_NONBLOCK, S_IRWXO, S_IRWXU, X_OK, access, clock_gettime, environ, errno, fcntl, getpwuid,
-    getuid, lstat, mkdir, nl_langinfo, setlocale, stat, strerror, strrchr, timespec,
+    _PATH_BSHELL, CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE,
+    LC_TIME, O_NONBLOCK, S_IRWXO, S_IRWXU, X_OK, access, clock_gettime, environ, errno, fcntl,
+    getpwuid, getuid, lstat, mkdir, nl_langinfo, setlocale, stat, strerror, strrchr, timespec,
     tzset,
 };
 use crate::options::store::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
 use crate::options::{Options, options_create, options_set_string};
 use crate::options_table::OPTIONS_TABLE;
 use crate::timestamp::Timestamp;
-use crate::{
-    _PATH_BSHELL, _s, ClientFlag, ModeKey, TMUX_CONF, TMUX_SOCK, c, cstr_to_str, libc, tty_features,
-};
+use crate::{ClientFlag, ModeKey, libc, tty_features};
+
+macro_rules! env_or {
+    ($key:literal, $default:expr) => {
+        match std::option_env!($key) {
+            Some(value) => value,
+            None => $default,
+        }
+    };
+}
+pub const TMUX_VERSION: &str = env_or!("TMUX_VERSION", env!("CARGO_PKG_VERSION"));
+pub const TMUX_CONF: &str = env_or!(
+    "TMUX_CONF",
+    "/etc/tmux.conf:~/.tmux.conf:$XDG_CONFIG_HOME/tmux/tmux.conf:~/.config/tmux/tmux.conf"
+);
+pub const TMUX_SOCK: &str = env_or!("TMUX_SOCK", "$TMUX_TMPDIR:/tmp/");
+pub const TMUX_TERM: &str = env_or!("TMUX_TERM", "screen");
+pub const TMUX_LOCK_CMD: &str = env_or!("TMUX_LOCK_CMD", "lock -np");
 
 pub static mut GLOBAL_OPTIONS: *mut Options = null_mut();
 pub static mut GLOBAL_S_OPTIONS: *mut Options = null_mut();
@@ -315,7 +331,7 @@ pub fn find_home() -> Option<&'static CStr> {
 }
 
 pub fn getversion() -> &'static str {
-    crate::TMUX_VERSION
+    crate::tmux::TMUX_VERSION
 }
 
 /// Entrypoint for tmux binary

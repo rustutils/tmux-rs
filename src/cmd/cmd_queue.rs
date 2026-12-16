@@ -21,7 +21,6 @@ use std::sync::atomic;
 use tmux_event::Evbuffer;
 use tmux_log::{fatalx, log_get_level};
 
-use crate::function_name;
 use crate::arguments::{
     args_count, args_entry_list, args_flag_values, args_get, args_print, args_string,
 };
@@ -31,13 +30,14 @@ use crate::cmd::cmd_find::{
 };
 use crate::cmd::{Cmd, CmdList, cmd_get_args, cmd_get_entry, cmd_get_source, cmd_print};
 use crate::control::{control_write, control_write_guard};
+use crate::ffi::function_name;
 use crate::file::file_error;
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add, format_create, format_merge,
 };
 use crate::key_bytes::KeyBytes;
 use crate::key_string::key_string_lookup_key;
-use crate::libc::{time_t, uid_t};
+use crate::libc::{getpwuid, getuid, time_t, uid_t};
 use crate::message_log::server_add_message;
 use crate::proc::proc_get_peer_uid;
 use crate::server_client::{
@@ -54,7 +54,6 @@ use crate::{
 };
 
 
-use crate::libc::{getpwuid, getuid};
 
 // Command queue flags.
 pub const CMDQ_FIRED: i32 = 0x1;

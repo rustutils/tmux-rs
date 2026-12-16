@@ -25,6 +25,7 @@ use crate::cmd::cmd_pack_argv;
 use crate::cmd_parse::cmd_parse_from_arguments;
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE, Message};
 use crate::compat::{WAIT_ANY, closefrom, strlcpy};
+use crate::ffi::{_s, c};
 use crate::file::{
     file_read_cancel, file_read_open, file_write_close, file_write_data, file_write_left,
     file_write_open,
@@ -35,13 +36,13 @@ use crate::libc::{
     SIGCHLD, SIGCONT, SIGHUP, SIGTERM, SIGTSTP, SIGWINCH, SOCK_STREAM, STDERR_FILENO, STDIN_FILENO,
     STDOUT_FILENO, TCSAFLUSH, TCSANOW, VMIN, VTIME, WNOHANG, cfgetispeed, cfgetospeed, cfmakeraw,
     cfsetispeed, cfsetospeed, close, connect, dup, environ, errno, execl, flock, getppid, isatty,
-    kill, memset, open, pid_t, sigaction, sigemptyset, sockaddr, sockaddr_un, socket,
-    strerror, strlen, strsignal, system, tcgetattr, tcsetattr, termios, ttyname, unlink, waitpid,
+    kill, memset, open, pid_t, sigaction, sigemptyset, sockaddr, sockaddr_un, socket, strerror,
+    strlen, strsignal, system, tcgetattr, tcsetattr, termios, ttyname, unlink, waitpid,
 };
 use crate::options::options_free;
 use crate::proc::{
-    PeerHandler, PeerId, proc_add_peer, proc_clear_signals, proc_exit, proc_flush_peer,
-    proc_loop, proc_send, proc_set_signals, proc_start, proc_unblock_signals,
+    PeerHandler, PeerId, proc_add_peer, proc_clear_signals, proc_exit, proc_flush_peer, proc_loop,
+    proc_send, proc_set_signals, proc_start, proc_unblock_signals,
 };
 use crate::server::server_start;
 use crate::tmux::{
@@ -49,7 +50,7 @@ use crate::tmux::{
     shell_argv0, shell_command, socket_path,
 };
 use crate::tty_term::tty_term_read_list;
-use crate::{_s, ArgsValue, ClientFlag, CmdFlag, c, libc};
+use crate::{ArgsValue, ClientFlag, CmdFlag, libc};
 
 pub static mut CLIENT_PEER: PeerId = PeerId(0);
 pub static mut CLIENT_FLAGS: ClientFlag = ClientFlag::empty();

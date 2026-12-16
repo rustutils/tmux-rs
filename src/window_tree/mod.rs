@@ -19,6 +19,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 
 use crate::arguments::{Args, args_has};
 use crate::cmd::cmd_queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
+use crate::ffi::{cstring_concat, opt_as_ptr};
 use crate::format::{
     FORMAT_NONE, FORMAT_PANE, FORMAT_WINDOW, FormatFlags, FormatTree, format_add, format_create,
     format_defaults, format_expand, format_single, format_true,
@@ -34,7 +35,7 @@ use crate::mode_tree::{
     mode_tree_run_command, mode_tree_set_current, mode_tree_set_prompt, mode_tree_start,
     mode_tree_template, mode_tree_view_name, mode_tree_zoom, search_contains,
 };
-use crate::options::Options;
+use crate::options::{Options, options_get_string};
 use crate::osdep::osdep_get_name;
 use crate::prompt::{CallbackResult, answered_yes};
 use crate::prompt_history::PromptType;
@@ -63,15 +64,14 @@ use crate::window::{
 };
 use crate::{
     BoxLines, Client, CmdFindFlags, CmdFindState, CmdRetval, KEYC_IS_MOUSE, KEYC_NONE, KeyCode,
-    Keyc, ModeMenuItem, MouseEvent, PaneId, PromptFlags, Screen, Session,
-    SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, const_unwrap_result, cstring_concat, opt_as_ptr, tree_preview,
+    Keyc, ModeMenuItem, MouseEvent, PaneId, PromptFlags, Screen, Session, SessionId, Window,
+    WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, tree_preview,
 };
 
 mod state;
 use self::state::{
     Click, Found, KeyAction, Kind, Line, Target, Tree, pane_tag, session_tag, winlink_tag,
 };
-use crate::options::options_get_string;
 
 const WINDOW_TREE_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";
 const WINDOW_TREE_DEFAULT_FORMAT: &str = concat!(

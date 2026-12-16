@@ -35,22 +35,20 @@ use std::sync::atomic;
 
 use tmux_log::fatalx;
 
-use crate::function_name;
 use crate::cmd::cmd_find::cmd_find_copy_state;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_target, cmdq_get_target_client};
 use crate::cmd::{
-    Cmd, cmd_get_args, cmd_get_source, cmd_list_copy, cmd_list_print,
-    cmd_log_argv, template_replace, template_replace_cstring,
+    Cmd, cmd_get_args, cmd_get_source, cmd_list_copy, cmd_list_print, cmd_log_argv,
+    template_replace, template_replace_cstring,
 };
 use crate::cmd_parse::cmd_parse_from_string;
 use crate::compat::VisFlags;
+use crate::ffi::{_s, function_name};
 use crate::format::format_single_from_target;
 use crate::options::CmdList;
 use crate::server_client::client_to_id;
 use crate::utf8::utf8_stravis;
-use crate::{
-    _s, ArgsParse, ArgsParseType, ArgsValue, CmdParseInput, CmdParseResult,
-};
+use crate::{ArgsParse, ArgsParseType, ArgsValue, CmdParseInput, CmdParseResult};
 
 const ARGS_ENTRY_OPTIONAL_VALUE: i32 = 1;
 pub struct ArgsEntry {

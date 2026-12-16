@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
-use std::ffi::{CStr};
+use std::ffi::CStr;
 use std::mem::{size_of, zeroed};
 use std::ptr::null_mut;
 use std::time::Duration;
@@ -24,6 +24,7 @@ use crate::cmd::cmd_find::cmd_find_valid_state;
 use crate::cmd::cmd_queue::cmdq_next;
 use crate::compat::{ACCESSPERMS, strlcpy};
 use crate::control_notify::control_build_events;
+use crate::ffi::{_s, cstr_to_string_lossy};
 use crate::format_env::format_tidy_jobs;
 use crate::hooks::hooks_build_events;
 use crate::input_keys::input_key_build;
@@ -57,8 +58,8 @@ use crate::window::{
     window_panes, windows_iter, winlink_get,
 };
 use crate::{
-    _s, Client, ClientFlag, ClientId, CmdFindFlags, CmdFindState, ExitType, PaneId, Session,
-    SessionId, WindowPane, WindowPaneFlags, cstr_to_string_lossy, libc, spawn,
+    Client, ClientFlag, ClientId, CmdFindFlags, CmdFindState, ExitType, PaneId, Session, SessionId,
+    WindowPane, WindowPaneFlags, libc, spawn,
 };
 
 /// The registry owns every client, by ID. `Box<Client>` gives a stable

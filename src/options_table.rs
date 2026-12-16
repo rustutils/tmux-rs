@@ -12,15 +12,16 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::alerts::AlertOption;
+use crate::libc::{_PATH_BSHELL_STR, _PATH_VI};
 use crate::options::store::{
     OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_COLOUR, OPTIONS_TABLE_IS_HOOK, OPTIONS_TABLE_IS_STYLE,
     OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
     OptionType,
 };
+use crate::tmux::{TMUX_LOCK_CMD, TMUX_TERM};
 use crate::{
-    _PATH_BSHELL_STR, _PATH_VI, BoxLines, KEYC_CTRL, KEYC_NONE, ModeKey, OptionsTableEntry,
-    PaneBorderIndicator, PaneLines, PaneStatus, TMUX_LOCK_CMD, TMUX_TERM, VisualOption,
-    WindowSizeOption,
+    BoxLines, KEYC_CTRL, KEYC_NONE, ModeKey, OptionsTableEntry, PaneBorderIndicator, PaneLines,
+    PaneStatus, VisualOption, WindowSizeOption,
 };
 
 // This file has a tables with all the server, session and window

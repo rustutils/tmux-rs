@@ -21,10 +21,11 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 use tmux_types::{Colour, ThemeColours};
 
 use crate::colour::ColourPalette;
+use crate::ffi::ptr_to_ref;
 use crate::global::{with_links, with_ttys};
 use crate::hyperlinks::HyperlinksRef;
 use crate::layout::pane_layout_cell;
-use crate::libc::{time_t};
+use crate::libc::time_t;
 use crate::options::{global_option_number, options_get_string};
 use crate::overlay::overlay_cut;
 use crate::pane_terminal::PaneGeometry;
@@ -54,7 +55,7 @@ use crate::window_visible::VisibleRanges;
 use crate::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, ClientView, Image, ModeFlag, ProgressBar,
     Screen, ScreenCursorStyle, TermFlags, Tty, TtyCodeCode, TtyFlags, Window, WindowId, WindowPane,
-    WindowPaneFlags, WriteTarget, libc, ptr_to_ref, tty_keys, tty_term,
+    WindowPaneFlags, WriteTarget, libc, tty_keys, tty_term,
 };
 
 thread_local! {

@@ -49,13 +49,14 @@ use crate::control::{
 };
 use crate::environ::{Environ, EnvironFlags};
 use crate::events::events_fire_client;
+use crate::ffi::{_s, c};
 use crate::file::{
-    file_client_buffered, file_client_has_files, file_client_lost, file_print, file_print_buffer, file_read_data, file_read_done, file_write_done,
-    file_write_ready,
+    file_client_buffered, file_client_has_files, file_client_lost, file_print, file_print_buffer,
+    file_read_data, file_read_done, file_write_done, file_write_ready,
 };
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_expand_time,
-    };
+};
 use crate::format_env::format_lost_client;
 use crate::global::with_ttys;
 use crate::input::input_cancel_requests;
@@ -65,6 +66,7 @@ use crate::key_bindings::{
 };
 use crate::key_bytes::KeyBytes;
 use crate::key_string::key_string_lookup_key;
+use crate::libc::_PATH_TTY;
 use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
 use crate::names::check_window_name;
 use crate::options::{
@@ -79,13 +81,12 @@ use crate::prompt::KeyResult;
 use crate::resize::{recalculate_size, recalculate_sizes, resize_window};
 use crate::screen_redraw::{redraw_pane, redraw_screen};
 use crate::server::{
-    CLIENT_REGISTRY, NEXT_CLIENT_ID, clients_iter, server_add_accept,
-    server_update_socket,
+    CLIENT_REGISTRY, NEXT_CLIENT_ID, clients_iter, server_add_accept, server_update_socket,
 };
 use crate::server_fn::{
-    server_redraw_window_menu,
     server_check_unattached, server_destroy_pane, server_kill_pane, server_redraw_client,
-    server_redraw_window_borders, server_status_client, server_status_window,
+    server_redraw_window_borders, server_redraw_window_menu, server_status_client,
+    server_status_window,
 };
 use crate::session::{
     session_find_by_id, session_from_id, session_theme_changed, session_update_activity,
@@ -106,25 +107,24 @@ use crate::tty_term::{tty_term_create, tty_term_has};
 use crate::utf8::{utf8_sanitize, utf8_stravis};
 use crate::window::{
     ALL_WINDOW_PANES, pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
-    window_pane_arm_read, window_pane_find_by_id,
-    window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_is_floating,
-    window_pane_key, window_pane_paste, window_pane_ptr, window_pane_send_resize,
-    window_pane_send_theme_update, window_pane_visible, window_pane_window, window_panes,
-    window_redraw_active_switch, window_set_active_pane, window_update_focus, windows_iter,
-    winlink_find_by_index, winlink_remove_flags, winlink_window,
+    window_pane_arm_read, window_pane_find_by_id, window_pane_get_pane_lines,
+    window_pane_get_pane_status, window_pane_is_floating, window_pane_key, window_pane_paste,
+    window_pane_ptr, window_pane_send_resize, window_pane_send_theme_update, window_pane_visible,
+    window_pane_window, window_panes, window_redraw_active_switch, window_set_active_pane,
+    window_update_focus, windows_iter, winlink_find_by_index, winlink_remove_flags, winlink_window,
 };
 use crate::window_copy::{
     window_copy_add, window_copy_drag_release, window_copy_drag_update, window_copy_view_mode,
 };
 use crate::{
-    _PATH_TTY, _s, ALL_MOUSE_MODES, CLIENT_ALLREDRAWFLAGS, CLIENT_NODETACHFLAGS,
-    CLIENT_UNATTACHEDFLAGS, CURSOR_MODES, Client, ClientFlag, ClientId, ClientView,
-    ClientWindow, CmdFindFlags, CmdFindState, CmdFlag, CmdRetval, ExitType, KEYC_CLICK_TIMEOUT,
-    KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE, KEYC_SENT, KEYC_UNKNOWN,
-    KeyCode, KeyEvent, Keyc, ModeFlag, MouseDrag, PaneId, PaneLines, ProgressBar, Screen, Session,
-    SessionId, Tty, TtyCodeCode, TtyFlags, TtySize, WINLINK_ALERTFLAGS, Window, WindowId, WindowModeEntry,
-    WindowPane, WindowPaneFlags, WindowSizeOption, c, colour, libc, pane_prompt,
-    status_line, tty, tty_features, tty_out, tty_term,
+    ALL_MOUSE_MODES, CLIENT_ALLREDRAWFLAGS, CLIENT_NODETACHFLAGS, CLIENT_UNATTACHEDFLAGS,
+    CURSOR_MODES, Client, ClientFlag, ClientId, ClientView, ClientWindow, CmdFindFlags,
+    CmdFindState, CmdFlag, CmdRetval, ExitType, KEYC_CLICK_TIMEOUT, KEYC_CTRL, KEYC_IS_MOUSE,
+    KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE, KEYC_SENT, KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc,
+    ModeFlag, MouseDrag, PaneId, PaneLines, ProgressBar, Screen, Session, SessionId, Tty,
+    TtyCodeCode, TtyFlags, TtySize, WINLINK_ALERTFLAGS, Window, WindowId, WindowModeEntry,
+    WindowPane, WindowPaneFlags, WindowSizeOption, colour, libc, pane_prompt, status_line, tty,
+    tty_features, tty_out, tty_term,
 };
 
 /// Number of attached clients.
