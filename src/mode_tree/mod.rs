@@ -16,6 +16,7 @@ use std::ptr::{NonNull, null, null_mut};
 
 use tmux_grid::GridCell;
 
+use crate::arguments::args_get;
 use crate::arguments::{Args, args_count, args_has, args_string};
 use crate::cmd::cmd_queue::{cmdq_append, cmdq_get_client, cmdq_get_closure, cmdq_new_state};
 use crate::cmd::{cmd_mouse_at, cmd_template_replace};
@@ -45,7 +46,7 @@ use crate::{
     BoxLines, Client, ClientId, CmdFindState, CmdRetval, CmdqStateFlags, KEYC_IS_MOUSE, KEYC_NONE,
     KeyCode, MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, ModeFlag, ModeMenuItem,
     MouseEvent, PaneId, PromptFlags, Screen, ScreenWriteCtx, WindowModeEntry, WindowPane,
-    WindowPaneFlags, args_get_, c, cstr_to_str_, screen_size_x, screen_size_y,
+    WindowPaneFlags, c, ptr_to_str, screen_size_x, screen_size_y,
 };
 
 mod draw;
@@ -396,7 +397,7 @@ pub unsafe fn mode_tree_arg(args: *mut Args, flag: char, default: &str) -> CStri
         if args.is_null() || !args_has(args, flag) {
             CString::new(default).unwrap_or_default()
         } else {
-            CStr::from_ptr(args_get_(args, flag).cast()).to_owned()
+            CStr::from_ptr(args_get(args, flag as u8).cast()).to_owned()
         }
     }
 }
@@ -433,12 +434,12 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
         // An unknown -O was refused by the command, as 3.8's
         // sort_order_from_string gives SORT_END for it.
         let sort_crit = SortCriteria {
-            order: cstr_to_str_(args_get_(args, 'O')).and_then(SortOrder::from_name),
+            order: ptr_to_str(args_get(args, b'O')).and_then(SortOrder::from_name),
             reversed: args_has(args, 'r'),
             order_seq,
         };
         let filter = if args_has(args, 'f') {
-            Some(CStr::from_ptr(args_get_(args, 'f').cast()).to_owned())
+            Some(CStr::from_ptr(args_get(args, b'f').cast()).to_owned())
         } else {
             None
         };

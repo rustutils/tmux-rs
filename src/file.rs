@@ -30,7 +30,7 @@ use crate::compat::imsg::{IMSG_HEADER_SIZE, Imsg, MAX_IMSGSIZE};
 use crate::libc::{
     BUFSIZ, E2BIG, EBADF, EINVAL, EIO, ENOMEM, FILE, O_APPEND, O_CREAT, O_NONBLOCK, O_RDONLY,
     O_WRONLY, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, close, dup, errno, fclose, ferror, fopen,
-    fread, fwrite, open, streq_,
+    fread, fwrite, open,
 };
 use crate::proc::{PeerId, proc_send};
 use crate::server_client::{
@@ -354,7 +354,7 @@ pub unsafe fn file_write(
 
         'done: {
             'skip: {
-                if streq_(path, "-") {
+                if CStr::from_ptr(path.cast()).to_bytes() == "-".as_bytes() {
                     cf = file_create_with_client(c, stream as i32, cb, cbdata);
                     c"-".clone_into(&mut (*cf).path);
 
@@ -436,7 +436,7 @@ pub unsafe fn file_read(
         let mut buffer = MaybeUninit::<[u8; BUFSIZ as usize]>::uninit();
         'done: {
             'skip: {
-                if streq_(path, "-") {
+                if CStr::from_ptr(path.cast()).to_bytes() == "-".as_bytes() {
                     cf = file_create_with_client(c, stream as i32, cb, cbdata);
                     c"-".clone_into(&mut (*cf).path);
 

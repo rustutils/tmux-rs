@@ -47,7 +47,7 @@ use crate::compat::VisFlags;
 use crate::format::format_single_from_target;
 use crate::options::CmdList;
 use crate::server_client::client_to_id;
-use crate::utf8::utf8_stravis_;
+use crate::utf8::utf8_stravis;
 use crate::{
     _s, ArgsParse, ArgsParseType, ArgsValue, CmdListInner, CmdParseInput, CmdParseResult, c,
 };
@@ -508,7 +508,7 @@ pub fn args_escape(s: &[u8]) -> String {
     if quotes == Some('"') {
         flags |= VisFlags::VIS_DQ;
     }
-    let escaped = String::from_utf8_lossy(&utf8_stravis_(s, flags)).into_owned();
+    let escaped = String::from_utf8_lossy(&utf8_stravis(s, flags)).into_owned();
     let tilde = escaped.starts_with('~');
 
     match quotes {

@@ -38,7 +38,7 @@ use std::rc::Rc;
 
 use crate::clean_name::clean_name;
 use tmux_compat::vis::VisFlags;
-use crate::utf8::utf8_strvis_;
+use crate::utf8::utf8_strvis;
 
 /// Width of [`PasteBuffer::sample`] before it is cut off with "...".
 const SAMPLE_WIDTH: usize = 200;
@@ -83,7 +83,7 @@ impl PasteBuffer {
     pub fn sample(&self) -> String {
         let len = self.data.len().min(SAMPLE_WIDTH);
         let mut buf = Vec::with_capacity(len * 4 + 3);
-        utf8_strvis_(
+        utf8_strvis(
             &mut buf,
             &self.data[..len],
             VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB | VisFlags::VIS_NL,

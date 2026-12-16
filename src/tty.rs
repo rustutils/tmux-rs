@@ -11,6 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::ffi::CStr;
 use std::os::fd::AsRawFd;
 use std::rc::Rc;
 use std::time::Duration;
@@ -24,7 +25,7 @@ use crate::colour::ColourPalette;
 use crate::global::{with_links, with_ttys};
 use crate::hyperlinks::HyperlinksRef;
 use crate::layout::pane_layout_cell;
-use crate::libc::{memcpy__, streq_, time_t};
+use crate::libc::{time_t};
 use crate::options::{global_option_number, options_get_string_};
 use crate::overlay::overlay_cut;
 use crate::pane_terminal::PaneGeometry;
@@ -814,7 +815,7 @@ impl TtySink for TtyBuffer<'_> {
         // SAFETY: the global options live as long as the server.
         unsafe {
             let s = options_get_string_(GLOBAL_OPTIONS, "default-terminal");
-            streq_(s, "screen") || libc::strncmp(s, c!("screen-"), 7) == 0
+            CStr::from_ptr(s.cast()).to_bytes() == "screen".as_bytes() || libc::strncmp(s, c!("screen-"), 7) == 0
         }
     }
 }
@@ -1612,7 +1613,7 @@ pub(crate) unsafe fn tty_out_style<'a>(
 
 pub unsafe fn tty_window_default_style(gc: *mut GridCell, wp: *mut WindowPane) {
     unsafe {
-        memcpy__(gc, &raw const GRID_DEFAULT_CELL);
+        *gc = GRID_DEFAULT_CELL;
         (*gc).fg = (*wp).term.palette.fg;
         (*gc).bg = (*wp).term.palette.bg;
     }
@@ -1626,7 +1627,7 @@ pub unsafe fn tty_window_default_style(gc: *mut GridCell, wp: *mut WindowPane) {
 /// `gc` must be valid to write and `wp` a valid pane of a valid window.
 pub unsafe fn tty_default_colours(gc: *mut GridCell, wp: *mut WindowPane) -> u32 {
     unsafe {
-        memcpy__(gc, &raw const GRID_DEFAULT_CELL);
+        *gc = GRID_DEFAULT_CELL;
 
         if (*wp).flags.intersects(WindowPaneFlags::PANE_STYLECHANGED) {
             // log_debug("%%%u: style changed", (*wp).id);

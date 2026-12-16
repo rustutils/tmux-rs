@@ -17,7 +17,7 @@ use std::ptr::null_mut;
 
 use tmux_utf8::{Utf8Data, Utf8State};
 
-use crate::libc::{sscanf, strcaseeq_, strlen, wchar_t, wctomb};
+use crate::libc::{sscanf, strlen, wchar_t, wctomb};
 use crate::utf8::utf8_decode;
 use crate::{
     C0, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR, KEYC_IMPLIED_META, KEYC_IS_UNICODE,
@@ -141,7 +141,7 @@ static KEY_STRING_TABLE: [KeyStringTableEntry; 79] = [
 pub unsafe fn key_string_search_table(string: *const u8) -> KeyCode {
     unsafe {
         for key_string in &KEY_STRING_TABLE {
-            if strcaseeq_(string, key_string.string) {
+            if CStr::from_ptr(string.cast()).to_bytes().eq_ignore_ascii_case(key_string.string.as_bytes()) {
                 return key_string.key;
             }
         }
@@ -219,10 +219,10 @@ pub unsafe fn key_string_lookup_string(mut string: *const u8) -> KeyCode {
         let mut m = [MaybeUninit::<u8>::uninit(); MB_LEN_MAX + 1];
 
         // Is this no key or any key?
-        if strcaseeq_(string, "None") {
+        if CStr::from_ptr(string.cast()).to_bytes().eq_ignore_ascii_case("None".as_bytes()) {
             return KEYC_NONE;
         }
-        if strcaseeq_(string, "Any") {
+        if CStr::from_ptr(string.cast()).to_bytes().eq_ignore_ascii_case("Any".as_bytes()) {
             return Keyc::Any as KeyCode;
         }
 

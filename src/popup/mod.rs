@@ -32,7 +32,7 @@ use crate::job::{
     JobId, job_arm_write, job_free, job_get_data, job_get_input, job_get_output, job_get_status,
     job_resize, job_run, job_write,
 };
-use crate::libc::{SIGHUP, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, memcpy__};
+use crate::libc::{SIGHUP, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG};
 use crate::options::{Options, options_get_number_};
 use crate::overlay::ClientOverlay;
 use crate::screen::screen_resize;
@@ -267,7 +267,7 @@ pub unsafe fn popup_draw_cb(c: *mut Client, pd: *mut PopupData) {
         }
         screen_write_stop(&raw mut ctx);
 
-        memcpy__(defaults, &raw const (*pd).defaults);
+        *defaults = (*pd).defaults;
         if (*defaults).fg == Colour::DEFAULT {
             (*defaults).fg = (*palette).fg;
         }

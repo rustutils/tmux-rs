@@ -23,6 +23,7 @@ use std::sync::atomic;
 use tmux_event::{EV_READ, EV_WRITE, IoHandle, io_register};
 use tmux_log::fatal;
 
+use crate::ptr_to_cstr;
 use crate::function_name;
 use crate::cfg::CFG_FINISHED;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_print};
@@ -38,7 +39,7 @@ use crate::libc::{
 };
 use crate::options::{Options, options_get_string_};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
-use crate::tmux::{GLOBAL_S_OPTIONS, checkshell_, find_home, ptm_fd, setblocking, shell_argv0};
+use crate::tmux::{GLOBAL_S_OPTIONS, checkshell, find_home, ptm_fd, setblocking, shell_argv0};
 use crate::{_PATH_BSHELL, _PATH_DEVNULL, _s, JobFlag, Session, TTY_NAME_MAX, c, libc};
 
 mod info;
@@ -140,7 +141,7 @@ pub unsafe fn job_run(
                     oo = GLOBAL_S_OPTIONS;
                 }
                 shell = options_get_string_(oo, "default-shell");
-                if !checkshell_(shell) {
+                if !checkshell(ptr_to_cstr(shell)) {
                     shell = _PATH_BSHELL;
                 }
             }

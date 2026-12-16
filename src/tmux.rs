@@ -30,7 +30,7 @@ use crate::environ::{EnvironFlags, global_environ_put, global_environ_set, globa
 use crate::libc::{
     CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE, LC_TIME,
     O_NONBLOCK, S_IRWXO, S_IRWXU, X_OK, access, clock_gettime, environ, errno, fcntl, getpwuid,
-    getuid, lstat, mkdir, nl_langinfo, setlocale, stat, strcaseeq_, strerror, strrchr, timespec,
+    getuid, lstat, mkdir, nl_langinfo, setlocale, stat, strerror, strrchr, timespec,
     tzset,
 };
 use crate::options::store::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
@@ -101,40 +101,17 @@ unsafe fn getshell() -> Cow<'static, CStr> {
     }
 }
 
-pub unsafe fn checkshell(shell: Option<&CStr>) -> bool {
-    unsafe {
-        let Some(shell) = shell else {
-            return false;
-        };
-        if shell.to_bytes()[0] != b'/' {
-            return false;
-        }
-        if areshell(shell) {
-            return false;
-        }
-        if access(shell.as_ptr().cast(), X_OK) != 0 {
-            return false;
-        }
+/// Whether `shell` is a shell tmux can run: an absolute path to an
+/// executable that is not tmux itself.
+pub fn checkshell(shell: Option<&CStr>) -> bool {
+    let Some(shell) = shell else {
+        return false;
+    };
+    if shell.to_bytes().first() != Some(&b'/') {
+        return false;
     }
-    true
-}
-
-pub unsafe fn checkshell_(shell: *const u8) -> bool {
-    unsafe {
-        if shell.is_null() {
-            return false;
-        }
-        if *shell != b'/' {
-            return false;
-        }
-        if areshell(CStr::from_ptr(shell.cast())) {
-            return false;
-        }
-        if access(shell.cast(), X_OK) != 0 {
-            return false;
-        }
-    }
-    true
+    // SAFETY: `shell` is a C string.
+    unsafe { !areshell(shell) && access(shell.as_ptr().cast(), X_OK) == 0 }
 }
 
 unsafe fn areshell(shell: &CStr) -> bool {
@@ -372,7 +349,7 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
                 std::process::exit(1);
             }
             let s: *mut u8 = nl_langinfo(CODESET).cast();
-            if !strcaseeq_(s, "UTF-8") && !strcaseeq_(s, "UTF8") {
+            if !CStr::from_ptr(s.cast()).to_bytes().eq_ignore_ascii_case("UTF-8".as_bytes()) && !CStr::from_ptr(s.cast()).to_bytes().eq_ignore_ascii_case("UTF8".as_bytes()) {
                 eprintln!("need UTF-8 locale (LC_CTYPE) but have {}", _s(s));
                 std::process::exit(1);
             }

@@ -35,14 +35,6 @@ pub unsafe fn gethostname(name: *mut u8, len: size_t) -> c_int {
     unsafe { ::libc::gethostname(name.cast(), len) }
 }
 
-pub unsafe fn memcpy_<T>(dest: *mut T, src: *const T, n: usize) -> *mut T {
-    unsafe { ::libc::memcpy(dest as *mut c_void, src as *const c_void, n).cast() }
-}
-
-pub unsafe fn memcpy__<T>(dest: *mut T, src: *const T) -> *mut T {
-    unsafe { ::libc::memcpy(dest as *mut c_void, src as *const c_void, size_of::<T>()).cast() }
-}
-
 pub unsafe fn setlocale(category: i32, locale: *const u8) -> *mut u8 {
     unsafe { ::libc::setlocale(category, locale.cast()).cast() }
 }
@@ -167,60 +159,6 @@ pub unsafe fn strcmp(cs: *const u8, ct: *const u8) -> i32 {
 
 pub unsafe fn strncmp(cs: *const u8, ct: *const u8, n: usize) -> i32 {
     unsafe { ::libc::strncmp(cs.cast(), ct.cast(), n) }
-}
-
-pub unsafe fn strcmp_(left: *const u8, right: &str) -> std::cmp::Ordering {
-    unsafe {
-        for (i, r_ch) in right.bytes().enumerate() {
-            let l_ch = *left.add(i);
-
-            if l_ch == b'\0' {
-                return std::cmp::Ordering::Less;
-            }
-
-            match l_ch.cmp(&r_ch) {
-                std::cmp::Ordering::Equal => continue,
-                value => return value,
-            }
-        }
-
-        if *left.add(right.len()) == b'\0' {
-            std::cmp::Ordering::Equal
-        } else {
-            std::cmp::Ordering::Greater
-        }
-    }
-}
-
-pub unsafe fn streq_(left: *const u8, right: &str) -> bool {
-    unsafe { matches!(strcmp_(left, right), std::cmp::Ordering::Equal) }
-}
-
-pub unsafe fn strcasecmp_(left: *const u8, right: &'static str) -> std::cmp::Ordering {
-    unsafe {
-        for (i, r_ch) in right.bytes().enumerate() {
-            let l_ch = *left.add(i);
-
-            if l_ch == b'\0' {
-                return std::cmp::Ordering::Less;
-            }
-
-            match l_ch.to_ascii_lowercase().cmp(&r_ch.to_ascii_lowercase()) {
-                std::cmp::Ordering::Equal => continue,
-                value => return value,
-            }
-        }
-
-        if *left.add(right.len()) == b'\0' {
-            std::cmp::Ordering::Equal
-        } else {
-            std::cmp::Ordering::Greater
-        }
-    }
-}
-
-pub unsafe fn strcaseeq_(left: *const u8, right: &'static str) -> bool {
-    unsafe { matches!(strcasecmp_(left, right), std::cmp::Ordering::Equal) }
 }
 
 pub unsafe fn strerror<'a>(n: c_int) -> &'a str {

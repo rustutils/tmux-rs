@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_void};
-use std::mem::{size_of, zeroed};
+use std::mem::size_of;
 use std::path::PathBuf;
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::atomic;
@@ -30,6 +30,7 @@ use tmux_protocol::{MsgCommand, MsgType};
 use tmux_style::{RangeType, StyleRange};
 use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
 
+use crate::ptr_to_cstr;
 use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
@@ -69,7 +70,7 @@ use crate::key_bindings::{
 };
 use crate::key_bytes::KeyBytes;
 use crate::key_string::key_string_lookup_key;
-use crate::libc::{memcpy__, streq_, strlen};
+use crate::libc::{strlen};
 use crate::links::WinlinkId;
 use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
 use crate::names::check_window_name;
@@ -101,7 +102,7 @@ use crate::status::{
     status_prompt_key, status_prompt_screen_line, status_timer_start,
 };
 use crate::timestamp::Timestamp;
-use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, checkshell_, find_home, setblocking};
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, checkshell, find_home, setblocking};
 use crate::tty::{
     tty_close, tty_cursor, tty_free, tty_init, tty_invalidate, tty_margin_off, tty_open,
     tty_region_off, tty_repeat_requests, tty_reset, tty_resize, tty_send_requests, tty_set_path,
@@ -109,7 +110,7 @@ use crate::tty::{
     tty_update_client_offset, tty_update_mode,
 };
 use crate::tty_term::{tty_term_create, tty_term_has};
-use crate::utf8::{utf8_sanitize, utf8_stravisx};
+use crate::utf8::{utf8_sanitize, utf8_stravis};
 use crate::window::{
     ALL_WINDOW_PANES, pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
     window_pane_arm_read, window_pane_find_by_id,
@@ -1020,7 +1021,7 @@ pub unsafe fn server_client_exec(c: *mut Client, cmd: *const u8) {
         } else {
             options_get_string_(GLOBAL_S_OPTIONS, "default-shell")
         };
-        if !checkshell_(shell) {
+        if !checkshell(ptr_to_cstr(shell)) {
             shell = _PATH_BSHELL;
         }
         let shellsize = strlen(shell) + 1;
@@ -2626,7 +2627,7 @@ pub unsafe fn server_client_command_done(item: *mut CmdqItem, _data: *mut c_void
 /// Handle command message. Returns -1 if the message is malformed.
 pub unsafe fn server_client_dispatch_command(c: *mut Client, imsg: *mut Imsg) -> i32 {
     unsafe {
-        let mut data: MsgCommand = zeroed();
+        let data: MsgCommand;
         let buf;
         let len: usize;
         let cause: CString;
@@ -2641,7 +2642,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, imsg: *mut Imsg) ->
             if (*imsg).hdr.len as usize - IMSG_HEADER_SIZE < size_of::<MsgCommand>() {
                 return -1;
             }
-            memcpy__(&raw mut data, (*imsg).data.cast());
+            data = std::ptr::read_unaligned((*imsg).data.cast());
 
             buf = (*imsg).data.cast::<u8>().add(size_of::<MsgCommand>());
             len = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE - size_of::<MsgCommand>();
@@ -2703,10 +2704,6 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, imsg: *mut Imsg) ->
 /// arrives after identification finished.
 pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -> i32 {
     unsafe {
-        let mut feat: i32 = 0;
-        let mut flags: i32 = 0;
-        let mut longflags: u64 = 0;
-
         if (*c).flags.intersects(ClientFlag::IDENTIFIED) {
             return -1;
         }
@@ -2723,7 +2720,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 if datalen != size_of::<i32>() {
                     return -1;
                 }
-                memcpy__(&raw mut feat, data.cast());
+                let feat: i32 = std::ptr::read_unaligned(data.cast());
                 (*c).term_features |= tty_features::Features::from_bits(feat);
                 // log_debug("client %p IDENTIFY_FEATURES %s", c, tty_get_features(feat));
             }
@@ -2731,7 +2728,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 if datalen != size_of::<i32>() {
                     return -1;
                 }
-                memcpy__(&raw mut flags, data.cast());
+                let flags: i32 = std::ptr::read_unaligned(data.cast());
                 (*c).flags |= ClientFlag::from_bits_retain(flags as u64);
                 // log_debug("client %p IDENTIFY_FLAGS %#x", c, flags);
             }
@@ -2739,7 +2736,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 if datalen != size_of::<u64>() {
                     return -1;
                 }
-                memcpy__(&raw mut longflags, data.cast());
+                let longflags: u64 = std::ptr::read_unaligned(data.cast());
                 (*c).flags |= ClientFlag::from_bits_retain(longflags);
                 // log_debug("client %p IDENTIFY_LONGFLAGS %#llx", c, (unsigned long long)longflags);
             }
@@ -2824,7 +2821,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 if datalen != size_of::<i32>() {
                     return -1;
                 }
-                memcpy__(&raw mut (*c).pid, data.cast());
+                (*c).pid = std::ptr::read_unaligned(data.cast());
                 // log_debug("client %p IDENTIFY_CLIENTPID %ld", c, (long)(*c).pid);
             }
             _ => (),
@@ -2882,7 +2879,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
 pub unsafe fn server_client_dispatch_shell(c: *mut Client) {
     unsafe {
         let mut shell = options_get_string_(GLOBAL_S_OPTIONS, "default-shell");
-        if !checkshell_(shell) {
+        if !checkshell(ptr_to_cstr(shell)) {
             shell = _PATH_BSHELL;
         }
         proc_send(
@@ -2933,7 +2930,7 @@ pub unsafe fn server_client_get_cwd(c: *const Client, s: *const Session) -> Path
 /// Get control client flags.
 pub unsafe fn server_client_control_flags(c: *mut Client, next: *const u8) -> ClientFlag {
     unsafe {
-        if streq_(next, "pause-after") {
+        if CStr::from_ptr(next.cast()).to_bytes() == "pause-after".as_bytes() {
             (*c).pause_age = 0;
             ClientFlag::CONTROL_PAUSEAFTER
         } else if libc::sscanf(
@@ -2944,11 +2941,11 @@ pub unsafe fn server_client_control_flags(c: *mut Client, next: *const u8) -> Cl
         {
             (*c).pause_age *= 1000;
             ClientFlag::CONTROL_PAUSEAFTER
-        } else if streq_(next, "no-output") {
+        } else if CStr::from_ptr(next.cast()).to_bytes() == "no-output".as_bytes() {
             ClientFlag::CONTROL_NOOUTPUT
-        } else if streq_(next, "wait-exit") {
+        } else if CStr::from_ptr(next.cast()).to_bytes() == "wait-exit".as_bytes() {
             ClientFlag::CONTROL_WAITEXIT
-        } else if streq_(next, "new-layouts") {
+        } else if CStr::from_ptr(next.cast()).to_bytes() == "new-layouts".as_bytes() {
             ClientFlag::CONTROL_NEWLAYOUTS
         } else {
             ClientFlag::empty()
@@ -2975,9 +2972,9 @@ pub unsafe fn server_client_set_flags(c: *mut Client, flags: *const u8) {
             } else {
                 flag = ClientFlag::empty();
             }
-            if streq_(next, "read-only") {
+            if CStr::from_ptr(next.cast()).to_bytes() == "read-only".as_bytes() {
                 flag = ClientFlag::READONLY;
-            } else if streq_(next, "ignore-size") {
+            } else if CStr::from_ptr(next.cast()).to_bytes() == "ignore-size".as_bytes() {
                 flag = ClientFlag::IGNORESIZE;
             }
             if flag == ClientFlag::empty() {
@@ -3081,9 +3078,8 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: *mut Evbuffer
 
         'out: {
             if parse == 0 {
-                let v = utf8_stravisx(
-                    data.cast(),
-                    size,
+                let v = utf8_stravis(
+                    std::slice::from_raw_parts(data.cast(), size),
                     VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_NOSLASH,
                 );
                 escaped = CString::new(v).unwrap_or_default();
@@ -3105,7 +3101,7 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: *mut Evbuffer
 
             if client_get_session(c).is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
                 if !(*c).flags.intersects(ClientFlag::UTF8) {
-                    let sanitized = utf8_sanitize(msg);
+                    let sanitized = utf8_sanitize(CStr::from_ptr(msg.cast()).to_bytes());
                     let cs = CString::new(sanitized).unwrap_or_default();
                     if (*c).flags.intersects(ClientFlag::CONTROL) {
                         control_write!(c, "{}", _s(cs.as_ptr().cast::<u8>()));

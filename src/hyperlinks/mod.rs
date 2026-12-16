@@ -36,7 +36,7 @@ use self::store::{Link, SetId};
 use crate::compat::VisFlags;
 use crate::global::{try_with_hyperlinks, with_hyperlinks};
 use crate::tty_out::{TtyLink, TtyLinks};
-use crate::utf8::utf8_stravis_;
+use crate::utf8::utf8_stravis;
 
 /// The set of a screen, removed from the store when the last handle on
 /// it goes.
@@ -79,8 +79,8 @@ impl HyperlinksRef {
     /// escaped first.
     pub fn put(&self, uri: &[u8], internal_id: Option<&[u8]>) -> u32 {
         let flags = VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE;
-        let uri = utf8_stravis_(uri, flags);
-        let internal_id = utf8_stravis_(internal_id.unwrap_or_default(), flags);
+        let uri = utf8_stravis(uri, flags);
+        let internal_id = utf8_stravis(internal_id.unwrap_or_default(), flags);
         with_hyperlinks(|h| h.put(self.set(), &uri, &internal_id))
     }
 

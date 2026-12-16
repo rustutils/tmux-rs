@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 use std::ffi::{CStr, CString};
-use std::mem::{MaybeUninit, size_of, zeroed};
+use std::mem::{zeroed};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::ptr::{NonNull, null, null_mut};
@@ -21,6 +21,7 @@ use std::ptr::{NonNull, null, null_mut};
 use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_log::log_close;
 
+use crate::ptr_to_cstr;
 use crate::cmd::cmd_find::cmd_find_from_winlink_pane;
 use crate::cmd::cmd_queue::{cmdq_get_client, cmdq_get_name, cmdq_get_target};
 use crate::cmd::{cmd_log_argv, cmd_stringify_argv};
@@ -50,7 +51,7 @@ use crate::server_client::{client_from_id, client_get_session, server_client_get
 use crate::session::{
     session_from_id, session_group_synchronize_from, session_select, session_set_curw_only,
 };
-use crate::tmux::{GLOBAL_OPTIONS, checkshell_, find_home, ptm_fd, shell_argv0};
+use crate::tmux::{GLOBAL_OPTIONS, checkshell, find_home, ptm_fd, shell_argv0};
 #[cfg(feature = "utempter")]
 use crate::utempter::utempter_add_record;
 use crate::window::{
@@ -62,7 +63,6 @@ use crate::window::{
     winlink_remove_flags, winlink_window,
 };
 use crate::window_border::window_set_fill_cells;
-use crate::xmalloc::xsnprintf_;
 use crate::{
     _PATH_BSHELL, _PATH_DEFPATH, _s, BoxLines, Client, CmdFindFlags, CmdFindState, KeyCode,
     ModeFlag, PaneId, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_KILL,
@@ -77,46 +77,12 @@ pub unsafe fn spawn_log(from: &str, sc: &SpawnContext) {
         let wl = sc.wl.and_then(winlink_get);
         let wp0 = pane_ptr_from_id(sc.wp0);
         let name = if sc.item.is_null() { "none".to_string() } else { cmdq_get_name(sc.item) };
-        type TmpType = [u8; 128];
-        let mut tmp = MaybeUninit::<TmpType>::uninit();
 
         log_debug!("{}: {}, flags={:#x}", from, name, sc.flags);
 
-        if let (Some(wl), false) = (wl, wp0.is_null()) {
-            _ = xsnprintf_!(
-                tmp.as_mut_ptr().cast(),
-                size_of::<TmpType>(),
-                "wl={} wp0=%{}",
-                wl.idx,
-                (*wp0).id,
-            );
-        } else if let Some(wl) = wl {
-            _ = xsnprintf_!(
-                tmp.as_mut_ptr().cast(),
-                size_of::<TmpType>(),
-                "wl={} wp0=none",
-                wl.idx,
-            );
-        } else if !wp0.is_null() {
-            _ = xsnprintf_!(
-                tmp.as_mut_ptr().cast(),
-                size_of::<TmpType>(),
-                "wl=none wp0=%{}",
-                (*wp0).id,
-            );
-        } else {
-            _ = xsnprintf_!(
-                tmp.as_mut_ptr().cast(),
-                size_of::<TmpType>(),
-                "wl=none wp0=none",
-            );
-        }
-        log_debug!(
-            "{}: s=${} {} idx={}",
-            from,
-            (*s).id,
-            _s(tmp.as_ptr().cast::<i8>()),
-            sc.idx
+        let wl = wl.map_or_else(|| "none".to_string(), |wl| wl.idx.to_string());
+        let wp0 = if wp0.is_null() { "none".to_string() } else { format!("%{}", (*wp0).id) };
+        log_debug!("{}: s=${} wl={} wp0={} idx={}", from, (*s).id, wl, wp0, sc.idx
         );
         log_debug!("{}: name={}", from, sc.name.as_deref().unwrap_or("none"));
     }
@@ -446,7 +412,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             // Then the shell. If respawning, use the old one.
             if !sc.flags.intersects(SPAWN_RESPAWN) {
                 let mut tmp = options_get_string_((*s).options, "default-shell");
-                if !checkshell_(tmp) {
+                if !checkshell(ptr_to_cstr(tmp)) {
                     tmp = _PATH_BSHELL;
                 }
                 (*new_wp).shell = Some(PathBuf::from(

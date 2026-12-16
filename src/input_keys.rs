@@ -13,7 +13,6 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
-use std::mem::{MaybeUninit};
 
 use tmux_event::Evbuffer;
 use tmux_log::log_get_level;
@@ -22,11 +21,9 @@ use tmux_utf8::Utf8Data;
 use crate::function_name;
 use crate::cmd::cmd_mouse_at;
 use crate::key_string::key_string_lookup_key;
-use crate::libc::strlen;
 use crate::options::{option_id, options_get_number_id};
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::window::{window_pane_arm_write, window_pane_visible};
-use crate::xmalloc::xsnprintf_;
 use crate::{
     _s, ALL_MOUSE_MODES, C0, EXTENDED_KEY_MODES, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR,
     KEYC_IMPLIED_META, KEYC_IS_MOUSE, KEYC_IS_SPECIAL, KEYC_IS_UNICODE, KEYC_IS_USER, KEYC_KEYPAD,
@@ -255,8 +252,6 @@ pub unsafe fn input_key_write(
 
 pub unsafe fn input_key_extended(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
     unsafe {
-        let sizeof_tmp = 64;
-        let mut tmp = MaybeUninit::<[u8; 64]>::uninit();
 
         const KEYC_SHIFT_OR_META: u64 = KEYC_SHIFT | KEYC_META;
         const KEYC_SHIFT_OR_CTRL: u64 = KEYC_SHIFT | KEYC_CTRL;
@@ -284,29 +279,17 @@ pub unsafe fn input_key_extended(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
             key &= KEYC_MASK_KEY;
         }
 
-        if options_get_number_id(GLOBAL_OPTIONS, option_id!("extended-keys-format")) == 1 {
-            _ = xsnprintf_!(
-                tmp.as_mut_ptr().cast(),
-                sizeof_tmp,
-                "\x1b[27;{};{}~",
-                modifier as char,
-                key,
-            );
+        let tmp = if options_get_number_id(GLOBAL_OPTIONS, option_id!("extended-keys-format")) == 1 {
+            format!("\x1b[27;{};{}~", modifier as char, key)
         } else {
-            _ = xsnprintf_!(
-                tmp.as_mut_ptr().cast(),
-                sizeof_tmp,
-                "\x1b[{};{}u",
-                key,
-                modifier as char,
-            );
-        }
+            format!("\x1b[{};{}u", key, modifier as char)
+        };
 
         input_key_write(
             function_name!(),
             bev,
-            tmp.as_ptr().cast(),
-            strlen(tmp.as_ptr().cast()),
+            tmp.as_bytes().as_ptr(),
+            tmp.len(),
         );
         0
     }

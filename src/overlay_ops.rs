@@ -21,6 +21,7 @@ use std::ptr::{null, null_mut};
 
 use tmux_style::RangeType;
 
+use crate::ptr_to_cstr;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::cmd::overlay_op::{MenuOpen, OverlayOp, PopupModify, PopupProgram, PopupSpec};
 use crate::environ::{Environ, EnvironFlags};
@@ -34,7 +35,7 @@ use crate::server_client::{
 };
 use crate::session::session_from_id;
 use crate::status::{status_at_line, status_line_size};
-use crate::tmux::checkshell_;
+use crate::tmux::checkshell;
 use crate::window::{pane_from_id, window_from_id, winlink_of};
 use crate::{_PATH_BSHELL, Client, ClientView};
 
@@ -138,7 +139,7 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
         let (shellcmd, argv): (Option<CString>, Vec<CString>) = match (shell_command, spec.program) {
             (Some(command), _) if command.is_empty() => {
                 let mut shell = options_get_string_((*s).options, "default-shell");
-                if !checkshell_(shell) {
+                if !checkshell(ptr_to_cstr(shell)) {
                     shell = _PATH_BSHELL;
                 }
                 (None, vec![CStr::from_ptr(shell.cast()).to_owned()])

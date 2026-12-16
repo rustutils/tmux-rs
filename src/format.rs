@@ -30,7 +30,7 @@ use crate::cmd::{cmd_mouse_pane, cmd_stringify_argv};
 use crate::compat::HOST_NAME_MAX;
 use crate::format_env::{format_bytes, format_engine_expand, format_to_cstring};
 use crate::global::with_links;
-use crate::libc::{getpwuid, getuid, memcpy__, time_t, uid_t};
+use crate::libc::{getpwuid, getuid, time_t, uid_t};
 use crate::links::{Winlink, WinlinkId};
 use crate::names::parse_window_name;
 use crate::options::{options_get_number___, options_get_string_};
@@ -159,7 +159,7 @@ pub unsafe fn format_create_add_item(ft: *mut FormatTree, item: *mut CmdqItem) {
             (*ft).flags |= FormatFlags::FORMAT_NOJOBS;
         }
         cmdq_merge_formats(item, ft);
-        memcpy__(&raw mut (*ft).m, m);
+        (*ft).m = *m;
     }
 }
 

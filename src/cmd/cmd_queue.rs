@@ -51,10 +51,10 @@ use crate::server_client::{
 use crate::session::session_from_id;
 use crate::status::status_message_set;
 use crate::text_bytes::ByteText;
-use crate::utf8::utf8_sanitize_;
+use crate::utf8::utf8_sanitize;
 use crate::{
     ArgsValue, Client, ClientFlag, ClientId, CmdEntryFlag, CmdFindFlags, CmdFindState, CmdFlag,
-    CmdListInner, CmdRetval, CmdqCb, CmdqStateFlags, KEYC_NONE, KeyEvent, Session, args_get_, c,
+    CmdListInner, CmdRetval, CmdqCb, CmdqStateFlags, KEYC_NONE, KeyEvent, Session, c,
     cstr_to_str, cstr_to_string_lossy, libc,
 };
 
@@ -835,7 +835,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
             }
             if entry.flags.intersects(CmdFlag::CMD_CLIENT_CFLAG) {
                 tc = {
-                    let value = args_get_(args, 'c');
+                    let value = args_get(args, b'c');
                     let value = (!value.is_null()).then(|| CStr::from_ptr(value.cast()).to_bytes());
                     cmd_find_client(item, value, quiet)
                 };
@@ -845,7 +845,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                 }
             } else if entry.flags.intersects(CmdFlag::CMD_CLIENT_TFLAG) {
                 tc = {
-                    let value = args_get_(args, 't');
+                    let value = args_get(args, b't');
                     let value = (!value.is_null()).then(|| CStr::from_ptr(value.cast()).to_bytes());
                     cmd_find_client(item, value, quiet)
                 };
@@ -1190,7 +1190,7 @@ pub unsafe fn cmdq_error_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
         } else if client_get_session(c).is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
             server_add_message!("{} message: {}", (*c).name, text);
             if !(*c).flags.intersects(ClientFlag::UTF8) {
-                msg = utf8_sanitize_(&msg);
+                msg = utf8_sanitize(&msg);
             }
             let msg = ByteText(msg);
             if (*c).flags.intersects(ClientFlag::CONTROL) {

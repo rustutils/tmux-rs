@@ -27,7 +27,7 @@ use crate::cmd::context::PipeStart;
 use crate::compat::closefrom;
 use crate::libc::{
     _exit, AF_UNIX, O_WRONLY, PF_UNSPEC, SIG_BLOCK, SIG_SETMASK, STDERR_FILENO, STDIN_FILENO,
-    STDOUT_FILENO, close, dup2, errno, execl, memcpy__, open, sigfillset, sigprocmask, sigset_t,
+    STDOUT_FILENO, close, dup2, errno, execl, open, sigfillset, sigprocmask, sigset_t,
     socketpair, strerror,
 };
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
@@ -151,7 +151,7 @@ pub unsafe fn pane_pipe_open(wp: *mut WindowPane, start: Option<PipeStart>) -> R
 
                 (*wp).pipe_fd = pipe_fd[0];
                 (*wp).pipe_pid = pid;
-                memcpy__(wpo, &raw mut (*wp).offset);
+                *wpo = (*wp).offset;
 
                 setblocking((*wp).pipe_fd, 0);
                 let pid = PaneId((*wp).id);

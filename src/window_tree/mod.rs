@@ -69,7 +69,7 @@ use crate::{
     BoxLines, Client, CmdFindFlags, CmdFindState, CmdRetval, KEYC_IS_MOUSE, KEYC_NONE, KeyCode,
     Keyc, ModeMenuItem, MouseEvent, PaneId, PromptFlags, Screen, ScreenWriteCtx, Session,
     SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
-    c, const_unwrap_result, cstr_to_str_, cstring_concat, opt_as_ptr, tree_preview,
+    c, const_unwrap_result, ptr_to_str, cstring_concat, opt_as_ptr, tree_preview,
 };
 
 mod state;
@@ -327,7 +327,7 @@ unsafe fn window_tree_build_window(
 
             let mut found = false;
             for wp in sort_get_panes_window(winlink_window(wl), sort_crit) {
-                if !window_tree_filter_pane(s, wl, wp, cstr_to_str_(filter)) {
+                if !window_tree_filter_pane(s, wl, wp, ptr_to_str(filter)) {
                     continue;
                 }
                 found = true;

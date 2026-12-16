@@ -26,9 +26,8 @@
 //!   they depend on `compat::vis` (the tmux-rs internal escaper) and
 //!   aren't part of the Unicode core.
 //! - **byte string helpers**: `utf8_decode` (C's `utf8_fromcstr`, as a
-//!   `Vec`) and `utf8_cstrwidth_`.
+//!   `Vec`) and `utf8_cstrwidth`.
 
-use std::ffi::CStr;
 
 use crate::compat::{VisFlags, vis__};
 
@@ -50,18 +49,13 @@ use tmux_utf8::{utf8_append, utf8_open};
 // wrapper.
 // ---------------------------------------------------------------
 
-// `utf8_strvis` (buf-writing variant) has been removed. It was the
-// only caller writing into a pre-allocated C-style buffer and returning
-// a length. The remaining vis helpers (`utf8_stravisx` and
-// `utf8_stravis_`) cover every shape we actually use.
-
 /// Walk `src` as UTF-8 and append each character to `dst`, escaping
 /// non-printable bytes per the vis(3) flags. Complete multi-byte
 /// sequences pass through unchanged, and malformed bytes are individually
 /// vis-escaped. The `VIS_DQ` flag additionally backslash-escapes `$`
 /// before an identifier-start character so the output is safe inside
 /// double-quoted shell strings.
-pub fn utf8_strvis_(dst: &mut Vec<u8>, src: &[u8], flag: VisFlags) {
+pub fn utf8_strvis(dst: &mut Vec<u8>, src: &[u8], flag: VisFlags) {
     let mut ud: Utf8Data = Utf8Data::empty();
     let mut i = 0;
     while i < src.len() {
@@ -94,31 +88,20 @@ pub fn utf8_strvis_(dst: &mut Vec<u8>, src: &[u8], flag: VisFlags) {
     }
 }
 
-/// Owning counterpart of [`utf8_strvis_`]: allocate a `Vec<u8>`, run
+/// Owning counterpart of [`utf8_strvis`]: allocate a `Vec<u8>`, run
 /// the vis-escape pass on `src`, and return the result.
-pub fn utf8_stravis_(src: &[u8], flag: VisFlags) -> Vec<u8> {
+pub fn utf8_stravis(src: &[u8], flag: VisFlags) -> Vec<u8> {
     let mut buf: Vec<u8> = Vec::with_capacity(4 * (src.len() + 1));
-    utf8_strvis_(&mut buf, src, flag);
+    utf8_strvis(&mut buf, src, flag);
     buf.shrink_to_fit();
     buf
-}
-
-/// Explicit-length variant of [`utf8_stravis_`], useful when `src`
-/// isn't NUL-terminated (e.g. lives inside an `Evbuffer`). Returns an
-/// owned `Vec<u8>`.
-///
-/// # Safety
-/// `src` must be valid for `srclen` bytes.
-pub unsafe fn utf8_stravisx(src: *const u8, srclen: usize, flag: VisFlags) -> Vec<u8> {
-    let bytes = unsafe { std::slice::from_raw_parts(src, srclen) };
-    utf8_stravis_(bytes, flag)
 }
 
 /// Replace every non-printable byte (and every non-ASCII UTF-8
 /// character) in `src` with ASCII underscores. Multi-byte characters
 /// collapse to `width` underscores so column layout is preserved.
 /// Printable ASCII (0x20..=0x7e) passes through unchanged.
-pub fn utf8_sanitize_(src: &[u8]) -> Vec<u8> {
+pub fn utf8_sanitize(src: &[u8]) -> Vec<u8> {
     let mut dst: Vec<u8> = Vec::with_capacity(src.len());
     let mut ud: Utf8Data = Utf8Data::empty();
     let mut i = 0;
@@ -146,15 +129,6 @@ pub fn utf8_sanitize_(src: &[u8]) -> Vec<u8> {
         i += 1;
     }
     dst
-}
-
-/// C-string-pointer wrapper around [`utf8_sanitize_`].
-///
-/// # Safety
-/// `src` must be a valid NUL-terminated byte string.
-pub unsafe fn utf8_sanitize(src: *const u8) -> Vec<u8> {
-    let bytes = unsafe { CStr::from_ptr(src.cast()).to_bytes() };
-    utf8_sanitize_(bytes)
 }
 
 /// Decodes `s` into characters as C's `utf8_fromcstr` does: a valid
@@ -188,7 +162,7 @@ pub fn utf8_decode(s: &[u8]) -> Vec<Utf8Data> {
 /// treating complete UTF-8 sequences as their intrinsic width and
 /// counting every other printable ASCII byte as 1. Malformed sequences
 /// and control bytes (0x00..=0x1f, 0x7f) contribute 0.
-pub fn utf8_cstrwidth_(s: &[u8]) -> u32 {
+pub fn utf8_cstrwidth(s: &[u8]) -> u32 {
     let mut tmp: Utf8Data = Utf8Data::empty();
     let mut width: u32 = 0;
     let mut i = 0;

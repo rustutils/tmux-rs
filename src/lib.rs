@@ -27,7 +27,7 @@ use tmux_protocol::MsgType;
 use tmux_style::StyleRange;
 use tmux_types::ThemeColours;
 
-use crate::arguments::{Args, args_get};
+use crate::arguments::Args;
 use crate::bitstr::BitStr;
 use crate::cmd::cmd_queue::{CmdqItem, CmdqList, ItemId};
 use crate::cmd::{Cmd, cmd_list_free};
@@ -171,7 +171,6 @@ mod key_codes;
     mod window_switch;
     mod window_tree;
     mod window_visible;
-    mod xmalloc;
 }
 
 #[macro_use] // log_debug!, fatalx_!
@@ -2295,12 +2294,6 @@ bitflags::bitflags! {
     }
 }
 
-// unsafe fn args_get(_: *mut Args, _: c_uchar) -> *const c_char;
-unsafe fn args_get_(args: *mut Args, flag: char) -> *const u8 {
-    debug_assert!(flag.is_ascii());
-    unsafe { args_get(args, flag as u8) }
-}
-
 unsafe impl Sync for SyncCharPtr {}
 #[repr(transparent)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -2424,11 +2417,21 @@ pub(crate) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
     PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
 }
 
-pub(crate) unsafe fn cstr_to_str<'a>(ptr: *const u8) -> &'a str {
-    unsafe { cstr_to_str_(ptr).expect("cstr_to_str: null or non-UTF-8 pointer") }
+/// The C string at `ptr`, or None for null.
+///
+/// # Safety
+/// `ptr` must be null or a NUL terminated string that lives for `'a`.
+pub(crate) unsafe fn ptr_to_cstr<'a>(ptr: *const u8) -> Option<&'a CStr> {
+    // SAFETY: as the caller guarantees.
+    unsafe { (!ptr.is_null()).then(|| CStr::from_ptr(ptr.cast())) }
 }
 
-pub(crate) unsafe fn cstr_to_str_<'a>(ptr: *const u8) -> Option<&'a str> {
+pub(crate) unsafe fn cstr_to_str<'a>(ptr: *const u8) -> &'a str {
+    unsafe { ptr_to_str(ptr).expect("cstr_to_str: null or non-UTF-8 pointer") }
+}
+
+/// The C string at `ptr` as a str, or None for null or not UTF-8.
+pub(crate) unsafe fn ptr_to_str<'a>(ptr: *const u8) -> Option<&'a str> {
     unsafe {
         if ptr.is_null() {
             return None;

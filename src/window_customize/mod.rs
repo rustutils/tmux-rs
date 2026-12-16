@@ -18,6 +18,7 @@ use std::rc::Rc;
 use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_types::Colour;
 
+use crate::arguments::args_get;
 use crate::arguments::{Args, args_has};
 use crate::cmd::cmd_find::{cmd_find_copy_state, cmd_find_from_pane, cmd_find_valid_state};
 use crate::cmd::cmd_list_print;
@@ -70,7 +71,7 @@ use crate::window::{
 use crate::{
     Client, CmdFindFlags, CmdFindState, KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc, ModeMenuItem,
     MouseEvent, OptionsTableEntry, PaneId, PromptFlags, Screen, ScreenWriteCtx, Session,
-    WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, args_get_, c, spawn,
+    WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, c, spawn,
 };
 
 mod answer;
@@ -833,7 +834,7 @@ pub unsafe fn window_customize_init(
         let format = if args.is_null() || !args_has(args, 'F') {
             WINDOW_CUSTOMIZE_DEFAULT_FORMAT.as_bytes().to_vec()
         } else {
-            CStr::from_ptr(args_get_(args, 'F').cast()).to_bytes().to_vec()
+            CStr::from_ptr(args_get(args, b'F').cast()).to_bytes().to_vec()
         };
         let accept = !args.is_null() && args_has(args, 'y');
         let state = Customize::new(pane_id_from_ptr(wp), window_customize_target_of(&*fs), format, accept);

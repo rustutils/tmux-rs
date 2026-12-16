@@ -28,7 +28,6 @@ use crate::cmd::cmd_queue::{
     CmdqItem, cmdq_append, cmdq_get_client, cmdq_get_closure, cmdq_guard, cmdq_new_state,
 };
 use crate::cmd_parse::cmd_parse_and_append;
-use crate::libc::memcpy__;
 use crate::server_client::{client_from_id, client_get_session};
 use crate::text_bytes::ByteText;
 use crate::tmux::{get_timer, setblocking};
@@ -279,8 +278,8 @@ pub unsafe fn control_set_pane_on(c: *mut Client, wp: *mut WindowPane) {
         let cp = control_get_pane(c, wp);
         if !cp.is_null() && (*cp).flags & CONTROL_PANE_OFF != 0 {
             (*cp).flags &= !CONTROL_PANE_OFF;
-            memcpy__(&raw mut (*cp).offset, &raw mut (*wp).offset);
-            memcpy__(&raw mut (*cp).queued, &raw mut (*wp).offset);
+            (*cp).offset = (*wp).offset;
+            (*cp).queued = (*wp).offset;
         }
     }
 }
@@ -299,8 +298,8 @@ pub unsafe fn control_continue_pane(c: *mut Client, wp: *mut WindowPane) {
         let cp = control_get_pane(c, wp);
         if !cp.is_null() && ((*cp).flags & CONTROL_PANE_PAUSED) != 0 {
             (*cp).flags &= !CONTROL_PANE_PAUSED;
-            memcpy__(&raw mut (*cp).offset, &raw const (*wp).offset);
-            memcpy__(&raw mut (*cp).queued, &raw const (*wp).offset);
+            (*cp).offset = (*wp).offset;
+            (*cp).queued = (*wp).offset;
             control_notify_write!(c, "%continue %{}", (*wp).id);
         }
     }

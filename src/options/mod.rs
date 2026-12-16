@@ -42,7 +42,7 @@ use crate::key_string::{key_string_lookup_key, key_string_lookup_string};
 use crate::options_table::OPTIONS_TABLE;
 use crate::server::CURRENT_TIME;
 use crate::style::{style_parse, style_parse_colour};
-use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, checkshell_};
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, checkshell};
 
 /// The option table with its map from names to IDs, shared by every tree.
 pub static OPTION_TABLE: std::sync::LazyLock<OptionTable> =
@@ -122,8 +122,7 @@ impl OptionsExt for COptions {
     }
 
     fn is_suitable_shell(value: &CStr) -> bool {
-        // SAFETY: value is a valid C string for the call.
-        unsafe { checkshell_(value.as_ptr().cast()) }
+        checkshell(Some(value))
     }
 
     fn matches_pattern(pattern: &str, value: &CStr) -> bool {

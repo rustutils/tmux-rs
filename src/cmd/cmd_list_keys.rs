@@ -22,7 +22,7 @@ use crate::cmd::context::{
 use crate::cmd::{CMD_TABLE, cmd_find};
 use crate::key_string::{key_string_lookup_key, key_string_lookup_name};
 use crate::text_bytes::ByteText;
-use crate::utf8::utf8_cstrwidth_;
+use crate::utf8::utf8_cstrwidth;
 use crate::{
     ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE,
     KEYC_UNKNOWN,
@@ -176,10 +176,10 @@ fn cmd_list_keys_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let has_repeat = l.iter().any(|bd| bd.repeat);
     let key_width = l
         .iter()
-        .map(|bd| utf8_cstrwidth_(key_string_lookup_key(bd.key, 0).as_bytes()))
+        .map(|bd| utf8_cstrwidth(key_string_lookup_key(bd.key, 0).as_bytes()))
         .max()
         .unwrap_or(0);
-    let table_width = l.iter().map(|bd| utf8_cstrwidth_(&bd.table)).max().unwrap_or(0);
+    let table_width = l.iter().map(|bd| utf8_cstrwidth(&bd.table)).max().unwrap_or(0);
 
     let tc = ctx.target_client();
     let scope = FormatScope::Entities(FormatEntities {

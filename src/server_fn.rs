@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::mem::{MaybeUninit, size_of};
+use std::mem::MaybeUninit;
 use std::ptr::null_mut;
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
@@ -21,7 +21,7 @@ use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE};
 use crate::events::events_fire_winlink;
 use crate::format::format_single_bytes;
 use crate::format_draw::format_draw;
-use crate::libc::{WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, close, memcpy_, strlen};
+use crate::libc::{WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, close, strlen};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::{options_get_number_, options_get_string_};
 use crate::proc::proc_send;
@@ -439,7 +439,7 @@ pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
                         screen_write_scrollregion(ctx, 0, sy - 1);
                         screen_write_cursormove(ctx, 0, sy as i32 - 1, 0);
                         screen_write_linefeed(ctx, true, 8);
-                        memcpy_(gc, &raw const GRID_DEFAULT_CELL, size_of::<GridCell>());
+                        *gc = GRID_DEFAULT_CELL;
 
                         // The option may hold bytes that are not UTF-8, which
                         // are expanded and drawn as they are.

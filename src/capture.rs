@@ -257,7 +257,7 @@ fn dump_cell(buf: &mut Vec<u8>, gc: &GridCell, xx: u32, yy: u32, links: Option<&
     // C copies the bytes into a string, which ends at a NUL.
     let bytes = &gc.data.data[..usize::from(gc.data.size)];
     let bytes = bytes.split(|&b| b == 0).next().unwrap_or_default();
-    let data = crate::utf8::utf8_stravis_(
+    let data = crate::utf8::utf8_stravis(
         bytes,
         VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB | VisFlags::VIS_NL,
     );

@@ -37,7 +37,7 @@ use crate::screen_write::{screen_write_cursormove, screen_write_nputs};
 use crate::session::session_from_id;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::sort_buffers;
-use crate::utf8::utf8_stravis_;
+use crate::utf8::utf8_stravis;
 use crate::window::{
     pane_from_id, pane_ptr_from_id, window_pane_find_by_id, window_pane_reset_mode,
 };
@@ -170,7 +170,7 @@ unsafe fn window_buffer_draw(
         let mut rest: &[u8] = pb.data();
         for i in 0..sy {
             let end = memchr::memchr(b'\n', rest).unwrap_or(rest.len());
-            let vis = utf8_stravis_(
+            let vis = utf8_stravis(
                 &rest[..end],
                 VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB,
             );
