@@ -2389,7 +2389,7 @@ pub unsafe fn window_pane_default_cursor(wp: *mut WindowPane) {
 pub unsafe fn screen_set_default_cursor(s: *mut Screen, oo: *mut Options) {
     unsafe {
         let mut gc = GRID_DEFAULT_CELL;
-        style_apply(&mut gc, oo, "cursor-colour", null_mut());
+        style_apply(&mut gc, oo, "cursor-colour", None);
         (*s).default_ccolour = gc.fg.raw();
 
         let c: i32 = options_get_number_as::<i32>(&*oo, "cursor-style");

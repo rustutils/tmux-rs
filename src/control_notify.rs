@@ -26,7 +26,7 @@ use std::ptr::{NonNull, null_mut};
 use crate::control::control_notify_write;
 use crate::events::{Payload, Sink, events_add_sink};
 use crate::format::{
-    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_free,
+    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand,
 };
 use crate::server::clients_iter;
 use crate::server_client::{client_from_id, client_get_session};
@@ -214,10 +214,9 @@ unsafe fn control_notify_layout_changed(w: *mut Window) {
                 continue;
             };
             // The control client made the tree, so it picks the layout format.
-            let ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::empty());
-            format_defaults(ft, c, NonNull::new(s), Some(wl.id), None);
-            let cp = format_expand(ft, TEMPLATE.as_ptr());
-            format_free(ft);
+            let mut ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::empty());
+            format_defaults(&mut ft, c, NonNull::new(s), Some(wl.id), None);
+            let cp = format_expand(&ft, TEMPLATE.as_ptr());
             control_notify_write!(c, "{}", cp.to_string_lossy());
         }
     }

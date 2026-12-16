@@ -21,7 +21,7 @@ use crate::arguments::{Args, args_has};
 use crate::cmd::cmd_queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
 use crate::format::{
     FORMAT_NONE, FORMAT_PANE, FORMAT_WINDOW, FormatFlags, FormatTree, format_add, format_create,
-    format_defaults, format_expand, format_free, format_single, format_true,
+    format_defaults, format_expand, format_single, format_true,
 };
 use crate::format_draw::format_draw;
 use crate::key_string::key_string_lookup_string;
@@ -207,11 +207,9 @@ unsafe fn window_tree_expand(
     wp: *mut WindowPane,
 ) -> CString {
     unsafe {
-        let ft = format_create(null_mut(), null_mut(), tag, FormatFlags::empty());
-        format_defaults(ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
-        let text = format_expand(ft, format);
-        format_free(ft);
-        text
+        let mut ft = format_create(null_mut(), null_mut(), tag, FormatFlags::empty());
+        format_defaults(&mut ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
+        format_expand(&ft, format)
     }
 }
 
@@ -475,12 +473,11 @@ unsafe fn window_tree_draw_label(
 }
 
 /// tree-mode-border-style from `oo` on the default cell, expanded in
-/// `ft` (null for none) (`window_tree_border_cell`).
+/// `ft` (`None` for none) (`window_tree_border_cell`).
 ///
 /// # Safety
-/// `oo` must be a valid option tree and `ft` null or a valid format
-/// tree.
-unsafe fn window_tree_border_cell(oo: *mut Options, ft: *mut FormatTree) -> GridCell {
+/// `oo` must be a valid option tree.
+unsafe fn window_tree_border_cell(oo: *mut Options, ft: Option<&FormatTree>) -> GridCell {
     unsafe {
         let mut gc = GRID_DEFAULT_CELL;
         style_apply(&mut gc, oo, "tree-mode-border-style", ft);
@@ -505,7 +502,7 @@ unsafe fn window_tree_draw_arrows(
     unsafe {
         let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
         let mode_window = window_pane_window(window_pane_ptr(data.pane));
-        let gc = window_tree_border_cell((*mode_window).options, null_mut());
+        let gc = window_tree_border_cell((*mode_window).options, None);
         data.place(strip, cx, sx);
         if strip.left {
             screen_write_cursormove(ctx, (cx + 2) as i32, cy as i32, 0);
@@ -539,13 +536,13 @@ unsafe fn window_tree_draw_picture(
     (cx, cy): (u32, u32),
     sy: u32,
     oo: *mut Options,
-    ft: *mut FormatTree,
+    ft: &FormatTree,
     src: *mut Screen,
 ) {
     unsafe {
-        let gc = window_tree_border_cell(oo, ft);
+        let gc = window_tree_border_cell(oo, Some(ft));
         let mut label_gc = GRID_DEFAULT_CELL;
-        style_apply(&mut label_gc, oo, "tree-mode-preview-style", ft);
+        style_apply(&mut label_gc, oo, "tree-mode-preview-style", Some(ft));
         label_gc.bg = gc.bg;
 
         let (offset, width) = strip.slot(at);
@@ -601,11 +598,10 @@ unsafe fn window_tree_draw_session(
                 continue;
             }
             let w = winlink_window(wl);
-            let ft = format_create(null_mut(), null_mut(), (FORMAT_WINDOW | (*w).id) as i32, FormatFlags::empty());
-            format_defaults(ft, null_mut(), NonNull::new(s), Some(wl.id), None);
+            let mut ft = format_create(null_mut(), null_mut(), (FORMAT_WINDOW | (*w).id) as i32, FormatFlags::empty());
+            format_defaults(&mut ft, null_mut(), NonNull::new(s), Some(wl.id), None);
             let src = &raw mut (*window_active_pane(w)).term.base;
-            window_tree_draw_picture(ctx, &strip, at, (cx, cy), sy, (*w).options, ft, src);
-            format_free(ft);
+            window_tree_draw_picture(ctx, &strip, at, (cx, cy), sy, (*w).options, &ft, src);
         }
     }
 }
@@ -646,10 +642,9 @@ unsafe fn window_tree_draw_window(
             if at < strip.start {
                 continue;
             }
-            let ft = format_create(null_mut(), null_mut(), (FORMAT_PANE | (*wp).id) as i32, FormatFlags::empty());
-            format_defaults(ft, null_mut(), NonNull::new(s), Some(wl.id), NonNull::new(wp));
-            window_tree_draw_picture(ctx, &strip, at, (cx, cy), sy, (*wp).options, ft, &raw mut (*wp).term.base);
-            format_free(ft);
+            let mut ft = format_create(null_mut(), null_mut(), (FORMAT_PANE | (*wp).id) as i32, FormatFlags::empty());
+            format_defaults(&mut ft, null_mut(), NonNull::new(s), Some(wl.id), NonNull::new(wp));
+            window_tree_draw_picture(ctx, &strip, at, (cx, cy), sy, (*wp).options, &ft, &raw mut (*wp).term.base);
         }
     }
 }
@@ -684,14 +679,14 @@ unsafe fn window_tree_draw_info(
         let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
         let mode_options = (*window_pane_window(window_pane_ptr(data.pane))).options;
 
-        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(ft, null_mut(), sp, wl.map(|wl| wl.id), wp);
+        let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
+        format_defaults(&mut ft, null_mut(), sp, wl.map(|wl| wl.id), wp);
         let rows = tree_preview::info_rows(kind, sy);
         for (i, row) in rows.iter().enumerate() {
             let y = (cy + i as u32) as i32;
             match *row {
                 tree_preview::InfoRow::Rule => {
-                    let mut gc = window_tree_border_cell(mode_options, null_mut());
+                    let mut gc = window_tree_border_cell(mode_options, None);
                     screen_write_cursormove(ctx, cx as i32, y, 0);
                     screen_write_hline(ctx, sx, 0, 0, BoxLines::Default, &gc);
                     if sx > 14 {
@@ -701,7 +696,7 @@ unsafe fn window_tree_draw_info(
                     }
                 }
                 tree_preview::InfoRow::Line(line) => {
-                    let expanded = crate::format_env::format_engine_expand(ft, line.as_bytes(), false);
+                    let expanded = crate::format_env::format_engine_expand(&ft, line.as_bytes(), false);
                     screen_write_cursormove(ctx, cx as i32, y, 0);
                     format_draw(ctx, &GRID_DEFAULT_CELL, sx, &expanded, null_mut(), 0);
                 }
@@ -709,11 +704,10 @@ unsafe fn window_tree_draw_info(
         }
         let i = rows.len() as u32;
         if sx > 14 && i < sy {
-            let gc = window_tree_border_cell(mode_options, null_mut());
+            let gc = window_tree_border_cell(mode_options, None);
             screen_write_cursormove(ctx, (cx + 14) as i32, (cy + i) as i32, 0);
             screen_write_vline(ctx, sy - i, 0, 0, &gc);
         }
-        format_free(ft);
     }
 }
 
@@ -890,21 +884,19 @@ unsafe fn window_tree_get_key(
         let mut wl = None;
         let mut wp = None;
 
-        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
+        let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
         window_tree_pull_item(item, &raw mut s, &raw mut wl, &raw mut wp);
         if item.kind == Kind::Session {
-            format_defaults(ft, null_mut(), s, None, None);
+            format_defaults(&mut ft, null_mut(), s, None, None);
         } else if item.kind == Kind::Window {
-            format_defaults(ft, null_mut(), s, wl.map(|wl| wl.id), None);
+            format_defaults(&mut ft, null_mut(), s, wl.map(|wl| wl.id), None);
         } else {
-            format_defaults(ft, null_mut(), s, wl.map(|wl| wl.id), wp);
+            format_defaults(&mut ft, null_mut(), s, wl.map(|wl| wl.id), wp);
         }
-        format_add!(ft, "line", "{line}");
+        format_add!(&mut ft, "line", "{line}");
 
-        let expanded = format_expand(ft, mode.data().key_format.as_ptr().cast());
-        let key = key_string_lookup_string(expanded.as_ptr().cast());
-        format_free(ft);
-        key
+        let expanded = format_expand(&ft, mode.data().key_format.as_ptr().cast());
+        key_string_lookup_string(expanded.as_ptr().cast())
     }
 }
 

@@ -20,7 +20,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridCell, GridFlag};
 
 use crate::arguments::Args;
 use crate::compat::strlcat;
-use crate::format::{format_create_defaults, format_free};
+use crate::format::{format_create_defaults};
 use crate::libc::{strlen, time_t};
 use crate::links::WinlinkId;
 use crate::options::options_get_number;
@@ -298,8 +298,7 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<WindowModeEntry>) {
         // A format for the pane, expanded to a colour.
         let ft = format_create_defaults(null_mut(), null_mut(), null_mut(), None, wp);
         let mut gc = GRID_DEFAULT_CELL;
-        style_apply(&mut gc, (*window_pane_window(wp)).options, "clock-mode-colour", ft);
-        format_free(ft);
+        style_apply(&mut gc, (*window_pane_window(wp)).options, "clock-mode-colour", Some(&ft));
         let colour = gc.fg;
         let style: i32 =
             options_get_number((*window_pane_window(wp)).options, "clock-mode-style") as i32;

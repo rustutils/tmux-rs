@@ -24,7 +24,7 @@ use tmux_types::Colour;
 use crate::cmd::run::{PromptWait, cmd_prompt_answer};
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,
-    format_expand_time, format_free,
+    format_expand_time,
 };
 use crate::format_draw::format_draw;
 use crate::message_log::server_add_message;
@@ -251,11 +251,11 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
         if (*c).flags.intersects(ClientFlag::STATUSFORCE) {
             flags |= FormatFlags::FORMAT_FORCE;
         }
-        let ft = format_create(c, null_mut(), FORMAT_NONE, flags);
-        format_defaults(ft, c, None, None, None);
+        let mut ft = format_create(c, null_mut(), FORMAT_NONE, flags);
+        format_defaults(&mut ft, c, None, None, None);
 
         // Set up default colour.
-        style_apply(&mut gc, (*s).options, "status-style", ft);
+        style_apply(&mut gc, (*s).options, "status-style", Some(&ft));
         let fg = Colour::from_raw(options_get_number((*s).options, "status-fg") as i32);
         if !fg.is_default() {
             gc.fg = fg;
@@ -298,7 +298,7 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
                     }
                     continue;
                 };
-                let expanded = format_expand_time(ft, value.as_ptr().cast());
+                let expanded = format_expand_time(&ft, value.as_ptr().cast());
                 let text = expanded.to_bytes().to_vec();
                 let Some(line_ranges) = (*c).status.update_line(i as usize, text, force) else {
                     continue;
@@ -318,9 +318,6 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
             }
         }
         screen_write_stop(&raw mut ctx);
-
-        // Free the format tree.
-        format_free(ft);
 
         // Return if the status line has changed.
         // log_debug("%s exit: force=%d, changed=%d", function_name!(), force, changed);
@@ -441,17 +438,16 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
 
         let (ax, aw) = status_message_area(c);
 
-        let ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
-        style_apply(&mut gc, (*s).options, "message-style", ft);
+        let mut ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
+        style_apply(&mut gc, (*s).options, "message-style", Some(&ft));
 
         // With styles ignored, # is doubled so format_draw shows the
         // message as it is.
         let msg = (*c).status.message().map(status_line::StatusMessage::format_text).unwrap_or_default();
-        format_add!(ft, "message", "{msg}");
-        format_add!(ft, "command_prompt", "0");
-        let expanded = format_expand_time(ft, options_get_string((*s).options, "message-format"));
+        format_add!(&mut ft, "message", "{msg}");
+        format_add!(&mut ft, "command_prompt", "0");
+        let expanded = format_expand_time(&ft, options_get_string((*s).options, "message-format"));
         let expanded_str = expanded.to_string_lossy().into_owned();
-        format_free(ft);
 
         screen_write_start(&raw mut ctx, active);
         screen_write_fast_copy(&raw mut ctx, base, 0, 0, (*c).tty_size().sx, lines);
@@ -672,7 +668,7 @@ pub unsafe fn status_prompt_redraw(c: *mut Client) -> i32 {
 unsafe fn status_message_area(c: *mut Client) -> (u32, u32) {
     unsafe {
         let s = client_get_session(c);
-        let sy = options_string_to_style((*s).options, "message-style", null_mut());
+        let sy = options_string_to_style((*s).options, "message-style", None);
         status_line::message_area((*c).tty_size().sx, sy.as_ref())
     }
 }

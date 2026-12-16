@@ -21,7 +21,7 @@ use crate::cmd::cmd_find::{cmd_find_copy_state, cmd_find_valid_state};
 use crate::compat::VisFlags;
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_defaults,
-    format_defaults_paste_buffer, format_expand, format_free, format_true,
+    format_defaults_paste_buffer, format_expand, format_true,
 };
 use crate::key_string::key_string_lookup_string;
 use crate::links::WinlinkId;
@@ -129,24 +129,21 @@ unsafe fn window_buffer_build(
                 name: pb.name().to_string(),
                 order: pb.order(),
             };
-            let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-            format_defaults(ft, null_mut(), s, wl, wp);
-            format_defaults_paste_buffer(ft, pb);
+            let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
+            format_defaults(&mut ft, null_mut(), s, wl, wp);
+            format_defaults_paste_buffer(&mut ft, pb);
 
             if !filter.is_null() {
-                let cp = format_expand(ft, filter);
+                let cp = format_expand(&ft, filter);
                 if !format_true(cp.as_ptr().cast()) {
-                    format_free(ft);
                     continue;
                 }
             }
 
-            let text = format_expand(ft, data.format.as_ptr().cast());
+            let text = format_expand(&ft, data.format.as_ptr().cast());
             let tag = u64::from(item.order);
             let name = item.name.clone();
             mode_tree_add(tree, None, item, tag, &name, text.as_ptr().cast(), None);
-
-            format_free(ft);
         }
     }
 }
@@ -239,16 +236,14 @@ unsafe fn window_buffer_get_key(
             return KEYC_NONE;
         };
 
-        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(ft, null_mut(), None, None, None);
-        format_defaults(ft, null_mut(), s, wl, wp);
-        format_defaults_paste_buffer(ft, pb);
-        format_add!(ft, "line", "{line}");
+        let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
+        format_defaults(&mut ft, null_mut(), None, None, None);
+        format_defaults(&mut ft, null_mut(), s, wl, wp);
+        format_defaults_paste_buffer(&mut ft, pb);
+        format_add!(&mut ft, "line", "{line}");
 
-        let expanded = format_expand(ft, data.key_format.as_ptr().cast());
-        let key = key_string_lookup_string(expanded.as_ptr().cast());
-        format_free(ft);
-        key
+        let expanded = format_expand(&ft, data.key_format.as_ptr().cast());
+        key_string_lookup_string(expanded.as_ptr().cast())
     }
 }
 

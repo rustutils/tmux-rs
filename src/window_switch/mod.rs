@@ -32,7 +32,7 @@ use self::state::{Action, Kind, Switch, action, filter_from_answer};
 use crate::arguments::{Args, args_has};
 use crate::cmd::cmd_mouse_at;
 use crate::format::{
-    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_free,
+    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand,
 };
 use crate::format_draw::format_draw;
 use crate::fuzzy::FuzzyMatch;
@@ -140,10 +140,9 @@ fn switch_match(filter: &[u8], text: &[u8], sx: u32) -> Option<FuzzyMatch> {
 /// `s` must be a valid session and `format` hold no NUL.
 unsafe fn switch_expand(format: &CStr, s: *mut Session, wl: Option<WinlinkId>) -> Vec<u8> {
     unsafe {
-        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(ft, null_mut(), NonNull::new(s), wl, None);
-        let expanded = format_expand(ft, format.as_ptr().cast());
-        format_free(ft);
+        let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
+        format_defaults(&mut ft, null_mut(), NonNull::new(s), wl, None);
+        let expanded = format_expand(&ft, format.as_ptr().cast());
         expanded.to_bytes().to_vec()
     }
 }
@@ -235,9 +234,9 @@ unsafe fn switch_draw(data: &mut SwitchData) {
         }
 
         let mut mgc = GRID_DEFAULT_CELL;
-        style_apply(&mut mgc, oo, "switch-mode-match-style", null_mut());
+        style_apply(&mut mgc, oo, "switch-mode-match-style", None);
         let mut sgc = GRID_DEFAULT_CELL;
-        style_apply(&mut sgc, oo, "mode-style", null_mut());
+        style_apply(&mut sgc, oo, "mode-style", None);
 
         for i in 0..self::state::visible(sy) {
             let idx = data.list.offset + i;

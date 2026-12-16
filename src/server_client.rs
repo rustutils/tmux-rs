@@ -56,8 +56,7 @@ use crate::file::{
 };
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_expand_time,
-    format_free,
-};
+    };
 use crate::format_env::format_lost_client;
 use crate::global::with_ttys;
 use crate::input::input_cancel_requests;
@@ -595,8 +594,8 @@ pub unsafe fn server_client_update_theme_colours(c: *mut Client) {
             return;
         }
 
-        let ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
-        format_defaults(ft, c, None, None, None);
+        let mut ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
+        format_defaults(&mut ft, c, None, None, None);
 
         // The theme the terminal reported, else the one its background
         // suggests.
@@ -612,7 +611,7 @@ pub unsafe fn server_client_update_theme_colours(c: *mut Client) {
         for (slot, colour) in COLOUR_THEME_TABLE.iter().zip(colours.0.iter_mut()) {
             let name = if light { slot.light_option } else { slot.dark_option };
             let value = options_get_string(GLOBAL_OPTIONS, name);
-            let expanded = format_expand(ft, value);
+            let expanded = format_expand(&ft, value);
             let parsed = Colour::parse(&expanded.to_string_lossy());
             if let Some(parsed) = parsed
                 && !parsed.is_theme()
@@ -622,7 +621,6 @@ pub unsafe fn server_client_update_theme_colours(c: *mut Client) {
         }
         (*c).set_theme_colours(colours);
 
-        format_free(ft);
     }
 }
 
@@ -2384,10 +2382,10 @@ pub unsafe fn server_client_set_title(c: *mut Client) {
 
         let template = options_get_string((*s).options, "set-titles-string");
 
-        let ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(ft, c, None, None, None);
+        let mut ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::empty());
+        format_defaults(&mut ft, c, None, None, None);
 
-        let title_ptr = format_expand_time(ft, template);
+        let title_ptr = format_expand_time(&ft, template);
         let new_title = title_ptr.as_c_str()
             .to_string_lossy()
             .into_owned();
@@ -2399,7 +2397,6 @@ pub unsafe fn server_client_set_title(c: *mut Client) {
             std::ptr::write(&raw mut (*c).title, Some(new_title));
         }
 
-        format_free(ft);
     }
 }
 

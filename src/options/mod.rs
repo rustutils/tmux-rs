@@ -460,8 +460,8 @@ pub(crate) use options_set_string;
 ///
 /// # Safety
 ///
-/// `oo` must be a valid option tree and `ft` null or a valid format tree.
-pub unsafe fn options_string_to_style(oo: *mut Options, name: &str, ft: *mut FormatTree) -> Option<Style> {
+/// `oo` must be a valid option tree.
+pub unsafe fn options_string_to_style(oo: *mut Options, name: &str, ft: Option<&FormatTree>) -> Option<Style> {
     unsafe {
         let o = options_get_mut(&mut *oo, name).filter(|o| o.is_string())?;
         if let Some(sy) = o.cached_style() {
@@ -482,7 +482,9 @@ pub unsafe fn options_string_to_style(oo: *mut Options, name: &str, ft: *mut For
         // style does not parse.
         let cache = !s.to_bytes().windows(2).any(|w| w == b"#{");
 
-        let parsed = if !ft.is_null() && !cache {
+        let parsed = if let Some(ft) = ft
+            && !cache
+        {
             let expanded = format_expand(ft, s.as_ptr().cast());
             parse(&mut sy, &GRID_DEFAULT_CELL, expanded.to_bytes())
         } else {

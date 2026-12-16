@@ -31,7 +31,7 @@
 21 src/cfg.rs
 34 src/client.rs
 56 src/cmd/cmd_find.rs
-76 src/cmd/cmd_queue.rs
+72 src/cmd/cmd_queue.rs
 19 src/cmd/mod.rs
 91 src/cmd/run.rs
 119 src/cmd_parse.rs
@@ -41,9 +41,9 @@
 8 src/environ/mod.rs
 36 src/events/mod.rs
 64 src/file.rs
-91 src/format.rs
+77 src/format.rs
 3 src/format_draw.rs
-54 src/format_env.rs
+52 src/format_env.rs
 16 src/hook_monitor.rs
 12 src/hooks.rs
 59 src/input.rs
@@ -58,7 +58,7 @@
 25 src/menu/mod.rs
 2 src/message_log/mod.rs
 4 src/mode_ops.rs
-66 src/mode_tree/mod.rs
+65 src/mode_tree/mod.rs
 6 src/monitor/mod.rs
 6 src/names.rs
 13 src/options/access.rs
@@ -103,7 +103,7 @@
 24 src/window_client/mod.rs
 14 src/window_clock.rs
 88 src/window_copy/mod.rs
-73 src/window_customize/mod.rs
+71 src/window_customize/mod.rs
 16 src/window_ops.rs
 28 src/window_panes/mod.rs
 24 src/window_switch/mod.rs

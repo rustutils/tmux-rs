@@ -32,7 +32,7 @@ pub use self::store::{
     MonitorChange, MonitorFlags, MonitorKey, MonitorSet, MonitorTarget, Observation, monitor_parse,
 };
 use crate::format::{
-    FormatFlags, FormatTree, format_create, format_defaults, format_expand, format_free,
+    FormatFlags, FormatTree, format_create, format_defaults, format_expand,
 };
 use crate::links::WinlinkId;
 use crate::window::{
@@ -69,10 +69,10 @@ unsafe fn monitor_create_formats(
     s: *mut Session,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
-) -> *mut FormatTree {
+) -> FormatTree {
     unsafe {
-        let ft = format_create(null_mut(), null_mut(), 0, FormatFlags::FORMAT_NOJOBS);
-        format_defaults(ft, c, NonNull::new(s), wl, NonNull::new(wp));
+        let mut ft = format_create(null_mut(), null_mut(), 0, FormatFlags::FORMAT_NOJOBS);
+        format_defaults(&mut ft, c, NonNull::new(s), wl, NonNull::new(wp));
         ft
     }
 }
@@ -80,8 +80,8 @@ unsafe fn monitor_create_formats(
 /// Expands `format` with a format tree.
 ///
 /// # Safety
-/// `ft` must be valid.
-unsafe fn monitor_expand(ft: *mut FormatTree, format: &str) -> String {
+/// The tree's entities must be valid.
+unsafe fn monitor_expand(ft: &FormatTree, format: &str) -> String {
     unsafe {
         let format = CString::new(format).unwrap_or_default();
         let value = format_expand(ft, format.as_ptr().cast());
@@ -103,7 +103,7 @@ pub unsafe fn monitor_observe(
 ) -> Vec<Observation> {
     unsafe {
         let mut out = Vec::new();
-        let mut observe = |item: &MonitorItem, key, ft| {
+        let mut observe = |item: &MonitorItem, key, ft: &FormatTree| {
             out.push(Observation {
                 name: item.name.clone(),
                 key,
@@ -115,9 +115,8 @@ pub unsafe fn monitor_observe(
         if items.iter().any(|i| i.target == MonitorTarget::Session) {
             let ft = monitor_create_formats(c, s, None, null_mut());
             for item in items.iter().filter(|i| i.target == MonitorTarget::Session) {
-                observe(item, MonitorKey::Session, ft);
+                observe(item, MonitorKey::Session, &ft);
             }
-            format_free(ft);
         }
 
         for item in items {
@@ -137,8 +136,7 @@ pub unsafe fn monitor_observe(
                             pane: id,
                             index: wl.idx,
                         };
-                        observe(item, key, ft);
-                        format_free(ft);
+                        observe(item, key, &ft);
                     }
                 }
                 MonitorTarget::Window(id) => {
@@ -155,8 +153,7 @@ pub unsafe fn monitor_observe(
                             window: id,
                             index: wl.idx,
                         };
-                        observe(item, key, ft);
-                        format_free(ft);
+                        observe(item, key, &ft);
                     }
                 }
                 _ => {}
@@ -174,9 +171,8 @@ pub unsafe fn monitor_observe(
                         index: wl.idx,
                     };
                     for item in items.iter().filter(|i| i.target == MonitorTarget::AllPanes) {
-                        observe(item, key, ft);
+                        observe(item, key, &ft);
                     }
-                    format_free(ft);
                 }
             }
         }
@@ -188,9 +184,8 @@ pub unsafe fn monitor_observe(
                     index: wl.idx,
                 };
                 for item in items.iter().filter(|i| i.target == MonitorTarget::AllWindows) {
-                    observe(item, key, ft);
+                    observe(item, key, &ft);
                 }
-                format_free(ft);
             }
         }
         out

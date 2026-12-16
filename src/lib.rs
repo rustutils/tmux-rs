@@ -1007,7 +1007,7 @@ struct WindowMode {
             Option<&MouseEvent>,
         ),
     >,
-    formats: Option<unsafe fn(*mut WindowModeEntry, *mut FormatTree)>,
+    formats: Option<unsafe fn(*mut WindowModeEntry, &mut FormatTree)>,
 }
 
 // Active window mode.

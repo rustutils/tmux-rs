@@ -73,7 +73,7 @@ use crate::file::{file_can_print, file_print, file_print_buffer, file_read, file
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add_bytes, format_add_time, format_create,
     format_create_from_target, format_defaults, format_defaults_paste_buffer, format_each,
-    format_expand, format_free,
+    format_expand,
 };
 use crate::format_env::format_engine_expand;
 use crate::hook_monitor::{hooks_monitor_add, hooks_monitor_remove, option_tree_ptr};
@@ -381,13 +381,13 @@ impl ItemHost {
     ///
     /// # Safety
     /// `self.item` must be valid or null, the entities valid or gone.
-    unsafe fn entities_tree(&self, e: &FormatEntities, flags: FormatFlags) -> *mut FormatTree {
+    unsafe fn entities_tree(&self, e: &FormatEntities, flags: FormatFlags) -> FormatTree {
         unsafe {
-            let ft = format_create(self.client, self.item, FORMAT_NONE, flags);
+            let mut ft = format_create(self.client, self.item, FORMAT_NONE, flags);
             let c = e.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
             let s = e.session.and_then(|id| session_from_id(id)).and_then(NonNull::new);
             let wp = e.pane.and_then(|id| pane_from_id(id)).and_then(NonNull::new);
-            format_defaults(ft, c, s, e.winlink, wp);
+            format_defaults(&mut ft, c, s, e.winlink, wp);
             ft
         }
     }
@@ -397,29 +397,29 @@ impl ItemHost {
     /// # Safety
     /// `self.item` must be valid, and the entities in `scope` valid or
     /// gone.
-    unsafe fn tree(&self, scope: &FormatScope, values: &[(&str, FormatValue)]) -> *mut FormatTree {
+    unsafe fn tree(&self, scope: &FormatScope, values: &[(&str, FormatValue)]) -> FormatTree {
         unsafe {
             let item = self.item;
             let client = self.client;
-            let ft = match scope {
+            let mut ft = match scope {
                 FormatScope::Entities(e) => self.entities_tree(e, FormatFlags::empty()),
                 FormatScope::Target if !item.is_null() => format_create_from_target(item),
                 FormatScope::Target => {
-                    let ft = format_create(client, item, FORMAT_NONE, FormatFlags::empty());
-                    format_defaults(ft, client, None, None, None);
+                    let mut ft = format_create(client, item, FORMAT_NONE, FormatFlags::empty());
+                    format_defaults(&mut ft, client, None, None, None);
                     ft
                 }
                 FormatScope::Plain => format_create(client, item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS),
                 FormatScope::PasteBuffer(pb) => {
-                    let ft = format_create(client, item, FORMAT_NONE, FormatFlags::empty());
-                    format_defaults_paste_buffer(ft, pb.clone());
+                    let mut ft = format_create(client, item, FORMAT_NONE, FormatFlags::empty());
+                    format_defaults_paste_buffer(&mut ft, pb.clone());
                     ft
                 }
             };
             for (name, value) in values {
                 match value {
-                    FormatValue::Bytes(bytes) => format_add_bytes(ft, name.as_bytes(), bytes),
-                    FormatValue::Time(secs) => format_add_time(ft, name.as_bytes(), *secs),
+                    FormatValue::Bytes(bytes) => format_add_bytes(&mut ft, name.as_bytes(), bytes),
+                    FormatValue::Time(secs) => format_add_time(&mut ft, name.as_bytes(), *secs),
                 }
             }
             ft
@@ -451,16 +451,14 @@ impl CmdHost for ItemHost {
             let ft = self.tree(scope, values);
             let expand = |text: &[u8]| {
                 let text = CString::new(text).unwrap_or_default();
-                let expanded = format_expand(ft, text.as_ptr().cast());
+                let expanded = format_expand(&ft, text.as_ptr().cast());
                 expanded.to_bytes().to_vec()
             };
             let show = filter.is_none_or(|filter| {
                 let expanded = expand(filter);
                 !expanded.is_empty() && expanded != b"0"
             });
-            let line = show.then(|| expand(template));
-            format_free(ft);
-            line
+            show.then(|| expand(template))
         }
     }
 
@@ -659,12 +657,10 @@ impl CmdHost for ItemHost {
     fn expand_with_time(&mut self, entities: &FormatEntities, verbose: bool, template: &[u8]) -> Vec<u8> {
         let flags = if verbose { FormatFlags::FORMAT_VERBOSE } else { FormatFlags::empty() };
         // SAFETY: the item is valid while the command runs (see
-        // ItemHost), the tree is freed here.
+        // ItemHost).
         unsafe {
             let ft = self.entities_tree(entities, flags);
-            let expanded = format_engine_expand(ft, template, true);
-            format_free(ft);
-            expanded
+            format_engine_expand(&ft, template, true)
         }
     }
 
@@ -673,8 +669,7 @@ impl CmdHost for ItemHost {
         // SAFETY: as expand_with_time.
         unsafe {
             let ft = self.entities_tree(entities, FormatFlags::empty());
-            format_each(ft, |key, value| out.push((key.to_vec(), value.to_vec())));
-            format_free(ft);
+            format_each(&ft, |key, value| out.push((key.to_vec(), value.to_vec())));
         }
         out
     }

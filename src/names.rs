@@ -36,7 +36,7 @@ use tmux_event::timer_add;
 use crate::cmd::cmd_stringify_argv;
 use crate::format::{
     FORMAT_WINDOW, FormatFlags, format_create, format_defaults_pane, format_defaults_window,
-    format_expand, format_free,
+    format_expand,
 };
 use crate::libc::basename_bytes;
 use crate::options::{options_get_number, options_get_string};
@@ -143,20 +143,17 @@ pub unsafe fn default_window_name(w: *mut Window) -> String {
 
 unsafe fn format_window_name(w: *mut Window) -> CString {
     unsafe {
-        let ft = format_create(
+        let mut ft = format_create(
             null_mut(),
             null_mut(),
             (FORMAT_WINDOW | (*w).id) as i32,
             FormatFlags::empty(),
         );
-        format_defaults_window(ft, w);
-        format_defaults_pane(ft, window_active_pane(w));
+        format_defaults_window(&mut ft, w);
+        format_defaults_pane(&mut ft, window_active_pane(w));
 
         let fmt = options_get_string((*w).options, "automatic-rename-format");
-        let name = format_expand(ft, fmt);
-
-        format_free(ft);
-        name
+        format_expand(&ft, fmt)
     }
 }
 

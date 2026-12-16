@@ -21,7 +21,7 @@ use crate::arguments::{Args, args_count, args_has, args_string};
 use crate::cmd::cmd_queue::{cmdq_append, cmdq_get_client, cmdq_get_closure, cmdq_new_state};
 use crate::cmd::{cmd_mouse_at, cmd_template_replace};
 use crate::cmd_parse::cmd_parse_and_append;
-use crate::format::{FormatTree, format_add_bytes, format_create_defaults, format_free};
+use crate::format::{FormatTree, format_add_bytes, format_create_defaults};
 use crate::hyperlinks::HyperlinksRef;
 use crate::menu::{MenuFlags, MenuOutcome, MenuOwner, menu_add_items, menu_create, menu_display};
 use crate::options::options_get_number;
@@ -610,7 +610,7 @@ pub fn mode_tree_view_name<D, I>(mode: &ChooseMode<D, I>, name: &'static str) {
 /// The server side of the drawing: the pane's format tree for the
 /// prefixes and the layout of formats on the mode's screen.
 struct DrawFormats {
-    ft: *mut FormatTree,
+    ft: FormatTree,
     hyperlinks: Option<HyperlinksRef>,
 }
 
@@ -630,22 +630,13 @@ impl DrawFormats {
     }
 }
 
-impl Drop for DrawFormats {
-    fn drop(&mut self) {
-        // SAFETY: the tree was made by new and is freed only here.
-        unsafe { format_free(self.ft) }
-    }
-}
-
 impl TreeHost for DrawFormats {
     fn expand(&mut self, template: &str, values: &[(&str, String)]) -> Vec<u8> {
-        // SAFETY: the tree lives as long as the value (new and Drop).
-        unsafe {
-            for (key, value) in values {
-                format_add_bytes(self.ft, key.as_bytes(), value.as_bytes());
-            }
-            format_engine_expand(self.ft, template.as_bytes(), false)
+        for (key, value) in values {
+            format_add_bytes(&mut self.ft, key.as_bytes(), value.as_bytes());
         }
+        // SAFETY: the tree's pane is live for the draw (new).
+        unsafe { format_engine_expand(&self.ft, template.as_bytes(), false) }
     }
 
     fn layout(&mut self, base: &GridCell, available: u32, text: &[u8], default_colours: bool) -> Drawn {
@@ -675,8 +666,8 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
                 return;
             }
         }
-        style_apply(&mut look.selection, oo, "tree-mode-selection-style", null_mut());
-        style_apply(&mut look.border, oo, "tree-mode-border-style", null_mut());
+        style_apply(&mut look.selection, oo, "tree-mode-selection-style", None);
+        style_apply(&mut look.border, oo, "tree-mode-border-style", None);
 
         let mut ctx = ScreenWriteCtx::new();
         screen_write_start(&raw mut ctx, s);

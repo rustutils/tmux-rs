@@ -40,7 +40,7 @@ use crate::cmd::cmd_mouse_at;
 use crate::cmd::cmd_queue::{cmdq_append, cmdq_get_command, cmdq_get_error};
 use crate::cmd::mode_op::PanesStart;
 use crate::cmd::wait::PreparedCommands;
-use crate::format::{format_create_defaults, format_free, format_single};
+use crate::format::{format_create_defaults, format_single};
 use crate::format_draw::format_draw;
 use crate::layout::{Layout, LayoutCellId, pane_layout_cell, pane_saved_layout_cell};
 use crate::links::WinlinkId;
@@ -234,8 +234,7 @@ unsafe fn panes_draw_number(data: &PanesData, ctx: *mut ScreenWriteCtx, wp: *mut
         };
         let ft = format_create_defaults(null_mut(), null_mut(), s, wl, wp);
         let mut fgc = GRID_DEFAULT_CELL;
-        style_apply(&mut fgc, oo, name, ft);
-        format_free(ft);
+        style_apply(&mut fgc, oo, name, Some(&ft));
         let mut bgc = GRID_DEFAULT_CELL;
         bgc.bg = fgc.fg;
 
@@ -339,8 +338,7 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
         let curw = if s.is_null() { None } else { (*s).curw_id() };
         let ft = format_create_defaults(null_mut(), null_mut(), s, curw, mode_wp);
         let mut border_gc = GRID_DEFAULT_CELL;
-        style_apply(&mut border_gc, (*window_pane_window(mode_wp)).options, "display-panes-border-style", ft);
-        format_free(ft);
+        style_apply(&mut border_gc, (*window_pane_window(mode_wp)).options, "display-panes-border-style", Some(&ft));
         for (x, y, kind) in BorderMap::build(&cells, &panes, status, scale).cells() {
             let mut gc = border_gc;
             gc.attr |= GridAttr::GRID_ATTR_CHARSET;

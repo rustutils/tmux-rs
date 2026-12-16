@@ -29,7 +29,7 @@ use crate::customize_preview::{self, EnvironFacts, KeyFacts, OptionFacts, Option
 use crate::environ::Environ;
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add_bytes, format_add_time, format_create,
-    format_create_from_state, format_expand, format_free,
+    format_create_from_state, format_expand,
 };
 use crate::hook_monitor::option_tree_ptr;
 use crate::hooks::hooks_add_event;
@@ -349,19 +349,9 @@ fn window_customize_option_kind(o: &OptionsEntry) -> OptionKind {
 /// The server as the build sees it, for the target in `fs`.
 struct BuildServer {
     fs: CmdFindState,
-    /// The format tree the lines are expanded in, null before the first
-    /// `start_formats`.
-    ft: *mut FormatTree,
-}
-
-impl Drop for BuildServer {
-    fn drop(&mut self) {
-        if !self.ft.is_null() {
-            // SAFETY: the tree was made by format_create_from_state and
-            // is freed once.
-            unsafe { format_free(self.ft) }
-        }
-    }
+    /// The format tree the lines are expanded in, `None` before the
+    /// first `start_formats`.
+    ft: Option<FormatTree>,
 }
 
 /// An option entry as the build sees it, found `depth` up from the tree
@@ -476,27 +466,23 @@ impl BuildHost for BuildServer {
     }
 
     fn start_formats(&mut self) {
-        // SAFETY: the old tree is freed once, the new one made for the
-        // target.
-        unsafe {
-            if !self.ft.is_null() {
-                format_free(self.ft);
-            }
-            self.ft = format_create_from_state(null_mut(), null_mut(), &raw mut self.fs);
-        }
+        // SAFETY: the new tree is made for the target, the old one
+        // dropped.
+        self.ft = Some(unsafe { format_create_from_state(null_mut(), null_mut(), &raw mut self.fs) });
     }
 
     fn add(&mut self, name: &str, value: &[u8]) {
-        // SAFETY: start_formats made the tree.
-        unsafe { format_add_bytes(self.ft, name.as_bytes(), value) }
+        let ft = self.ft.as_mut().expect("start_formats made the tree");
+        format_add_bytes(ft, name.as_bytes(), value);
     }
 
     fn expand(&mut self, template: &[u8]) -> Vec<u8> {
         let template = CString::new(template).unwrap_or_default();
-        // SAFETY: start_formats made the tree, format_expand returns a
-        // new string, freed here.
+        let ft = self.ft.as_ref().expect("start_formats made the tree");
+        // SAFETY: the tree was made for the target, format_expand returns
+        // a new string, freed here.
         unsafe {
-            let text = format_expand(self.ft, template.as_ptr().cast());
+            let text = format_expand(ft, template.as_ptr().cast());
             text.to_bytes().to_vec()
         }
     }
@@ -513,7 +499,7 @@ unsafe fn window_customize_build(
         let state = mode.data();
         let fs = window_customize_find_state(&state);
         let filter = (!filter.is_null()).then(|| CStr::from_ptr(filter.cast()).to_bytes());
-        let mut host = BuildServer { fs, ft: null_mut() };
+        let mut host = BuildServer { fs, ft: None };
         build::build(
             tree,
             &state,
@@ -659,7 +645,7 @@ unsafe fn window_customize_draw_option(
         }
         if oe.is_none_or(|oe| oe.type_ == OptionType::String) {
             let value = crate::format_env::format_to_cstring(value_bytes.clone());
-            let expanded = format_expand(ft, value.as_ptr().cast());
+            let expanded = format_expand(&ft, value.as_ptr().cast());
             facts.expanded = Some(expanded.to_string_lossy().into_owned());
         }
         if let Some(oe) = oe {
@@ -673,12 +659,12 @@ unsafe fn window_customize_draw_option(
             }
             if oe.flags & OPTIONS_TABLE_IS_COLOUR != 0 {
                 let mut gc = GRID_DEFAULT_CELL;
-                style_apply(&mut gc, oo, name, ft);
+                style_apply(&mut gc, oo, name, Some(&ft));
                 facts.colour_string = Some(gc);
             }
             if oe.flags & OPTIONS_TABLE_IS_STYLE != 0 {
                 let mut gc = GRID_DEFAULT_CELL;
-                style_apply(&mut gc, oo, name, ft);
+                style_apply(&mut gc, oo, name, Some(&ft));
                 facts.style = Some(gc);
             }
         }
@@ -686,11 +672,10 @@ unsafe fn window_customize_draw_option(
             let (count, time) = fired;
             facts.fire_count = count;
             if time != 0 {
-                let tft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-                format_add_time(tft, b"hook_fire_time", time);
-                let text = format_expand(tft, c!("#{t/p:hook_fire_time}"));
+                let mut tft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
+                format_add_time(&mut tft, b"hook_fire_time", time);
+                let text = format_expand(&tft, c!("#{t/p:hook_fire_time}"));
                 facts.fire_time = Some(text.to_string_lossy().into_owned());
-                format_free(tft);
             }
         }
 
@@ -723,7 +708,6 @@ unsafe fn window_customize_draw_option(
         }
 
         window_customize_write(ctx, sx, sy, &customize_preview::option_paras(&facts));
-        format_free(ft);
     }
 }
 

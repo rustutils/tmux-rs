@@ -30,7 +30,7 @@ use crate::cmd::CMD_TABLE;
 use crate::cmd::cmd_find::cmd_find_valid_state;
 use crate::format::{
     FormatTree, format_add, format_add_bytes, format_create_defaults, format_create_from_state,
-    format_expand_time, format_free,
+    format_expand_time,
 };
 use crate::format_draw::{format_draw, format_width};
 use crate::options::{options_get_number, options_get_string};
@@ -124,13 +124,13 @@ pub unsafe fn prompt_look(s: *mut Session) -> PromptLook {
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
         let bytes = |name: &str| CStr::from_ptr(options_get_string(oo, name).cast()).to_bytes().to_vec();
         let mut style: GridCell = GRID_DEFAULT_CELL;
-        style_apply(&mut style, oo, "message-style", null_mut());
+        style_apply(&mut style, oo, "message-style", None);
         let mut command_style: GridCell = GRID_DEFAULT_CELL;
-        style_apply(&mut command_style, oo, "message-command-style", null_mut());
+        style_apply(&mut command_style, oo, "message-command-style", None);
         // The foreground of the colour applied as a style.
         let colour = |name: &str| {
             let mut gc = GRID_DEFAULT_CELL;
-            style_apply(&mut gc, oo, name, null_mut());
+            style_apply(&mut gc, oo, name, None);
             gc.fg.raw()
         };
         let cursor_colour = colour("prompt-cursor-colour");
@@ -177,10 +177,8 @@ pub unsafe fn prompt_setup(
             CStr::from_ptr(input.cast()).to_bytes().to_vec()
         } else {
             let ft = prompt_state_format_tree(fs);
-            let expanded = format_expand_time(ft, input);
-            let out = expanded.to_bytes().to_vec();
-            format_free(ft);
-            out
+            let expanded = format_expand_time(&ft, input);
+            expanded.to_bytes().to_vec()
         };
         let keys = if options_get_number(oo, "status-keys") == ModeKey::Vi as i64 {
             ModeKey::Vi
@@ -205,7 +203,7 @@ pub unsafe fn prompt_setup(
 ///
 /// # Safety
 /// `fs` must be null or point to a find state.
-unsafe fn prompt_state_format_tree(fs: *mut CmdFindState) -> *mut FormatTree {
+unsafe fn prompt_state_format_tree(fs: *mut CmdFindState) -> FormatTree {
     unsafe {
         if !fs.is_null() && cmd_find_valid_state(&*fs) {
             format_create_from_state(null_mut(), null_mut(), fs)
@@ -218,8 +216,8 @@ unsafe fn prompt_state_format_tree(fs: *mut CmdFindState) -> *mut FormatTree {
 /// Expands `s` with `ft` into bytes.
 ///
 /// # Safety
-/// `ft` must be a valid format tree.
-unsafe fn prompt_expand_bytes(ft: *mut FormatTree, s: &[u8]) -> Vec<u8> {
+/// The tree's entities must be valid.
+unsafe fn prompt_expand_bytes(ft: &FormatTree, s: &[u8]) -> Vec<u8> {
     unsafe {
         let Ok(s) = CString::new(s) else {
             return Vec::new();
@@ -256,24 +254,23 @@ unsafe fn prompt_expand(pr: *const Prompt, fs: *mut CmdFindState) -> Expanded {
         let message = (*pr).message().to_vec();
         let message_format = (*pr).look().message_format.clone();
 
-        let ft = prompt_state_format_tree(fs);
-        format_add_bytes(ft, b"prompt_input", &input);
-        format_add!(ft, "prompt_flags", "{flags}");
-        format_add!(ft, "prompt_type", "{ty}");
-        format_add!(ft, "command_prompt", "{}", if command_mode { "1" } else { "0" });
+        let mut ft = prompt_state_format_tree(fs);
+        format_add_bytes(&mut ft, b"prompt_input", &input);
+        format_add!(&mut ft, "prompt_flags", "{flags}");
+        format_add!(&mut ft, "prompt_type", "{ty}");
+        format_add!(&mut ft, "command_prompt", "{}", if command_mode { "1" } else { "0" });
 
         let mut sy = Style::new(&gc);
         if !style_str.is_empty() {
-            let expanded = prompt_expand_bytes(ft, &style_str);
+            let expanded = prompt_expand_bytes(&ft, &style_str);
             if style_parse(&mut sy, &GRID_DEFAULT_CELL, &expanded).is_err() {
                 sy = Style::new(&gc);
             }
         }
 
-        let message = prompt_expand_bytes(ft, &message);
-        format_add_bytes(ft, b"message", &message);
-        let label = prompt_expand_bytes(ft, &message_format);
-        format_free(ft);
+        let message = prompt_expand_bytes(&ft, &message);
+        format_add_bytes(&mut ft, b"message", &message);
+        let label = prompt_expand_bytes(&ft, &message_format);
 
         Expanded {
             label: String::from_utf8_lossy(&label).into_owned(),

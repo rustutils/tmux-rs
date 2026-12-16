@@ -30,7 +30,7 @@ use std::rc::Rc;
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_utf8::Utf8Data;
 
-use crate::format::{format_create_defaults, format_free};
+use crate::format::{format_create_defaults};
 use crate::layout::pane_layout_cell;
 use crate::menu::{client_menu, window_menu};
 use crate::options::options_get_number;
@@ -341,8 +341,7 @@ unsafe fn redraw_get_default_border_style(d: &mut DrawCtx, c: *mut Client) -> (G
         let oo = (*d.w).options;
         let ft = format_create_defaults(null_mut(), c, s, (*s).curw_id(), null_mut());
         let mut gc = GRID_DEFAULT_CELL;
-        style_add(&mut gc, oo, "pane-border-style", ft);
-        format_free(ft);
+        style_add(&mut gc, oo, "pane-border-style", Some(&ft));
         let lines = PaneLines::try_from(options_get_number(oo, "pane-border-lines") as i32).unwrap_or_default();
         d.default_border = Some((gc, lines));
         (gc, lines)

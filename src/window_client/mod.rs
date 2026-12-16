@@ -19,7 +19,7 @@ use tmux_protocol::MsgType;
 use crate::arguments::{Args, args_has};
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,
-    format_expand, format_free, format_single_bytes, format_true,
+    format_expand, format_single_bytes, format_true,
 };
 use crate::format_draw::format_draw;
 use crate::key_string::key_string_lookup_string;
@@ -167,24 +167,23 @@ unsafe fn window_client_draw_info(c: *mut Client, ctx: *mut ScreenWriteCtx, sx: 
         let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
         let w = winlink_window((*client_get_session(c)).curw_id());
 
-        let ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
+        let mut ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
         let invalid = (*c).with_tty_term(|t| t.flags.contains(TermFlags::TERM_INVALIDMS));
-        format_add!(ft, "clipboard_invalid", "{}", invalid as i32);
+        format_add!(&mut ft, "clipboard_invalid", "{}", invalid as i32);
 
         let mut i = 0;
         for line in tree_preview::info::CLIENT.iter().take(sy as usize) {
-            let expanded = crate::format_env::format_engine_expand(ft, line.as_bytes(), false);
+            let expanded = crate::format_env::format_engine_expand(&ft, line.as_bytes(), false);
             screen_write_cursormove(ctx, cx as i32, (cy + i) as i32, 0);
             format_draw(ctx, &GRID_DEFAULT_CELL, sx, &expanded, null_mut(), 0);
             i += 1;
         }
         if sx > 14 && i < sy {
             let mut gc = GRID_DEFAULT_CELL;
-            style_apply(&mut gc, (*w).options, "tree-mode-border-style", null_mut());
+            style_apply(&mut gc, (*w).options, "tree-mode-border-style", None);
             screen_write_cursormove(ctx, (cx + 14) as i32, (cy + i) as i32, 0);
             screen_write_vline(ctx, sy - i, 0, 0, &gc);
         }
-        format_free(ft);
     }
 }
 
@@ -233,7 +232,7 @@ pub unsafe fn window_client_draw(
 
         screen_write_cursormove(ctx, cx as i32, (cy + layout.rule_at) as i32, 0);
         let mut gc = GRID_DEFAULT_CELL;
-        style_apply(&mut gc, (*w).options, "tree-mode-border-style", null_mut());
+        style_apply(&mut gc, (*w).options, "tree-mode-border-style", None);
         screen_write_hline(ctx, sx, 0, 0, BoxLines::Default, &gc);
 
         screen_write_cursormove(ctx, cx as i32, (cy + layout.status_at) as i32, 0);
@@ -259,14 +258,12 @@ pub unsafe fn window_client_get_key(
     line: u32,
 ) -> KeyCode {
     unsafe {
-        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(ft, window_client_item_client(item), None, None, None);
-        format_add!(ft, "line", "{line}");
+        let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
+        format_defaults(&mut ft, window_client_item_client(item), None, None, None);
+        format_add!(&mut ft, "line", "{line}");
 
-        let expanded = format_expand(ft, mode.data().key_format.as_ptr().cast());
-        let key = key_string_lookup_string(expanded.as_ptr().cast());
-        format_free(ft);
-        key
+        let expanded = format_expand(&ft, mode.data().key_format.as_ptr().cast());
+        key_string_lookup_string(expanded.as_ptr().cast())
     }
 }
 

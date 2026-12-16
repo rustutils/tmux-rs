@@ -24,7 +24,7 @@ use tmux_types::Colour;
 
 use crate::colour::{ColourPalette, colour_palette_from_option, colour_palette_init};
 use crate::environ::Environ;
-use crate::format::{FormatTree, format_create_defaults, format_free};
+use crate::format::{FormatTree, format_create_defaults};
 use crate::input::InputCtx;
 use crate::input_keys::{input_key, input_key_get_mouse};
 use crate::job::{
@@ -166,16 +166,14 @@ impl PopupData {
             let o = (*winlink_window((*s).curw_id())).options;
             let ft = format_create_defaults(null_mut(), c, s, (*s).curw_id(), null_mut());
 
-            popup_apply_style(&mut self.defaults, o, "popup-style", ft, self.style.as_deref());
+            popup_apply_style(&mut self.defaults, o, "popup-style", &ft, self.style.as_deref());
             popup_apply_style(
                 &mut self.border_cell,
                 o,
                 "popup-border-style",
-                ft,
+                &ft,
                 self.border_style.as_deref(),
             );
-
-            format_free(ft);
         }
     }
 
@@ -373,16 +371,16 @@ impl PopupData {
 /// `style` over it, without attributes.
 ///
 /// # Safety
-/// `gc` must be valid, `o` and `ft` valid options and format tree.
+/// `gc` must be valid, `o` valid options.
 unsafe fn popup_apply_style(
     gc: &mut GridCell,
     o: *mut Options,
     option: &str,
-    ft: *mut FormatTree,
+    ft: &FormatTree,
     style: Option<&CStr>,
 ) {
     unsafe {
-        style_apply(gc, o, option, ft);
+        style_apply(gc, o, option, Some(ft));
         if let Some(style) = style {
             style_take_colours(gc, &GRID_DEFAULT_CELL, style.to_bytes());
         }
@@ -619,7 +617,7 @@ pub unsafe fn popup_display(
         let copy = |s: *const u8| (!s.is_null()).then(|| CStr::from_ptr(s.cast()).to_owned());
 
         let mut border_cell = GRID_DEFAULT_CELL;
-        style_apply(&mut border_cell, o, "popup-border-style", null_mut());
+        style_apply(&mut border_cell, o, "popup-border-style", None);
         if !border_style.is_null() {
             let text = CStr::from_ptr(border_style.cast()).to_bytes();
             style_take_colours(&mut border_cell, &GRID_DEFAULT_CELL, text);
@@ -627,7 +625,7 @@ pub unsafe fn popup_display(
         border_cell.attr = GridAttr::empty();
 
         let mut defaults = GRID_DEFAULT_CELL;
-        style_apply(&mut defaults, o, "popup-style", null_mut());
+        style_apply(&mut defaults, o, "popup-style", None);
         if !style.is_null() {
             let text = CStr::from_ptr(style.cast()).to_bytes();
             style_take_colours(&mut defaults, &GRID_DEFAULT_CELL, text);

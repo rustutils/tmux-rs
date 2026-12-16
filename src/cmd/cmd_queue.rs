@@ -33,7 +33,7 @@ use crate::cmd::{Cmd, CmdList, cmd_get_args, cmd_get_entry, cmd_get_source, cmd_
 use crate::control::{control_write, control_write_guard};
 use crate::file::file_error;
 use crate::format::{
-    FORMAT_NONE, FormatFlags, FormatTree, format_add, format_create, format_free, format_merge,
+    FORMAT_NONE, FormatFlags, FormatTree, format_add, format_create, format_merge,
 };
 use crate::key_bytes::KeyBytes;
 use crate::key_string::key_string_lookup_key;
@@ -157,20 +157,10 @@ pub enum ItemCallback {
 pub struct CmdqState {
     pub flags: CmdqStateFlags,
 
-    pub formats: *mut FormatTree,
+    pub formats: Option<FormatTree>,
 
     pub event: KeyEvent,
     pub current: CmdFindState,
-}
-
-impl Drop for CmdqState {
-    fn drop(&mut self) {
-        if !self.formats.is_null() {
-            // SAFETY: the formats were made by format_create for this
-            // state alone and nothing else frees them.
-            unsafe { format_free(self.formats) };
-        }
-    }
 }
 
 /// A handle to a shared state. Whoever makes a state holds one and every
@@ -395,7 +385,7 @@ pub unsafe fn cmdq_new_state(
         };
         let state = CmdqState {
             flags,
-            formats: null_mut(),
+            formats: None,
             event: event.copied().unwrap_or(KeyEvent::new(KEYC_NONE)),
             current,
         };
@@ -427,44 +417,35 @@ macro_rules! cmdq_add_format {
 pub(crate) use cmdq_add_format;
 
 /// The state's own format tree, made when first asked for.
-///
-/// # Safety
-/// The pointer is valid while the state is.
-unsafe fn cmdq_state_formats(state: &SharedCmdqState) -> *mut FormatTree {
-    unsafe {
-        let p = state.as_ptr();
-        if (*p).formats.is_null() {
-            (*p).formats = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-        }
-        (*p).formats
-    }
+fn cmdq_state_formats(state: &mut CmdqState) -> &mut FormatTree {
+    // SAFETY: a tree with no client and no item.
+    state.formats.get_or_insert_with(|| unsafe {
+        format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty())
+    })
 }
 
 /// Adds a format to a state, for every item that shares it.
 pub unsafe fn cmdq_add_format_fmt(state: &SharedCmdqState, key: *const u8, args: std::fmt::Arguments) {
     unsafe {
         let value = args.to_string();
-        format_add!(cmdq_state_formats(state), cstr_to_str(key), "{}", value);
+        format_add!(cmdq_state_formats(&mut state.borrow_mut()), cstr_to_str(key), "{}", value);
     }
 }
 
 /// Merges a format tree into a state's formats.
-pub unsafe fn cmdq_add_formats(state: &SharedCmdqState, ft: *mut FormatTree) {
-    unsafe {
-        format_merge(cmdq_state_formats(state), ft);
-    }
+pub fn cmdq_add_formats(state: &SharedCmdqState, ft: &FormatTree) {
+    format_merge(cmdq_state_formats(&mut state.borrow_mut()), ft);
 }
 
 /// Merges the item's command name and its state's formats into `ft`.
-pub unsafe fn cmdq_merge_formats(item: *mut CmdqItem, ft: *mut FormatTree) {
+pub unsafe fn cmdq_merge_formats(item: *mut CmdqItem, ft: &mut FormatTree) {
     unsafe {
         if !(*item).cmd.is_null() {
             let entry = cmd_get_entry((*item).cmd);
             format_add!(ft, "command", "{}", entry.name);
         }
 
-        let formats = (*item).state.borrow().formats;
-        if !formats.is_null() {
+        if let Some(formats) = &(*item).state.borrow().formats {
             format_merge(ft, formats);
         }
     }
@@ -923,7 +904,7 @@ pub unsafe fn cmdq_get_callback1(name: &'static str, cb: CmdqCb, data: *mut u8) 
 pub fn cmdq_get_closure(name: &'static str, f: impl FnOnce(*mut CmdqItem) -> CmdRetval + 'static) -> NewItems {
     let state = Rc::new(RefCell::new(CmdqState {
         flags: CmdqStateFlags::empty(),
-        formats: null_mut(),
+        formats: None,
         event: KeyEvent::new(KEYC_NONE),
         current: CmdFindState::cleared(CmdFindFlags::empty()),
     }));
@@ -947,7 +928,7 @@ pub fn cmdq_get_error(error: &[u8]) -> NewItems {
 pub fn cmdq_get_key(event: KeyEvent, bytes: KeyBytes) -> NewItems {
     let state = Rc::new(RefCell::new(CmdqState {
         flags: CmdqStateFlags::empty(),
-        formats: null_mut(),
+        formats: None,
         event: KeyEvent::new(KEYC_NONE),
         current: CmdFindState::cleared(CmdFindFlags::empty()),
     }));

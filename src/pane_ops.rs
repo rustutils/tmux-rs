@@ -34,8 +34,7 @@ use crate::colour::colour_palette_from_option;
 use crate::environ::{Environ, EnvironFlags};
 use crate::events::events_fire_window;
 use crate::format::{
-    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_free,
-    format_single_bytes, format_single_from_target, format_true,
+    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_single_bytes, format_single_from_target, format_true,
 };
 use crate::input::input_fire_pane_title_changed;
 use crate::layout::{
@@ -1333,12 +1332,10 @@ pub(crate) unsafe fn filter_true(
         return true;
     };
     unsafe {
-        let ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, FormatFlags::empty());
-        format_defaults(ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
-        let expanded = format_expand(ft, filter.as_ptr().cast());
-        let flag = format_true(expanded.as_ptr().cast());
-        format_free(ft);
-        flag
+        let mut ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, FormatFlags::empty());
+        format_defaults(&mut ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
+        let expanded = format_expand(&ft, filter.as_ptr().cast());
+        format_true(expanded.as_ptr().cast())
     }
 }
 

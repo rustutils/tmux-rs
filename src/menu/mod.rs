@@ -27,7 +27,7 @@ use crate::cmd::cmd_queue::{
 };
 use crate::cmd_parse::cmd_parse_and_append;
 use crate::format::{
-    FormatTree, format_create_defaults, format_free, format_single, format_single_from_state,
+    FormatTree, format_create_defaults, format_single, format_single_from_state,
 };
 use crate::format_draw::format_width;
 use crate::options::{Options, options_get_number};
@@ -186,16 +186,16 @@ pub unsafe fn client_menu<'a>(c: *mut Client) -> Option<&'a mut MenuData> {
 /// expanded with `ft`, and over it the colours of `style` if given.
 ///
 /// # Safety
-/// `gc` must be valid, `o` and `ft` valid options and format tree.
+/// `gc` must be valid, `o` valid options.
 unsafe fn menu_apply_style(
     gc: &mut GridCell,
     o: *mut Options,
     option: &str,
-    ft: *mut FormatTree,
+    ft: &FormatTree,
     style: Option<&CStr>,
 ) {
     unsafe {
-        style_apply(gc, o, option, ft);
+        style_apply(gc, o, option, Some(ft));
         if let Some(style) = style {
             style_take_colours(gc, &GRID_DEFAULT_CELL, style.to_bytes());
         }
@@ -219,8 +219,7 @@ impl MenuData {
     /// Looks at the three styles again, from the window's options
     /// expanded with the menu's target (`menu_reapply_styles`).
     fn reapply_styles(&mut self) {
-        // SAFETY: the registry's window, session and pane are valid, and
-        // the format tree is freed here.
+        // SAFETY: the registry's window, session and pane are valid.
         unsafe {
             let Some(w) = window_from_id(self.w) else {
                 return;
@@ -231,23 +230,21 @@ impl MenuData {
             let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
             let ft = format_create_defaults(null_mut(), null_mut(), s, fs.wl, wp);
 
-            menu_apply_style(&mut self.style_gc, o, "menu-style", ft, self.style.as_deref());
+            menu_apply_style(&mut self.style_gc, o, "menu-style", &ft, self.style.as_deref());
             menu_apply_style(
                 &mut self.selected_style_gc,
                 o,
                 "menu-selected-style",
-                ft,
+                &ft,
                 self.selected_style.as_deref(),
             );
             menu_apply_style(
                 &mut self.border_style_gc,
                 o,
                 "menu-border-style",
-                ft,
+                &ft,
                 self.border_style.as_deref(),
             );
-
-            format_free(ft);
         }
     }
 

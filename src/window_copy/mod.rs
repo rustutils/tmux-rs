@@ -21,7 +21,7 @@ use crate::arguments::{
 use crate::cmd::{cmd_mouse_at, cmd_mouse_pane};
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add, format_add_cb, format_create,
-    format_defaults, format_free, format_single_bytes, format_word_separators,
+    format_defaults, format_single_bytes, format_word_separators,
 };
 use crate::format_draw::format_drawer;
 use crate::hyperlinks::HyperlinksRef;
@@ -515,7 +515,7 @@ pub unsafe fn window_copy_mode_of(wp: &WindowPane) -> Option<&CopyMode> {
 /// Adds the mode's formats to `ft` (`window_copy_formats`): the values
 /// the core works out, and callbacks for the word, line, hyperlink and
 /// match under the cursor.
-pub unsafe fn window_copy_formats(wme: *mut WindowModeEntry, ft: *mut FormatTree) {
+pub unsafe fn window_copy_formats(wme: *mut WindowModeEntry, ft: &mut FormatTree) {
     unsafe {
         let data: *mut WindowCopyModeData = (*wme).data.cast();
         let oo = (*window_pane_window(pane_ptr_from_id((*wme).wp))).options;
@@ -898,11 +898,11 @@ impl CopyServerHost {
 /// its own values for the position line.
 ///
 /// # Safety
-/// `wp` must be a registered pane. Free the tree with `format_free`.
-unsafe fn window_copy_format_tree(wp: *mut WindowPane) -> *mut FormatTree {
+/// `wp` must be a registered pane.
+unsafe fn window_copy_format_tree(wp: *mut WindowPane) -> FormatTree {
     unsafe {
-        let ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::FORMAT_NOMODE);
-        format_defaults(ft, null_mut(), None, None, NonNull::new(wp));
+        let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::FORMAT_NOMODE);
+        format_defaults(&mut ft, null_mut(), None, None, NonNull::new(wp));
         ft
     }
 }
@@ -924,12 +924,11 @@ impl CopyHost for CopyServerHost {
         // the core does not change it during this call. The hyperlinks
         // set is not part of the mode.
         unsafe {
-            let ft = window_copy_format_tree(self.wp);
+            let mut ft = window_copy_format_tree(self.wp);
             for (name, value) in values {
-                format_add!(ft, name, "{}", value);
+                format_add!(&mut ft, name, "{}", value);
             }
-            let expanded = format_engine_expand(ft, template, false);
-            format_free(ft);
+            let expanded = format_engine_expand(&ft, template, false);
             if expanded.is_empty() {
                 return None;
             }
@@ -1005,11 +1004,11 @@ unsafe fn window_copy_look(wme: *mut WindowModeEntry) -> CopyLook {
         let ft = window_copy_format_tree(wp);
         let cell = |name: &str| {
             let mut gc = GRID_DEFAULT_CELL;
-            style_apply(&mut gc, oo, name, ft);
+            style_apply(&mut gc, oo, name, Some(&ft));
             gc.flags |= GridFlag::NOPALETTE;
             gc
         };
-        let look = CopyLook {
+        CopyLook {
             position: cell("copy-mode-position-style"),
             selection: cell("copy-mode-selection-style"),
             current_line: cell("copy-mode-current-line-style"),
@@ -1036,9 +1035,7 @@ unsafe fn window_copy_look(wme: *mut WindowModeEntry) -> CopyLook {
             )),
             wrap_search: options_get_number(oo, "wrap-search") != 0,
             set_clipboard: options_get_number(GLOBAL_OPTIONS, "set-clipboard") != 0,
-        };
-        format_free(ft);
-        look
+        }
     }
 }
 

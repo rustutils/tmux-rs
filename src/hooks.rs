@@ -48,7 +48,7 @@ use crate::cmd_parse::cmd_parse_from_string;
 use crate::events::{Payload, Sink, events_add_sink, events_has_sink, payload_get_target};
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add, format_create, format_create_defaults,
-    format_expand, format_free, format_log_debug, format_merge,
+    format_expand, format_log_debug, format_merge,
 };
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{
@@ -70,7 +70,7 @@ struct HookData<'a> {
     name: &'a str,
     fs: CmdFindState,
     /// The hook_* variables for the commands.
-    formats: *mut FormatTree,
+    formats: FormatTree,
     /// The tree the hook is in, or null to look for it from the target.
     oo: *mut Options,
     /// The client the event came from, by ID.
@@ -84,8 +84,7 @@ struct HookData<'a> {
 /// the hook_* variables if the hook asks for it.
 ///
 /// # Safety
-/// The target in `fs` must name live entities or be empty, `hd.formats`
-/// valid or null.
+/// The target in `fs` must name live entities or be empty.
 unsafe fn hooks_parse(hd: &HookData, fs: &CmdFindState, value: &str) -> CmdParseResult {
     unsafe {
         if !hd.expand {
@@ -94,13 +93,10 @@ unsafe fn hooks_parse(hd: &HookData, fs: &CmdFindState, value: &str) -> CmdParse
         let s = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         let c = hd.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let ft = format_create_defaults(null_mut(), c, s, fs.wl, wp);
-        if !hd.formats.is_null() {
-            format_merge(ft, hd.formats);
-        }
+        let mut ft = format_create_defaults(null_mut(), c, s, fs.wl, wp);
+        format_merge(&mut ft, &hd.formats);
         let value = CString::new(value).unwrap_or_default();
-        let expanded = format_expand(ft, value.as_ptr().cast());
-        format_free(ft);
+        let expanded = format_expand(&ft, value.as_ptr().cast());
         cmd_parse_from_string(&expanded.to_string_lossy().into_owned(), None)
     }
 }
@@ -181,7 +177,7 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
 
         let event = (!item.is_null()).then(|| cmdq_get_event(item));
         let state = cmdq_new_state(&raw mut fs, event.as_ref(), CmdqStateFlags::CMDQ_STATE_NOHOOKS);
-        cmdq_add_formats(&state, hd.formats);
+        cmdq_add_formats(&state, &hd.formats);
 
         if hd.name.starts_with('@') {
             let value = cstr_to_string_lossy(options_get_string(oo, hd.name));
@@ -231,12 +227,12 @@ pub(crate) unsafe fn hooks_insert_event(
             .get_client("client")
             .and_then(|id| client_from_id(id))
             .unwrap_or(null_mut());
-        let ft = format_create(c, item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
+        let mut ft = format_create(c, item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
         for (key, value) in payload.formats("hook_") {
-            format_add!(ft, &key, "{}", value);
+            format_add!(&mut ft, &key, "{}", value);
         }
-        format_add!(ft, "hook", "{}", name);
-        format_log_debug(ft, c!("hooks_insert_event"));
+        format_add!(&mut ft, "hook", "{}", name);
+        format_log_debug(&ft, c!("hooks_insert_event"));
 
         let mut hd = HookData {
             name,
@@ -249,7 +245,6 @@ pub(crate) unsafe fn hooks_insert_event(
         payload_get_target(payload, &mut hd.fs);
 
         hooks_insert(item, &mut hd);
-        format_free(ft);
     }
 }
 
@@ -325,10 +320,9 @@ pub unsafe fn hooks_run(item: *mut CmdqItem, name: &str) {
             expand: false,
         };
         cmd_find_copy_state(&mut hd.fs, &*cmdq_get_target(item));
-        format_add!(hd.formats, "hook", "{}", name);
-        format_log_debug(hd.formats, c!("hooks_run"));
+        format_add!(&mut hd.formats, "hook", "{}", name);
+        format_log_debug(&hd.formats, c!("hooks_run"));
 
         hooks_insert(item, &mut hd);
-        format_free(hd.formats);
     }
 }

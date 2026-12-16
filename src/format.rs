@@ -136,12 +136,10 @@ pub fn format_logging(ft: &FormatTree) -> bool {
     log_get_level() != 0 || ft.flags.intersects(FormatFlags::FORMAT_VERBOSE)
 }
 
-pub unsafe fn format_merge(ft: *mut FormatTree, from: *mut FormatTree) {
-    unsafe {
-        for (key, fe) in &(*from).tree {
-            if let FormatEntry::Value(v) = fe {
-                (*ft).tree.insert(key.clone(), FormatEntry::Value(v.clone()));
-            }
+pub fn format_merge(ft: &mut FormatTree, from: &FormatTree) {
+    for (key, fe) in &from.tree {
+        if let FormatEntry::Value(v) = fe {
+            ft.tree.insert(key.clone(), FormatEntry::Value(v.clone()));
         }
     }
 }
@@ -149,22 +147,22 @@ pub unsafe fn format_merge(ft: *mut FormatTree, from: *mut FormatTree) {
 /// Adds what queue item `item` brings to a format tree: its formats and
 /// mouse event. A read-only client's formats run no #() jobs (upstream
 /// 610bf013, after 3.8).
-pub unsafe fn format_create_add_item(ft: *mut FormatTree, item: *mut CmdqItem) {
+pub unsafe fn format_create_add_item(ft: &mut FormatTree, item: *mut CmdqItem) {
     unsafe {
         let event = cmdq_get_event(item);
         let m = &event.m;
         let c = cmdq_get_client(item);
 
         if !c.is_null() && (*c).flags.intersects(ClientFlag::READONLY) {
-            (*ft).flags |= FormatFlags::FORMAT_NOJOBS;
+            ft.flags |= FormatFlags::FORMAT_NOJOBS;
         }
         cmdq_merge_formats(item, ft);
-        (*ft).m = *m;
+        ft.m = *m;
     }
 }
 
 /// A new format tree for client `c` and queue item `item`, either may
-/// be null. Free it with [`format_free`].
+/// be null.
 ///
 /// # Safety
 /// `c` and `item` must be null or valid.
@@ -173,13 +171,13 @@ pub unsafe fn format_create(
     item: *mut CmdqItem,
     tag: i32,
     flags: FormatFlags,
-) -> *mut FormatTree {
+) -> FormatTree {
     // SAFETY: the caller passes a valid client or null.
     let client = unsafe { c.as_ref() }.map(|c| c.id);
     // SAFETY: the caller passes a valid item or null.
     let item_id = unsafe { item.as_ref() }.map(|item| item.id);
     debug_assert!(item_id.is_none_or(|id| item_from_id(id).is_some()), "a format tree's item is registered");
-    let ft = Box::into_raw(Box::new(FormatTree {
+    let mut ft = FormatTree {
         type_: FormatType::Unknown,
         c: None,
         s: None,
@@ -193,26 +191,17 @@ pub unsafe fn format_create(
         tag: tag as u32,
         m: MouseEvent::default(),
         tree: BTreeMap::new(),
-    }));
+    };
     if !item.is_null() {
-        // SAFETY: the tree was just made, and the item is valid.
-        unsafe { format_create_add_item(ft, item) };
+        // SAFETY: the item is valid.
+        unsafe { format_create_add_item(&mut ft, item) };
     }
     ft
 }
 
-/// Frees a tree from [`format_create`].
-///
-/// # Safety
-/// `ft` must come from [`format_create`] and not be used after.
-pub unsafe fn format_free(ft: *mut FormatTree) {
-    // SAFETY: the tree was made by Box::into_raw.
-    drop(unsafe { Box::from_raw(ft) });
-}
-
 /// Logs every variable of a format tree. Does nothing when logging is
 /// off, because walking the tree runs every format callback.
-pub unsafe fn format_log_debug(ft: *mut FormatTree, prefix: *const u8) {
+pub unsafe fn format_log_debug(ft: &FormatTree, prefix: *const u8) {
     if log_get_level() == 0 {
         return;
     }
@@ -265,20 +254,19 @@ pub unsafe fn format_var_value(ft: &FormatTree, get: format_vars::VarFn) -> form
 pub unsafe fn format_pane_styles(wp: *mut WindowPane) -> ((GridCell, u32), (GridCell, u32)) {
     unsafe {
         let oo = (*wp).options;
-        let ft = format_create(
+        let mut ft = format_create(
             null_mut(),
             null_mut(),
             (FORMAT_PANE | (*wp).id) as i32,
             FormatFlags::FORMAT_NOJOBS,
         );
-        format_defaults(ft, null_mut(), None, None, NonNull::new(wp));
+        format_defaults(&mut ft, null_mut(), None, None, NonNull::new(wp));
         let mut active = GRID_DEFAULT_CELL;
         crate::tty::tty_window_default_style(&raw mut active, wp);
-        let active_dim = style_add(&mut active, oo, "window-active-style", ft).dim;
+        let active_dim = style_add(&mut active, oo, "window-active-style", Some(&ft)).dim;
         let mut normal = GRID_DEFAULT_CELL;
         crate::tty::tty_window_default_style(&raw mut normal, wp);
-        let dim = style_add(&mut normal, oo, "window-style", ft).dim;
-        format_free(ft);
+        let dim = style_add(&mut normal, oo, "window-style", Some(&ft)).dim;
         ((active, active_dim.unsigned_abs()), (normal, dim.unsigned_abs()))
     }
 }
@@ -604,10 +592,10 @@ impl format_vars::VarsHost for ServerVars {
 /// Calls `cb` with the name and value of every variable the tree has:
 /// the variables of the table that give a value, then the `format_add`
 /// entries. Values are bytes.
-pub unsafe fn format_each(ft: *mut FormatTree, mut cb: impl FnMut(&[u8], &[u8])) {
+pub unsafe fn format_each(ft: &FormatTree, mut cb: impl FnMut(&[u8], &[u8])) {
     unsafe {
         for var in format_vars::TABLE {
-            let value = format_var_value(&*ft, var.get);
+            let value = format_var_value(ft, var.get);
             match value {
                 format_table_type::None => continue,
                 format_table_type::Time(tv) => {
@@ -620,12 +608,12 @@ pub unsafe fn format_each(ft: *mut FormatTree, mut cb: impl FnMut(&[u8], &[u8]))
             }
         }
 
-        for (key, fe) in &(*ft).tree {
+        for (key, fe) in &ft.tree {
             match fe {
                 FormatEntry::Time(t) => cb(key, t.to_string().as_bytes()),
                 FormatEntry::Value(v) => cb(key, v),
                 FormatEntry::Callback(fe_cb, cached) => {
-                    let v = cached.get_or_init(|| format_var_value(&*ft, *fe_cb).into_bytes());
+                    let v = cached.get_or_init(|| format_var_value(ft, *fe_cb).into_bytes());
                     cb(key, v);
                 }
             }
@@ -641,42 +629,25 @@ macro_rules! format_add {
 pub(crate) use format_add;
 
 /// Add a key-value pair.
-pub unsafe fn format_add_fmt(ft: *mut FormatTree, key: &str, args: std::fmt::Arguments) {
-    unsafe {
-        (*ft).tree.insert(key.as_bytes().to_vec(), FormatEntry::Value(args.to_string().into_bytes()));
-    }
+pub fn format_add_fmt(ft: &mut FormatTree, key: &str, args: std::fmt::Arguments) {
+    ft.tree.insert(key.as_bytes().to_vec(), FormatEntry::Value(args.to_string().into_bytes()));
 }
 
 /// `format_add` with a name and value that are bytes, which need not be
 /// UTF-8 (an option value, a pane title, a key table name).
-///
-/// # Safety
-/// `ft` must be a valid tree.
-pub unsafe fn format_add_bytes(ft: *mut FormatTree, key: &[u8], value: &[u8]) {
-    unsafe {
-        (*ft).tree.insert(key.to_vec(), FormatEntry::Value(value.to_vec()));
-    }
+pub fn format_add_bytes(ft: &mut FormatTree, key: &[u8], value: &[u8]) {
+    ft.tree.insert(key.to_vec(), FormatEntry::Value(value.to_vec()));
 }
 
 /// Adds `key` as a time of `secs` seconds since the epoch (C's
 /// `format_add_tv`, which keeps only the seconds of its timeval).
-///
-/// # Safety
-/// `ft` must be a valid format tree.
-pub unsafe fn format_add_time(ft: *mut FormatTree, key: &[u8], secs: i64) {
-    unsafe {
-        (*ft).tree.insert(key.to_vec(), FormatEntry::Time(secs));
-    }
+pub fn format_add_time(ft: &mut FormatTree, key: &[u8], secs: i64) {
+    ft.tree.insert(key.to_vec(), FormatEntry::Time(secs));
 }
 
 /// Add a key and function.
-///
-/// # Safety
-/// `ft` must be a valid tree.
-pub unsafe fn format_add_cb(ft: *mut FormatTree, key: &[u8], cb: FormatCb) {
-    unsafe {
-        (*ft).tree.insert(key.to_vec(), FormatEntry::Callback(cb, std::cell::OnceCell::new()));
-    }
+pub fn format_add_cb(ft: &mut FormatTree, key: &[u8], cb: FormatCb) {
+    ft.tree.insert(key.to_vec(), FormatEntry::Callback(cb, std::cell::OnceCell::new()));
 }
 
 
@@ -687,12 +658,12 @@ pub unsafe fn format_true(s: *const u8) -> bool {
 }
 
 /// Expand keys in a template, passing through strftime first.
-pub unsafe fn format_expand_time(ft: *mut FormatTree, fmt: *const u8) -> CString {
+pub unsafe fn format_expand_time(ft: &FormatTree, fmt: *const u8) -> CString {
     unsafe { format_to_cstring(format_engine_expand(ft, format_bytes(fmt), true)) }
 }
 
 /// Expand keys in a template.
-pub unsafe fn format_expand(ft: *mut FormatTree, fmt: *const u8) -> CString {
+pub unsafe fn format_expand(ft: &FormatTree, fmt: *const u8) -> CString {
     unsafe { format_to_cstring(format_engine_expand(ft, format_bytes(fmt), false)) }
 }
 
@@ -727,9 +698,7 @@ pub unsafe fn format_single_bytes(
 ) -> CString {
     unsafe {
         let ft = format_create_defaults(item, c, s, wl, wp);
-        let expanded = format_expand(ft, fmt);
-        format_free(ft);
-        expanded
+        format_expand(&ft, fmt)
     }
 }
 
@@ -780,9 +749,9 @@ pub unsafe fn format_create_defaults(
     s: *mut Session,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
-) -> *mut FormatTree {
+) -> FormatTree {
     unsafe {
-        let ft = if !item.is_null() {
+        let mut ft = if !item.is_null() {
             format_create(
                 cmdq_get_client(item),
                 item,
@@ -792,7 +761,7 @@ pub unsafe fn format_create_defaults(
         } else {
             format_create(null_mut(), item, FORMAT_NONE, FormatFlags::empty())
         };
-        format_defaults(ft, c, NonNull::new(s), wl, NonNull::new(wp));
+        format_defaults(&mut ft, c, NonNull::new(s), wl, NonNull::new(wp));
         ft
     }
 }
@@ -802,12 +771,12 @@ pub unsafe fn format_create_from_state(
     item: *mut CmdqItem,
     c: *mut Client,
     fs: *mut CmdFindState,
-) -> *mut FormatTree {
+) -> FormatTree {
     unsafe { format_create_defaults(item, c, (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), (*fs).wl, (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())) }
 }
 
 /// Create and add defaults using target.
-pub unsafe fn format_create_from_target(item: *mut CmdqItem) -> *mut FormatTree {
+pub unsafe fn format_create_from_target(item: *mut CmdqItem) -> FormatTree {
     unsafe {
         let tc = cmdq_get_target_client(item);
 
@@ -817,7 +786,7 @@ pub unsafe fn format_create_from_target(item: *mut CmdqItem) -> *mut FormatTree 
 
 /// Set defaults for any of arguments that are not NULL.
 pub unsafe fn format_defaults(
-    ft: *mut FormatTree,
+    ft: &mut FormatTree,
     c: *mut Client,
     s: Option<NonNull<Session>>,
     wl: Option<WinlinkId>,
@@ -855,7 +824,7 @@ pub unsafe fn format_defaults(
             log_debug!("{}: session does not match", function_name!());
         }
 
-        (*ft).type_ = if !wp.is_null() {
+        ft.type_ = if !wp.is_null() {
             FormatType::Pane
         } else if wl.is_some() {
             FormatType::Window
@@ -898,50 +867,50 @@ pub unsafe fn format_defaults(
 }
 
 /// Set default format keys for a session.
-pub unsafe fn format_defaults_session(ft: *mut FormatTree, s: *mut Session) {
+pub unsafe fn format_defaults_session(ft: &mut FormatTree, s: *mut Session) {
     unsafe {
-        (*ft).s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
+        ft.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
     }
 }
 
 /// Set default format keys for a client.
-pub unsafe fn format_defaults_client(ft: *mut FormatTree, c: *mut Client) {
+pub unsafe fn format_defaults_client(ft: &mut FormatTree, c: *mut Client) {
     unsafe {
-        if (*ft).s.is_none() {
+        if ft.s.is_none() {
             let s = client_get_session(c);
-            (*ft).s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
+            ft.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
         }
-        (*ft).c = client_to_id(c);
+        ft.c = client_to_id(c);
     }
 }
 
 /// Set default format keys for a window.
-pub unsafe fn format_defaults_window(ft: *mut FormatTree, w: *mut Window) {
+pub unsafe fn format_defaults_window(ft: &mut FormatTree, w: *mut Window) {
     unsafe {
-        (*ft).w = if w.is_null() { None } else { Some(WindowId((*w).id)) };
+        ft.w = if w.is_null() { None } else { Some(WindowId((*w).id)) };
     }
 }
 
 /// Set default format keys for a winlink.
-pub unsafe fn format_defaults_winlink(ft: *mut FormatTree, wl: Winlink) {
+pub unsafe fn format_defaults_winlink(ft: &mut FormatTree, wl: Winlink) {
     unsafe {
-        if (*ft).w.is_none() {
+        if ft.w.is_none() {
             let w_def = winlink_window(wl);
             format_defaults_window(ft, w_def);
         }
-        (*ft).wl = Some(wl);
+        ft.wl = Some(wl);
     }
 }
 
 /// Set default format keys for a window pane.
-pub unsafe fn format_defaults_pane(ft: *mut FormatTree, wp: *mut WindowPane) {
+pub unsafe fn format_defaults_pane(ft: &mut FormatTree, wp: *mut WindowPane) {
     unsafe {
-        if (*ft).w.is_none() {
+        if ft.w.is_none() {
             format_defaults_window(ft, window_pane_window(wp));
         }
-        (*ft).wp = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
+        ft.wp = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
 
-        if !(*ft).flags.intersects(FormatFlags::FORMAT_NOMODE)
+        if !ft.flags.intersects(FormatFlags::FORMAT_NOMODE)
             && let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
             && let Some(formats) = (*(*wme.as_ptr()).mode).formats
         {
@@ -951,13 +920,8 @@ pub unsafe fn format_defaults_pane(ft: *mut FormatTree, wp: *mut WindowPane) {
 }
 
 /// Set default format keys for paste buffer.
-///
-/// # Safety
-/// `ft` must be a valid format tree from [`format_create`].
-pub unsafe fn format_defaults_paste_buffer(ft: *mut FormatTree, pb: PasteBuffer) {
-    unsafe {
-        (*ft).pb = Some(pb);
-    }
+pub fn format_defaults_paste_buffer(ft: &mut FormatTree, pb: PasteBuffer) {
+    ft.pb = Some(pb);
 }
 
 /// Whether a cell ends a word: a character of `ws` (word-separators),
@@ -1010,15 +974,14 @@ pub fn fuzz_format_expand(input: &[u8]) {
     cstr.push(0);
 
     unsafe {
-        let ft = format_create(
+        let mut ft = format_create(
             null_mut(),
             null_mut(),
             FORMAT_NONE,
             FormatFlags::FORMAT_NOJOBS,
         );
-        format_defaults(ft, null_mut(), None, None, None);
-        drop(format_expand(ft, cstr.as_ptr()));
-        format_free(ft);
+        format_defaults(&mut ft, null_mut(), None, None, None);
+        drop(format_expand(&ft, cstr.as_ptr()));
     }
 }
 

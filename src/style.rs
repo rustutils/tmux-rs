@@ -28,7 +28,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 use tmux_style::{Style, StyleError};
 use tmux_types::Colour;
 
-use crate::format::{FormatFlags, FormatTree, format_create, format_free};
+use crate::format::{FormatFlags, FormatTree, format_create};
 use crate::options::{Options, options_string_to_style};
 
 /// `style_parse`: applies `text` to `sy` with `base` as the default,
@@ -79,26 +79,24 @@ pub fn fuzz_style_parse(input: &[u8]) -> i32 {
 
 /// `style_add`: puts the colours and attributes of the style option `name`
 /// of `oo` on `gc` (attributes are added). A style with formats is
-/// expanded with `ft`, or a tree made for the call when `ft` is null.
+/// expanded with `ft`, or a tree made for the call when `ft` is `None`.
 /// Returns the style, for what a cell does not hold (such as `dim=`).
 ///
 /// # Safety
 ///
-/// `oo` must be a valid option tree and `ft` null or a valid format tree.
-pub unsafe fn style_add(gc: &mut GridCell, oo: *mut Options, name: &str, ft: *mut FormatTree) -> Style {
+/// `oo` must be a valid option tree.
+pub unsafe fn style_add(gc: &mut GridCell, oo: *mut Options, name: &str, ft: Option<&FormatTree>) -> Style {
     unsafe {
-        let mut ft0: *mut FormatTree = null_mut();
-        let ft = if ft.is_null() {
-            ft0 = format_create(null_mut(), null_mut(), 0, FormatFlags::FORMAT_NOJOBS);
-            ft0
-        } else {
-            ft
+        let ft0;
+        let ft = match ft {
+            Some(ft) => ft,
+            None => {
+                ft0 = format_create(null_mut(), null_mut(), 0, FormatFlags::FORMAT_NOJOBS);
+                &ft0
+            }
         };
-        let sy = options_string_to_style(oo, name, ft).unwrap_or(Style::DEFAULT);
+        let sy = options_string_to_style(oo, name, Some(ft)).unwrap_or(Style::DEFAULT);
         sy.add_to(gc);
-        if !ft0.is_null() {
-            format_free(ft0);
-        }
         sy
     }
 }
@@ -109,7 +107,7 @@ pub unsafe fn style_add(gc: &mut GridCell, oo: *mut Options, name: &str, ft: *mu
 /// # Safety
 ///
 /// As [`style_add`].
-pub unsafe fn style_apply(gc: &mut GridCell, oo: *mut Options, name: &str, ft: *mut FormatTree) {
+pub unsafe fn style_apply(gc: &mut GridCell, oo: *mut Options, name: &str, ft: Option<&FormatTree>) {
     *gc = GRID_DEFAULT_CELL;
     unsafe { style_add(gc, oo, name, ft) };
 }

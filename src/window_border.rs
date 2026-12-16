@@ -11,7 +11,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, Grid, GridAttr, GridCell};
 
 use crate::format::{
     FORMAT_PANE, FORMAT_WINDOW, FormatFlags, format_add, format_create, format_create_defaults,
-    format_defaults, format_expand, format_expand_time, format_free,
+    format_defaults, format_expand, format_expand_time,
 };
 use crate::format_draw::format_draw;
 use crate::options::options_get_string;
@@ -37,19 +37,18 @@ unsafe fn window_set_fill_cell(w: *mut Window, inside: bool) -> GridCell {
     unsafe {
         let mut gc = cell::default_fill();
 
-        let ft = format_create(
+        let mut ft = format_create(
             null_mut(),
             null_mut(),
             (FORMAT_WINDOW | (*w).id) as i32,
             FormatFlags::FORMAT_NOJOBS,
         );
-        format_defaults(ft, null_mut(), None, None, NonNull::new(window_active_pane(w)));
-        format_add!(ft, "is_inside", "{}", i32::from(inside));
-        format_add!(ft, "is_outside", "{}", i32::from(!inside));
+        format_defaults(&mut ft, null_mut(), None, None, NonNull::new(window_active_pane(w)));
+        format_add!(&mut ft, "is_inside", "{}", i32::from(inside));
+        format_add!(&mut ft, "is_outside", "{}", i32::from(!inside));
 
         let value = options_get_string((*w).options, "fill-character");
-        let expanded = format_expand(ft, value);
-        format_free(ft);
+        let expanded = format_expand(&ft, value);
 
         let mut s = Screen::new(1, 1, 0);
         let mut ctx = ScreenWriteCtx::new();
@@ -146,8 +145,7 @@ pub unsafe fn window_pane_get_border_style(wp: *mut WindowPane, c: *mut Client) 
         };
         if *flag == 0 {
             let ft = format_create_defaults(null_mut(), c, s, (*s).curw_id(), wp);
-            style_apply(&mut *saved, (*wp).options, option, ft);
-            format_free(ft);
+            style_apply(&mut *saved, (*wp).options, option, Some(&ft));
             *flag = 1;
         }
         *saved
@@ -173,16 +171,16 @@ pub unsafe fn window_make_pane_status(
             return false;
         }
         let s = client_get_session(c);
-        let ft = format_create(
+        let mut ft = format_create(
             c,
             null_mut(),
             (FORMAT_PANE | (*wp).id) as i32,
             FormatFlags::FORMAT_STATUS,
         );
-        format_defaults(ft, c, NonNull::new(s), (*s).curw_id(), NonNull::new(wp));
+        format_defaults(&mut ft, c, NonNull::new(s), (*s).curw_id(), NonNull::new(wp));
 
         let fmt = options_get_string((*wp).options, "pane-border-format");
-        let expanded = format_expand_time(ft, fmt);
+        let expanded = format_expand_time(&ft, fmt);
 
         (*wp).status_size = width as usize;
         let old_grid: Box<Grid> = std::mem::replace(&mut (*wp).status_screen.grid, Box::new(Grid::new(0, 0, 0)));
@@ -212,8 +210,6 @@ pub unsafe fn window_make_pane_status(
             0,
         );
         screen_write_stop(&raw mut ctx);
-
-        format_free(ft);
 
         !(*wp).status_screen.grid.visible_eq(&old_grid)
     }
