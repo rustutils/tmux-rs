@@ -34,7 +34,7 @@ use crate::window::{
 };
 use crate::{
     ClientFlag, SESSION_ALERTED, Session, TtyCodeCode, VisualOption, WINDOW_ALERTFLAGS, Window,
-    WindowFlag, WindowId, WinlinkFlags, c,
+    WindowFlag, WindowId, WinlinkFlags,
 };
 
 /// Alert option values
@@ -74,7 +74,7 @@ unsafe fn alerts_callback() {
                 (*w).alerts_queued = 0;
 
                 (*w).flags &= !WINDOW_ALERTFLAGS;
-                window_remove_ref(w, c!("alerts_callback"));
+                window_remove_ref(w, "alerts_callback");
             }
         });
         ALERTS_FIRED.store(0, atomic::Ordering::Release);
@@ -175,7 +175,7 @@ pub(crate) unsafe fn alerts_queue(w: NonNull<Window>, flags: WindowFlag) {
                 ALERTS_LIST.with_borrow_mut(|alerts_list| {
                     alerts_list.push_back(NonNull::new_unchecked(w));
                 });
-                window_add_ref(w, c!("alerts_queue"));
+                window_add_ref(w, "alerts_queue");
             }
 
             if ALERTS_FIRED.load(atomic::Ordering::Acquire) == 0 {

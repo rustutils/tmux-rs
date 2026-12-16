@@ -44,7 +44,7 @@ use crate::window::{
 };
 use crate::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ModeFlag, Session, TtyCodeCode,
-    WINLINK_ALERTFLAGS, Window, WindowId, WindowPane, WindowPaneFlags, c, screen_size_x,
+    WINLINK_ALERTFLAGS, Window, WindowId, WindowPane, WindowPaneFlags, screen_size_x,
     screen_size_y,
 };
 
@@ -247,7 +247,7 @@ pub unsafe fn server_kill_pane(wp: *mut WindowPane) {
 /// still looks for more.
 pub unsafe fn server_kill_window(w: *mut Window, renumber: i32) {
     unsafe {
-        window_add_ref(w, c!("server_kill_window"));
+        window_add_ref(w, "server_kill_window");
         let sessions: Vec<*mut Session> =
             sessions_iter().collect();
         for s in sessions {
@@ -270,7 +270,7 @@ pub unsafe fn server_kill_window(w: *mut Window, renumber: i32) {
         }
 
         recalculate_sizes();
-        window_remove_ref(w, c!("server_kill_window"));
+        window_remove_ref(w, "server_kill_window");
     }
 }
 

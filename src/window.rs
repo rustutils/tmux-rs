@@ -75,7 +75,7 @@ use crate::{
     PANE_STATUS_BOTTOM_FLOATING, PANE_STATUS_TOP_FLOATING, PaneId, PaneLines, PaneStatus,
     SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, Screen, Session, SessionId, SpawnFlags, Window,
     WindowFlag, WindowId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
-    WindowPaneFlags, WindowPaneOffset, WindowPaneResize, WindowPaneTree, Windows, WinlinkFlags, c,
+    WindowPaneFlags, WindowPaneOffset, WindowPaneResize, WindowPaneTree, Windows, WinlinkFlags,
     clean_name, colour, libc, pane_prompt, ptr_to_ref, screen_size_x, screen_size_y,
     window_visible,
 };
@@ -405,7 +405,7 @@ pub unsafe fn winlink_add(s: SessionId, idx: i32, w: *mut Window) -> Option<Winl
     unsafe {
         let wid = WindowId((*w).id);
         let wl = with_links(|l| l.add(s, idx, wid))?;
-        window_add_ref(w, c!("winlink_set_window"));
+        window_add_ref(w, "winlink_set_window");
         Some(wl)
     }
 }
@@ -419,7 +419,7 @@ pub unsafe fn winlink_remove(wl: WinlinkId) {
         };
         let w = winlink_window(wl);
         if !w.is_null() {
-            window_remove_ref(w, c!("winlink_remove"));
+            window_remove_ref(w, "winlink_remove");
         }
     }
 }
@@ -642,30 +642,26 @@ pub unsafe fn window_pane_destroy_ready(wp: &WindowPane) -> bool {
     (wp.wait_item.is_none() && wp.editor.is_none()) || wp.flags.intersects(WindowPaneFlags::PANE_STATUSREADY)
 }
 
-pub unsafe fn window_add_ref(w: *mut Window, from: *const u8) {
+pub unsafe fn window_add_ref(w: *mut Window, from: &str) {
     unsafe {
         (*w).references += 1;
         log_debug!(
-            "{}: @{} {}, now {}",
-            "window_add_ref",
+            "window_add_ref: @{} {from}, now {}",
             (*w).id,
-            _s(from),
             (*w).references,
         );
     }
 }
 
-pub unsafe fn window_remove_ref(w: *mut Window, from: *const u8) {
+pub unsafe fn window_remove_ref(w: *mut Window, from: &str) {
     unsafe {
         if (*w).references == 1 {
             events_fire_window("window-closed", w);
         }
         (*w).references -= 1;
         log_debug!(
-            "{}: @{} {}, now {}",
-            "window_remove_ref",
+            "window_remove_ref: @{} {from}, now {}",
             (*w).id,
-            _s(from),
             (*w).references,
         );
 
@@ -723,11 +719,9 @@ pub unsafe fn window_fire_pane_moved(
 /// names are (`clean_name`), and one that is not printable UTF-8 is not
 /// taken. `untrusted` is for a name that comes from a program in a
 /// pane.
-pub unsafe fn window_set_name(w: *mut Window, new_name: *const u8, untrusted: bool) {
+pub unsafe fn window_set_name(w: *mut Window, new_name: &[u8], untrusted: bool) {
     unsafe {
-        let Some(name) =
-            clean_name::clean_name(CStr::from_ptr(new_name.cast()).to_bytes(), untrusted)
-        else {
+        let Some(name) = clean_name::clean_name(new_name, untrusted) else {
             return;
         };
         let last = (*w).name.replace(name);

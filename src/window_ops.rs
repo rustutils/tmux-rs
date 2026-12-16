@@ -72,9 +72,7 @@ pub unsafe fn window_op_apply(item: *mut CmdqItem, op: WindowOp) -> Result<(), B
                 let Some(w) = window_from_id(window) else {
                     return Ok(());
                 };
-                // Names come from C strings and hold no NUL.
-                let name = CString::new(name).expect("name with a NUL");
-                window_set_name(w, name.as_ptr().cast(), false);
+                window_set_name(w, &name, false);
                 (*(*w).options).set_number("automatic-rename", 0);
                 server_redraw_window_borders(w);
                 server_status_window(w);

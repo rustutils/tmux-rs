@@ -45,7 +45,7 @@ use crate::window::{
 };
 use crate::{
     CmdFindFlags, CmdFindState, Session, SessionId, Sessions, WINDOW_ALERTFLAGS, Window,
-    WindowId, WindowPaneFlags, c, opt_as_ptr,
+    WindowId, WindowPaneFlags, opt_as_ptr,
 };
 
 pub static mut SESSIONS: Sessions = BTreeMap::new();
@@ -481,7 +481,7 @@ pub unsafe fn links_apply(events: Vec<LinkEvent>) {
                 LinkEvent::Linked(wl) => {
                     let w = winlink_window(wl);
                     if !w.is_null() {
-                        window_add_ref(w, c!("winlink_set_window"));
+                        window_add_ref(w, "winlink_set_window");
                     }
                     events_fire_winlink("window-linked", wl);
                 }
@@ -489,7 +489,7 @@ pub unsafe fn links_apply(events: Vec<LinkEvent>) {
                 LinkEvent::Removed(wl) => {
                     let w = winlink_window(wl);
                     if !w.is_null() {
-                        window_remove_ref(w, c!("winlink_remove"));
+                        window_remove_ref(w, "winlink_remove");
                     }
                 }
                 LinkEvent::CurrentChanged(change) => session_current_changed(change),

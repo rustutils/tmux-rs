@@ -79,7 +79,7 @@ use crate::window::{
 use crate::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, CmdFindFlags, CmdFindState,
     PaneId, Screen, TtyCodeCode, TtyFlags, WindowFlag, WindowPane, WindowPaneFlags,
-    WriteTarget, c, colour, libc,
+    WriteTarget, colour, libc,
 };
 
 /// The parser of a screen that is not a pane's: a popup's, or the one
@@ -602,12 +602,11 @@ unsafe fn input_rename(wp: *mut WindowPane, name: &[u8]) {
                 _ = options_remove_or_default(oo, "automatic-rename", None);
             }
             if options_get_number((*w).options, "automatic-rename") == 0 {
-                window_set_name(w, c!(""), true);
+                window_set_name(w, b"", true);
             }
         } else {
             (*(*w).options).set_number("automatic-rename", 0);
-            let name = CString::new(name).unwrap_or_default();
-            window_set_name(w, name.as_ptr().cast(), true);
+            window_set_name(w, name, true);
         }
         server_redraw_window_borders(w);
         server_status_window(w);

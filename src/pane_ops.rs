@@ -1173,7 +1173,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         let current = cmdq_get_current(item);
         let tc = op.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         // Arguments come from C strings and hold no NUL.
-        let name = op.name.as_ref().map(|n| CString::new(n.as_slice()).expect("name with a NUL"));
+        let name = op.name.as_deref();
         let src_wl = winlink_of(Some(op.source));
         let src_s = op.source_session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let dst_s = op.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
@@ -1216,8 +1216,8 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
             ) {
                 return Err(cause.into());
             }
-            if let Some(name) = &name {
-                window_set_name(w, name.as_ptr().cast(), false);
+            if let Some(name) = name {
+                window_set_name(w, name, false);
                 (*(*w).options).set_number("automatic-rename", 0);
             }
             server_unlink_window(src_s, src_wl.id);
@@ -1258,11 +1258,10 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
 
         match &name {
             None => {
-                let name = CString::new(default_window_name(w)).unwrap();
-                window_set_name(w, name.as_ptr().cast(), false);
+                window_set_name(w, default_window_name(w).as_bytes(), false);
             }
             Some(name) => {
-                window_set_name(w, name.as_ptr().cast(), false);
+                window_set_name(w, name, false);
                 (*(*w).options).set_number("automatic-rename", 0);
             }
         }
