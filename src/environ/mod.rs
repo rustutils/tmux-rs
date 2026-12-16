@@ -113,13 +113,13 @@ pub unsafe fn environ_push(env: &Environ) {
 
 macro_rules! environ_log {
    ($env:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::environ::environ_log_(&*$env, format_args!($fmt $(, $args)*))
+        crate::environ::environ_log_fmt(&*$env, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use environ_log;
 
 /// Logs the variables of `env` that have a value, each after `args`.
-pub fn environ_log_(env: &Environ, args: std::fmt::Arguments) {
+pub fn environ_log_fmt(env: &Environ, args: std::fmt::Arguments) {
     let prefix = args.to_string();
     for entry in env.iter() {
         if let Some(value) = entry.value()

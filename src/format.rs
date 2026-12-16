@@ -635,13 +635,13 @@ pub unsafe fn format_each(ft: *mut FormatTree, mut cb: impl FnMut(&[u8], &[u8]))
 
 macro_rules! format_add {
    ($state:expr, $key:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::format::format_add_($state, $key, format_args!($fmt $(, $args)*))
+        crate::format::format_add_fmt($state, $key, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use format_add;
 
 /// Add a key-value pair.
-pub unsafe fn format_add_(ft: *mut FormatTree, key: &str, args: std::fmt::Arguments) {
+pub unsafe fn format_add_fmt(ft: *mut FormatTree, key: &str, args: std::fmt::Arguments) {
     unsafe {
         (*ft).tree.insert(key.as_bytes().to_vec(), FormatEntry::Value(args.to_string().into_bytes()));
     }

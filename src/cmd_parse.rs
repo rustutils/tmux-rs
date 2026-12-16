@@ -731,10 +731,10 @@ mod lexer {
 
 macro_rules! yyerror {
    ($ps:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::cmd_parse::yyerror_(&mut *$ps, format_args!($fmt $(, $args)*))
+        crate::cmd_parse::yyerror_fmt(&mut *$ps, format_args!($fmt $(, $args)*))
     };
 }
-fn yyerror_(ps: &mut CmdParseState, args: std::fmt::Arguments) -> i32 {
+fn yyerror_fmt(ps: &mut CmdParseState, args: std::fmt::Arguments) -> i32 {
     if ps.error.is_some() {
         return 0;
     }

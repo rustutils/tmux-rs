@@ -328,7 +328,7 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
 /// delay, ignore styles, ignore keys, no freeze, then the format.
 macro_rules! status_message_set {
    ($c:expr, $delay:expr, $ignore_styles:expr, $ignore_keys:expr, $no_freeze:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::status::status_message_set_($c, $delay, $ignore_styles, $ignore_keys, $no_freeze, format_args!($fmt $(, $args)*))
+        crate::status::status_message_set_fmt($c, $delay, $ignore_styles, $ignore_keys, $no_freeze, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use status_message_set;
@@ -339,7 +339,7 @@ pub(crate) use status_message_set;
 ///
 /// # Safety
 /// `c` must be null or a valid client.
-pub unsafe fn status_message_set_(
+pub unsafe fn status_message_set_fmt(
     c: *mut Client,
     mut delay: i32,
     ignore_styles: i32,

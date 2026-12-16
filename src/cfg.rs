@@ -339,12 +339,12 @@ unsafe fn source_file_done_cb(item: *mut CmdqItem, data: *mut c_void) -> CmdRetv
 
 macro_rules! cfg_add_cause {
    ($fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::cfg::cfg_add_cause_(format_args!($fmt $(, $args)*))
+        crate::cfg::cfg_add_cause_fmt(format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use cfg_add_cause;
 
-pub fn cfg_add_cause_(args: std::fmt::Arguments) {
+pub fn cfg_add_cause_fmt(args: std::fmt::Arguments) {
     CFG_CAUSES
         .lock()
         .unwrap()

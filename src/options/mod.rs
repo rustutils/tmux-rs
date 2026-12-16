@@ -531,14 +531,14 @@ pub unsafe fn options_get_number___<T: TryFrom<i64>>(oo: &Options, name: &str) -
 
 macro_rules! options_set_string {
    ($oo:expr, $name:expr, $append:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::options::options_set_string_($oo, $name, $append, format_args!($fmt $(, $args)*))
+        crate::options::options_set_string_fmt($oo, $name, $append, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use options_set_string;
 
 /// Sets a string option from format arguments. See
 /// [`options_set_string_bytes`].
-pub unsafe fn options_set_string_(
+pub unsafe fn options_set_string_fmt(
     oo: *mut Options,
     name: &str,
     append: bool,

@@ -424,7 +424,7 @@ pub unsafe fn screen_write_stop(ctx: *mut ScreenWriteCtx) {
 
 macro_rules! screen_write_text {
    ($ctx:expr, $cx:expr, $width: expr, $lines: expr, $more: expr, $gcp: expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::screen_write::screen_write_text_($ctx, $cx, $width, $lines, $more, $gcp, format_args!($fmt $(, $args)*))
+        crate::screen_write::screen_write_text_fmt($ctx, $cx, $width, $lines, $more, $gcp, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use screen_write_text;
@@ -447,7 +447,7 @@ pub(crate) use screen_write_nputs;
 
 macro_rules! screen_write_vnputs {
    ($ctx:expr, $maxlen:expr, $gcp:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::screen_write::screen_write_vnputs_($ctx, $maxlen, $gcp, format_args!($fmt $(, $args)*))
+        crate::screen_write::screen_write_vnputs_fmt($ctx, $maxlen, $gcp, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use screen_write_vnputs;
@@ -528,7 +528,7 @@ pub unsafe fn screen_write_putc(ctx: *mut ScreenWriteCtx, gcp: *const GridCell, 
 }
 
 /// Write string wrapped over lines.
-pub unsafe fn screen_write_text_(
+pub unsafe fn screen_write_text_fmt(
     ctx: *mut ScreenWriteCtx,
     cx: u32,
     width: u32,
@@ -546,7 +546,7 @@ pub unsafe fn screen_write_text_(
 }
 
 /// Write string with length limit (-1 for unlimited).
-pub(crate) unsafe fn screen_write_vnputs_(
+pub(crate) unsafe fn screen_write_vnputs_fmt(
     ctx: *mut ScreenWriteCtx,
     maxlen: isize,
     gcp: *const GridCell,

@@ -30,10 +30,10 @@ use crate::options::options_get_number_;
 use crate::tmux::GLOBAL_OPTIONS;
 
 /// Adds a formatted message to the server message log, see
-/// [`server_add_message_`].
+/// [`server_add_message_fmt`].
 macro_rules! server_add_message {
    ($fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::message_log::server_add_message_(format_args!($fmt $(, $args)*))
+        crate::message_log::server_add_message_fmt(format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use server_add_message;
@@ -43,7 +43,7 @@ pub(crate) use server_add_message;
 ///
 /// # Safety
 /// The global options must be initialized.
-pub unsafe fn server_add_message_(args: std::fmt::Arguments) {
+pub unsafe fn server_add_message_fmt(args: std::fmt::Arguments) {
     // Bytes, as 3.8 keeps them: a name need not be UTF-8.
     let text = crate::text_bytes::text_bytes(args);
     log_debug!("message: {}", String::from_utf8_lossy(&text));

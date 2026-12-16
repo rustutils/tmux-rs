@@ -287,13 +287,13 @@ static CMD_LIST_NEXT_GROUP: std::sync::atomic::AtomicU32 = std::sync::atomic::At
 
 macro_rules! cmd_log_argv {
    ($argv:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::cmd::cmd_log_argv_($argv, format_args!($fmt $(, $args)*))
+        crate::cmd::cmd_log_argv_fmt($argv, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use cmd_log_argv;
 
 /// Logs an argument vector.
-pub fn cmd_log_argv_(argv: &[CString], args: std::fmt::Arguments) {
+pub fn cmd_log_argv_fmt(argv: &[CString], args: std::fmt::Arguments) {
     let prefix = args.to_string();
     for (i, arg) in argv.iter().enumerate() {
         log_debug!("{}: argv[{}]{}", prefix, i, ByteText::from(arg.to_bytes()));

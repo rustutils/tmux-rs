@@ -298,11 +298,11 @@ pub unsafe fn file_print_buffer(c: *mut Client, data: *mut c_void, size: usize) 
 
 macro_rules! file_error {
    ($client:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::file::file_error_($client, format_args!($fmt $(, $args)*))
+        crate::file::file_error_fmt($client, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use file_error;
-pub unsafe fn file_error_(c: *mut Client, args: std::fmt::Arguments) {
+pub unsafe fn file_error_fmt(c: *mut Client, args: std::fmt::Arguments) {
     unsafe {
         if !file_can_print(c) {
             return;

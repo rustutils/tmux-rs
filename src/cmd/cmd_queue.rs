@@ -422,7 +422,7 @@ pub unsafe fn cmdq_copy_state(state: &SharedCmdqState, current: *mut CmdFindStat
 
 macro_rules! cmdq_add_format {
    ($state:expr, $key:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::cmd::cmd_queue::cmdq_add_format_($state, $key, format_args!($fmt $(, $args)*))
+        crate::cmd::cmd_queue::cmdq_add_format_fmt($state, $key, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use cmdq_add_format;
@@ -442,7 +442,7 @@ unsafe fn cmdq_state_formats(state: &SharedCmdqState) -> *mut FormatTree {
 }
 
 /// Adds a format to a state, for every item that shares it.
-pub unsafe fn cmdq_add_format_(state: &SharedCmdqState, key: *const u8, args: std::fmt::Arguments) {
+pub unsafe fn cmdq_add_format_fmt(state: &SharedCmdqState, key: *const u8, args: std::fmt::Arguments) {
     unsafe {
         let value = args.to_string();
         format_add!(cmdq_state_formats(state), cstr_to_str(key), "{}", value);
@@ -537,7 +537,7 @@ pub unsafe fn cmdq_insert_after(mut after: *mut CmdqItem, items: NewItems) -> *m
 
 macro_rules! cmdq_insert_hook {
    ($s:expr,$item:expr,$current:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::cmd::cmd_queue::cmdq_insert_hook_($s, $item, $current, format_args!($fmt $(, $args)*))
+        crate::cmd::cmd_queue::cmdq_insert_hook_fmt($s, $item, $current, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use cmdq_insert_hook;
@@ -545,7 +545,7 @@ pub(crate) use cmdq_insert_hook;
 /// Fires the hook event named by `format_args` for the item's command,
 /// with its arguments and flags in the payload, unless its state says
 /// no hooks.
-pub unsafe fn cmdq_insert_hook_(
+pub unsafe fn cmdq_insert_hook_fmt(
     _s: *mut Session,
     item: *mut CmdqItem,
     current: *mut CmdFindState,
@@ -1133,14 +1133,14 @@ pub unsafe fn cmdq_print_bytes(item: *mut CmdqItem, data: &[u8]) {
 
 macro_rules! cmdq_print {
    ($item:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::cmd::cmd_queue::cmdq_print_($item, format_args!($fmt $(, $args)*))
+        crate::cmd::cmd_queue::cmdq_print_fmt($item, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use cmdq_print;
 
 /// Prints a line of command output to the item's client (or the
 /// pane in view mode when it has a session).
-pub unsafe fn cmdq_print_(item: *mut CmdqItem, args: std::fmt::Arguments) {
+pub unsafe fn cmdq_print_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
     unsafe {
         let evb = evbuffer_new();
         if evb.is_null() {
@@ -1156,14 +1156,14 @@ pub unsafe fn cmdq_print_(item: *mut CmdqItem, args: std::fmt::Arguments) {
 
 macro_rules! cmdq_error {
    ($item:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::cmd::cmd_queue::cmdq_error_($item, format_args!($fmt $(, $args)*))
+        crate::cmd::cmd_queue::cmdq_error_fmt($item, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use cmdq_error;
 /// Reports a command error where 3.8 does: a configuration cause while
 /// it loads, the message log after, the client's output, or a status
 /// message for an attached client.
-pub unsafe fn cmdq_error_(item: *mut CmdqItem, args: std::fmt::Arguments) {
+pub unsafe fn cmdq_error_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
     unsafe {
         let c = cmdq_get_client(item);
         let cmd = (*item).cmd;

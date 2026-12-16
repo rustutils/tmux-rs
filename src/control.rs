@@ -343,7 +343,7 @@ pub unsafe fn control_vwrite(c: *mut Client, args: std::fmt::Arguments) {
 
 macro_rules! control_write {
    ($c:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::control::control_write_($c, format_args!($fmt $(, $args)*))
+        crate::control::control_write_fmt($c, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use control_write;
@@ -381,7 +381,7 @@ pub unsafe fn control_write_guard(c: *mut Client, guard: &str, t: i64, number: u
 
 macro_rules! control_notify_write {
    ($c:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::control::control_notify_write_($c, format_args!($fmt $(, $args)*))
+        crate::control::control_notify_write_fmt($c, format_args!($fmt $(, $args)*))
     };
 }
 pub(crate) use control_notify_write;
@@ -391,13 +391,13 @@ pub(crate) use control_notify_write;
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn control_notify_write_(c: *mut Client, args: std::fmt::Arguments) {
+pub unsafe fn control_notify_write_fmt(c: *mut Client, args: std::fmt::Arguments) {
     unsafe {
         let Some(cs) = (*c).control_state.as_mut() else {
             return;
         };
         if cs.guard_depth == 0 {
-            control_write_(c, args);
+            control_write_fmt(c, args);
             return;
         }
         let line = args.to_string();
@@ -410,7 +410,7 @@ pub unsafe fn control_notify_write_(c: *mut Client, args: std::fmt::Arguments) {
     }
 }
 
-pub unsafe fn control_write_(c: *mut Client, args: std::fmt::Arguments) {
+pub unsafe fn control_write_fmt(c: *mut Client, args: std::fmt::Arguments) {
     unsafe {
         let Some(cs_box) = (*c).control_state.as_mut() else {
             return;
