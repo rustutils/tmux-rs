@@ -507,8 +507,7 @@ fn text_screen<S: WriterSink>(sink: &mut S, text: &str) -> Screen {
     let mut offline = Offline(sink);
     let mut w = ScreenWriter::new(&mut ss, &mut st, &mut offline);
     w.nputs(-1, &GRID_DEFAULT_CELL, text.as_bytes());
-    w.collect_end();
-    w.collect_flush(false, "screen_write_stop");
+    w.finish();
     ss
 }
 

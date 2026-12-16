@@ -31,10 +31,7 @@ use crate::mode_tree::{
     mode_tree_resize, mode_tree_run_command, mode_tree_start, mode_tree_template,
     mode_tree_view_name, mode_tree_zoom,
 };
-use crate::screen_write::{
-    screen_write_cursormove, screen_write_fast_copy, screen_write_hline, screen_write_preview,
-    screen_write_vline,
-};
+use crate::screen_write::PenWriter;
 use crate::server_client::{
     client_from_id, client_get_session, server_client_detach, server_client_how_many,
     server_client_suspend,
@@ -49,7 +46,7 @@ use crate::window::{
 };
 use crate::{
     BoxLines, CLIENT_UNATTACHEDFLAGS, Client, CmdFindState, KEYC_NONE, KeyCode, ModeMenuItem,
-    MouseEvent, PaneId, Screen, ScreenWriteCtx, Session, TermFlags, WindowMode, WindowModeEntry,
+    MouseEvent, PaneId, Screen, Session, TermFlags, WindowMode, WindowModeEntry,
     WindowModeFlags, WindowPane, WindowPaneFlags, tree_preview,
 };
 
@@ -160,12 +157,12 @@ pub unsafe fn window_client_build(
 /// after the keys down to the bottom.
 ///
 /// # Safety
-/// `c` must be a live client with a session and `ctx` a started context
-/// with the cursor at the preview.
-unsafe fn window_client_draw_info(c: *mut Client, ctx: *mut ScreenWriteCtx, sx: u32, sy: u32) {
+/// `c` must be a live client with a session and `w` a writer with the
+/// cursor at the preview.
+unsafe fn window_client_draw_info(c: *mut Client, w: &mut PenWriter<'_>, sx: u32, sy: u32) {
     unsafe {
-        let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
-        let w = winlink_window((*client_get_session(c)).curw_id());
+        let (cx, cy) = (w.screen().cx, w.screen().cy);
+        let win = winlink_window((*client_get_session(c)).curw_id());
 
         let mut ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
         let invalid = (*c).with_tty_term(|t| t.flags.contains(TermFlags::TERM_INVALIDMS));
@@ -174,15 +171,15 @@ unsafe fn window_client_draw_info(c: *mut Client, ctx: *mut ScreenWriteCtx, sx: 
         let mut i = 0;
         for line in tree_preview::info::CLIENT.iter().take(sy as usize) {
             let expanded = crate::format_env::format_engine_expand(&ft, line.as_bytes(), false);
-            screen_write_cursormove(ctx, cx as i32, (cy + i) as i32, 0);
-            format_draw(ctx, &GRID_DEFAULT_CELL, sx, &expanded, null_mut(), 0);
+            w.cursor_to(cx, cy + i);
+            format_draw(w, &GRID_DEFAULT_CELL, sx, &expanded, None, false);
             i += 1;
         }
         if sx > 14 && i < sy {
             let mut gc = GRID_DEFAULT_CELL;
-            style_apply(&mut gc, (*w).options, "tree-mode-border-style", None);
-            screen_write_cursormove(ctx, (cx + 14) as i32, (cy + i) as i32, 0);
-            screen_write_vline(ctx, sy - i, 0, 0, &gc);
+            style_apply(&mut gc, (*win).options, "tree-mode-border-style", None);
+            w.cursor_to(cx + 14, cy + i);
+            w.vline(sy - i, false, false, Some(&gc));
         }
     }
 }
@@ -192,51 +189,42 @@ unsafe fn window_client_draw_info(c: *mut Client, ctx: *mut ScreenWriteCtx, sx: 
 /// its info view.
 ///
 /// # Safety
-/// `ctx` must be a started context with the cursor at the preview.
-pub unsafe fn window_client_draw(
-    mode: &ClientMode,
-    item: &Line,
-    ctx: *mut ScreenWriteCtx,
-    sx: u32,
-    sy: u32,
-) {
+/// `w` must have the cursor at the preview.
+pub unsafe fn window_client_draw(mode: &ClientMode, item: &Line, w: &mut PenWriter<'_>, sx: u32, sy: u32) {
     unsafe {
         let c = window_client_item_client(item);
         if c.is_null() {
             return;
         }
-        let s = (*ctx).s;
-
-        let cx = (*s).cx;
-        let cy = (*s).cy;
+        let (cx, cy) = (w.screen().cx, w.screen().cy);
 
         if client_get_session(c).is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
             return;
         }
         if mode.data().preview_is_info {
-            window_client_draw_info(c, ctx, sx, sy);
+            window_client_draw_info(c, w, sx, sy);
             return;
         }
-        let w = winlink_window((*client_get_session(c)).curw_id());
-        let mut wp = window_active_pane(w);
+        let win = winlink_window((*client_get_session(c)).curw_id());
+        let mut wp = window_active_pane(win);
         if mode.data().hides(PaneId((*wp).id)) {
-            wp = window_pane_ptr((*w).state.panes.last_active());
+            wp = window_pane_ptr((*win).state.panes.last_active());
         }
 
         let layout = Layout::new(sy, status_line_size(c), status_at_line(c) == 0);
 
-        screen_write_cursormove(ctx, cx as i32, (cy + layout.pane_at) as i32, 0);
+        w.cursor_to(cx, cy + layout.pane_at);
         if !wp.is_null() {
-            screen_write_preview(ctx, &raw mut (*wp).term.base, sx, layout.pane_rows);
+            w.preview(&(*wp).term.base, sx, layout.pane_rows);
         }
 
-        screen_write_cursormove(ctx, cx as i32, (cy + layout.rule_at) as i32, 0);
+        w.cursor_to(cx, cy + layout.rule_at);
         let mut gc = GRID_DEFAULT_CELL;
-        style_apply(&mut gc, (*w).options, "tree-mode-border-style", None);
-        screen_write_hline(ctx, sx, 0, 0, BoxLines::Default, &gc);
+        style_apply(&mut gc, (*win).options, "tree-mode-border-style", None);
+        w.hline(sx, false, false, BoxLines::Default, Some(&gc));
 
-        screen_write_cursormove(ctx, cx as i32, (cy + layout.status_at) as i32, 0);
-        screen_write_fast_copy(ctx, (*c).status.base_mut(), 0, 0, sx, layout.status_rows);
+        w.cursor_to(cx, cy + layout.status_at);
+        w.fast_copy(&*(*c).status.base_mut(), 0, 0, sx, layout.status_rows);
     }
 }
 

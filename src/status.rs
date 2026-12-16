@@ -35,10 +35,7 @@ use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt};
 use crate::prompt_draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};
 use crate::screen::screen_resize;
-use crate::screen_write::{
-    screen_write_cursormove, screen_write_fast_copy, screen_write_putc, screen_write_start,
-    screen_write_stop,
-};
+use crate::screen_write::ScreenPen;
 use crate::server::clients_iter;
 use crate::server_client::{client_from_id, client_get_session, server_client_clear_overlay};
 use crate::style::style_apply;
@@ -46,7 +43,7 @@ use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, CmdFindState, KEYC_IS_MOUSE, KeyCode,
     MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent, PromptFlags, Screen,
-    ScreenWriteCtx, Session, TtyFlags, screen_size_x, screen_size_y, status_line,
+    Session, TtyFlags, WriteTarget, screen_size_x, screen_size_y, status_line,
 };
 
 
@@ -216,7 +213,6 @@ pub unsafe fn status_free(c: *mut Client) {
 pub unsafe fn status_redraw(c: *mut Client) -> i32 {
     unsafe {
         let s = client_get_session(c);
-        let mut ctx = ScreenWriteCtx::new();
         let mut gc = GridCell::ZERO;
 
         // u_int lines, i, n;
@@ -275,16 +271,19 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
             changed = true;
             force = true;
         }
-        screen_write_start(&raw mut ctx, base);
+        // A writer is made for each stretch of drawing, none is held
+        // while the format is expanded or the line entries change.
+        let mut pen = ScreenPen::new(WriteTarget::None);
 
         // Write the status lines.
         if options_get(&*(*s).options, "status-format").is_none() {
+            let mut w = pen.writer(&mut *base);
             for _ in 0..(width * lines) {
-                screen_write_putc(&raw mut ctx, &raw mut gc, b' ');
+                w.putc(&gc, b' ');
             }
         } else {
             for i in 0..lines {
-                screen_write_cursormove(&raw mut ctx, 0, i as i32, 0);
+                pen.writer(&mut *base).cursor_to(0, i);
 
                 // Expanding the last line ran other code, look the option
                 // up again.
@@ -293,8 +292,9 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
                     .and_then(Value::as_string)
                     .map(CStr::to_owned);
                 let Some(value) = value else {
+                    let mut w = pen.writer(&mut *base);
                     for _ in 0..width {
-                        screen_write_putc(&raw mut ctx, &raw mut gc, b' ');
+                        w.putc(&gc, b' ');
                     }
                     continue;
                 };
@@ -306,18 +306,19 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
                 let ranges: *mut Vec<StyleRange> = line_ranges;
                 changed = true;
 
-                for _ in 0..width {
-                    screen_write_putc(&raw mut ctx, &raw mut gc, b' ');
-                }
-                screen_write_cursormove(&raw mut ctx, 0, i as i32, 0);
-
                 // The expansion may hold bytes that are not UTF-8, which
                 // the draw shows as 3.8 does.
                 let text = (*c).status.entries()[i as usize].expanded().unwrap_or_default().to_vec();
-                format_draw(&raw mut ctx, &raw mut gc, width, &text, ranges, 0);
+
+                let mut w = pen.writer(&mut *base);
+                for _ in 0..width {
+                    w.putc(&gc, b' ');
+                }
+                w.cursor_to(0, i);
+                format_draw(&mut w, &gc, width, &text, Some(&mut *ranges), false);
             }
         }
-        screen_write_stop(&raw mut ctx);
+        pen.writer(&mut *base).finish();
 
         // Return if the status line has changed.
         // log_debug("%s exit: force=%d, changed=%d", function_name!(), force, changed);
@@ -418,7 +419,6 @@ unsafe fn status_message_timer_fire(cid: ClientId) {
 /// Draw client message on status line of present else on last line.
 pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
     unsafe {
-        let mut ctx = ScreenWriteCtx::new();
         let s = client_get_session(c);
         let mut gc = GridCell::ZERO;
 
@@ -449,11 +449,12 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
         let expanded = format_expand_time(&ft, options_get_string((*s).options, "message-format"));
         let expanded_str = expanded.to_string_lossy().into_owned();
 
-        screen_write_start(&raw mut ctx, active);
-        screen_write_fast_copy(&raw mut ctx, base, 0, 0, (*c).tty_size().sx, lines);
-        screen_write_cursormove(&raw mut ctx, ax as i32, messageline as i32, 0);
-        format_draw(&raw mut ctx, &raw const gc, aw, expanded_str.as_bytes(), null_mut(), 0);
-        screen_write_stop(&raw mut ctx);
+        let mut pen = ScreenPen::new(WriteTarget::None);
+        let mut w = pen.writer(&mut *active);
+        w.fast_copy(&*base, 0, 0, (*c).tty_size().sx, lines);
+        w.cursor_to(ax, messageline);
+        format_draw(&mut w, &gc, aw, expanded_str.as_bytes(), None, false);
+        w.finish();
 
         if (*active).grid.visible_eq(&old_grid) {
             return 0;
@@ -627,8 +628,6 @@ pub unsafe fn status_prompt_key(c: *mut Client, key: KeyCode, m: Option<&MouseEv
 /// Draw client prompt on status line of present else on last line.
 pub unsafe fn status_prompt_redraw(c: *mut Client) -> i32 {
     unsafe {
-        let mut ctx = ScreenWriteCtx::new();
-
         let Some(pr) = (*c).prompt.as_deref().map(|p| p as *const Prompt) else {
             return 0;
         };
@@ -647,11 +646,13 @@ pub unsafe fn status_prompt_redraw(c: *mut Client) -> i32 {
         // The assignment drops the screen that was there.
         *active = Screen::new((*c).tty_size().sx, lines, 0);
 
-        screen_write_start(&raw mut ctx, active);
-        screen_write_fast_copy(&raw mut ctx, base, 0, 0, (*c).tty_size().sx, lines);
+        let mut pen = ScreenPen::new(WriteTarget::None);
+        let mut w = pen.writer(&mut *active);
+        w.fast_copy(&*base, 0, 0, (*c).tty_size().sx, lines);
         // The prompt is not changed while it is drawn.
-        (*c).status.prompt_cx = prompt_draw(pr, &raw mut (*c).prompt_state, &raw mut ctx, ax, aw, promptline);
-        screen_write_stop(&raw mut ctx);
+        let cx = prompt_draw(pr, &raw mut (*c).prompt_state, &mut w, ax, aw, promptline);
+        w.finish();
+        (*c).status.prompt_cx = cx;
 
         if (*active).grid.visible_eq(&old_grid) {
             return 0;

@@ -58,7 +58,7 @@ use crate::options::{
 use crate::options_table::OPTIONS_TABLE;
 use crate::prompt::{CallbackResult, answered_yes};
 use crate::prompt_history::PromptType;
-use crate::screen_write::{screen_write_cursormove, screen_write_text};
+use crate::screen_write::PenWriter;
 use crate::session::session_from_id;
 use crate::sort::SortCriteria;
 use crate::status::status_message_set;
@@ -69,7 +69,7 @@ use crate::window::{
 };
 use crate::{
     Client, CmdFindFlags, CmdFindState, KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc, ModeMenuItem,
-    MouseEvent, PaneId, PromptFlags, Screen, ScreenWriteCtx, Session, WindowMode, WindowModeEntry,
+    MouseEvent, PaneId, PromptFlags, Screen, Session, WindowMode, WindowModeEntry,
     WindowModeFlags, WindowPane, WindowPaneFlags, c, spawn,
 };
 
@@ -514,79 +514,80 @@ unsafe fn window_customize_build(
 /// other, and stops at the first that does not fit in `sy` rows, as 3.8
 /// returns at the first write that fails. A value is in theme light grey,
 /// as 3.8's `window_customize_write_value` writes it.
-///
-/// # Safety
-/// `ctx` must be a started context with the cursor at the preview.
-unsafe fn window_customize_write(ctx: *mut ScreenWriteCtx, sx: u32, sy: u32, paras: &[Para]) {
-    unsafe {
-        let s = (*ctx).s;
-        let (cx, cy) = ((*s).cx, (*s).cy);
-        if sy == 0 {
-            return;
-        }
-        let mut grey = GRID_DEFAULT_CELL;
-        grey.fg = Colour::theme(2);
-        // The rows left below the cursor.
-        let left = || sy.saturating_sub((*s).cy - cy);
+fn window_customize_write(w: &mut PenWriter<'_>, sx: u32, sy: u32, paras: &[Para]) {
+    let (cx, cy) = (w.screen().cx, w.screen().cy);
+    if sy == 0 {
+        return;
+    }
+    let mut grey = GRID_DEFAULT_CELL;
+    grey.fg = Colour::theme(2);
+    // The rows left below the cursor.
+    let left = |w: &PenWriter<'_>| sy.saturating_sub(w.screen().cy - cy);
 
-        for para in paras {
-            let fits = match para {
-                Para::Text(text) => screen_write_text!(ctx, cx, sx, left(), 0, &GRID_DEFAULT_CELL, "{}", text),
-                Para::Value { label, value } => {
-                    let rows = left();
-                    let y = (*s).cy;
-                    rows != 0
-                        && screen_write_text!(ctx, cx, sx, rows, 1, &GRID_DEFAULT_CELL, "{}", label)
-                        && (*s).cy - y < rows
-                        && screen_write_text!(ctx, cx, sx, rows - ((*s).cy - y), 0, &grey, "{}", value)
-                }
-                Para::Example { label, cell } => {
-                    screen_write_text!(ctx, cx, sx, left(), 1, &GRID_DEFAULT_CELL, "{}", label)
-                        && screen_write_text!(ctx, cx, sx, left(), 0, cell, "EXAMPLE")
-                }
-                Para::Gap { past_last } => {
-                    screen_write_cursormove(ctx, cx as i32, (*s).cy as i32 + 1, 0);
-                    let last = cy + sy - 1;
-                    if *past_last { (*s).cy <= last } else { (*s).cy < last }
-                }
-            };
-            if !fits {
-                return;
+    for para in paras {
+        let fits = match para {
+            Para::Text(text) => {
+                let rows = left(w);
+                w.text(cx, sx, rows, false, &GRID_DEFAULT_CELL, text.as_bytes())
             }
+            Para::Value { label, value } => {
+                let rows = left(w);
+                let y = w.screen().cy;
+                rows != 0
+                    && w.text(cx, sx, rows, true, &GRID_DEFAULT_CELL, label.as_bytes())
+                    && w.screen().cy - y < rows
+                    && {
+                        let rows = rows - (w.screen().cy - y);
+                        w.text(cx, sx, rows, false, &grey, value.as_bytes())
+                    }
+            }
+            Para::Example { label, cell } => {
+                let rows = left(w);
+                w.text(cx, sx, rows, true, &GRID_DEFAULT_CELL, label.as_bytes()) && {
+                    let rows = left(w);
+                    w.text(cx, sx, rows, false, cell, b"EXAMPLE")
+                }
+            }
+            Para::Gap { past_last } => {
+                let y = w.screen().cy + 1;
+                w.cursor_to(cx, y);
+                let last = cy + sy - 1;
+                let cy = w.screen().cy;
+                if *past_last { cy <= last } else { cy < last }
+            }
+        };
+        if !fits {
+            return;
         }
     }
 }
 
-/// The preview of a key binding (`window_customize_draw_key`).
-///
-/// # Safety
-/// `ctx` must be a started context with the cursor at the preview.
-unsafe fn window_customize_draw_key(item: &Item, ctx: *mut ScreenWriteCtx, sx: u32, sy: u32) {
-    unsafe {
-        let Some((kt, bd)) = window_customize_get_key(item) else {
-            return;
-        };
-        let print = |cmds: &CmdList| String::from_utf8_lossy(&window_customize_print_commands(cmds)).into_owned();
-        let facts = KeyFacts {
-            note: bd.note.as_deref().map(|n| String::from_utf8_lossy(n).into_owned()),
-            table: String::from_utf8_lossy(&kt).into_owned(),
-            repeat: bd.repeat,
-            command: print(&bd.cmds),
-            default_command: key_bindings_get_default(&kt, bd.key).map(|d| print(&d.cmds)),
-        };
-        window_customize_write(ctx, sx, sy, &customize_preview::key_paras(&facts));
-    }
+/// The preview of a key binding (`window_customize_draw_key`), from the
+/// cursor of `w`.
+fn window_customize_draw_key(item: &Item, w: &mut PenWriter<'_>, sx: u32, sy: u32) {
+    let Some((kt, bd)) = window_customize_get_key(item) else {
+        return;
+    };
+    let print = |cmds: &CmdList| String::from_utf8_lossy(&window_customize_print_commands(cmds)).into_owned();
+    let facts = KeyFacts {
+        note: bd.note.as_deref().map(|n| String::from_utf8_lossy(n).into_owned()),
+        table: String::from_utf8_lossy(&kt).into_owned(),
+        repeat: bd.repeat,
+        command: print(&bd.cmds),
+        default_command: key_bindings_get_default(&kt, bd.key).map(|d| print(&d.cmds)),
+    };
+    window_customize_write(w, sx, sy, &customize_preview::key_paras(&facts));
 }
 
 /// The preview of an option or hook (`window_customize_draw_option`):
 /// the facts about it collected for `customize_preview`.
 ///
 /// # Safety
-/// `ctx` must be a started context with the cursor at the preview.
+/// `w` must have the cursor at the preview.
 unsafe fn window_customize_draw_option(
     state: &Customize,
     item: &Item,
-    ctx: *mut ScreenWriteCtx,
+    w: &mut PenWriter<'_>,
     sx: u32,
     sy: u32,
 ) {
@@ -707,7 +708,7 @@ unsafe fn window_customize_draw_option(
             facts.global_value = Some(lossy(&parent.to_bytes(None, false)));
         }
 
-        window_customize_write(ctx, sx, sy, &customize_preview::option_paras(&facts));
+        window_customize_write(w, sx, sy, &customize_preview::option_paras(&facts));
     }
 }
 
@@ -715,11 +716,11 @@ unsafe fn window_customize_draw_option(
 /// (`window_customize_draw_environment`).
 ///
 /// # Safety
-/// `ctx` must be a started context with the cursor at the preview.
+/// `w` must have the cursor at the preview.
 unsafe fn window_customize_draw_environment(
     state: &Customize,
     item: &Item,
-    ctx: *mut ScreenWriteCtx,
+    w: &mut PenWriter<'_>,
     sx: u32,
     sy: u32,
 ) {
@@ -751,14 +752,14 @@ unsafe fn window_customize_draw_environment(
             value: envent.value().map(lossy),
             global_entry: global.find(name).map(|parent| parent.value().map(lossy)),
         };
-        window_customize_write(ctx, sx, sy, &customize_preview::environ_paras(&facts));
+        window_customize_write(w, sx, sy, &customize_preview::environ_paras(&facts));
     }
 }
 
 unsafe fn window_customize_draw(
     mode: &CustomizeMode,
     item: &Option<Item>,
-    ctx: *mut ScreenWriteCtx,
+    w: &mut PenWriter<'_>,
     sx: u32,
     sy: u32,
 ) {
@@ -769,11 +770,11 @@ unsafe fn window_customize_draw(
 
         let state = mode.data();
         if item.is_key() {
-            window_customize_draw_key(item, ctx, sx, sy);
+            window_customize_draw_key(item, w, sx, sy);
         } else if item.is_environment() {
-            window_customize_draw_environment(&state, item, ctx, sx, sy);
+            window_customize_draw_environment(&state, item, w, sx, sy);
         } else {
-            window_customize_draw_option(&state, item, ctx, sx, sy);
+            window_customize_draw_option(&state, item, w, sx, sy);
         }
     }
 }

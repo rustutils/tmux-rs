@@ -31,7 +31,7 @@ use crate::prompt_draw::{
 };
 use crate::prompt_history::{PromptType, prompt_history_add};
 use crate::screen::screen_resize;
-use crate::screen_write::{screen_write_cursormove, screen_write_start, screen_write_stop};
+use crate::screen_write::{PenWriter, ScreenPen};
 use crate::server_client::{client_from_id, client_get_session, client_to_id};
 use crate::server_fn::{server_redraw_window, server_unzoom_window};
 use crate::sort::{SortCriteria, SortOrder};
@@ -45,8 +45,8 @@ use crate::window::{
 use crate::{
     BoxLines, Client, ClientId, CmdFindState, CmdRetval, CmdqStateFlags, KEYC_IS_MOUSE, KEYC_NONE,
     KeyCode, MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, ModeFlag, ModeMenuItem,
-    MouseEvent, PaneId, PromptFlags, Screen, ScreenWriteCtx, WindowModeEntry, WindowPane,
-    WindowPaneFlags, c, screen_size_x, screen_size_y,
+    MouseEvent, PaneId, PromptFlags, Screen, WindowModeEntry, WindowPane,
+    WindowPaneFlags, WriteTarget, c, screen_size_x, screen_size_y,
 };
 
 mod draw;
@@ -64,7 +64,6 @@ use self::draw::{TreeHost, TreeLook, draw_help};
 pub use self::tree::{ModeTree, Preview, TreeItemId, TreeKey, contains as search_contains};
 use crate::format_draw::format_layout;
 use crate::format_env::format_engine_expand;
-use crate::screen_write::with_writer;
 
 /// What a mode gives its tree: callbacks that get the mode, with its
 /// data `D`, and its item values `I`.
@@ -75,7 +74,7 @@ pub struct ModeTreeCallbacks<D, I> {
     /// filter (null for none).
     pub build: unsafe fn(&ChooseMode<D, I>, &mut ModeTree<I>, &SortCriteria, &mut u64, *const u8),
     /// Draws the preview of an item in the space given.
-    pub draw: unsafe fn(&ChooseMode<D, I>, &I, *mut ScreenWriteCtx, u32, u32),
+    pub draw: unsafe fn(&ChooseMode<D, I>, &I, &mut PenWriter<'_>, u32, u32),
     /// Whether an item matches a search. Without it the name is searched.
     pub search: Option<SearchFn<D, I>>,
     /// Runs a key chosen from the mode's menu.
@@ -669,32 +668,35 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
         style_apply(&mut look.selection, oo, "tree-mode-selection-style", None);
         style_apply(&mut look.border, oo, "tree-mode-border-style", None);
 
-        let mut ctx = ScreenWriteCtx::new();
-        screen_write_start(&raw mut ctx, s);
+        // The screen is in the mode, which the callbacks get shared: they
+        // reach it only through the writer they are given.
+        let mut pen = ScreenPen::new(WriteTarget::None);
         let (preview, help, cursor_y) = {
             let mut host = DrawFormats::new(wp, s);
             let tree = mode.tree.borrow();
-            let preview = with_writer(&raw mut ctx, |w| tree.draw(w, &look, &mut host))
+            let preview = tree
+                .draw(&mut pen.writer(&mut *s), &look, &mut host)
                 .map(|area| (tree.item(area.item).data.clone(), area.sx, area.sy));
             (preview, tree.help, tree.current as i32 - tree.offset as i32)
         };
         // The tree is not borrowed while the mode draws its preview.
         if let Some((item, sx, sy)) = preview {
-            (mode.cbs.draw)(mode, &item, &raw mut ctx, sx, sy);
+            (mode.cbs.draw)(mode, &item, &mut pen.writer(&mut *s), sx, sy);
         }
         if help {
             let mut host = DrawFormats::new(wp, s);
             let own = mode.cbs.help;
-            with_writer(&raw mut ctx, |w| draw_help(w, own, &look.border, &mut host));
+            draw_help(&mut pen.writer(&mut *s), own, &look.border, &mut host);
         }
 
+        let mut w = pen.writer(&mut *s);
         if mode.prompt.borrow().is_some() {
-            mode_tree_draw_prompt(mode, &raw mut ctx);
+            mode_tree_draw_prompt(mode, &mut w);
         } else {
-            (*s).mode &= !ModeFlag::MODE_CURSOR;
-            screen_write_cursormove(&raw mut ctx, 0, cursor_y, 0);
+            w.screen_mut().mode &= !ModeFlag::MODE_CURSOR;
+            w.cursor_move(Some(0), (cursor_y != -1).then_some(cursor_y as u32), false);
         }
-        screen_write_stop(&raw mut ctx);
+        w.finish();
     }
 }
 
@@ -703,25 +705,23 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
 /// `mode_tree_draw_prompt`).
 ///
 /// # Safety
-/// `ctx` must be a started context on the mode's screen.
-unsafe fn mode_tree_draw_prompt<D, I>(mode: &ChooseMode<D, I>, ctx: *mut ScreenWriteCtx) {
-    unsafe {
-        let s = mode.screen();
-        let (sx, sy) = (screen_size_x(s), screen_size_y(s));
-        if sx == 0 || sy == 0 {
-            return;
-        }
-        let py = if mode.prompt_top.get() { 0 } else { sy - 1 };
-        let mut prompt = mode.prompt.borrow_mut();
-        let Some(op) = prompt.as_mut() else {
-            return;
-        };
-        (*s).mode |= ModeFlag::MODE_CURSOR;
-        // The prompt is not changed while it is drawn.
-        let cx = prompt_draw(&raw const op.prompt, &raw mut op.state, ctx, 0, sx, py);
-        mode.prompt_cx.set(cx);
-        screen_write_cursormove(ctx, cx as i32, py as i32, 0);
+/// `w` must write the mode's screen.
+unsafe fn mode_tree_draw_prompt<D, I>(mode: &ChooseMode<D, I>, w: &mut PenWriter<'_>) {
+    let (sx, sy) = (w.screen().grid.sx, w.screen().grid.sy);
+    if sx == 0 || sy == 0 {
+        return;
     }
+    let py = if mode.prompt_top.get() { 0 } else { sy - 1 };
+    let mut prompt = mode.prompt.borrow_mut();
+    let Some(op) = prompt.as_mut() else {
+        return;
+    };
+    w.screen_mut().mode |= ModeFlag::MODE_CURSOR;
+    // The prompt is not changed while it is drawn.
+    // SAFETY: the prompt and its state are the mode's, valid for the call.
+    let cx = unsafe { prompt_draw(&raw const op.prompt, &raw mut op.state, w, 0, sx, py) };
+    mode.prompt_cx.set(cx);
+    w.cursor_to(cx, py);
 }
 
 /// Closes the prompt in the mode, if there is one.

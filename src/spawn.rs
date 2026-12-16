@@ -54,10 +54,7 @@ use crate::names::default_window_name;
 use crate::options::{options_get_number, options_get_string};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::resize::default_window_size;
-use crate::screen_write::{
-    screen_write_box, screen_write_clearcharacter, screen_write_cursormove, screen_write_nputs,
-    screen_write_start, screen_write_stop,
-};
+use crate::screen_write::ScreenPen;
 use crate::server_client::{client_from_id, client_get_session, server_client_get_cwd};
 use crate::session::{
     session_from_id, session_group_synchronize_from, session_select, session_set_curw_only,
@@ -77,8 +74,8 @@ use crate::window_border::window_set_fill_cells;
 use crate::{
     _PATH_BSHELL, _PATH_DEFPATH, _s, BoxLines, Client, CmdFindFlags, CmdFindState, KeyCode,
     ModeFlag, PaneId, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_KILL,
-    SPAWN_NONOTIFY, SPAWN_RESPAWN, SPAWN_ZOOM, Screen, ScreenWriteCtx, SpawnContext, SpawnFlags,
-    WINLINK_ALERTFLAGS, Window, WindowPane, WindowPaneFlags, c, layout, libc,
+    SPAWN_NONOTIFY, SPAWN_RESPAWN, SPAWN_ZOOM, Screen, SpawnContext, SpawnFlags,
+    WINLINK_ALERTFLAGS, Window, WindowPane, WindowPaneFlags, WriteTarget, c, layout, libc,
     path_from_bytes, screen_size_x, screen_size_y,
 };
 
@@ -746,15 +743,15 @@ pub unsafe fn spawn_draw_editor_waiting(s: *mut Screen, editor: Option<Editor>) 
         let text_x = x + (box_w - len) / 2;
 
         let gc = GRID_DEFAULT_CELL;
-        let mut ctx = ScreenWriteCtx::new();
-        screen_write_start(&raw mut ctx, s);
-        screen_write_cursormove(&raw mut ctx, x as i32, y as i32, 0);
-        screen_write_box(&raw mut ctx, box_w, box_h, BoxLines::Default, &raw const gc, None);
-        screen_write_cursormove(&raw mut ctx, x as i32 + 1, y as i32 + 1, 0);
-        screen_write_clearcharacter(&raw mut ctx, box_w - 2, gc.bg.raw() as u32);
-        screen_write_cursormove(&raw mut ctx, text_x as i32, y as i32 + 1, 0);
-        screen_write_nputs!(&raw mut ctx, (box_w - 2) as isize, &raw const gc, "{}", text);
-        screen_write_stop(&raw mut ctx);
+        let mut pen = ScreenPen::new(WriteTarget::None);
+        let mut w = pen.writer(&mut *s);
+        w.cursor_to(x, y);
+        w.format_box(box_w, box_h, BoxLines::Default, Some(&gc), None);
+        w.cursor_to(x + 1, y + 1);
+        w.clear_character(box_w - 2, gc.bg.raw() as u32);
+        w.cursor_to(text_x, y + 1);
+        w.nputs((box_w - 2) as isize, &gc, text.as_bytes());
+        w.finish();
     }
 }
 

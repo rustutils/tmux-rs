@@ -25,9 +25,8 @@ use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_style::{Style, StyleRange};
 
-use crate::ScreenWriteCtx;
 use crate::hyperlinks::HyperlinksRef;
-use crate::screen_write::with_writer;
+use crate::screen_writer::{ScreenWriter, WriterSink};
 use crate::style::{style_parse, style_tostring};
 
 /// The variation-selector-always-wide server option.
@@ -84,45 +83,29 @@ impl DrawHost for ScreenHost {
     }
 }
 
-/// Draws the expanded format `expanded` at the cursor of `octx` in
+/// Draws the expanded format `expanded` at the cursor of `w` in
 /// `available` columns, with `base` as the default cell. Adds the ranges
-/// to `srs` when it is not null. With `default_colours` every style keeps
-/// the colours of the default. The cursor is left where it was.
-///
-/// # Safety
-/// `octx` must have been started on a valid screen, `base` must be
-/// valid, and `srs` null or valid.
-pub unsafe fn format_draw(
-    octx: *mut ScreenWriteCtx,
-    base: *const GridCell,
+/// to `srs` when given. With `default_colours` every style keeps the
+/// colours of the default. The cursor is left where it was.
+pub fn format_draw<S: WriterSink>(
+    w: &mut ScreenWriter<'_, S>,
+    base: &GridCell,
     available: u32,
     expanded: &[u8],
-    srs: *mut Vec<StyleRange>,
-    default_colours: i32,
+    srs: Option<&mut Vec<StyleRange>>,
+    default_colours: bool,
 ) {
-    // SAFETY: the caller passes a started context with a valid screen,
-    // a valid base cell and null or valid ranges.
-    unsafe {
-        let mut host = ScreenHost {
-            hyperlinks: (*(*octx).s).hyperlinks().cloned(),
-            logging: log_get_level() != 0,
-        };
-        let drawn = draw::draw(
-            &mut host,
-            &*base,
-            available,
-            expanded,
-            !srs.is_null(),
-            default_colours != 0,
-        );
+    let mut host = ScreenHost {
+        hyperlinks: w.screen().hyperlinks().cloned(),
+        logging: log_get_level() != 0,
+    };
+    let drawn = draw::draw(&mut host, base, available, expanded, srs.is_some(), default_colours);
 
-        // The fill, each run at its column, and the cursor back where it
-        // was.
-        with_writer(octx, |w| w.drawn(&drawn, available));
+    // The fill, each run at its column, and the cursor back where it was.
+    w.drawn(&drawn, available);
 
-        if !srs.is_null() {
-            (*srs).extend_from_slice(&drawn.ranges);
-        }
+    if let Some(srs) = srs {
+        srs.extend_from_slice(&drawn.ranges);
     }
 }
 
@@ -172,7 +155,8 @@ mod tests {
 
     use super::*;
     use crate::Screen;
-    use crate::screen_write::{screen_write_cursormove, screen_write_start, screen_write_stop};
+    use crate::WriteTarget;
+    use crate::screen_write::ScreenPen;
 
     /// 3.8's default status-format[0] expanded for a session "main" with
     /// three windows, the second current (display -p '#{T:status-format[0]}'
@@ -186,24 +170,20 @@ mod tests {
     #[ignore = "timing, run by hand"]
     fn draw_status_cost() {
         let n = 20_000u32;
-        // SAFETY: the screen outlives the writer, nothing else runs in
-        // this test.
-        unsafe {
-            crate::screen::tests::init_globals();
-            let mut drawn = Screen::new(120, 1, 0);
-            let s = &raw mut drawn;
-            let mut ctx = ScreenWriteCtx::new();
-            let mut ranges: Vec<StyleRange> = Vec::new();
-            let start = std::time::Instant::now();
-            for _ in 0..n {
-                ranges.clear();
-                screen_write_start(&raw mut ctx, s);
-                screen_write_cursormove(&raw mut ctx, 0, 0, 0);
-                format_draw(&raw mut ctx, &raw const GRID_DEFAULT_CELL, 120, STATUS_38.as_bytes(), &raw mut ranges, 0);
-                screen_write_stop(&raw mut ctx);
-            }
-            let each = start.elapsed() / n;
-            eprintln!("format_draw of 3.8's status line: {each:?}, {} ranges", ranges.len());
+        // SAFETY: nothing else runs in this test.
+        unsafe { crate::screen::tests::init_globals() };
+        let mut s = Screen::new(120, 1, 0);
+        let mut ranges: Vec<StyleRange> = Vec::new();
+        let start = std::time::Instant::now();
+        for _ in 0..n {
+            ranges.clear();
+            let mut pen = ScreenPen::new(WriteTarget::None);
+            let mut w = pen.writer(&mut s);
+            w.cursor_to(0, 0);
+            format_draw(&mut w, &GRID_DEFAULT_CELL, 120, STATUS_38.as_bytes(), Some(&mut ranges), false);
+            w.finish();
         }
+        let each = start.elapsed() / n;
+        eprintln!("format_draw of 3.8's status line: {each:?}, {} ranges", ranges.len());
     }
 }

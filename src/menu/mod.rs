@@ -32,10 +32,7 @@ use crate::format::{
 use crate::format_draw::format_width;
 use crate::options::{Options, options_get_number};
 use crate::screen_redraw::redraw_invalidate_scene;
-use crate::screen_write::{
-    screen_write_box, screen_write_clearscreen, screen_write_menu, screen_write_start,
-    screen_write_stop,
-};
+use crate::screen_write::ScreenPen;
 use crate::server_client::client_get_session;
 use crate::server_fn::server_redraw_window;
 use crate::session::session_from_id;
@@ -43,7 +40,7 @@ use crate::style::{style_apply, style_take_colours};
 use crate::window::{pane_from_id, window_from_id, window_update_focus, winlink_window};
 use crate::{
     BoxLines, Client, CmdFindFlags, CmdFindState, CmdqStateFlags, KEYC_NONE, KeyCode, KeyEvent,
-    ModeFlag, ModeMenuItem, MouseEvent, Screen, ScreenWriteCtx, Window, WindowId,
+    ModeFlag, ModeMenuItem, MouseEvent, Screen, Window, WindowId, WriteTarget,
 };
 
 pub mod state;
@@ -253,39 +250,32 @@ impl MenuData {
     pub fn update(&mut self) {
         self.reapply_styles();
 
-        let mut write_ctx = ScreenWriteCtx::new();
-        let ctx = &raw mut write_ctx;
         let (sx, sy) = self.state.size();
         let choice = self.state.choice.map_or(-1, |n| n as i32);
 
-        // SAFETY: the context writes to the menu's own screen and is
-        // stopped before it goes.
-        unsafe {
-            screen_write_start(ctx, &raw mut self.s);
-            screen_write_clearscreen(ctx, 8);
+        let mut pen = ScreenPen::new(WriteTarget::None);
+        let mut w = pen.writer(&mut self.s);
+        w.clear_screen(8);
 
-            if self.border_lines != BoxLines::None {
-                screen_write_box(
-                    ctx,
-                    sx,
-                    sy,
-                    self.border_lines,
-                    &raw mut self.border_style_gc,
-                    Some(&self.state.menu.title),
-                );
-            }
-
-            screen_write_menu(
-                ctx,
-                &self.state.menu,
-                choice,
+        if self.border_lines != BoxLines::None {
+            w.format_box(
+                sx,
+                sy,
                 self.border_lines,
-                &raw mut self.style_gc,
-                &raw mut self.border_style_gc,
-                &raw mut self.selected_style_gc,
+                Some(&self.border_style_gc),
+                Some(&self.state.menu.title),
             );
-            screen_write_stop(ctx);
         }
+
+        w.format_menu(
+            &self.state.menu,
+            choice,
+            self.border_lines,
+            &self.style_gc,
+            Some(&self.border_style_gc),
+            &self.selected_style_gc,
+        );
+        w.finish();
     }
 
     /// Handles a key or a mouse event (in window coordinates) in the

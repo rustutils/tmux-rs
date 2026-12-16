@@ -15,16 +15,14 @@ use crate::format::{
 };
 use crate::format_draw::format_draw;
 use crate::options::options_get_string;
-use crate::screen_write::{
-    screen_write_cell, screen_write_cursormove, screen_write_start, screen_write_stop,
-};
+use crate::screen_write::ScreenPen;
 use crate::server_client::client_get_session;
 use crate::style::style_apply;
 use crate::window::{
     window_active_pane, window_pane_get_pane_lines, window_pane_index, window_pane_window,
     winlink_window,
 };
-use crate::{CellType, Client, ModeFlag, PaneLines, Screen, ScreenWriteCtx, Window, WindowPane};
+use crate::{CellType, Client, ModeFlag, PaneLines, Screen, Window, WindowPane, WriteTarget};
 
 /// Works out one of a window's fill cells from its fill-character
 /// option, which is a format that sees `is_inside` and `is_outside`. The
@@ -51,18 +49,18 @@ unsafe fn window_set_fill_cell(w: *mut Window, inside: bool) -> GridCell {
         let expanded = format_expand(&ft, value);
 
         let mut s = Screen::new(1, 1, 0);
-        let mut ctx = ScreenWriteCtx::new();
-        screen_write_start(&raw mut ctx, &raw mut s);
+        let mut pen = ScreenPen::new(WriteTarget::None);
+        let mut w = pen.writer(&mut s);
         format_draw(
-            &raw mut ctx,
-            &raw const GRID_DEFAULT_CELL,
+            &mut w,
+            &GRID_DEFAULT_CELL,
             1,
             // The option may hold bytes that are not UTF-8.
             expanded.to_string_lossy().as_bytes(),
-            null_mut(),
-            0,
+            None,
+            false,
         );
-        screen_write_stop(&raw mut ctx);
+        w.finish();
 
         let new_gc = s.grid.view_get_cell(0, 0);
         if new_gc.data.width == 1 {
@@ -188,28 +186,35 @@ pub unsafe fn window_make_pane_status(
         (*wp).status_screen = Screen::new(width, 1, 0);
         (*wp).status_screen.mode = ModeFlag::empty();
 
-        let mut ctx = ScreenWriteCtx::new();
-        screen_write_start(&raw mut ctx, &raw mut (*wp).status_screen);
-
+        // The cells are worked out first: that reads the pane, which
+        // holds the screen the writer changes.
         let mut gc = window_pane_get_border_style(wp, c);
-        for i in 0..width {
-            window_pane_get_border_cell(wp, cell_type_at(i), &mut gc);
-            screen_write_cell(&raw mut ctx, &raw const gc);
-        }
+        let cells: Vec<GridCell> = (0..width)
+            .map(|i| {
+                window_pane_get_border_cell(wp, cell_type_at(i), &mut gc);
+                gc
+            })
+            .collect();
         gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
-
-        screen_write_cursormove(&raw mut ctx, 0, 0, 0);
         (*wp).status_ranges.clear();
+
+        let mut pen = ScreenPen::new(WriteTarget::None);
+        let mut w = pen.writer(&mut (*wp).status_screen);
+        for cell in &cells {
+            w.cell(cell);
+        }
+
+        w.cursor_to(0, 0);
         format_draw(
-            &raw mut ctx,
-            &raw const gc,
+            &mut w,
+            &gc,
             width,
             // The format may hold bytes that are not UTF-8.
             expanded.to_string_lossy().as_bytes(),
-            &raw mut (*wp).status_ranges,
-            0,
+            Some(&mut (*wp).status_ranges),
+            false,
         );
-        screen_write_stop(&raw mut ctx);
+        w.finish();
 
         !(*wp).status_screen.grid.visible_eq(&old_grid)
     }

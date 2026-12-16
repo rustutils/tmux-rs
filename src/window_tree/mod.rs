@@ -39,10 +39,7 @@ use crate::osdep::osdep_get_name;
 use crate::prompt::{CallbackResult, answered_yes};
 use crate::prompt_history::PromptType;
 use crate::resize::recalculate_sizes;
-use crate::screen_write::{
-    screen_write_box, screen_write_clearcharacter, screen_write_cursormove, screen_write_hline,
-    screen_write_preview, screen_write_putc, screen_write_puts, screen_write_vline,
-};
+use crate::screen_write::PenWriter;
 use crate::server::{server_clear_marked, server_set_marked};
 use crate::server_fn::{
     server_destroy_session, server_kill_pane, server_kill_window, server_redraw_session_group,
@@ -66,7 +63,7 @@ use crate::window::{
 };
 use crate::{
     BoxLines, Client, CmdFindFlags, CmdFindState, CmdRetval, KEYC_IS_MOUSE, KEYC_NONE, KeyCode,
-    Keyc, ModeMenuItem, MouseEvent, PaneId, PromptFlags, Screen, ScreenWriteCtx, Session,
+    Keyc, ModeMenuItem, MouseEvent, PaneId, PromptFlags, Screen, Session,
     SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     c, const_unwrap_result, ptr_to_str, cstring_concat, opt_as_ptr, tree_preview,
 };
@@ -436,11 +433,9 @@ unsafe fn window_tree_build(
 /// Draws `label` (an expanded format) centred in a box in the picture at
 /// `px`, `py` of `sx` by `sy` (`window_tree_draw_label`): the box in
 /// `border_gc`, the label in `label_gc`, trimmed to fit.
-///
-/// # Safety
-/// `ctx` must be a started context.
-unsafe fn window_tree_draw_label(
-    ctx: *mut ScreenWriteCtx,
+#[expect(clippy::too_many_arguments, reason = "as window_tree_draw_label")]
+fn window_tree_draw_label(
+    w: &mut PenWriter<'_>,
     px: u32,
     py: u32,
     sx: u32,
@@ -449,27 +444,25 @@ unsafe fn window_tree_draw_label(
     label_gc: &GridCell,
     label: &[u8],
 ) {
-    unsafe {
-        if sx < 5 || sy < 3 {
-            return;
-        }
-        let mut label = std::borrow::Cow::Borrowed(label);
-        let mut width = tmux_format::format_width(&label);
-        if width > sx - 4 {
-            label = tmux_format::trim_left(&label, sx - 4).into();
-            width = tmux_format::format_width(&label);
-        }
-        let Some((ox, oy)) = tree_preview::label_at(sx, sy, width) else {
-            return;
-        };
-
-        screen_write_cursormove(ctx, (px + ox - 2) as i32, (py + oy - 1) as i32, 0);
-        screen_write_box(ctx, width + 4, 3, BoxLines::Default, border_gc, None);
-        screen_write_cursormove(ctx, (px + ox - 1) as i32, (py + oy) as i32, 0);
-        screen_write_clearcharacter(ctx, width + 2, border_gc.bg.raw() as u32);
-        screen_write_cursormove(ctx, (px + ox) as i32, (py + oy) as i32, 0);
-        format_draw(ctx, label_gc, width, &label, null_mut(), 0);
+    if sx < 5 || sy < 3 {
+        return;
     }
+    let mut label = std::borrow::Cow::Borrowed(label);
+    let mut width = tmux_format::format_width(&label);
+    if width > sx - 4 {
+        label = tmux_format::trim_left(&label, sx - 4).into();
+        width = tmux_format::format_width(&label);
+    }
+    let Some((ox, oy)) = tree_preview::label_at(sx, sy, width) else {
+        return;
+    };
+
+    w.cursor_to(px + ox - 2, py + oy - 1);
+    w.format_box(width + 4, 3, BoxLines::Default, Some(border_gc), None);
+    w.cursor_to(px + ox - 1, py + oy);
+    w.clear_character(width + 2, border_gc.bg.raw() as u32);
+    w.cursor_to(px + ox, py + oy);
+    format_draw(w, label_gc, width, &label, None, false);
 }
 
 /// tree-mode-border-style from `oo` on the default cell, expanded in
@@ -490,31 +483,31 @@ unsafe fn window_tree_border_cell(oo: *mut Options, ft: Option<&FormatTree>) -> 
 /// the mouse and the < and > keys.
 ///
 /// # Safety
-/// `data` must be the tree mode's data on a live pane, `ctx` a started
-/// context with the cursor at the strip's top left.
+/// `data` must be the tree mode's data on a live pane, and `w` have the
+/// cursor at the strip's top left.
 unsafe fn window_tree_draw_arrows(
     data: &mut Tree,
-    ctx: *mut ScreenWriteCtx,
+    w: &mut PenWriter<'_>,
     strip: &tree_preview::Strip,
     sx: u32,
     sy: u32,
 ) -> GridCell {
     unsafe {
-        let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
+        let (cx, cy) = (w.screen().cx, w.screen().cy);
         let mode_window = window_pane_window(window_pane_ptr(data.pane));
         let gc = window_tree_border_cell((*mode_window).options, None);
         data.place(strip, cx, sx);
         if strip.left {
-            screen_write_cursormove(ctx, (cx + 2) as i32, cy as i32, 0);
-            screen_write_vline(ctx, sy, 0, 0, &gc);
-            screen_write_cursormove(ctx, cx as i32, (cy + sy / 2) as i32, 0);
-            screen_write_puts!(ctx, &gc, "<");
+            w.cursor_to(cx + 2, cy);
+            w.vline(sy, false, false, Some(&gc));
+            w.cursor_to(cx, cy + sy / 2);
+            w.nputs(-1, &gc, b"<");
         }
         if strip.right {
-            screen_write_cursormove(ctx, (cx + sx - 3) as i32, cy as i32, 0);
-            screen_write_vline(ctx, sy, 0, 0, &gc);
-            screen_write_cursormove(ctx, (cx + sx - 1) as i32, (cy + sy / 2) as i32, 0);
-            screen_write_puts!(ctx, &gc, ">");
+            w.cursor_to(cx + sx - 3, cy);
+            w.vline(sy, false, false, Some(&gc));
+            w.cursor_to(cx + sx - 1, cy + sy / 2);
+            w.nputs(-1, &gc, b">");
         }
         gc
     }
@@ -526,11 +519,11 @@ unsafe fn window_tree_draw_arrows(
 /// is the last.
 ///
 /// # Safety
-/// `ctx` must be a started context, `oo` a valid option tree, `ft` a
-/// valid format tree and `src` a valid screen other than the context's.
+/// `oo` must be a valid option tree, `ft` a valid format tree and `src` a
+/// valid screen other than the one `w` writes.
 #[expect(clippy::too_many_arguments)]
 unsafe fn window_tree_draw_picture(
-    ctx: *mut ScreenWriteCtx,
+    w: &mut PenWriter<'_>,
     strip: &tree_preview::Strip,
     at: u32,
     (cx, cy): (u32, u32),
@@ -546,21 +539,21 @@ unsafe fn window_tree_draw_picture(
         label_gc.bg = gc.bg;
 
         let (offset, width) = strip.slot(at);
-        screen_write_cursormove(ctx, (cx + offset) as i32, cy as i32, 0);
-        screen_write_preview(ctx, src, width, sy);
+        w.cursor_to(cx + offset, cy);
+        w.preview(&*src, width, sy);
 
         let format = options_get_string(oo, "tree-mode-preview-format");
         if *format != b'\0' {
             let label = format_expand(ft, format);
             if !label.is_empty() {
                 let bytes = label.to_bytes();
-                window_tree_draw_label(ctx, cx + offset, cy, width, sy, &gc, &label_gc, bytes);
+                window_tree_draw_label(w, cx + offset, cy, width, sy, &gc, &label_gc, bytes);
             }
         }
 
         if at != strip.end - 1 {
-            screen_write_cursormove(ctx, (cx + offset + width) as i32, cy as i32, 0);
-            screen_write_vline(ctx, sy, 0, 0, &gc);
+            w.cursor_to(cx + offset + width, cy);
+            w.vline(sy, false, false, Some(&gc));
         }
     }
 }
@@ -570,16 +563,16 @@ unsafe fn window_tree_draw_picture(
 ///
 /// # Safety
 /// `data` must be the tree mode's data on a live pane, `s` a live
-/// session and `ctx` a started context with the cursor at the preview.
+/// session and `w` have the cursor at the preview.
 unsafe fn window_tree_draw_session(
     data: &mut Tree,
     s: *mut Session,
-    ctx: *mut ScreenWriteCtx,
+    w: &mut PenWriter<'_>,
     sx: u32,
     sy: u32,
 ) {
     unsafe {
-        let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
+        let (cx, cy) = (w.screen().cx, w.screen().cy);
         let windows = (*s).windows();
         let curw = (*s).curw_id();
         let current = windows.iter().position(|wl| Some(wl.id) == curw).unwrap_or(windows.len()) as u32;
@@ -587,7 +580,7 @@ unsafe fn window_tree_draw_session(
         else {
             return;
         };
-        window_tree_draw_arrows(data, ctx, &strip, sx, sy);
+        window_tree_draw_arrows(data, w, &strip, sx, sy);
 
         for (at, &wl) in windows.iter().enumerate() {
             let at = at as u32;
@@ -597,11 +590,11 @@ unsafe fn window_tree_draw_session(
             if at < strip.start {
                 continue;
             }
-            let w = winlink_window(wl);
-            let mut ft = format_create(null_mut(), null_mut(), (FORMAT_WINDOW | (*w).id) as i32, FormatFlags::empty());
+            let win = winlink_window(wl);
+            let mut ft = format_create(null_mut(), null_mut(), (FORMAT_WINDOW | (*win).id) as i32, FormatFlags::empty());
             format_defaults(&mut ft, null_mut(), NonNull::new(s), Some(wl.id), None);
-            let src = &raw mut (*window_active_pane(w)).term.base;
-            window_tree_draw_picture(ctx, &strip, at, (cx, cy), sy, (*w).options, &ft, src);
+            let src = &raw mut (*window_active_pane(win)).term.base;
+            window_tree_draw_picture(w, &strip, at, (cx, cy), sy, (*win).options, &ft, src);
         }
     }
 }
@@ -611,28 +604,28 @@ unsafe fn window_tree_draw_session(
 ///
 /// # Safety
 /// `data` must be the tree mode's data on a live pane, `s` a live
-/// session, `wl` one of its winlinks and `ctx` a started context with
-/// the cursor at the preview.
+/// session, `wl` one of its winlinks and `w` have the cursor at the
+/// preview.
 unsafe fn window_tree_draw_window(
     data: &mut Tree,
     s: *mut Session,
     wl: Winlink,
-    ctx: *mut ScreenWriteCtx,
+    w: &mut PenWriter<'_>,
     sx: u32,
     sy: u32,
 ) {
     unsafe {
-        let w = winlink_window(wl);
-        let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
-        let panes: Vec<*mut WindowPane> = window_panes(w)
+        let win = winlink_window(wl);
+        let (cx, cy) = (w.screen().cx, w.screen().cy);
+        let panes: Vec<*mut WindowPane> = window_panes(win)
             .filter(|&wp| !(data.hides(PaneId((*wp).id))))
             .collect();
-        let active = window_active_pane(w);
+        let active = window_active_pane(win);
         let current = panes.iter().position(|&wp| wp == active).unwrap_or(panes.len()) as u32;
         let Some(strip) = tree_preview::Strip::new(panes.len() as u32, current, sx, &mut data.offset) else {
             return;
         };
-        window_tree_draw_arrows(data, ctx, &strip, sx, sy);
+        window_tree_draw_arrows(data, w, &strip, sx, sy);
 
         for (at, &wp) in panes.iter().enumerate() {
             let at = at as u32;
@@ -644,7 +637,7 @@ unsafe fn window_tree_draw_window(
             }
             let mut ft = format_create(null_mut(), null_mut(), (FORMAT_PANE | (*wp).id) as i32, FormatFlags::empty());
             format_defaults(&mut ft, null_mut(), NonNull::new(s), Some(wl.id), NonNull::new(wp));
-            window_tree_draw_picture(ctx, &strip, at, (cx, cy), sy, (*wp).options, &ft, &raw mut (*wp).term.base);
+            window_tree_draw_picture(w, &strip, at, (cx, cy), sy, (*wp).options, &ft, &raw mut (*wp).term.base);
         }
     }
 }
@@ -654,12 +647,12 @@ unsafe fn window_tree_draw_window(
 /// session, with a rule between kinds (`window_tree_draw_info`).
 ///
 /// # Safety
-/// `data` must be the tree mode's data on a live pane and `ctx` a
-/// started context with the cursor at the preview.
+/// `data` must be the tree mode's data on a live pane and `w` have the
+/// cursor at the preview.
 unsafe fn window_tree_draw_info(
     data: &Tree,
     item: Line,
-    ctx: *mut ScreenWriteCtx,
+    w: &mut PenWriter<'_>,
     sx: u32,
     sy: u32,
 ) {
@@ -676,37 +669,37 @@ unsafe fn window_tree_draw_info(
             Kind::Window => tree_preview::InfoKind::Window,
             _ => tree_preview::InfoKind::Session,
         };
-        let (cx, cy) = ((*(*ctx).s).cx, (*(*ctx).s).cy);
+        let (cx, cy) = (w.screen().cx, w.screen().cy);
         let mode_options = (*window_pane_window(window_pane_ptr(data.pane))).options;
 
         let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(&mut ft, null_mut(), sp, wl.map(|wl| wl.id), wp);
         let rows = tree_preview::info_rows(kind, sy);
         for (i, row) in rows.iter().enumerate() {
-            let y = (cy + i as u32) as i32;
+            let y = cy + i as u32;
             match *row {
                 tree_preview::InfoRow::Rule => {
                     let mut gc = window_tree_border_cell(mode_options, None);
-                    screen_write_cursormove(ctx, cx as i32, y, 0);
-                    screen_write_hline(ctx, sx, 0, 0, BoxLines::Default, &gc);
+                    w.cursor_to(cx, y);
+                    w.hline(sx, false, false, BoxLines::Default, Some(&gc));
                     if sx > 14 {
                         gc.attr |= GridAttr::GRID_ATTR_CHARSET;
-                        screen_write_cursormove(ctx, (cx + 14) as i32, y, 0);
-                        screen_write_putc(ctx, &gc, b'n');
+                        w.cursor_to(cx + 14, y);
+                        w.putc(&gc, b'n');
                     }
                 }
                 tree_preview::InfoRow::Line(line) => {
                     let expanded = crate::format_env::format_engine_expand(&ft, line.as_bytes(), false);
-                    screen_write_cursormove(ctx, cx as i32, y, 0);
-                    format_draw(ctx, &GRID_DEFAULT_CELL, sx, &expanded, null_mut(), 0);
+                    w.cursor_to(cx, y);
+                    format_draw(w, &GRID_DEFAULT_CELL, sx, &expanded, None, false);
                 }
             }
         }
         let i = rows.len() as u32;
         if sx > 14 && i < sy {
             let gc = window_tree_border_cell(mode_options, None);
-            screen_write_cursormove(ctx, (cx + 14) as i32, (cy + i) as i32, 0);
-            screen_write_vline(ctx, sy - i, 0, 0, &gc);
+            w.cursor_to(cx + 14, cy + i);
+            w.vline(sy - i, false, false, Some(&gc));
         }
     }
 }
@@ -714,7 +707,7 @@ unsafe fn window_tree_draw_info(
 unsafe fn window_tree_draw(
     mode: &TreeMode,
     &item: &Line,
-    ctx: *mut ScreenWriteCtx,
+    w: &mut PenWriter<'_>,
     sx: u32,
     sy: u32,
 ) {
@@ -730,26 +723,26 @@ unsafe fn window_tree_draw(
 
         let data = &mut *mode.data_mut();
         if data.preview_is_info {
-            window_tree_draw_info(data, item, ctx, sx, sy);
+            window_tree_draw_info(data, item, w, sx, sy);
             return;
         }
 
         match item.kind {
             Kind::None => (),
             Kind::Session => {
-                window_tree_draw_session(data, opt_as_ptr(sp), ctx, sx, sy);
+                window_tree_draw_session(data, opt_as_ptr(sp), w, sx, sy);
             }
             Kind::Window => window_tree_draw_window(
                 data,
                 opt_as_ptr(sp),
                 wlp.unwrap(),
-                ctx,
+                w,
                 sx,
                 sy,
             ),
             Kind::Pane => {
                 if !data.hides(PaneId((*wp.as_ptr()).id)) {
-                    screen_write_preview(ctx, &raw mut (*wp.as_ptr()).term.base, sx, sy);
+                    w.preview(&(*wp.as_ptr()).term.base, sx, sy);
                 }
             }
         }

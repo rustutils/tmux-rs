@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::GRID_DEFAULT_CELL;
@@ -33,7 +33,7 @@ use crate::mode_tree::{
     mode_tree_up, mode_tree_zoom, search_contains,
 };
 use crate::paste::{paste_free, paste_get_name, paste_is_empty, paste_list, paste_replace};
-use crate::screen_write::{screen_write_cursormove, screen_write_nputs};
+use crate::screen_write::PenWriter;
 use crate::session::session_from_id;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::sort_buffers;
@@ -42,7 +42,7 @@ use crate::window::{
     pane_from_id, pane_ptr_from_id, window_pane_find_by_id, window_pane_reset_mode,
 };
 use crate::{
-    _s, Client, CmdFindState, KEYC_NONE, KeyCode, ModeMenuItem, MouseEvent, Screen, ScreenWriteCtx,
+    Client, CmdFindState, KEYC_NONE, KeyCode, ModeMenuItem, MouseEvent, Screen,
     Session, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, spawn,
 };
 
@@ -148,46 +148,30 @@ unsafe fn window_buffer_build(
     }
 }
 
-unsafe fn window_buffer_draw(
-    _mode: &BufferMode,
-    item: &Line,
-    ctx: *mut ScreenWriteCtx,
-    sx: u32,
-    sy: u32,
-) {
-    unsafe {
-        let cx = (*(*ctx).s).cx;
-        let cy = (*(*ctx).s).cy;
+fn window_buffer_draw(_mode: &BufferMode, item: &Line, w: &mut PenWriter<'_>, sx: u32, sy: u32) {
+    let (cx, cy) = (w.screen().cx, w.screen().cy);
 
-        let Some(pb) = paste_get_name(&item.name) else {
-            return;
-        };
+    let Some(pb) = paste_get_name(&item.name) else {
+        return;
+    };
 
-        // One line of the buffer per screen line, escaped.
-        let mut rest: &[u8] = pb.data();
-        for i in 0..sy {
-            let end = memchr::memchr(b'\n', rest).unwrap_or(rest.len());
-            let vis = utf8_stravis(
-                &rest[..end],
-                VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB,
-            );
-            if !vis.is_empty() {
-                screen_write_cursormove(ctx, cx as i32, (cy + i) as i32, 0);
-                let cs = CString::new(vis).unwrap_or_default();
-                screen_write_nputs!(
-                    ctx,
-                    sx as isize,
-                    &raw const GRID_DEFAULT_CELL,
-                    "{}",
-                    _s(cs.as_ptr().cast::<u8>()),
-                );
-            }
-
-            if end == rest.len() {
-                break;
-            }
-            rest = &rest[end + 1..];
+    // One line of the buffer per screen line, escaped.
+    let mut rest: &[u8] = pb.data();
+    for i in 0..sy {
+        let end = memchr::memchr(b'\n', rest).unwrap_or(rest.len());
+        let vis = utf8_stravis(
+            &rest[..end],
+            VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB,
+        );
+        if !vis.is_empty() {
+            w.cursor_to(cx, cy + i);
+            w.nputs(sx as isize, &GRID_DEFAULT_CELL, &vis);
         }
+
+        if end == rest.len() {
+            break;
+        }
+        rest = &rest[end + 1..];
     }
 }
 

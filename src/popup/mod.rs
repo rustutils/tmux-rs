@@ -34,10 +34,7 @@ use crate::job::{
 use crate::libc::{SIGHUP, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG};
 use crate::options::{Options, options_get_number};
 use crate::overlay::ClientOverlay;
-use crate::screen_write::{
-    screen_write_box, screen_write_clearscreen, screen_write_cursormove, screen_write_fast_copy,
-    screen_write_start, screen_write_stop,
-};
+use crate::screen_write::ScreenPen;
 use crate::server_client::{
     client_from_id, client_get_session, server_client_clear_overlay, server_client_set_overlay,
 };
@@ -50,7 +47,7 @@ use crate::window::{screen_set_default_cursor, winlink_window};
 use crate::{
     BoxLines, Client, ClientFlag, ClientId, JobFlag, KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE,
     KeyEvent, MOUSE_BUTTON_1, MOUSE_BUTTON_3, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_MASK_META,
-    MOUSE_MASK_MODIFIERS, MouseEvent, Screen, ScreenWriteCtx, Session, WriteTarget,
+    MOUSE_MASK_MODIFIERS, MouseEvent, Screen, Session, WriteTarget,
 };
 
 pub mod geometry;
@@ -184,7 +181,6 @@ impl PopupData {
     /// `c` must be a valid client with the popup on it.
     pub unsafe fn draw(&mut self, c: *mut Client) {
         unsafe {
-            let mut ctx = ScreenWriteCtx::new();
             let (px, py, sx, sy) = self.geo.rect();
 
             self.reapply_styles();
@@ -193,25 +189,25 @@ impl PopupData {
             if let Some(hl) = &self.s.hyperlinks {
                 drawn.hyperlinks = Some(hl.clone());
             }
-            screen_write_start(&raw mut ctx, &raw mut drawn);
-            screen_write_clearscreen(&raw mut ctx, 8);
+            let mut pen = ScreenPen::new(WriteTarget::None);
+            let mut w = pen.writer(&mut drawn);
+            w.clear_screen(8);
 
             if self.border_lines == BoxLines::None {
-                screen_write_cursormove(&raw mut ctx, 0, 0, 0);
-                screen_write_fast_copy(&raw mut ctx, &raw mut self.s, 0, 0, sx, sy);
+                w.cursor_to(0, 0);
+                w.fast_copy(&self.s, 0, 0, sx, sy);
             } else if sx > 2 && sy > 2 {
-                screen_write_box(
-                    &raw mut ctx,
+                w.format_box(
                     sx,
                     sy,
                     self.border_lines,
-                    &self.border_cell,
+                    Some(&self.border_cell),
                     self.title.as_deref().and_then(|t| t.to_str().ok()),
                 );
-                screen_write_cursormove(&raw mut ctx, 1, 1, 0);
-                screen_write_fast_copy(&raw mut ctx, &raw mut self.s, 0, 0, sx - 2, sy - 2);
+                w.cursor_to(1, 1);
+                w.fast_copy(&self.s, 0, 0, sx - 2, sy - 2);
             }
-            screen_write_stop(&raw mut ctx);
+            w.finish();
 
             let mut defaults = self.defaults;
             if defaults.fg == Colour::DEFAULT {

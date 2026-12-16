@@ -45,10 +45,7 @@ use crate::prompt::{CallbackResult, Fire, KeyOutcome, KeyResult, Prompt};
 use crate::prompt_draw::{answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};
 use crate::screen::screen_resize;
-use crate::screen_write::{
-    screen_write_cell, screen_write_clearendofline, screen_write_clearscreen,
-    screen_write_cursormove, screen_write_start, screen_write_stop,
-};
+use crate::screen_write::ScreenPen;
 use crate::server_fn::{server_redraw_window, server_unzoom_window};
 use crate::session::session_from_id;
 use crate::sort::{SortCriteria, SortOrder};
@@ -60,8 +57,8 @@ use crate::window::{
 };
 use crate::{
     Client, CmdFindFlags, CmdFindState, KEYC_IS_MOUSE, KeyCode, MOUSE_BUTTON_1, MOUSE_BUTTONS,
-    MOUSE_DRAG, MOUSE_RELEASE, ModeFlag, MouseEvent, PaneId, PromptFlags, Screen, ScreenWriteCtx,
-    Session, SessionId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, c,
+    MOUSE_DRAG, MOUSE_RELEASE, ModeFlag, MouseEvent, PaneId, PromptFlags, Screen,
+    Session, SessionId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, WriteTarget, c,
     screen_size_x, screen_size_y,
 };
 
@@ -222,14 +219,13 @@ unsafe fn switch_draw(data: &mut SwitchData) {
     unsafe {
         let wp = pane_ptr_from_id(Some(data.wp));
         let oo = (*wp).options;
-        let s = &raw mut data.screen;
-        let (sx, sy) = (screen_size_x(s), screen_size_y(s));
+        let (sx, sy) = (data.screen.grid.sx, data.screen.grid.sy);
 
-        let mut ctx = ScreenWriteCtx::new();
-        screen_write_start(&raw mut ctx, s);
-        screen_write_clearscreen(&raw mut ctx, 8);
+        let mut pen = ScreenPen::new(WriteTarget::None);
+        let mut w = pen.writer(&mut data.screen);
+        w.clear_screen(8);
         if sy <= 1 {
-            screen_write_stop(&raw mut ctx);
+            w.finish();
             return;
         }
 
@@ -242,12 +238,12 @@ unsafe fn switch_draw(data: &mut SwitchData) {
             let idx = data.list.offset + i;
             let Some(item) = data.list.get(idx) else { break };
 
-            screen_write_cursormove(&raw mut ctx, 0, i as i32, 0);
+            w.cursor_to(0, i);
             if idx != data.list.current {
-                format_draw(&raw mut ctx, &GRID_DEFAULT_CELL, sx, &item.text, null_mut(), 0);
+                format_draw(&mut w, &GRID_DEFAULT_CELL, sx, &item.text, None, false);
             } else {
-                screen_write_clearendofline(&raw mut ctx, sgc.bg.raw() as u32);
-                format_draw(&raw mut ctx, &sgc, sx, &item.text, null_mut(), 0);
+                w.clear_end_of_line(sgc.bg.raw() as u32);
+                format_draw(&mut w, &sgc, sx, &item.text, None, false);
             }
 
             let Some(columns) = &item.columns else { continue };
@@ -255,19 +251,19 @@ unsafe fn switch_draw(data: &mut SwitchData) {
                 if !columns.bit_test(j) {
                     continue;
                 }
-                let mut gc = (*s).grid.get_cell(j, i);
+                let mut gc = w.screen().grid.get_cell(j, i);
                 gc.attr = mgc.attr;
                 gc.fg = mgc.fg;
                 gc.bg = mgc.bg;
-                screen_write_cursormove(&raw mut ctx, j as i32, i as i32, 0);
-                screen_write_cell(&raw mut ctx, &gc);
+                w.cursor_to(j, i);
+                w.cell(&gc);
             }
         }
 
-        (*s).mode |= ModeFlag::MODE_CURSOR;
-        let cx = prompt_draw(&raw const data.prompt, &raw mut data.state, &raw mut ctx, 0, sx, sy - 1);
-        screen_write_cursormove(&raw mut ctx, cx as i32, (sy - 1) as i32, 0);
-        screen_write_stop(&raw mut ctx);
+        w.screen_mut().mode |= ModeFlag::MODE_CURSOR;
+        let cx = prompt_draw(&raw const data.prompt, &raw mut data.state, &mut w, 0, sx, sy - 1);
+        w.cursor_to(cx, sy - 1);
+        w.finish();
     }
 }
 

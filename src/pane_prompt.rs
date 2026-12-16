@@ -31,7 +31,7 @@ use crate::prompt_draw::{
     OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
 };
 use crate::prompt_history::{PromptType, prompt_history_add};
-use crate::screen_write::{screen_write_start, screen_write_stop};
+use crate::screen_write::ScreenPen;
 use crate::server_client::client_get_session;
 use crate::status::{status_at_line, status_line_size};
 use crate::tty_draw::{tty_draw_line_visible, tty_style_plain};
@@ -39,7 +39,7 @@ use crate::window::pane_from_id;
 use crate::{
     Client, ClientId, ClientView, CmdFindState, KEYC_IS_MOUSE, KeyCode, MOUSE_BUTTON_1,
     MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent, PaneId, PromptFlags, Screen,
-    ScreenWriteCtx, WindowPane, WindowPaneFlags, prompt, screen_redraw,
+    WindowPane, WindowPaneFlags, WriteTarget, prompt, screen_redraw,
 };
 
 /// The callback of a pane's prompt: gets the ID of the client that
@@ -335,11 +335,11 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &screen_redraw::Redr
         let (offset, px, width) = (offset as u32, px as u32, width as u32);
 
         let mut screen = Screen::new((*wp).sx, 1, 0);
-        let mut sctx = ScreenWriteCtx::new();
-        screen_write_start(&raw mut sctx, &raw mut screen);
+        let mut pen = ScreenPen::new(WriteTarget::None);
+        let mut w = pen.writer(&mut screen);
         // The prompt is not changed while it is drawn.
-        (*wp).prompt_cx = prompt_draw(pr, window_pane_prompt_state(wp), &raw mut sctx, 0, (*wp).sx, 0);
-        screen_write_stop(&raw mut sctx);
+        (*wp).prompt_cx = prompt_draw(pr, window_pane_prompt_state(wp), &mut w, 0, (*wp).sx, 0);
+        w.finish();
 
         tty_draw_line_visible(
             c,

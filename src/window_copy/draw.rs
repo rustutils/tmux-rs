@@ -3,8 +3,7 @@
 //! The methods here are window-copy.c's drawing functions over a
 //! `CopyMode`. One that draws takes a `WriterSink` and makes a
 //! `ScreenWriter` over the mode's own shown screen for each operation, as
-//! `screen_write_start`, the `screen_write_*` wrappers and
-//! `screen_write_stop` do for C-shaped code. The adapter passes a pane's
+//! a `ScreenPen` does for the rest of tmux. The adapter passes a pane's
 //! sink, or one for a screen that no terminal shows.
 
 #![forbid(unsafe_code)]
@@ -152,9 +151,7 @@ impl CopyMode {
     /// Ends writing (`screen_write_stop`): the collected run ends and
     /// what was collected is written.
     pub(super) fn stop<S: WriterSink, H: CopyHost>(&mut self, mut pen: Pen<'_, S, H>) {
-        let mut w = self.writer(&mut pen);
-        w.collect_end();
-        w.collect_flush(false, "screen_write_stop");
+        self.writer(&mut pen).finish();
     }
 
     /// Gives the cell at column `fx` of the absolute line `fy` the style

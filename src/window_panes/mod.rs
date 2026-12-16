@@ -46,11 +46,7 @@ use crate::layout::{Layout, LayoutCellId, pane_layout_cell, pane_saved_layout_ce
 use crate::links::WinlinkId;
 use crate::options::options_get_string;
 use crate::screen::screen_resize;
-use crate::screen_write::{
-    screen_write_cell, screen_write_clearscreen, screen_write_cursormove, screen_write_fast_copy,
-    screen_write_preview, screen_write_putc, screen_write_puts, screen_write_start,
-    screen_write_stop,
-};
+use crate::screen_write::{PenWriter, ScreenPen};
 use crate::server_fn::{
     server_redraw_window, server_redraw_window_borders, server_status_window, server_unzoom_window,
 };
@@ -63,8 +59,8 @@ use crate::window::{
 };
 use crate::{
     CELL_BORDERS, Client, CmdFindState, KEYC_IS_MOUSE, KeyCode, LayoutType, ModeFlag, MouseEvent,
-    PaneId, PaneStatus, Screen, ScreenWriteCtx, Session, SessionId, Window, WindowId, WindowMode,
-    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, screen_size_x, screen_size_y,
+    PaneId, PaneStatus, Screen, Session, SessionId, Window, WindowId, WindowMode,
+    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WriteTarget, screen_size_x, screen_size_y,
 };
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
@@ -168,33 +164,40 @@ unsafe fn map_panes(w: *mut Window, root: LayoutCellId, status: PaneStatus) -> V
 /// (`window_panes_set_preview`).
 unsafe fn panes_set_preview(data: &mut PanesData, wp: *mut WindowPane) {
     unsafe {
-        let src = &raw mut (*wp).term.base;
-        let (sx, sy) = (screen_size_x(src), screen_size_y(src));
+        let src = &(*wp).term.base;
+        let (sx, sy) = (src.grid.sx, src.grid.sy);
         let mut dst = Box::new(Screen::new(sx, sy, 0));
-        let mut ctx = ScreenWriteCtx::new();
-        screen_write_start(&raw mut ctx, &mut *dst);
-        screen_write_fast_copy(&raw mut ctx, src, 0, (*src).grid.hsize, sx, sy);
-        screen_write_stop(&raw mut ctx);
-        dst.mode = (*src).mode;
-        dst.cx = (*src).cx;
-        dst.cy = (*src).cy;
+        let mut pen = ScreenPen::new(WriteTarget::None);
+        let mut w = pen.writer(&mut dst);
+        w.fast_copy(src, 0, src.grid.hsize, sx, sy);
+        w.finish();
+        dst.mode = src.mode;
+        dst.cx = src.cx;
+        dst.cy = src.cy;
         data.preview = Some(dst);
     }
 }
 
+/// What drawing the map reads from the mode while a writer holds its
+/// screen: the mode's pane and what [`panes_source`] found.
+#[derive(Clone, Copy)]
+struct PanesDraw {
+    mode_wp: *mut WindowPane,
+    source: (*mut Session, Option<WinlinkId>),
+}
+
 /// display-panes-format expanded for pane `wp`, drawn at `x`, `y` in
 /// `sx` columns (`window_panes_draw_format`).
-unsafe fn panes_draw_format(data: &PanesData, ctx: *mut ScreenWriteCtx, wp: *mut WindowPane, area: Area, gc: &GridCell) {
+unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut WindowPane, area: Area, gc: &GridCell) {
     unsafe {
         if area.sx == 0 {
             return;
         }
-        let mode_wp = pane_ptr_from_id(Some(data.wp));
-        let format = options_get_string((*window_pane_window(mode_wp)).options, "display-panes-format");
+        let format = options_get_string((*window_pane_window(d.mode_wp)).options, "display-panes-format");
         if *format == b'\0' {
             return;
         }
-        let Some((s, wl, _)) = panes_source(data) else { return };
+        let (s, wl) = d.source;
         if s.is_null() {
             return;
         }
@@ -202,17 +205,16 @@ unsafe fn panes_draw_format(data: &PanesData, ctx: *mut ScreenWriteCtx, wp: *mut
         let expanded = format_single(null_mut(), &format, null_mut(), s, wl, wp);
         let bytes = expanded.to_bytes();
         if !bytes.is_empty() {
-            screen_write_cursormove(ctx, area.x as i32, area.y as i32, 0);
-            format_draw(ctx, gc, area.sx, bytes, null_mut(), 0);
+            w.cursor_to(area.x, area.y);
+            format_draw(w, gc, area.sx, bytes, None, false);
         }
     }
 }
 
 /// Draws pane `wp`'s number `pane` in `area` (`window_panes_draw_number`).
-unsafe fn panes_draw_number(data: &PanesData, ctx: *mut ScreenWriteCtx, wp: *mut WindowPane, pane: u32, area: Area) {
+unsafe fn panes_draw_number(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut WindowPane, pane: u32, area: Area) {
     unsafe {
-        let mode_wp = pane_ptr_from_id(Some(data.wp));
-        let oo = (*window_pane_window(mode_wp)).options;
+        let oo = (*window_pane_window(d.mode_wp)).options;
         let has_format = *options_get_string(oo, "display-panes-format") != b'\0';
         let look = map::number_look(pane, area, has_format);
         if look == NumberLook::None {
@@ -221,13 +223,12 @@ unsafe fn panes_draw_number(data: &PanesData, ctx: *mut ScreenWriteCtx, wp: *mut
 
         // The colours are formats, expanded for the source session and
         // winlink (its current one if none) and the pane.
-        let (s, wl) = match panes_source(data) {
-            Some((s, wl, _)) if !s.is_null() => (s, wl.or((*s).curw_id())),
-            Some((s, wl, _)) => (s, wl),
-            None => (null_mut(), None),
+        let (s, wl) = match d.source {
+            (s, wl) if !s.is_null() => (s, wl.or((*s).curw_id())),
+            source => source,
         };
-        let w = window_pane_window(wp);
-        let name = if (*w).state.active == Some(PaneId((*wp).id)) {
+        let win = window_pane_window(wp);
+        let name = if (*win).state.active == Some(PaneId((*wp).id)) {
             "display-panes-active-colour"
         } else {
             "display-panes-colour"
@@ -241,23 +242,23 @@ unsafe fn panes_draw_number(data: &PanesData, ctx: *mut ScreenWriteCtx, wp: *mut
         match look {
             NumberLook::None => {}
             NumberLook::Small { at, text, format } => {
-                screen_write_cursormove(ctx, at.0 as i32, at.1 as i32, 0);
-                screen_write_puts!(ctx, &fgc, "{}", text);
+                w.cursor_to(at.0, at.1);
+                w.nputs(-1, &fgc, text.to_string().as_bytes());
                 if format {
-                    panes_draw_format(data, ctx, wp, area, &fgc);
+                    panes_draw_format(d, w, wp, area, &fgc);
                 }
             }
             NumberLook::Big { cells, format, letter } => {
                 for (x, y) in cells {
-                    screen_write_cursormove(ctx, x as i32, y as i32, 0);
-                    screen_write_putc(ctx, &bgc, b' ');
+                    w.cursor_to(x, y);
+                    w.putc(&bgc, b' ');
                 }
                 if format {
-                    panes_draw_format(data, ctx, wp, area, &fgc);
+                    panes_draw_format(d, w, wp, area, &fgc);
                 }
                 if let Some((at, letter)) = letter {
-                    screen_write_cursormove(ctx, at.0 as i32, at.1 as i32, 0);
-                    screen_write_puts!(ctx, &fgc, "{}", letter);
+                    w.cursor_to(at.0, at.1);
+                    w.nputs(-1, &fgc, letter.to_string().as_bytes());
                 }
             }
         }
@@ -265,10 +266,15 @@ unsafe fn panes_draw_number(data: &PanesData, ctx: *mut ScreenWriteCtx, wp: *mut
 }
 
 /// Draws pane `pane` of the map: its contents, then its number
-/// (`window_panes_draw_pane`).
+/// (`window_panes_draw_pane`). The pane's area goes in `areas`, and
+/// `preview` is drawn for the mode's own pane when it fits.
+#[expect(clippy::too_many_arguments, reason = "the mode's data split from its screen")]
 unsafe fn panes_draw_pane(
-    data: &mut PanesData,
-    ctx: *mut ScreenWriteCtx,
+    d: PanesDraw,
+    w: &mut PenWriter<'_>,
+    areas: &mut Areas,
+    preview: Option<&Screen>,
+    mode_pane: PaneId,
     pane: &MapPane,
     status: StatusAt,
     scale: Scale,
@@ -280,30 +286,30 @@ unsafe fn panes_draw_pane(
         }
         let Some(area) = map::pane_area(cell, pane.status_border, status, scale) else { return };
         let Some(wp) = pane_from_id(pane.id) else { return };
-        data.areas.push(pane.id, area);
+        areas.push(pane.id, area);
 
-        screen_write_cursormove(ctx, area.x as i32, area.y as i32, 0);
-        let mut s = &raw mut (*wp).term.base;
-        if let Some(preview) = data.preview.as_deref_mut()
-            && pane.id == data.wp
-            && area.sx <= screen_size_x(preview)
-            && area.sy <= screen_size_y(preview)
+        w.cursor_to(area.x, area.y);
+        let mut s = &(*wp).term.base;
+        if let Some(preview) = preview
+            && pane.id == mode_pane
+            && area.sx <= preview.grid.sx
+            && area.sy <= preview.grid.sy
         {
             s = preview;
         }
         if scale.fits() {
-            screen_write_fast_copy(ctx, s, 0, (*s).grid.hsize, area.sx, area.sy);
+            w.fast_copy(s, 0, s.grid.hsize, area.sx, area.sy);
         } else {
-            screen_write_preview(ctx, s, area.sx, area.sy);
+            w.preview(s, area.sx, area.sy);
         }
-        panes_draw_number(data, ctx, wp, index, area);
+        panes_draw_number(d, w, wp, index, area);
     }
 }
 
 /// Draws the map into the mode's screen (`window_panes_draw_screen`).
 unsafe fn panes_draw_screen(data: &mut PanesData) {
     unsafe {
-        let Some((_, _, w)) = panes_source(data) else { return };
+        let Some((source_s, source_wl, w)) = panes_source(data) else { return };
         let Some(root) = (*w).state.layout.saved_root().or((*w).state.layout.root()) else {
             return;
         };
@@ -323,18 +329,24 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
         let cells = map_cell(&(*w).state.layout, root);
         let panes = map_panes(w, root, pane_status);
 
-        data.areas.clear();
-        let mut ctx = ScreenWriteCtx::new();
-        screen_write_start(&raw mut ctx, &mut data.screen);
-        screen_write_clearscreen(&raw mut ctx, 8);
+        let mode_wp = pane_ptr_from_id(Some(data.wp));
+        let d = PanesDraw {
+            mode_wp,
+            source: (source_s, source_wl),
+        };
+        let s = data.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+
+        let PanesData { wp: mode_pane, screen, preview, areas, .. } = data;
+        areas.clear();
+        let mut pen = ScreenPen::new(WriteTarget::None);
+        let mut wr = pen.writer(screen);
+        wr.clear_screen(8);
         for pane in &panes {
-            panes_draw_pane(data, &raw mut ctx, pane, status, scale);
+            panes_draw_pane(d, &mut wr, areas, preview.as_deref(), *mode_pane, pane, status, scale);
         }
 
         // The border style is the mode pane's window's, expanded for
         // the target's session.
-        let mode_wp = pane_ptr_from_id(Some(data.wp));
-        let s = data.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let curw = if s.is_null() { None } else { (*s).curw_id() };
         let ft = format_create_defaults(null_mut(), null_mut(), s, curw, mode_wp);
         let mut border_gc = GRID_DEFAULT_CELL;
@@ -343,10 +355,10 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
             let mut gc = border_gc;
             gc.attr |= GridAttr::GRID_ATTR_CHARSET;
             utf8_set(&mut gc.data, CELL_BORDERS[kind as usize]);
-            screen_write_cursormove(&raw mut ctx, x as i32, y as i32, 0);
-            screen_write_cell(&raw mut ctx, &gc);
+            wr.cursor_to(x, y);
+            wr.cell(&gc);
         }
-        screen_write_stop(&raw mut ctx);
+        wr.finish();
 
         (*mode_wp).flags |= WindowPaneFlags::PANE_REDRAW;
     }

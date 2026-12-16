@@ -64,11 +64,7 @@ use crate::input_parser::{
 use crate::options::{options_get_number, options_remove_or_default};
 use crate::pane_terminal::PaneView;
 use crate::paste::{paste_add, paste_get_top};
-use crate::screen_write::{
-    screen_write_reset, screen_write_setselection, screen_write_start, screen_write_start_pane,
-    screen_write_start_sync, screen_write_start_target, screen_write_stop, screen_write_stop_sync,
-    with_writer,
-};
+use crate::screen_write::{ScreenPen, screen_write_start_sync, screen_write_stop_sync};
 use crate::server::clients_iter;
 use crate::server_client::{client_from_id, client_get_session};
 use crate::server_fn::{server_redraw_window_borders, server_status_window};
@@ -83,7 +79,7 @@ use crate::window::{
 };
 use crate::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, CmdFindFlags, CmdFindState,
-    PaneId, Screen, ScreenWriteCtx, TtyCodeCode, TtyFlags, WindowFlag, WindowPane, WindowPaneFlags,
+    PaneId, Screen, TtyCodeCode, TtyFlags, WindowFlag, WindowPane, WindowPaneFlags,
     WriteTarget, c, colour, libc,
 };
 
@@ -270,21 +266,19 @@ impl InputCtx {
         if buf.is_empty() {
             return;
         }
-        let mut ctx = ScreenWriteCtx::new();
-        let sctx: *mut ScreenWriteCtx = &raw mut ctx;
+        let mut pen = ScreenPen::new(write_target);
         let target = Target {
             wp: null_mut(),
             event: answers.map_or(null_mut(), std::ptr::from_mut),
             palette: palette.map_or(null_mut(), std::ptr::from_mut),
             client: self.client,
         };
-        // SAFETY: the context writes to `s`, and the target's answers
-        // and palette are borrowed for this call.
+        // SAFETY: the pen writes to `s`, and the target's answers and
+        // palette are borrowed for this call.
         unsafe {
-            screen_write_start_target(sctx, s, write_target);
-            input_run(&raw mut self.parser, sctx, target, buf);
-            screen_write_stop(sctx);
+            input_run(&raw mut self.parser, &mut pen, s, target, buf);
         }
+        pen.writer(s).finish();
         // A screen without a pane has no timer: a string that never
         // ends is only left by the next ESC, CAN or SUB.
         self.parser.take_timer();
@@ -333,14 +327,15 @@ pub unsafe fn input_reset_pane(wp: *mut WindowPane, clear: bool) {
         input_apply_timer(wp);
 
         if clear {
-            let mut ctx = ScreenWriteCtx::new();
-            if (*wp).modes.is_empty() {
-                screen_write_start_pane(&raw mut ctx, wp, &raw mut (*wp).term.base);
+            let mut pen = if (*wp).modes.is_empty() {
+                ScreenPen::pane(wp)
             } else {
-                screen_write_start(&raw mut ctx, &raw mut (*wp).term.base);
-            }
-            screen_write_reset(&raw mut ctx);
-            screen_write_stop(&raw mut ctx);
+                ScreenPen::new(WriteTarget::None)
+            };
+            let extended_keys = options_get_number(GLOBAL_OPTIONS, "extended-keys") == 2;
+            let mut w = pen.writer(&mut (*wp).term.base);
+            w.reset(extended_keys);
+            w.finish();
         }
     }
 }
@@ -366,16 +361,17 @@ unsafe fn input_config(wp: *mut WindowPane) -> InputConfig {
     }
 }
 
-/// Parses `bytes` with `parser` onto the screen `sctx` was started for,
-/// carrying out the parser's effects as they come.
+/// Parses `bytes` with `parser` onto the screen `s` with `pen`, carrying
+/// out the parser's effects as they come. The caller ends the pen's run.
 ///
 /// # Safety
 ///
-/// `parser` must be valid and not otherwise used during the call, `sctx`
-/// started, and the target's pointers valid or null.
+/// `parser` must be valid and not otherwise used during the call, `s`
+/// valid, and the target's pointers valid or null.
 unsafe fn input_run(
     parser: *mut InputParser,
-    sctx: *mut ScreenWriteCtx,
+    pen: &mut ScreenPen,
+    s: *mut Screen,
     target: Target,
     bytes: &[u8],
 ) {
@@ -388,11 +384,9 @@ unsafe fn input_run(
             // The parser and the screen are borrowed only inside this
             // call. It returns early when a handler left effects, which
             // run with nothing borrowed.
-            off += with_writer(sctx, |w| {
-                (*parser).parse(&cfg, &bytes[off..], w, &mut host)
-            });
+            off += (*parser).parse(&cfg, &bytes[off..], &mut pen.writer(&mut *s), &mut host);
             for effect in (*parser).take_effects() {
-                input_effect(parser, sctx, target, effect);
+                input_effect(parser, pen, s, target, effect);
             }
         }
     }
@@ -401,7 +395,8 @@ unsafe fn input_run(
 /// Carries out one effect of the parser.
 unsafe fn input_effect(
     parser: *mut InputParser,
-    sctx: *mut ScreenWriteCtx,
+    #[cfg_attr(not(feature = "sixel"), expect(unused_variables))] pen: &mut ScreenPen,
+    s: *mut Screen,
     target: Target,
     effect: InputEffect,
 ) {
@@ -451,15 +446,10 @@ unsafe fn input_effect(
                     paste_add(None, data);
                     return;
                 }
-                let mut ctx = ScreenWriteCtx::new();
-                screen_write_start_pane(&raw mut ctx, wp, null_mut());
-                screen_write_setselection(
-                    &raw mut ctx,
-                    clip.as_ptr().cast(),
-                    data.as_ptr().cast_mut(),
-                    data.len() as u32,
-                );
-                screen_write_stop(&raw mut ctx);
+                let mut pen = ScreenPen::pane(wp);
+                let mut w = pen.writer(&mut *(*wp).screen);
+                w.set_selection(&clip, &data);
+                w.finish();
                 events_fire_pane("pane-set-clipboard", wp);
 
                 paste_add(None, data);
@@ -495,7 +485,7 @@ unsafe fn input_effect(
                 }
             }
             InputEffect::Hyperlink { uri, id } => {
-                let link = (*(*sctx).s)
+                let link = (*s)
                     .hyperlinks()
                     .map_or(0, |hl| hl.put(&uri, id.as_deref()));
                 let text = String::from_utf8_lossy(&uri);
@@ -511,7 +501,7 @@ unsafe fn input_effect(
                     let w = window_pane_window(wp);
                     let (xpixel, ypixel) = ((*w).state.xpixel, (*w).state.ypixel);
                     if let Some(si) = crate::SixelImage::parse(&data, p2, xpixel, ypixel) {
-                        crate::screen_write::screen_write_sixelimage(sctx, si, bg);
+                        pen.sixel_image(&mut *s, si, bg);
                     }
                 }
                 #[cfg(not(feature = "sixel"))]
@@ -644,9 +634,6 @@ pub unsafe fn input_parse_buffer(wp: *mut WindowPane, buf: *mut u8, len: usize) 
         if len == 0 {
             return;
         }
-        let mut ctx = ScreenWriteCtx::new();
-        let sctx: *mut ScreenWriteCtx = &raw mut ctx;
-
         (*wp).output_generation = (*wp).output_generation.wrapping_add(1);
         window_update_activity(NonNull::new(window_pane_window(wp)).unwrap());
         let in_mode = !(*wp).modes.is_empty();
@@ -673,12 +660,11 @@ pub unsafe fn input_parse_buffer(wp: *mut WindowPane, buf: *mut u8, len: usize) 
         };
 
         // No pane if there is a mode set as don't want to update the tty.
-        if in_mode {
-            screen_write_start(sctx, s);
+        let mut pen = if in_mode {
+            ScreenPen::new(WriteTarget::None)
         } else {
-            screen_write_start_pane(sctx, wp, s);
-            (*sctx).geo = Some(geo);
-        }
+            ScreenPen::with_geometry(WriteTarget::Pane(PaneId((*wp).id)), Some(geo))
+        };
 
         let target = Target {
             wp,
@@ -688,11 +674,12 @@ pub unsafe fn input_parse_buffer(wp: *mut WindowPane, buf: *mut u8, len: usize) 
         };
         input_run(
             &raw mut (*wp).term.parser,
-            sctx,
+            &mut pen,
+            s,
             target,
             std::slice::from_raw_parts(buf, len),
         );
-        screen_write_stop(sctx);
+        pen.writer(&mut *s).finish();
         input_apply_timer(wp);
         input_start_request_timer(wp);
     }

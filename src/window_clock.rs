@@ -11,12 +11,12 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::mem::{MaybeUninit, zeroed};
+use std::mem::zeroed;
 use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
 use tmux_event::{TimerHandle, timer_add};
-use tmux_grid::{GRID_DEFAULT_CELL, GridCell, GridFlag};
+use tmux_grid::{GRID_DEFAULT_CELL, GridFlag};
 
 use crate::arguments::Args;
 use crate::compat::strlcat;
@@ -25,15 +25,13 @@ use crate::libc::{strlen, time_t};
 use crate::links::WinlinkId;
 use crate::options::options_get_number;
 use crate::screen::{screen_placeholder, screen_resize};
-use crate::screen_write::{
-    screen_write_clearscreen, screen_write_cursormove, screen_write_putc, screen_write_puts,
-    screen_write_start, screen_write_stop,
-};
+use crate::screen_write::ScreenPen;
 use crate::style::style_apply;
 use crate::window::{pane_ptr_from_id, window_pane_reset_mode, window_pane_window};
 use crate::{
-    _s, Client, CmdFindState, KeyCode, ModeFlag, MouseEvent, PaneId, Screen, ScreenWriteCtx,
-    Session, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, c, libc,
+    Client, CmdFindState, KeyCode, ModeFlag, MouseEvent, PaneId, Screen,
+    Session, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WriteTarget,
+    c, libc,
     screen_size_x, screen_size_y,
 };
 
@@ -287,8 +285,6 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<WindowModeEntry>) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let data = (*wme.as_ptr()).data as *mut WindowClockModeData;
-        let mut ctx = ScreenWriteCtx::new();
-        let s = &raw mut (*data).screen;
         const SIZEOF_TIM: usize = 64;
         let mut tim: [u8; 64] = [0; 64];
         let mut x: u32;
@@ -303,7 +299,9 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<WindowModeEntry>) {
         let style: i32 =
             options_get_number((*window_pane_window(wp)).options, "clock-mode-style") as i32;
 
-        screen_write_start(&raw mut ctx, s);
+        let mut pen = ScreenPen::new(WriteTarget::None);
+        let mut w = pen.writer(&mut (*data).screen);
+        let (sx, sy) = (w.screen().grid.sx, w.screen().grid.sy);
 
         let mut t = libc::time(null_mut());
         let tm = libc::localtime(&raw mut t);
@@ -326,38 +324,30 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<WindowModeEntry>) {
             libc::strftime(&raw mut tim as _, SIZEOF_TIM, format, tm);
         }
 
-        screen_write_clearscreen(&raw mut ctx, 8);
+        w.clear_screen(8);
 
-        let mut gc = MaybeUninit::<GridCell>::uninit();
+        let mut gc = GRID_DEFAULT_CELL;
+        gc.flags |= GridFlag::NOPALETTE;
         let tim_len = strlen(&raw const tim as _) as u32;
-        if screen_size_x(s) < 6 * tim_len || screen_size_y(s) < 6 {
-            if screen_size_x(s) >= tim_len && screen_size_y(s) != 0 {
-                x = (screen_size_x(s) / 2) - (tim_len / 2);
-                y = screen_size_y(s) / 2;
-                screen_write_cursormove(&raw mut ctx, x as i32, y as i32, 0);
+        if sx < 6 * tim_len || sy < 6 {
+            if sx >= tim_len && sy != 0 {
+                x = (sx / 2) - (tim_len / 2);
+                y = sy / 2;
+                w.cursor_to(x, y);
 
-                gc.write(GRID_DEFAULT_CELL);
-                (*gc.as_mut_ptr()).flags |= GridFlag::NOPALETTE;
-                (*gc.as_mut_ptr()).fg = colour;
-                screen_write_puts!(
-                    &raw mut ctx,
-                    gc.as_mut_ptr(),
-                    "{}",
-                    _s((&raw const tim).cast::<u8>())
-                );
+                gc.fg = colour;
+                w.nputs(-1, &gc, &tim[..tim_len as usize]);
             }
 
-            screen_write_stop(&raw mut ctx);
+            w.finish();
             return;
         }
 
-        x = (screen_size_x(s) / 2) - 3 * tim_len;
-        y = (screen_size_y(s) / 2) - 3;
+        x = (sx / 2) - 3 * tim_len;
+        y = (sy / 2) - 3;
 
-        gc.write(GRID_DEFAULT_CELL);
-        (*gc.as_mut_ptr()).flags |= GridFlag::NOPALETTE;
-        (*gc.as_mut_ptr()).bg = colour;
-        (*gc.as_mut_ptr()).fg = colour;
+        gc.bg = colour;
+        gc.fg = colour;
         let mut ptr = &raw mut tim as *mut u8;
         while *ptr != b'\0' {
             if *ptr >= b'0' && *ptr <= b'9' {
@@ -378,9 +368,9 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<WindowModeEntry>) {
 
             for j in 0..5 {
                 for i in 0..5 {
-                    screen_write_cursormove(&raw mut ctx, (x + i) as i32, (y + j) as i32, 0);
+                    w.cursor_to(x + i, y + j);
                     if WINDOW_CLOCK_TABLE[idx as usize][j as usize][i as usize] != 0 {
-                        screen_write_putc(&raw mut ctx, gc.as_ptr(), b'#');
+                        w.putc(&gc, b'#');
                     }
                 }
             }
@@ -388,6 +378,6 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<WindowModeEntry>) {
             ptr = ptr.add(1);
         }
 
-        screen_write_stop(&raw mut ctx);
+        w.finish();
     }
 }

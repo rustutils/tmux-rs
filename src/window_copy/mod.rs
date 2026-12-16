@@ -65,7 +65,7 @@ use crate::events::events_fire_pane;
 use crate::format_env::format_engine_expand;
 use crate::links::WinlinkId;
 use crate::options::{Options, options_get_number, options_get_string};
-use crate::screen_write::CtxSink;
+use crate::screen_write::TargetSink;
 use crate::{
     Client, CmdFindState, MOUSE_WHEEL, ModeKey, MouseDrag, MouseEvent, PaneId, Screen, Session,
     WindowMode, WindowModeEntry, WindowPane, WriteTarget, c, screen_size_x, screen_size_y,
@@ -1072,7 +1072,7 @@ unsafe fn window_copy_line_numbers_option(wme: *mut WindowModeEntry) -> LineNumb
 /// `wme` must be a valid copy mode entry, the first mode of its pane.
 unsafe fn window_copy_draw<R>(
     wme: *mut WindowModeEntry,
-    f: impl FnOnce(&mut CopyMode, &mut CtxSink, &CopyLook, &CopyServerHost) -> R,
+    f: impl FnOnce(&mut CopyMode, &mut TargetSink, &CopyLook, &CopyServerHost) -> R,
 ) -> R {
     unsafe { window_copy_draw_in(wme, null_mut(), f) }
 }
@@ -1084,7 +1084,7 @@ unsafe fn window_copy_draw<R>(
 unsafe fn window_copy_draw_in<R>(
     wme: *mut WindowModeEntry,
     s: *mut Session,
-    f: impl FnOnce(&mut CopyMode, &mut CtxSink, &CopyLook, &CopyServerHost) -> R,
+    f: impl FnOnce(&mut CopyMode, &mut TargetSink, &CopyLook, &CopyServerHost) -> R,
 ) -> R {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id((*wme).wp);
@@ -1093,7 +1093,7 @@ unsafe fn window_copy_draw_in<R>(
         debug_assert!(std::ptr::eq((*wp).screen, &raw const (*data).mode.screen));
         let look = window_copy_look(wme);
         let target = pane_id_from_ptr(wp).map_or(WriteTarget::None, WriteTarget::Pane);
-        let mut sink = CtxSink::new(target, None);
+        let mut sink = TargetSink::new(target, None);
         let host = CopyServerHost {
             wp,
             hyperlinks: (*data).mode.screen.hyperlinks().cloned(),
@@ -1113,12 +1113,12 @@ unsafe fn window_copy_draw_in<R>(
 /// `wme` must be a valid copy mode entry.
 unsafe fn window_copy_draw_screen<R>(
     wme: *mut WindowModeEntry,
-    f: impl FnOnce(&mut CopyMode, &mut CtxSink, &CopyLook, &CopyServerHost) -> R,
+    f: impl FnOnce(&mut CopyMode, &mut TargetSink, &CopyLook, &CopyServerHost) -> R,
 ) -> R {
     unsafe {
         let data: *mut WindowCopyModeData = (*wme).data.cast();
         let look = window_copy_look(wme);
-        let mut sink = CtxSink::new(WriteTarget::None, None);
+        let mut sink = TargetSink::new(WriteTarget::None, None);
         let host = CopyServerHost {
             wp: pane_ptr_from_id((*wme).wp),
             hyperlinks: (*data).mode.screen.hyperlinks().cloned(),

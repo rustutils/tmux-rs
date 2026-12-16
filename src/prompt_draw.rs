@@ -37,14 +37,12 @@ use crate::options::{options_get_number, options_get_string};
 use crate::paste::paste_get_top;
 use crate::prompt::{Align, Fire, Layout, Prompt, PromptEnv, PromptLook, PromptSetup};
 use crate::prompt_history::{HistoryPositions, PromptType, prompt_history_down, prompt_history_up};
-use crate::screen_write::{
-    screen_write_cell, screen_write_clearcharacter, screen_write_cursormove,
-};
+use crate::screen_writer::{ScreenWriter, WriterSink};
 use crate::style::{style_apply, style_parse};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS};
 use crate::{
     ClientId, CmdFindState, KEYC_MASK_KEY, KeyCode, ModeFlag, ModeKey, PromptFlags,
-    ScreenCursorStyle, ScreenWriteCtx, Session,
+    ScreenCursorStyle, Session,
 };
 
 /// What a prompt reads from the rest of tmux while it handles a key, see
@@ -302,7 +300,7 @@ pub unsafe fn prompt_layout(pr: *const Prompt, fs: *mut CmdFindState, ax: u32, a
     }
 }
 
-/// Draws the prompt on line `py` of the screen of `ctx`, in an area of
+/// Draws the prompt on line `py` of the screen of `w`, in an area of
 /// `aw` columns from `ax`, and returns the cursor column (3.8's
 /// `prompt_draw`). It also sets the screen's default cursor style and
 /// colour from the prompt cursor options, so the terminal cursor shows
@@ -310,57 +308,59 @@ pub unsafe fn prompt_layout(pr: *const Prompt, fs: *mut CmdFindState, ax: u32, a
 ///
 /// # Safety
 /// `pr` must be valid for the call and not change during it, `fs` null or
-/// a find state, `ctx` a started `screen_write` context.
-pub unsafe fn prompt_draw(
+/// a find state. Expanding the prompt's formats must not reach the screen
+/// of `w`, which is a client's status line or a pane prompt's own screen.
+pub unsafe fn prompt_draw<S: WriterSink>(
     pr: *const Prompt,
     fs: *mut CmdFindState,
-    ctx: *mut ScreenWriteCtx,
+    w: &mut ScreenWriter<'_, S>,
     ax: u32,
     aw: u32,
     py: u32,
 ) -> u32 {
-    unsafe {
-        let s = (*ctx).s;
-        let (cursor_style, cursor_colour) = (*pr).cursor();
-        (*s).default_cstyle = ScreenCursorStyle::Default;
-        (*s).default_mode = ModeFlag::empty();
-        crate::screen::cursor_style(cursor_style, &mut (*s).default_cstyle, &mut (*s).default_mode);
-        (*s).default_ccolour = cursor_colour;
-
+    // SAFETY: the caller passes a valid prompt and a null or valid find
+    // state.
+    let (e, pl, input, completions, (cursor_style, cursor_colour)) = unsafe {
         let e = prompt_expand(pr, fs);
         let label_width = if aw == 0 { 0 } else { format_width(&e.label) };
         let pl = (*pr).layout(ax, aw, label_width, prompt_align(&e.style));
         let input = (*pr).input_cells(&pl);
         let completions = (*pr).completion_cells(&pl);
-        let mut gc = e.style.cell;
+        (e, pl, input, completions, (*pr).cursor())
+    };
+    let s = w.screen_mut();
+    s.default_cstyle = ScreenCursorStyle::Default;
+    s.default_mode = ModeFlag::empty();
+    crate::screen::cursor_style(cursor_style, &mut s.default_cstyle, &mut s.default_mode);
+    s.default_ccolour = cursor_colour;
+    let mut gc = e.style.cell;
 
-        screen_write_cursormove(ctx, ax as i32, py as i32, 0);
-        if e.style.fill != Colour::DEFAULT {
-            screen_write_clearcharacter(ctx, aw, e.style.fill.raw() as u32);
-        }
-
-        if pl.content_width != 0 {
-            screen_write_cursormove(ctx, pl.content_x as i32, py as i32, 0);
-            if pl.label_width != 0 {
-                format_draw(ctx, &raw const gc, pl.label_width, e.label.as_bytes(), null_mut(), 0);
-            }
-            screen_write_cursormove(ctx, pl.input_x as i32, py as i32, 0);
-            for ud in input {
-                gc.data = ud;
-                screen_write_cell(ctx, &raw const gc);
-            }
-            if let Some(cells) = completions {
-                let mut cgc = e.style.cell;
-                cgc.attr |= GridAttr::GRID_ATTR_UNDERSCORE;
-                screen_write_cursormove(ctx, pl.cursor_x as i32, py as i32, 0);
-                for ud in cells {
-                    cgc.data = ud;
-                    screen_write_cell(ctx, &raw const cgc);
-                }
-            }
-        }
-        pl.cursor_x
+    w.cursor_to(ax, py);
+    if e.style.fill != Colour::DEFAULT {
+        w.clear_character(aw, e.style.fill.raw() as u32);
     }
+
+    if pl.content_width != 0 {
+        w.cursor_to(pl.content_x, py);
+        if pl.label_width != 0 {
+            format_draw(w, &gc, pl.label_width, e.label.as_bytes(), None, false);
+        }
+        w.cursor_to(pl.input_x, py);
+        for ud in input {
+            gc.data = ud;
+            w.cell(&gc);
+        }
+        if let Some(cells) = completions {
+            let mut cgc = e.style.cell;
+            cgc.attr |= GridAttr::GRID_ATTR_UNDERSCORE;
+            w.cursor_to(pl.cursor_x, py);
+            for ud in cells {
+                cgc.data = ud;
+                w.cell(&cgc);
+            }
+        }
+    }
+    pl.cursor_x
 }
 /// The answer a prompt's callback is given: the text as C code reads it
 /// (`None` when the prompt was cancelled) and the kind of key.

@@ -11,20 +11,21 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::CStr;
 use std::time::Duration;
 
 use tmux_event::timer_add;
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
 use crate::format_draw::format_drawer;
+#[cfg(feature = "sixel")]
 use crate::image_sixel::SixelImage;
 use crate::menu::Menu;
 use crate::options::options_get_number;
 use crate::pane_terminal::PaneGeometry;
-use crate::screen_writer::{ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, make_collect_list};
+use crate::screen_writer::{
+    ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
+};
 use crate::server::CURRENT_TIME;
-use crate::tmux::GLOBAL_OPTIONS;
 use crate::tty::{tty_target_redraw, tty_update_window_offset, tty_write, tty_write_sync};
 use crate::window::{
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_from_id, window_geometry,
@@ -32,8 +33,7 @@ use crate::window::{
 };
 use crate::window_visible::{PaneFrame, VisibleRanges, WindowGeometry};
 use crate::{
-    BoxLines, PaneId, Screen, ScreenWriteCtx, WindowId, WindowPane, WindowPaneFlags, WriteTarget,
-    screen_size_y,
+    BoxLines, PaneId, Screen, WindowId, WindowPane, WindowPaneFlags, WriteTarget,
 };
 
 /// Offset timer callback: updates window scroll offset for all TTYs.
@@ -44,11 +44,11 @@ unsafe fn screen_write_offset_timer_fire(wid: WindowId) {
     }
 }
 
-/// The sink of a `screen_write_ctx`: what `screen_write_initctx` and
-/// `tty_write` did, for a pane, a popup or a screen that no terminal
-/// shows. It holds the target, never the screen, which it gets
-/// read-only with each command.
-pub(crate) struct CtxSink {
+/// The sink of a writer for a screen on a target (a [`ScreenPen`]'s):
+/// what `screen_write_initctx` and `tty_write` did, for a pane, a popup
+/// or a screen that no terminal shows. It holds the target, never the
+/// screen, which it gets read-only with each command.
+pub(crate) struct TargetSink {
     /// What the screen is drawn on.
     target: WriteTarget,
     /// The target's pane, if it is one.
@@ -63,20 +63,11 @@ pub(crate) struct CtxSink {
     image: Option<Box<SixelImage>>,
 }
 
-impl CtxSink {
-    /// The sink for `ctx`.
-    ///
-    /// # Safety
-    ///
-    /// `ctx` must be valid.
-    unsafe fn of(ctx: *const ScreenWriteCtx) -> Self {
-        unsafe { Self::new((*ctx).target, (*ctx).geo) }
-    }
-
-    /// The sink for a screen drawn on `target`, for a safe core that
-    /// makes its own writer (copy mode). `WriteTarget::None` is a screen
-    /// that no terminal shows: only the screen changes. `geo` is the
-    /// pane's geometry when the caller has it, as in `screen_write_ctx`.
+impl TargetSink {
+    /// The sink for a screen drawn on `target`, for a [`ScreenPen`] or a
+    /// safe core that makes its own writer (copy mode). `WriteTarget::None`
+    /// is a screen that no terminal shows: only the screen changes. `geo`
+    /// is the pane's geometry when the caller has it.
     pub(crate) fn new(target: WriteTarget, geo: Option<PaneGeometry>) -> Self {
         Self {
             target,
@@ -120,7 +111,8 @@ impl CtxSink {
     ///
     /// # Safety
     ///
-    /// The target must be valid, as [`CtxSink::of`] asks.
+    /// The panes and clients in the registries must be valid, as the
+    /// tty side asks.
     unsafe fn sync(&self, pos: &TtyPos, sync: bool) {
         unsafe {
             // For the active pane or for an overlay (no pane), we want to
@@ -143,14 +135,16 @@ impl CtxSink {
     }
 }
 
-impl WriterSink for CtxSink {
+impl WriterSink for TargetSink {
     fn sync_start(&mut self, pos: &TtyPos, sync: bool, _s: &Screen) {
-        // SAFETY: the target is valid as `CtxSink::of` asks.
+        // SAFETY: the target is looked up in the registries, whose panes
+        // and clients are valid while the server runs.
         unsafe { self.sync(pos, sync) }
     }
 
     fn write(&mut self, pos: &TtyPos, cmd: TtyCmd<'_>, s: &Screen) {
-        // SAFETY: the target is valid as `CtxSink::of` asks. The tty
+        // SAFETY: the target is looked up in the registries, whose panes
+        // and clients are valid while the server runs. The tty
         // side only reads the screen.
         unsafe { tty_write(self.target, self.geo, pos, &cmd, s) }
     }
@@ -249,7 +243,8 @@ impl WriterSink for CtxSink {
     }
 
     fn full_redraw(&mut self, _pos: &TtyPos, _s: &Screen) {
-        // SAFETY: the target is valid as `CtxSink::of` asks.
+        // SAFETY: the target is looked up in the registries, whose panes
+        // and clients are valid while the server runs.
         unsafe { tty_target_redraw(self.target) }
     }
 
@@ -342,319 +337,97 @@ pub(crate) fn test_utf8_locale() {
     }
 }
 
-/// Runs `f` with a writer for `ctx`, for one call from C-shaped code.
-///
-/// # Safety
-///
-/// `ctx` must be set up by a `screen_write_start` function, and its screen
-/// valid and not used through another pointer while `f` runs.
-#[inline]
-pub(crate) unsafe fn with_writer<R>(
-    ctx: *mut ScreenWriteCtx,
-    f: impl FnOnce(&mut ScreenWriter<'_, CtxSink>) -> R,
-) -> R {
-    unsafe {
-        let mut sink = CtxSink::of(ctx);
-        let mut w = ScreenWriter::new(&mut *(*ctx).s, &mut (*ctx).state, &mut sink);
-        f(&mut w)
-    }
+/// A writer made by a [`ScreenPen`], for a screen shown on a target.
+pub(crate) type PenWriter<'a> = ScreenWriter<'a, TargetSink>;
+
+/// A writer for a screen shown on a target: what one run from
+/// `screen_write_start` to `screen_write_stop` owns, the writer's state
+/// and the sink for the target. [`ScreenPen::writer`] lends it to a
+/// [`ScreenWriter`] over the screen, and [`ScreenWriter::finish`] ends the
+/// run.
+pub(crate) struct ScreenPen {
+    st: WriterState,
+    sink: TargetSink,
 }
 
-/// Make write list.
-pub unsafe fn screen_write_make_list(s: *mut Screen) {
-    unsafe {
-        (*s).write_list = Some(make_collect_list(screen_size_y(s)));
+impl ScreenPen {
+    /// A pen for a screen drawn on `target` (`screen_write_start`).
+    /// `WriteTarget::None` is a screen that no terminal shows.
+    pub(crate) fn new(target: WriteTarget) -> Self {
+        Self::with_geometry(target, None)
     }
-}
 
-/// Set up for writing.
-unsafe fn screen_write_init(ctx: *mut ScreenWriteCtx, s: *mut Screen) {
-    unsafe {
-        // The target is set by the caller after this, if there is one.
-        ctx.write(ScreenWriteCtx {
-            s,
-            ..ScreenWriteCtx::new()
-        });
-        if (*s).write_list.is_none() {
-            screen_write_make_list(s);
+    /// A pen for the screen of a pane (`screen_write_start_pane`), or for
+    /// no target when the pane is null.
+    ///
+    /// # Safety
+    ///
+    /// `wp` must be null or valid.
+    pub(crate) unsafe fn pane(wp: *mut WindowPane) -> Self {
+        // SAFETY: the caller passes a null or valid pane.
+        let id = unsafe { pane_id_from_ptr(wp) };
+        Self::new(id.map_or(WriteTarget::None, WriteTarget::Pane))
+    }
+
+    /// A pen for `target` with the pane's geometry, when the caller has
+    /// it from a `pane_terminal::PaneView`, so drawing does not read it
+    /// from the pane.
+    pub(crate) fn with_geometry(target: WriteTarget, geo: Option<PaneGeometry>) -> Self {
+        Self {
+            st: WriterState::new(),
+            sink: TargetSink::new(target, geo),
         }
     }
-}
 
-/// Initialize writing with a pane.
-pub unsafe fn screen_write_start_pane(
-    ctx: *mut ScreenWriteCtx,
-    wp: *mut WindowPane,
-    mut s: *mut Screen,
-) {
-    unsafe {
-        if s.is_null() {
-            s = (*wp).screen;
+    /// A writer over `s` with the pen's state. The screen gets its
+    /// collect list if it has none. A run may make several writers in
+    /// turn, the last one ends it with [`ScreenWriter::finish`].
+    pub(crate) fn writer<'a>(&'a mut self, s: &'a mut Screen) -> PenWriter<'a> {
+        if s.write_list.is_none() {
+            s.write_list = Some(make_collect_list(s.grid.sy));
         }
-        screen_write_init(ctx, s);
-        (*ctx).target = pane_id_from_ptr(wp).map_or(WriteTarget::None, WriteTarget::Pane);
+        ScreenWriter::new(s, &mut self.st, &mut self.sink)
     }
-}
 
-/// Initialize writing on a target that is not a pane.
-pub unsafe fn screen_write_start_target(ctx: *mut ScreenWriteCtx, s: *mut Screen, target: WriteTarget) {
-    unsafe {
-        screen_write_init(ctx, s);
-        (*ctx).target = target;
-    }
-}
-
-/// Initialize writing.
-pub unsafe fn screen_write_start(ctx: *mut ScreenWriteCtx, s: *mut Screen) {
-    unsafe {
-        screen_write_init(ctx, s);
-    }
-}
-
-/// Finish writing.
-pub unsafe fn screen_write_stop(ctx: *mut ScreenWriteCtx) {
-    unsafe {
-        with_writer(ctx, |w| {
-            w.collect_end();
-            w.collect_flush(false, "screen_write_stop");
-        });
-    }
-}
-
-
-macro_rules! screen_write_text {
-   ($ctx:expr, $cx:expr, $width: expr, $lines: expr, $more: expr, $gcp: expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::screen_write::screen_write_text_fmt($ctx, $cx, $width, $lines, $more, $gcp, format_args!($fmt $(, $args)*))
-    };
-}
-pub(crate) use screen_write_text;
-
-/// Write simple string (no maximum length).
-macro_rules! screen_write_puts {
-   ($ctx:expr, $gcp:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::screen_write::screen_write_vnputs!($ctx, -1, $gcp, $fmt $(, $args)*);
-   }
-}
-pub(crate) use screen_write_puts;
-
-/// Write string with length limit (-1 for unlimited).
-macro_rules! screen_write_nputs {
-   ($ctx:expr, $maxlen:expr, $gcp:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::screen_write::screen_write_vnputs!($ctx, $maxlen, $gcp, $fmt $(, $args)*);
-   }
-}
-pub(crate) use screen_write_nputs;
-
-macro_rules! screen_write_vnputs {
-   ($ctx:expr, $maxlen:expr, $gcp:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        crate::screen_write::screen_write_vnputs_fmt($ctx, $maxlen, $gcp, format_args!($fmt $(, $args)*))
-    };
-}
-pub(crate) use screen_write_vnputs;
-
-// The operations of the safe writer (screen_writer.rs), under their C
-// names for the C-shaped callers. Each builds a writer for the call.
-
-/// Move cursor to px,py. -1 keeps a coordinate.
-pub unsafe fn screen_write_cursormove(ctx: *mut ScreenWriteCtx, px: i32, py: i32, origin: i32) {
-    let opt = |v: i32| (v != -1).then_some(v as u32);
-    unsafe { with_writer(ctx, |w| w.cursor_move(opt(px), opt(py), origin != 0)) }
-}
-
-/// Line feed.
-pub unsafe fn screen_write_linefeed(ctx: *mut ScreenWriteCtx, wrapped: bool, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.linefeed(wrapped, bg)) }
-}
-
-/// Clear entire screen.
-pub unsafe fn screen_write_clearscreen(ctx: *mut ScreenWriteCtx, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.clear_screen(bg)) }
-}
-
-/// Clear to end of line from cursor.
-pub unsafe fn screen_write_clearendofline(ctx: *mut ScreenWriteCtx, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.clear_end_of_line(bg)) }
-}
-
-/// Write cell data.
-pub unsafe fn screen_write_cell(ctx: *mut ScreenWriteCtx, gc: *const GridCell) {
-    unsafe { with_writer(ctx, |w| w.cell(&*gc)) }
-}
-
-/// Clear nx characters.
-pub unsafe fn screen_write_clearcharacter(ctx: *mut ScreenWriteCtx, nx: u32, bg: u32) {
-    unsafe { with_writer(ctx, |w| w.clear_character(nx, bg)) }
-}
-
-/// Set scroll region.
-pub unsafe fn screen_write_scrollregion(ctx: *mut ScreenWriteCtx, rupper: u32, rlower: u32) {
-    unsafe { with_writer(ctx, |w| w.scroll_region(rupper, rlower)) }
-}
-
-/// Reset screen state.
-pub unsafe fn screen_write_reset(ctx: *mut ScreenWriteCtx) {
-    unsafe {
-        let extended_keys = options_get_number(GLOBAL_OPTIONS, "extended-keys") == 2;
-        with_writer(ctx, |w| w.reset(extended_keys));
-    }
-}
-
-/// Set external clipboard. `flags` is a C string naming the clipboard.
-pub unsafe fn screen_write_setselection(
-    ctx: *mut ScreenWriteCtx,
-    flags: *const u8,
-    str: *mut u8,
-    len: u32,
-) {
-    unsafe {
-        let flags = CStr::from_ptr(flags.cast());
-        let data = std::slice::from_raw_parts(str, len as usize);
-        with_writer(ctx, |w| w.set_selection(flags, data));
-    }
-}
-
-/// A reference to an optional cell from C-shaped code.
-///
-/// # Safety
-///
-/// `gc` must be null or valid for `'a`.
-unsafe fn cell_ref<'a>(gc: *const GridCell) -> Option<&'a GridCell> {
-    unsafe { gc.as_ref() }
-}
-
-/// Write character.
-pub unsafe fn screen_write_putc(ctx: *mut ScreenWriteCtx, gcp: *const GridCell, ch: u8) {
-    unsafe { with_writer(ctx, |w| w.putc(&*gcp, ch)) }
-}
-
-/// Write string wrapped over lines.
-pub unsafe fn screen_write_text_fmt(
-    ctx: *mut ScreenWriteCtx,
-    cx: u32,
-    width: u32,
-    lines: u32,
-    more: i32,
-    gcp: *const GridCell,
-    args: std::fmt::Arguments,
-) -> bool {
-    let text = args.to_string();
-    unsafe {
-        with_writer(ctx, |w| {
-            w.text(cx, width, lines, more != 0, &*gcp, text.as_bytes())
-        })
-    }
-}
-
-/// Write string with length limit (-1 for unlimited).
-pub(crate) unsafe fn screen_write_vnputs_fmt(
-    ctx: *mut ScreenWriteCtx,
-    maxlen: isize,
-    gcp: *const GridCell,
-    args: std::fmt::Arguments,
-) {
-    let text = args.to_string();
-    unsafe { with_writer(ctx, |w| w.nputs(maxlen, &*gcp, text.as_bytes())) }
-}
-
-/// Copy from another screen but without the selection stuff. Assumes the
-/// target region is already big enough. `src` must not be the screen
-/// written to.
-pub unsafe fn screen_write_fast_copy(
-    ctx: *mut ScreenWriteCtx,
-    src: *mut Screen,
-    px: u32,
-    py: u32,
-    nx: u32,
-    ny: u32,
-) {
-    unsafe {
-        debug_assert!(!std::ptr::eq(src, (*ctx).s));
-        with_writer(ctx, |w| w.fast_copy(&*src, px, py, nx, ny));
-    }
-}
-
-/// Write a preview version of a window. Assumes target area is big enough
-/// and already cleared. `src` must not be the screen written to.
-pub unsafe fn screen_write_preview(ctx: *mut ScreenWriteCtx, src: *mut Screen, nx: u32, ny: u32) {
-    unsafe {
-        debug_assert!(!std::ptr::eq(src, (*ctx).s));
-        with_writer(ctx, |w| w.preview(&*src, nx, ny));
-    }
-}
-
-/// Draw a horizontal line on screen. `border_gc` may be null.
-pub unsafe fn screen_write_hline(
-    ctx: *mut ScreenWriteCtx,
-    nx: u32,
-    left: i32,
-    right: i32,
-    lines: BoxLines,
-    border_gc: *const GridCell,
-) {
-    unsafe {
-        let border_gc = cell_ref(border_gc);
-        with_writer(ctx, |w| w.hline(nx, left != 0, right != 0, lines, border_gc));
-    }
-}
-
-/// Draw a vertical line on screen in `border_gc`, which may be null for
-/// the default cell.
-pub unsafe fn screen_write_vline(ctx: *mut ScreenWriteCtx, ny: u32, top: i32, bottom: i32, border_gc: *const GridCell) {
-    unsafe {
-        let border_gc = cell_ref(border_gc);
-        with_writer(ctx, |w| w.vline(ny, top != 0, bottom != 0, border_gc));
-    }
-}
-
-/// Draw a menu on screen. `border_gc` may be null.
-pub unsafe fn screen_write_menu(
-    ctx: *mut ScreenWriteCtx,
-    menu: &Menu,
-    choice: i32,
-    lines: BoxLines,
-    menu_gc: *const GridCell,
-    border_gc: *const GridCell,
-    choice_gc: *const GridCell,
-) {
-    unsafe {
-        let mut draw = format_drawer((*(*ctx).s).hyperlinks().cloned());
-        let border_gc = cell_ref(border_gc);
-        with_writer(ctx, |w| {
-            w.menu(
-                menu, choice, lines, &*menu_gc, border_gc, &*choice_gc, &mut draw,
-            );
-        });
-    }
-}
-
-/// Draw a box on screen. `gcp` may be null.
-pub unsafe fn screen_write_box(
-    ctx: *mut ScreenWriteCtx,
-    nx: u32,
-    ny: u32,
-    lines: BoxLines,
-    gcp: *const GridCell,
-    title: Option<&str>,
-) {
-    unsafe {
-        let mut draw = format_drawer((*(*ctx).s).hyperlinks().cloned());
-        let gcp = cell_ref(gcp);
-        with_writer(ctx, |w| w.draw_box(nx, ny, lines, gcp, title, &mut draw));
-    }
-}
-
-/// Write a SIXEL image. The image is consumed.
-#[cfg(feature = "sixel")]
-pub(crate) unsafe fn screen_write_sixelimage(
-    ctx: *mut ScreenWriteCtx,
-    si: SixelImage,
-    bg: u32,
-) {
-    unsafe {
-        let mut sink = CtxSink::of(ctx);
-        sink.image = Some(Box::new(si));
+    /// Writes the SIXEL image `si` at the cursor of `s`
+    /// (`screen_write_sixelimage`). The image is consumed.
+    #[cfg(feature = "sixel")]
+    pub(crate) fn sixel_image(&mut self, s: &mut Screen, si: SixelImage, bg: u32) {
+        self.sink.image = Some(Box::new(si));
         // Not written (a screen of one row), the image goes with the sink.
-        ScreenWriter::new(&mut *(*ctx).s, &mut (*ctx).state, &mut sink).sixel_image(bg);
+        self.writer(s).sixel_image(bg);
+    }
+}
+
+impl<S: WriterSink> ScreenWriter<'_, S> {
+    /// Draws a box of `nx` by `ny` cells from the cursor in `gc` (the
+    /// default cell when None), with `title` drawn as a format in its top
+    /// border (`screen_write_box`). The cursor stays.
+    pub(crate) fn format_box(
+        &mut self,
+        nx: u32,
+        ny: u32,
+        lines: BoxLines,
+        gc: Option<&GridCell>,
+        title: Option<&str>,
+    ) {
+        let mut draw = format_drawer(self.screen().hyperlinks().cloned());
+        self.draw_box(nx, ny, lines, gc, title, &mut draw);
+    }
+
+    /// Draws `menu` in a box at the cursor, its title drawn as a format
+    /// (`screen_write_menu`). The cursor stays.
+    pub(crate) fn format_menu(
+        &mut self,
+        menu: &Menu,
+        choice: i32,
+        lines: BoxLines,
+        menu_gc: &GridCell,
+        border_gc: Option<&GridCell>,
+        choice_gc: &GridCell,
+    ) {
+        let mut draw = format_drawer(self.screen().hyperlinks().cloned());
+        self.menu(menu, choice, lines, menu_gc, border_gc, choice_gc, &mut draw);
     }
 }
 
@@ -695,10 +468,10 @@ pub unsafe fn screen_write_stop_sync(wp: *mut WindowPane) {
             lines.len()
         );
 
-        let mut ctx = ScreenWriteCtx::new();
-        screen_write_start_pane(&raw mut ctx, wp, &raw mut (*wp).term.base);
-        with_writer(&raw mut ctx, |w| w.redraw_lines(&lines));
-        screen_write_stop(&raw mut ctx);
+        let mut pen = ScreenPen::pane(wp);
+        let mut w = pen.writer(&mut (*wp).term.base);
+        w.redraw_lines(&lines);
+        w.finish();
     }
 }
 

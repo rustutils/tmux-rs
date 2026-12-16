@@ -863,36 +863,6 @@ impl WriteTarget {
     }
 }
 
-/// Screen write context: what the C-shaped callers keep for a
-/// [`screen_writer::ScreenWriter`] between calls. It starts as
-/// `ScreenWriteCtx::new()`, and `screen_write_start` (or one of its
-/// forms) sets it up for a screen.
-struct ScreenWriteCtx {
-    /// What the screen is drawn on.
-    target: WriteTarget,
-    s: *mut Screen,
-
-    /// The writer's state between operations.
-    state: screen_writer::WriterState,
-
-    /// The pane's geometry when the writer was started from a
-    /// `pane_terminal::PaneView`, so drawing does not read it from the pane.
-    /// Only a writer started for the pane's own output sets it.
-    geo: Option<pane_terminal::PaneGeometry>,
-}
-
-impl ScreenWriteCtx {
-    /// A context that is not started: no screen and no target.
-    fn new() -> Self {
-        Self {
-            target: WriteTarget::None,
-            s: null_mut(),
-            state: screen_writer::WriterState::new(),
-            geo: None,
-        }
-    }
-}
-
 /// Box border lines option.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, num_enum::TryFromPrimitive)]

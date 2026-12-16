@@ -11,10 +11,9 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::mem::MaybeUninit;
 use std::ptr::null_mut;
 
-use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
+use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_protocol::MsgType;
 
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE};
@@ -26,10 +25,7 @@ use crate::links::{Winlink, WinlinkId};
 use crate::options::{options_get_number, options_get_string};
 use crate::proc::proc_send;
 use crate::resize::recalculate_sizes;
-use crate::screen_write::{
-    screen_write_cursormove, screen_write_linefeed, screen_write_scrollregion,
-    screen_write_start_pane, screen_write_stop,
-};
+use crate::screen_write::ScreenPen;
 use crate::server::clients_iter;
 use crate::server_client::{client_get_session, clients_moved, server_client_set_session};
 use crate::session::{
@@ -47,7 +43,7 @@ use crate::window::{
     winlink_find_by_window, winlink_of, winlink_remove, winlink_remove_flags, winlink_window,
 };
 use crate::{
-    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ModeFlag, ScreenWriteCtx, Session, TtyCodeCode,
+    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ModeFlag, Session, TtyCodeCode,
     WINLINK_ALERTFLAGS, Window, WindowId, WindowPane, WindowPaneFlags, c, screen_size_x,
     screen_size_y,
 };
@@ -386,12 +382,6 @@ unsafe fn server_fire_pane_exit(name: &str, wp: *mut WindowPane) {
 pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
     unsafe {
         let w = window_pane_window(wp);
-        let mut write_ctx = ScreenWriteCtx::new();
-        let ctx = &raw mut write_ctx;
-
-        let mut gc: MaybeUninit<GridCell> = MaybeUninit::<GridCell>::uninit();
-        let gc = gc.as_mut_ptr();
-
         let sx = screen_size_x(&raw mut (*wp).term.base);
         let sy = screen_size_y(&raw mut (*wp).term.base);
 
@@ -435,18 +425,20 @@ pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
 
                     let s = options_get_string((*wp).options, "remain-on-exit-format");
                     if *s != b'\0' {
-                        screen_write_start_pane(ctx, wp, &raw mut (*wp).term.base);
-                        screen_write_scrollregion(ctx, 0, sy - 1);
-                        screen_write_cursormove(ctx, 0, sy as i32 - 1, 0);
-                        screen_write_linefeed(ctx, true, 8);
-                        *gc = GRID_DEFAULT_CELL;
+                        let mut pen = ScreenPen::pane(wp);
+                        let mut w = pen.writer(&mut (*wp).term.base);
+                        w.scroll_region(0, sy.wrapping_sub(1));
+                        w.cursor_move(Some(0), sy.checked_sub(1), false);
+                        w.linefeed(true, 8);
 
                         // The option may hold bytes that are not UTF-8, which
-                        // are expanded and drawn as they are.
+                        // are expanded and drawn as they are. The expansion
+                        // reads the pane, so no writer is held over it.
                         let expanded = format_single_bytes(null_mut(), s, null_mut(), null_mut(), None, wp);
-                        format_draw(ctx, gc, sx, expanded.to_bytes(), null_mut(), 0);
+                        let mut w = pen.writer(&mut (*wp).term.base);
+                        format_draw(&mut w, &GRID_DEFAULT_CELL, sx, expanded.to_bytes(), None, false);
 
-                        screen_write_stop(ctx);
+                        w.finish();
                     }
                     (*wp).term.base.mode &= !ModeFlag::MODE_CURSOR;
 

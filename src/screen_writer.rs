@@ -3,7 +3,7 @@
 //!
 //! A [`ScreenWriter`] is a view of split borrows: the screen it changes
 //! (`&mut Screen`), the writer's own state between operations
-//! ([`WriterState`], kept in `screen_write_ctx` by the C-shaped callers),
+//! ([`WriterState`], kept by the caller for a run of operations),
 //! and a [`WriterSink`] that does what the writer cannot: draw on the
 //! clients' terminals, mark the pane for a redraw, arm the window's
 //! offset timer, switch to the alternate screen, read options and the
@@ -26,10 +26,11 @@
 //! anyway, and during synchronized output (`MODE_SYNC`, DECSET 2026) the
 //! rows are marked dirty and drawn when the mode ends.
 //!
-//! `screen_write.rs` is the adapter: its functions keep their C names and
-//! signatures and build a writer for one call (`with_writer`), with a
-//! sink (`CtxSink`) that passes each command with the writer's target to
-//! `tty_write`.
+//! `screen_write.rs` is the adapter for screens a terminal shows: a
+//! `ScreenPen` owns a writer's state and a sink (`TargetSink`) that passes
+//! each command with the writer's target to `tty_write`, and makes a
+//! writer over a screen from `screen_write_start` to `screen_write_stop`
+//! ([`ScreenWriter::finish`]).
 
 #![forbid(unsafe_code)]
 
@@ -733,6 +734,12 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         self.s.grid.clear_history();
     }
 
+    /// Moves the cursor to column `px` of row `py`, ignoring origin mode
+    /// (`screen_write_cursormove` with both coordinates).
+    pub fn cursor_to(&mut self, px: u32, py: u32) {
+        self.cursor_move(Some(px), Some(py), false);
+    }
+
     /// Moves the cursor to `px`, `py` (CUP), in the region when `origin`
     /// and origin mode is on. None keeps a coordinate.
     pub fn cursor_move(&mut self, mut px: Option<u32>, mut py: Option<u32>, origin: bool) {
@@ -1343,6 +1350,13 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
         }
         self.st.scrolled = 0;
         self.st.bg = 8;
+    }
+
+    /// Ends writing (`screen_write_stop`): the collected run ends and
+    /// what was collected is written.
+    pub fn finish(mut self) {
+        self.collect_end();
+        self.collect_flush(false, "screen_write_stop");
     }
 
     /// Ends the run being collected: puts it in its line's list and sets
