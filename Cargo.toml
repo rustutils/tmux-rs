@@ -10,7 +10,7 @@ keywords     = ["tmux"]
 license.workspace    = true
 repository.workspace = true
 homepage.workspace   = true
-rust-version = "1.88" # let chains
+rust-version = "1.95"
 description  = "A Rust port of tmux"
 
 # single integration test improves compile times, so we turn
@@ -52,7 +52,7 @@ dynamic     = []
 bitflags     = { version = "2.9.1" }
 calloop      = { version = "0.14.4" }
 clap         = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
-lalrpop-util = { version = "0.22.2", default-features = false, features = ["unicode"] }
+lalrpop-util = { version = "0.23.0", default-features = false, features = ["unicode"] }
 libc         = { version = "0.2.174" }
 log          = { version = "0.4" }
 tmux-compat   = { path = "compat" }
@@ -72,7 +72,7 @@ terminfo-lean = { version = "0.1.2" }
 thiserror = "2"
 
 [build-dependencies]
-lalrpop      = { version = "0.22.2", default-features = false }
+lalrpop      = { version = "0.23.0", default-features = false }
 
 [[test]]
 name = "integration"
@@ -235,6 +235,6 @@ used_underscore_items               = "allow" # _s and other's will naturally be
 wildcard_imports                    = "allow" # too many, c style codebase, eventually will be fixed / refactored
 
 [dev-dependencies]
-nix = { version = "0.31.2", features = ["term"] }
+nix = { version = "0.32.0", features = ["term"] }
 proptest = "1.11.0"
 tempfile = "3.27.0"

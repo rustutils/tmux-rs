@@ -244,7 +244,7 @@ impl FnVisitor<'_> {
         span_line: usize,
     ) -> bool {
         self.stats.fns += 1;
-        if sig.unsafety.is_some() {
+        if matches!(sig.safety, syn::Safety::Unsafe(_)) {
             self.stats.unsafe_fns += 1;
         }
         let test = is_test_attr(attrs);
@@ -258,7 +258,7 @@ impl FnVisitor<'_> {
         self.stack.push(FnFrame {
             key,
             line: span_line,
-            is_unsafe: sig.unsafety.is_some(),
+            is_unsafe: matches!(sig.safety, syn::Safety::Unsafe(_)),
             flagged: false,
         });
         test
