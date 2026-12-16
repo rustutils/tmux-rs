@@ -37,7 +37,7 @@ use crate::screen_write::{
     screen_write_stop,
 };
 use crate::server_client::client_get_session;
-use crate::server_fn::{server_redraw_window, server_redraw_window_menu};
+use crate::server_fn::server_redraw_window;
 use crate::session::session_from_id;
 use crate::style::{style_apply, style_take_colours};
 use crate::window::{pane_from_id, window_from_id, window_update_focus, winlink_window};
@@ -166,15 +166,15 @@ pub fn menu_create(title: &str) -> Menu {
 ///
 /// # Safety
 /// `w` must be a valid window.
-pub unsafe fn window_menu(w: *mut Window) -> Option<*mut MenuData> {
-    unsafe { (*w).menu.as_deref_mut().map(|md| md as *mut MenuData) }
+pub unsafe fn window_menu<'a>(w: *mut Window) -> Option<&'a mut MenuData> {
+    unsafe { (*w).menu.as_deref_mut() }
 }
 
 /// The menu of the current window of client `c`, if it has one.
 ///
 /// # Safety
 /// `c` must be a valid client with a session.
-pub unsafe fn client_menu(c: *mut Client) -> Option<*mut MenuData> {
+pub unsafe fn client_menu<'a>(c: *mut Client) -> Option<&'a mut MenuData> {
     unsafe {
         let s = client_get_session(c);
         let curw = (*s).curw()?;
@@ -202,79 +202,106 @@ unsafe fn menu_apply_style(
     }
 }
 
-/// Looks at the three styles again, from the window's options expanded
-/// with the menu's target (`menu_reapply_styles`).
-///
-/// # Safety
-/// `md` must be a valid menu on a window that exists.
-unsafe fn menu_reapply_styles(md: *mut MenuData) {
-    unsafe {
-        let Some(w) = window_from_id((*md).w) else {
-            return;
-        };
-        let o = (*w).options;
-        let fs = &(*md).fs;
-        let s = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let ft = format_create_defaults(null_mut(), null_mut(), s, fs.wl, wp);
-
-        menu_apply_style(&mut (*md).style_gc, o, "menu-style", ft, (*md).style.as_deref());
-        menu_apply_style(&mut (*md).selected_style_gc,
-            o,
-            "menu-selected-style",
-            ft,
-            (*md).selected_style.as_deref(),
-        );
-        menu_apply_style(&mut (*md).border_style_gc,
-            o,
-            "menu-border-style",
-            ft,
-            (*md).border_style.as_deref(),
-        );
-
-        format_free(ft);
-    }
+/// What a key did to a menu ([`MenuData::key`]).
+pub enum MenuKey {
+    /// The menu stays open.
+    Stay,
+    /// The menu stays open and is to be drawn again.
+    Redraw,
+    /// The menu is to close with nothing chosen.
+    Close,
+    /// Item `n` was chosen: the menu is to close and the choice be
+    /// given to [`menu_choose`].
+    Choose(usize),
 }
 
-/// Draws the menu into its screen, with the styles as they are now
-/// (`menu_update`). The redraw does this before it draws the window.
-///
-/// # Safety
-/// `md` must be a valid menu.
-pub unsafe fn menu_update(md: *mut MenuData) {
-    unsafe {
-        menu_reapply_styles(md);
+impl MenuData {
+    /// Looks at the three styles again, from the window's options
+    /// expanded with the menu's target (`menu_reapply_styles`).
+    fn reapply_styles(&mut self) {
+        // SAFETY: the registry's window, session and pane are valid, and
+        // the format tree is freed here.
+        unsafe {
+            let Some(w) = window_from_id(self.w) else {
+                return;
+            };
+            let o = (*w).options;
+            let fs = &self.fs;
+            let s = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+            let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+            let ft = format_create_defaults(null_mut(), null_mut(), s, fs.wl, wp);
 
-        let s = &raw mut (*md).s;
+            menu_apply_style(&mut self.style_gc, o, "menu-style", ft, self.style.as_deref());
+            menu_apply_style(
+                &mut self.selected_style_gc,
+                o,
+                "menu-selected-style",
+                ft,
+                self.selected_style.as_deref(),
+            );
+            menu_apply_style(
+                &mut self.border_style_gc,
+                o,
+                "menu-border-style",
+                ft,
+                self.border_style.as_deref(),
+            );
+
+            format_free(ft);
+        }
+    }
+
+    /// Draws the menu into its screen, with the styles as they are now
+    /// (`menu_update`). The redraw does this before it draws the window.
+    pub fn update(&mut self) {
+        self.reapply_styles();
+
         let mut write_ctx = ScreenWriteCtx::new();
         let ctx = &raw mut write_ctx;
-        let (sx, sy) = (*md).state.size();
-        let choice = (*md).state.choice.map_or(-1, |n| n as i32);
+        let (sx, sy) = self.state.size();
+        let choice = self.state.choice.map_or(-1, |n| n as i32);
 
-        screen_write_start(ctx, s);
-        screen_write_clearscreen(ctx, 8);
+        // SAFETY: the context writes to the menu's own screen and is
+        // stopped before it goes.
+        unsafe {
+            screen_write_start(ctx, &raw mut self.s);
+            screen_write_clearscreen(ctx, 8);
 
-        if (*md).border_lines != BoxLines::None {
-            screen_write_box(
+            if self.border_lines != BoxLines::None {
+                screen_write_box(
+                    ctx,
+                    sx,
+                    sy,
+                    self.border_lines,
+                    &raw mut self.border_style_gc,
+                    Some(&self.state.menu.title),
+                );
+            }
+
+            screen_write_menu(
                 ctx,
-                sx,
-                sy,
-                (*md).border_lines,
-                &raw mut (*md).border_style_gc,
-                Some(&(*md).state.menu.title),
+                &self.state.menu,
+                choice,
+                self.border_lines,
+                &raw mut self.style_gc,
+                &raw mut self.border_style_gc,
+                &raw mut self.selected_style_gc,
             );
+            screen_write_stop(ctx);
         }
+    }
 
-        screen_write_menu(
-            ctx,
-            &(*md).state.menu,
-            choice,
-            (*md).border_lines,
-            &raw mut (*md).style_gc,
-            &raw mut (*md).border_style_gc,
-            &raw mut (*md).selected_style_gc,
-        );
-        screen_write_stop(ctx);
+    /// Handles a key or a mouse event (in window coordinates) in the
+    /// menu (`menu_key`).
+    pub fn key(&mut self, event: &KeyEvent) -> MenuKey {
+        let m = &event.m;
+        let mouse = MenuMouse { x: m.report.x, y: m.report.y, b: m.report.b };
+        match self.state.key(event.key, mouse) {
+            MenuAction::Stay => MenuKey::Stay,
+            MenuAction::Redraw => MenuKey::Redraw,
+            MenuAction::Close => MenuKey::Close,
+            MenuAction::Choose(n) => MenuKey::Choose(n),
+        }
     }
 }
 
@@ -283,14 +310,11 @@ pub unsafe fn menu_update(md: *mut MenuData) {
 ///
 /// # Safety
 /// `md` must have been taken out of its window.
-unsafe fn menu_free_data(md: Box<MenuData>) {
+unsafe fn menu_free_data(mut md: Box<MenuData>) {
     unsafe {
-        let md = Box::into_raw(md);
-        if let Some(MenuOwner::Tree(menu)) = (*md).owner.take() {
+        if let Some(MenuOwner::Tree(menu)) = md.owner.take() {
             crate::mode_tree::mode_tree_menu_done(menu, MenuOutcome::Closed);
         }
-        // The screen is dropped with the menu.
-        drop(Box::from_raw(md));
     }
 }
 
@@ -303,10 +327,20 @@ pub unsafe fn menu_close(w: *mut Window) {
     unsafe {
         if let Some(md) = (*w).menu.take() {
             menu_free_data(md);
-            redraw_invalidate_scene(&*w);
-            window_update_focus(w);
-            server_redraw_window(w);
+            menu_closed(w);
         }
+    }
+}
+
+/// Redraws window `w` after its menu was taken out.
+///
+/// # Safety
+/// `w` must be a valid window.
+pub unsafe fn menu_closed(w: *mut Window) {
+    unsafe {
+        redraw_invalidate_scene(&*w);
+        window_update_focus(w);
+        server_redraw_window(w);
     }
 }
 
@@ -331,51 +365,33 @@ pub fn menu_resize(w: &mut Window) {
     }
 }
 
-/// Handles a key or a mouse event (in window coordinates) in the menu
-/// of client `c`'s window (`menu_key`): 0 when the menu stays, 1 when it
-/// is to close.
+/// Gives item `n` of menu `md`, taken out of its window, to its owner,
+/// or runs the item's command for client `c` with the event that opened
+/// the menu. Then frees the menu.
 ///
 /// # Safety
-/// `c` must be a valid client, `md` a valid menu and `event` a valid
-/// event.
-pub unsafe fn menu_key(c: *mut Client, md: *mut MenuData, event: &KeyEvent) -> i32 {
+/// `c` must be a valid client.
+pub unsafe fn menu_choose(c: *mut Client, mut md: Box<MenuData>, n: usize) {
     unsafe {
-        let m = &event.m;
-        let mouse = MenuMouse { x: m.report.x, y: m.report.y, b: m.report.b };
-        let n = match (*md).state.key(event.key, mouse) {
-            MenuAction::Stay => return 0,
-            MenuAction::Redraw => {
-                if let Some(w) = window_from_id((*md).w) {
-                    server_redraw_window_menu(w);
-                }
-                return 0;
-            }
-            MenuAction::Close => return 1,
-            MenuAction::Choose(n) => n,
-        };
-
-        // Copied out: the owner and the commands may close the menu.
-        let item = (&(*md).state.menu.items)[n].clone();
-        if let Some(MenuOwner::Tree(menu)) = (*md).owner.take() {
+        let item = md.state.menu.items[n].clone();
+        if let Some(MenuOwner::Tree(menu)) = md.owner.take() {
             crate::mode_tree::mode_tree_menu_done(menu, MenuOutcome::Chosen { index: n, key: item.key });
-            return 1;
+            return;
         }
 
         // The command runs with the event that opened the menu.
         let saved = KeyEvent {
             client: None,
-            key: (*md).key,
-            m: (*md).m,
+            key: md.key,
+            m: md.m,
         };
-        let event = ((*md).key != KEYC_NONE).then_some(&saved);
-        let state = cmdq_new_state(&raw mut (*md).fs, event, CmdqStateFlags::empty());
+        let event = (md.key != KEYC_NONE).then_some(&saved);
+        let state = cmdq_new_state(&raw mut md.fs, event, CmdqStateFlags::empty());
 
         let command = item.command.as_deref().unwrap_or_default();
         if let Err(error) = cmd_parse_and_append(command, None, c, Some(&state)) {
             cmdq_append(c, cmdq_get_error(error.as_bytes()));
         }
-        drop(state);
-        1
     }
 }
 

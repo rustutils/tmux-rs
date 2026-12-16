@@ -71,7 +71,7 @@ use crate::key_bytes::KeyBytes;
 use crate::key_string::key_string_lookup_key;
 use crate::libc::{memcpy__, streq_, strlen};
 use crate::links::WinlinkId;
-use crate::menu::{menu_close, menu_key, window_menu};
+use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
 use crate::names::check_window_name;
 use crate::options::{
     option_id, options_get_command, options_get_number_, options_get_number_id,
@@ -89,6 +89,7 @@ use crate::server::{
     server_update_socket,
 };
 use crate::server_fn::{
+    server_redraw_window_menu,
     server_check_unattached, server_destroy_pane, server_kill_pane, server_redraw_client,
     server_redraw_window_borders, server_status_client, server_status_window,
 };
@@ -1536,8 +1537,18 @@ unsafe fn server_client_handle_menu_key(c: *mut Client, event: &KeyEvent) -> boo
             }
         }
 
-        if menu_key(c, md, &new_event) == 1 {
-            menu_close(w);
+        match md.key(&new_event) {
+            MenuKey::Stay => {}
+            MenuKey::Redraw => server_redraw_window_menu(w),
+            MenuKey::Close => menu_close(w),
+            MenuKey::Choose(n) => {
+                // Taken out first: the owner and the command may change
+                // the window's menu.
+                if let Some(md) = (*w).menu.take() {
+                    menu_choose(c, md, n);
+                    menu_closed(w);
+                }
+            }
         }
         true
     }
@@ -1956,14 +1967,14 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
 
         // Get mode from overlay if any, then the window's menu, else from
         // screen.
-        let menu = window_menu(w);
+        let mut menu = window_menu(w);
         if (*c).overlay.is_some() {
             if let Some((os, ox_, oy_)) = crate::overlay::overlay_mode(c) {
                 (s, cx, cy) = (os, ox_, oy_);
             }
-        } else if let Some(md) = menu {
-            (cx, cy) = (*md).state.cursor();
-            s = &raw mut (*md).s;
+        } else if let Some(md) = &mut menu {
+            (cx, cy) = md.state.cursor();
+            s = &raw mut md.s;
         } else if (*c).prompt.is_none() {
             s = (*wp).screen;
         } else {

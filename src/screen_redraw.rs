@@ -33,7 +33,7 @@ use tmux_utf8::Utf8Data;
 
 use crate::format::{format_create_defaults, format_free};
 use crate::layout::pane_layout_cell;
-use crate::menu::{client_menu, menu_update, window_menu};
+use crate::menu::{client_menu, window_menu};
 use crate::options::options_get_number_;
 use crate::redraw_scene::{Border, Scene, SceneInput, ScenePane, Span, SpanData, SpanType};
 use crate::screen_write::screen_write_stop_sync;
@@ -210,7 +210,7 @@ unsafe fn redraw_scene_input(c: *mut Client, w: *mut Window) -> SceneInput {
                 .collect(),
             two_panes: redraw_check_two_pane_colours(w),
             menu: window_menu(w).map(|md| {
-                let st = &(*md).state;
+                let st = &md.state;
                 let (sx, sy) = st.size();
                 (st.px as i32, st.py as i32, sx, sy)
             }),
@@ -483,8 +483,8 @@ unsafe fn redraw_draw_menu_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u32
         let Some(md) = window_menu(d.w) else {
             return;
         };
-        let s = &raw mut (*md).s;
-        tty_draw_line(c, &*s, px + (x - span.x), py, n, x, y, &tty_style_plain(&*s));
+        let s = &md.s;
+        tty_draw_line(c, s, px + (x - span.x), py, n, x, y, &tty_style_plain(s));
     }
 }
 
@@ -627,7 +627,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
         let mut d = redraw_set_draw_context(c, cs.clone(), flags);
         let panes: Vec<*mut WindowPane> = window_panes(w).collect();
         if let Some(md) = window_menu(w) {
-            menu_update(md);
+            md.update();
         }
 
         if flags.intersects(RedrawFlags::PANE_BORDER | RedrawFlags::PANE_STATUS) {
