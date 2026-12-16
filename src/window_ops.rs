@@ -17,7 +17,7 @@
 
 use std::ffi::CString;
 use std::mem::zeroed;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 use crate::cmd::cmd_find::{cmd_find_from_session, cmd_find_from_winlink};
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_insert_hook};
@@ -34,7 +34,7 @@ use crate::layout::{
 };
 use crate::links::WinlinkId;
 use crate::options::{options_get_number___, options_set_number};
-use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_cwd};
+use crate::pane_ops::{filter_true, print_created, spawn_context_for};
 use crate::resize::{default_window_size, recalculate_size, recalculate_sizes};
 use crate::server::MARKED_PANE;
 use crate::server_client::{client_from_id, client_get_session, client_to_id};
@@ -96,7 +96,6 @@ pub unsafe fn window_op_apply(item: *mut CmdqItem, op: WindowOp) -> Result<(), B
                 kill,
                 empty,
             } => {
-                let cwd = spawn_cwd(&spawn);
                 let mut flags = SPAWN_RESPAWN;
                 if empty {
                     flags |= SPAWN_EMPTY;
@@ -104,11 +103,11 @@ pub unsafe fn window_op_apply(item: *mut CmdqItem, op: WindowOp) -> Result<(), B
                 if kill {
                     flags |= SPAWN_KILL;
                 }
-                let mut sc = spawn_context_for(item, &spawn, &cwd, flags);
+                let mut sc = spawn_context_for(item, &spawn, flags);
                 sc.s = session;
                 sc.wl = Some(winlink);
                 sc.tc = client;
-                let spawned = spawn_window(&raw mut sc);
+                let spawned = spawn_window(&mut sc);
                 if let Err(cause) = spawned {
                     return Err(format!("respawn window failed: {cause}").into());
                 }
@@ -471,7 +470,6 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
             }
         }
 
-        let cwd = spawn_cwd(&new.spawn);
         let mut flags = SpawnFlags::empty();
         if new.empty {
             flags |= SPAWN_EMPTY;
@@ -482,12 +480,12 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
         if new.kill {
             flags |= SPAWN_KILL;
         }
-        let mut sc = spawn_context_for(item, &new.spawn, &cwd, flags);
+        let mut sc = spawn_context_for(item, &new.spawn, flags);
         sc.s = Some(new.session);
         sc.tc = new.target_client;
-        sc.name = wname.as_ref().map_or(null(), |n| n.as_ptr().cast());
+        sc.name = wname.as_ref().map(|n| n.to_string_lossy().into_owned());
         sc.idx = idx;
-        let spawned = spawn_window(&raw mut sc);
+        let spawned = spawn_window(&mut sc);
         let new_wl = match spawned {
             Ok(wl) => winlink_of(Some(wl)),
             Err(cause) => return Err(format!("create window failed: {cause}").into()),

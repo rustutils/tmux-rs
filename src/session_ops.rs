@@ -41,7 +41,7 @@ use crate::key_bindings::{KeyTableRef, key_bindings_has_table};
 use crate::options::{
     options_create, options_get_number___, options_get_string_, options_set_string,
 };
-use crate::pane_ops::{filter_true, print_created, spawn_context_for, spawn_cwd};
+use crate::pane_ops::{filter_true, print_created, spawn_context_for};
 use crate::proc::{proc_get_peer_uid, proc_send};
 use crate::server::clients_iter;
 use crate::server_client::{
@@ -247,16 +247,14 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
 
         // Spawn the initial window. -e is in the session's environment
         // already, and -c is passed on as given.
-        let spawn_dir = spawn_cwd(&op.spawn);
-        let mut sc = spawn_context_for(item, &op.spawn, &spawn_dir, SpawnFlags::empty());
+        let mut sc = spawn_context_for(item, &op.spawn, SpawnFlags::empty());
         sc.environ = None;
         sc.s = Some((*s).sid());
         if !detached {
             sc.tc = client_to_id(c);
         }
-        let window_name = op.window_name.map(|n| CString::new(n).unwrap_or_default());
-        sc.name = window_name.as_ref().map_or(null(), |n| n.as_ptr().cast());
-        let spawned = spawn_window(&raw mut sc);
+        sc.name = op.window_name;
+        let spawned = spawn_window(&mut sc);
         if let Err(cause) = spawned {
             session_destroy(s, 0, c!("cmd_new_session_exec"));
             return Err(format!("create window failed: {cause}").into());

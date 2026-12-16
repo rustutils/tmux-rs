@@ -180,7 +180,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_int, c_uint, c_ulonglong, c_void};
 use std::path::PathBuf;
-use std::ptr::{NonNull, null, null_mut};
+use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 use std::sync::atomic::AtomicU32;
 
@@ -2224,13 +2224,16 @@ struct SpawnContext {
     /// The cell a new pane goes in, made by `layout_get_tiled_cell`.
     lc: Option<LayoutCellId>,
 
-    name: *const u8,
+    /// The name of a new window, None for the default.
+    name: Option<String>,
     argv: Vec<CString>,
     /// The -e variables, None when there are none.
-    environ: Option<Box<Environ>>,
+    environ: Option<Environ>,
 
     idx: i32,
-    cwd: *const u8,
+    /// The directory, a format when there is an item. None for the
+    /// default.
+    cwd: Option<CString>,
 
     flags: SpawnFlags,
 }
@@ -2245,11 +2248,11 @@ impl SpawnContext {
             tc: None,
             wp0: None,
             lc: None,
-            name: null(),
+            name: None,
             argv: Vec::new(),
             environ: None,
             idx: 0,
-            cwd: null(),
+            cwd: None,
             flags: SpawnFlags::empty(),
         }
     }

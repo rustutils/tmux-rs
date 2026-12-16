@@ -16,7 +16,7 @@
 
 use std::ffi::{CString, c_int};
 use std::mem::zeroed;
-use std::ptr::{NonNull, null, null_mut};
+use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::Grid;
 
@@ -89,14 +89,8 @@ use crate::{
 };
 
 /// The spawn context for `req` from the command of `item`, with
-/// `flags`. The directory is in `cwd`, which must live until the spawn
-/// is done.
-pub(crate) fn spawn_context_for(
-    item: *mut CmdqItem,
-    req: &SpawnRequest,
-    cwd: &Option<CString>,
-    flags: SpawnFlags,
-) -> SpawnContext {
+/// `flags`.
+pub(crate) fn spawn_context_for(item: *mut CmdqItem, req: &SpawnRequest, flags: SpawnFlags) -> SpawnContext {
     let mut sc = SpawnContext::new();
     sc.item = item;
     // Arguments come from C strings and hold no NUL.
@@ -105,19 +99,15 @@ pub(crate) fn spawn_context_for(
     for var in &req.environ {
         extra.put(var, EnvironFlags::empty());
     }
-    sc.environ = Some(Box::new(extra));
+    sc.environ = Some(extra);
     sc.idx = -1;
-    sc.cwd = cwd.as_ref().map_or(null(), |c| c.as_ptr().cast());
+    sc.cwd = req
+        .cwd
+        .as_ref()
+        .map(|c| CString::new(c.as_slice()).expect("directory with a NUL"));
     sc.flags = flags;
     sc.lc = None;
     sc
-}
-
-/// The directory of `req` as `spawn_pane` takes it.
-pub(crate) fn spawn_cwd(req: &SpawnRequest) -> Option<CString> {
-    req.cwd
-        .as_ref()
-        .map(|c| CString::new(c.as_slice()).expect("directory with a NUL"))
 }
 
 /// What carrying out a [`PaneOp`] left the command's item to do.
@@ -429,7 +419,6 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 kill,
                 empty,
             } => {
-                let cwd = spawn_cwd(&spawn);
                 let mut flags = SPAWN_RESPAWN;
                 if empty {
                     flags |= SPAWN_EMPTY;
@@ -437,11 +426,11 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 if kill {
                     flags |= SPAWN_KILL;
                 }
-                let mut sc = spawn_context_for(item, &spawn, &cwd, flags);
+                let mut sc = spawn_context_for(item, &spawn, flags);
                 sc.s = session;
                 sc.wl = winlink;
                 sc.wp0 = Some(pane);
-                let spawned = spawn_pane(&raw mut sc);
+                let spawned = spawn_pane(&mut sc);
                 if let Err(cause) = spawned {
                     return Err(format!("respawn pane failed: {cause}").into());
                 }
@@ -1510,16 +1499,15 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             }
         };
 
-        let cwd = spawn_cwd(&split.spawn);
         if split.detached {
             flags |= SPAWN_DETACHED;
         }
-        let mut sc = spawn_context_for(item, &split.spawn, &cwd, flags);
+        let mut sc = spawn_context_for(item, &split.spawn, flags);
         sc.s = split.session;
         sc.wl = wl;
         sc.wp0 = Some(split.pane);
         sc.lc = Some(lc);
-        let spawned = spawn_pane(&raw mut sc);
+        let spawned = spawn_pane(&mut sc);
         let new_wp = match spawned {
             Ok(wp) => wp.as_ptr(),
             Err(cause) => {
