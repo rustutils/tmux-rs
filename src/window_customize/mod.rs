@@ -70,7 +70,7 @@ use crate::window::{
 use crate::{
     Client, CmdFindFlags, CmdFindState, KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc, ModeMenuItem,
     MouseEvent, PaneId, PromptFlags, Screen, Session, WindowMode, WindowModeEntry,
-    WindowModeFlags, WindowPane, WindowPaneFlags, c, spawn,
+    WindowModeFlags, WindowPane, WindowPaneFlags, spawn,
 };
 
 mod answer;
@@ -922,13 +922,11 @@ unsafe fn window_customize_prompt_for(
     item: Item,
 ) {
     unsafe {
-        let prompt = CString::new(prompt).unwrap_or_default();
-        let input = CString::new(input).unwrap_or_default();
         mode_tree_set_prompt(
             mode,
             c,
-            prompt.as_ptr().cast(),
-            input.as_ptr().cast(),
+            prompt.as_bytes(),
+            input,
             PromptType::Command,
             PromptFlags::PROMPT_NOFORMAT,
             Box::new(move |mode, c, text| {
@@ -1168,13 +1166,12 @@ unsafe fn window_customize_confirm(
     answer: unsafe fn(*mut Client, &CustomizeMode, Option<&[u8]>) -> CallbackResult,
 ) {
     unsafe {
-        let prompt = CString::new(prompt).unwrap_or_default();
         let flags = mode.data().accept_flags();
         mode_tree_set_prompt(
             mode,
             c,
-            prompt.as_ptr().cast(),
-            c!(""),
+            prompt.as_bytes(),
+            b"",
             PromptType::Command,
             PromptFlags::PROMPT_SINGLE | PromptFlags::PROMPT_NOFORMAT | flags,
             // The client that answered is null or live.

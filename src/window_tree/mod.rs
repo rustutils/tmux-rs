@@ -64,8 +64,7 @@ use crate::window::{
 use crate::{
     BoxLines, Client, CmdFindFlags, CmdFindState, CmdRetval, KEYC_IS_MOUSE, KEYC_NONE, KeyCode,
     Keyc, ModeMenuItem, MouseEvent, PaneId, PromptFlags, Screen, Session,
-    SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
-    c, const_unwrap_result, ptr_to_str, cstring_concat, opt_as_ptr, tree_preview,
+    SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, const_unwrap_result, ptr_to_str, cstring_concat, opt_as_ptr, tree_preview,
 };
 
 mod state;
@@ -1235,16 +1234,14 @@ unsafe fn window_tree_key(
                 } else {
                     Box::new(|mode, c, text| window_tree_kill_current_answer(mode, c, text))
                 };
-                let prompt = CString::new(prompt).unwrap_or_default();
-                mode_tree_set_prompt(&mode, c, prompt.as_ptr().cast(), c!(""), PromptType::Command, flags, answer);
+                mode_tree_set_prompt(&mode, c, prompt.as_bytes(), b"", PromptType::Command, flags, answer);
             }
             KeyAction::Command { prompt } => {
                 let answer = Box::new(|mode: &Rc<TreeMode>, c, text: Option<&[u8]>| {
                     window_tree_command_answer(mode, c, text)
                 });
-                let prompt = CString::new(prompt).unwrap_or_default();
                 let flags = PromptFlags::PROMPT_NOFORMAT;
-                mode_tree_set_prompt(&mode, c, prompt.as_ptr().cast(), c!(""), PromptType::Command, flags, answer);
+                mode_tree_set_prompt(&mode, c, prompt.as_bytes(), b"", PromptType::Command, flags, answer);
             }
             KeyAction::Choose(target) => {
                 if let Some(name) = target {

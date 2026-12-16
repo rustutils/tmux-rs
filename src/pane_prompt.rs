@@ -68,15 +68,14 @@ unsafe fn window_fire_pane_prompt(name: &str, wp: *mut WindowPane, ty: PromptTyp
 ///
 /// # Safety
 /// `wp` must be a valid pane in a valid window, `c` null or a valid
-/// client, `fs` null or a find state, `msg` and `input` null or NUL
-/// terminated.
+/// client, `fs` null or a find state.
 #[expect(clippy::too_many_arguments, reason = "3.8's window_pane_set_prompt")]
 pub unsafe fn window_pane_set_prompt(
     wp: *mut WindowPane,
     c: *mut Client,
     fs: *mut CmdFindState,
-    msg: *const u8,
-    input: *const u8,
+    msg: &[u8],
+    input: &[u8],
     callback: Box<PanePromptCallback>,
     flags: PromptFlags,
     ty: PromptType,
@@ -141,8 +140,8 @@ pub unsafe fn window_pane_has_prompt(wp: *const WindowPane) -> bool {
 /// of several prompts).
 ///
 /// # Safety
-/// `wp` must be a valid pane, `msg` and `input` null or NUL terminated.
-pub unsafe fn window_pane_update_prompt(wp: *mut WindowPane, msg: *const u8, input: *const u8) {
+/// `wp` must be a valid pane.
+pub unsafe fn window_pane_update_prompt(wp: *mut WindowPane, msg: &[u8], input: &[u8]) {
     unsafe {
         let Some(pp) = (*wp).prompt.as_mut() else {
             return;

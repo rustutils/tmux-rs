@@ -58,7 +58,7 @@ use crate::window::{
 use crate::{
     Client, CmdFindFlags, CmdFindState, KEYC_IS_MOUSE, KeyCode, MOUSE_BUTTON_1, MOUSE_BUTTONS,
     MOUSE_DRAG, MOUSE_RELEASE, ModeFlag, MouseEvent, PaneId, PromptFlags, Screen,
-    Session, SessionId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, WriteTarget, c,
+    Session, SessionId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, WriteTarget,
     screen_size_x, screen_size_y,
 };
 
@@ -294,7 +294,7 @@ unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut CmdFindStat
             | PromptFlags::PROMPT_NOFORMAT
             | PromptFlags::PROMPT_ISMODE
             | PromptFlags::PROMPT_EDITARROWS;
-        let setup = prompt_setup(s, fs, c!("(search) "), c!(""), PromptType::Search, flags);
+        let setup = prompt_setup(s, fs, b"(search) ", b"", PromptType::Search, flags);
         let mut prompt = Prompt::new(setup);
         prompt.update(b"(search) ".to_vec(), b"");
 

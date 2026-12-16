@@ -46,7 +46,7 @@ use crate::{
     BoxLines, Client, ClientId, CmdFindState, CmdRetval, CmdqStateFlags, KEYC_IS_MOUSE, KEYC_NONE,
     KeyCode, MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, ModeFlag, ModeMenuItem,
     MouseEvent, PaneId, PromptFlags, Screen, WindowModeEntry, WindowPane,
-    WindowPaneFlags, WriteTarget, c, screen_size_x, screen_size_y,
+    WindowPaneFlags, WriteTarget, screen_size_x, screen_size_y,
 };
 
 mod draw;
@@ -740,13 +740,12 @@ pub fn mode_tree_clear_prompt<D, I>(mode: &ChooseMode<D, I>) {
 /// for each answer.
 ///
 /// # Safety
-/// The mode's pane must be live, `c` null or a valid client, `prompt`
-/// and `input` null or NUL terminated.
+/// The mode's pane must be live and `c` null or a valid client.
 pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
     c: *mut Client,
-    prompt: *const u8,
-    input: *const u8,
+    prompt: &[u8],
+    input: &[u8],
     ty: PromptType,
     flags: PromptFlags,
     callback: Box<ModePromptCallback<D, I>>,
@@ -1181,8 +1180,8 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                 mode_tree_set_prompt(
                     mode,
                     c,
-                    c!("(search) "),
-                    c!(""),
+                    b"(search) ",
+                    b"",
                     PromptType::Search,
                     PromptFlags::PROMPT_NOFORMAT,
                     Box::new(|mode, _, text| mode_tree_search_answer(mode, text)),
@@ -1194,8 +1193,8 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                 mode_tree_set_prompt(
                     mode,
                     c,
-                    c!("(filter) "),
-                    filter.as_ref().map_or(null(), |f| f.as_ptr().cast()),
+                    b"(filter) ",
+                    filter.as_ref().map_or(&[][..], |f| f.to_bytes()),
                     PromptType::Search,
                     PromptFlags::PROMPT_NOFORMAT,
                     Box::new(|mode, _, text| mode_tree_filter_answer(mode, text)),

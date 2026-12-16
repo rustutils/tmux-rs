@@ -1629,8 +1629,7 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut CmdFindState, prompt: Prom
         let Some(c) = client_from_id(prompt.client) else {
             return;
         };
-        let message = CString::new(prompt.message).unwrap_or_default();
-        let input = CString::new(prompt.input).unwrap_or_default();
+        let (message, input) = (prompt.message, prompt.input);
         let mut wait = Box::new(PromptWait {
             place,
             pane: prompt.pane,
@@ -1641,8 +1640,8 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut CmdFindState, prompt: Prom
                 wp,
                 c,
                 target,
-                message.as_ptr().cast(),
-                input.as_ptr().cast(),
+                &message,
+                &input,
                 // The prompt keeps the wait and drops it when it goes.
                 // A waiting item is not continued then, as in 3.8 (a
                 // prompt cleared without an answer leaves it waiting).
@@ -1658,8 +1657,8 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut CmdFindState, prompt: Prom
             None => status_prompt_set(
                 c,
                 target,
-                message.as_ptr().cast(),
-                input.as_ptr().cast(),
+                &message,
+                &input,
                 wait,
                 prompt.flags,
                 prompt.ty,
@@ -1709,15 +1708,13 @@ pub unsafe fn cmd_prompt_answer(
             }
             PromptReply::Stay => CallbackResult::Continue,
             PromptReply::Next { message, input } => {
-                let message = CString::new(message).unwrap_or_default();
-                let input = CString::new(input).unwrap_or_default();
                 match (*wait).pane {
                     Some(id) => {
                         if let Some(wp) = pane_from_id(id) {
-                            pane_prompt::window_pane_update_prompt(wp, message.as_ptr().cast(), input.as_ptr().cast());
+                            pane_prompt::window_pane_update_prompt(wp, &message, &input);
                         }
                     }
-                    None => status_prompt_update(c, message.as_ptr().cast(), input.as_ptr().cast()),
+                    None => status_prompt_update(c, &message, &input),
                 }
                 CallbackResult::Continue
             }

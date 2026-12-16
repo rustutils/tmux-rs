@@ -18,7 +18,6 @@
 //! `screen_write`, and what it reads while it handles a key. This is the part of 3.8's prompt.c that uses formats,
 //! styles and screens.
 
-use std::ffi::CStr;
 use std::ptr::null_mut;
 use std::rc::Rc;
 
@@ -152,31 +151,23 @@ pub unsafe fn prompt_look(s: *mut Session) -> PromptLook {
 /// be expanded when drawn, and the options read (3.8's `prompt_create`).
 ///
 /// # Safety
-/// `s` must be null or a valid session, `fs` null or a valid find state,
-/// `msg` and `input` null or NUL terminated.
+/// `s` must be null or a valid session, `fs` null or a valid find state.
 pub unsafe fn prompt_setup(
     s: *mut Session,
     fs: *mut CmdFindState,
-    msg: *const u8,
-    input: *const u8,
+    msg: &[u8],
+    input: &[u8],
     ty: PromptType,
     flags: PromptFlags,
 ) -> PromptSetup {
     unsafe {
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
-        let message = if msg.is_null() {
-            Vec::new()
-        } else {
-            CStr::from_ptr(msg.cast()).to_bytes().to_vec()
-        };
-        let input = if input.is_null() {
-            Vec::new()
-        } else if flags.intersects(PromptFlags::PROMPT_NOFORMAT) {
-            CStr::from_ptr(input.cast()).to_bytes().to_vec()
+        let message = msg.to_vec();
+        let input = if input.is_empty() || flags.intersects(PromptFlags::PROMPT_NOFORMAT) {
+            input.to_vec()
         } else {
             let ft = prompt_state_format_tree(fs);
-            let expanded = format_expand_time(&ft, CStr::from_ptr(input.cast()).to_bytes());
-            expanded.to_bytes().to_vec()
+            format_expand_time(&ft, input).to_bytes().to_vec()
         };
         let keys = if options_get_number(oo, "status-keys") == ModeKey::Vi as i64 {
             ModeKey::Vi

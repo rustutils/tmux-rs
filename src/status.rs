@@ -467,8 +467,8 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
 pub unsafe fn status_prompt_set(
     c: *mut Client,
     fs: *mut CmdFindState,
-    msg: *const u8,
-    input: *const u8,
+    msg: &[u8],
+    input: &[u8],
     wait: Box<PromptWait>,
     flags: PromptFlags,
     prompt_type: PromptType,
@@ -515,7 +515,7 @@ pub unsafe fn status_prompt_clear(c: *mut Client) {
 }
 
 /// Update status line prompt with a new prompt string.
-pub unsafe fn status_prompt_update(c: *mut Client, msg: *const u8, input: *const u8) {
+pub unsafe fn status_prompt_update(c: *mut Client, msg: &[u8], input: &[u8]) {
     unsafe {
         if (*c).prompt.is_none() {
             return;
