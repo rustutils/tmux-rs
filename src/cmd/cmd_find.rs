@@ -947,18 +947,18 @@ pub unsafe fn cmd_find_from_nothing(fs: *mut CmdFindState, flags: CmdFindFlags) 
 
 pub unsafe fn cmd_find_from_mouse(
     fs: *mut CmdFindState,
-    m: *mut MouseEvent,
+    m: Option<&MouseEvent>,
     flags: CmdFindFlags,
 ) -> i32 {
     unsafe {
         cmd_find_clear_state(fs, flags);
 
-        if !(*m).valid {
+        let Some(m) = m.filter(|m| m.valid) else {
             return -1;
-        }
+        };
 
         let mut s_tmp: *mut Session = (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        (*fs).wp = cmd_mouse_pane(&*m, &raw mut s_tmp, &raw mut (*fs).wl).map(|p| PaneId((*p.as_ptr()).id));
+        (*fs).wp = cmd_mouse_pane(m, &raw mut s_tmp, &raw mut (*fs).wl).map(|p| PaneId((*p.as_ptr()).id));
         (*fs).s = if s_tmp.is_null() { None } else { Some(SessionId((*s_tmp).id)) };
         if (*fs).wp.is_none() {
             cmd_find_clear_state(fs, flags);

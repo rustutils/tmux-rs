@@ -248,7 +248,7 @@ pub unsafe fn window_client_menu(mode: &ClientMode, c: *mut Client, key: KeyCode
         if let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
             && mode.is((*wme.as_ptr()).data)
         {
-            window_client_key(wme, c, null_mut(), None, key, null_mut());
+            window_client_key(wme, c, null_mut(), None, key, None);
         }
     }
 }
@@ -373,7 +373,7 @@ pub unsafe fn window_client_key(
     _: *mut Session,
     _wl: Option<WinlinkId>,
     mut key: KeyCode,
-    m: *mut MouseEvent,
+    m: Option<&MouseEvent>,
 ) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);

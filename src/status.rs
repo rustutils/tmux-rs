@@ -578,25 +578,25 @@ unsafe fn status_prompt_fire(c: *mut Client, fire: Fire, result: KeyResult) -> K
 /// # Safety
 /// `c` must be a valid client with a session, `m` null or the key's
 /// mouse event.
-pub unsafe fn status_prompt_key(c: *mut Client, key: KeyCode, m: *const MouseEvent) -> KeyResult {
+pub unsafe fn status_prompt_key(c: *mut Client, key: KeyCode, m: Option<&MouseEvent>) -> KeyResult {
     unsafe {
         let Some(pr) = (*c).prompt.as_deref().map(|p| p as *const Prompt) else {
             return KeyResult::NotHandled;
         };
         let out = if KEYC_IS_MOUSE(key) {
-            if m.is_null()
-                || MOUSE_BUTTONS((*m).report.b) != MOUSE_BUTTON_1
-                || MOUSE_DRAG((*m).report.b)
-                || MOUSE_RELEASE((*m).report.b)
-                || (*m).report.y != status_prompt_screen_line(c)
-            {
+            let Some(m) = m.filter(|m| {
+                MOUSE_BUTTONS(m.report.b) == MOUSE_BUTTON_1
+                    && !MOUSE_DRAG(m.report.b)
+                    && !MOUSE_RELEASE(m.report.b)
+                    && m.report.y == status_prompt_screen_line(c)
+            }) else {
                 return KeyResult::NotHandled;
-            }
+            };
             let (ax, aw) = status_message_area(c);
             // The prompt is not changed while it is laid out.
             let pl = prompt_layout(pr, &raw mut (*c).prompt_state, ax, aw);
             match (*c).prompt.as_mut() {
-                Some(p) => p.mouse((*m).report.x, &pl),
+                Some(p) => p.mouse(m.report.x, &pl),
                 None => return KeyResult::NotHandled,
             }
         } else {

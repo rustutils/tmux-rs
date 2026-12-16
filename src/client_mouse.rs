@@ -40,8 +40,8 @@ use crate::{
     KEYC_CTRL, KEYC_META, KEYC_SHIFT, KEYC_UNKNOWN, KeyCode, Keyc, MOUSE_BUTTON_1, MOUSE_BUTTON_2,
     MOUSE_BUTTON_3, MOUSE_BUTTON_6, MOUSE_BUTTON_7, MOUSE_BUTTON_8, MOUSE_BUTTON_9,
     MOUSE_BUTTON_10, MOUSE_BUTTON_11, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_MASK_CTRL, MOUSE_MASK_META,
-    MOUSE_MASK_SHIFT, MOUSE_RELEASE, MOUSE_WHEEL, MOUSE_WHEEL_UP, MouseDrag, MouseEvent,
-    PaneStatus,
+    MOUSE_MASK_SHIFT, MOUSE_RELEASE, MOUSE_WHEEL, MOUSE_WHEEL_UP, MouseDrag, MouseEvent, PaneId,
+    PaneStatus, SessionId, WindowId,
 };
 
 /// Where the click sequence is: the timer of a click runs until it
@@ -90,7 +90,7 @@ pub struct ClientMouse {
     /// sequence: another one starts a new sequence.
     click_button: u32,
     click_location: Loc,
-    click_pane: i32,
+    click_pane: Option<PaneId>,
     /// The event of the last click, which the timer sends again as a
     /// double click.
     click_event: MouseEvent,
@@ -105,7 +105,7 @@ pub struct ClientMouse {
     drag_y: u32,
     /// The pane a drag started in (3.8's `mouse_last_pane`): its updates
     /// stay with it wherever the mouse goes.
-    pub last_pane: Option<i32>,
+    pub last_pane: Option<PaneId>,
     /// What updates of the drag in progress do, if a command took it
     /// over (3.8's `mouse_drag_update`).
     pub drag_update: Option<MouseDrag>,
@@ -122,12 +122,12 @@ pub enum StatusHit {
     Left,
     Right,
     /// A pane range: the pane's ID, None when it is gone.
-    Pane(Option<i32>),
+    Pane(Option<PaneId>),
     /// A window range: the window's ID, None when no window has the
     /// index.
-    Window(Option<i32>),
+    Window(Option<WindowId>),
     /// A session range: the session's ID, None when it is gone.
-    Session(Option<i32>),
+    Session(Option<SessionId>),
     User,
     /// A control range and its argument.
     Control(u32),
@@ -155,9 +155,9 @@ pub struct PaneRange {
 /// A pane as the mouse sees it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PaneBox {
-    pub id: i32,
+    pub id: PaneId,
     /// The pane's window.
-    pub window: i32,
+    pub window: WindowId,
     /// The offsets, which a floating pane's may be left of or above
     /// the window.
     pub xoff: i32,
@@ -181,7 +181,7 @@ pub struct PaneBox {
 #[derive(Clone, Debug)]
 pub struct MouseView {
     /// The client's session.
-    pub session: i32,
+    pub session: SessionId,
     /// The first row of the status line (-1 for none) and its rows.
     pub status_at: i32,
     pub status_lines: u32,
@@ -193,7 +193,7 @@ pub struct MouseView {
     pub sx: u32,
     pub sy: u32,
     /// The current window.
-    pub window: i32,
+    pub window: WindowId,
     /// Where the window's tiled panes have their status lines
     /// (pane-border-status, `window_get_pane_status`).
     pub pane_status: PaneStatus,
@@ -204,14 +204,14 @@ pub struct MouseView {
     pub last_pane: Option<PaneBox>,
     /// The window's modal pane (3.8's `w->modal`), and whether a click
     /// outside it closes it (`PANE_CLOSEONCLICK`).
-    pub modal: Option<i32>,
+    pub modal: Option<PaneId>,
     pub modal_close_on_click: bool,
 }
 
 impl Default for MouseView {
     fn default() -> Self {
         MouseView {
-            session: 0,
+            session: SessionId(0),
             status_at: -1,
             status_lines: 0,
             status: Vec::new(),
@@ -219,7 +219,7 @@ impl Default for MouseView {
             oy: 0,
             sx: 0,
             sy: 0,
-            window: 0,
+            window: WindowId(0),
             pane_status: PaneStatus::Off,
             panes: Vec::new(),
             last_pane: None,
@@ -358,9 +358,9 @@ pub struct MouseOutcome {
     /// A drag a command took over ended: run its release.
     pub released: Option<MouseDrag>,
     /// The mouse moved in this pane (for focus-follows-mouse).
-    pub moved_into: Option<i32>,
+    pub moved_into: Option<PaneId>,
     /// A click outside this modal pane closes it.
-    pub close_modal: Option<i32>,
+    pub close_modal: Option<PaneId>,
 }
 
 impl MouseOutcome {
@@ -416,7 +416,7 @@ impl ClientMouse {
 
     /// Pane `id` goes away or moves (3.8's `server_client_remove_pane`):
     /// a drag that stays with it stops updating.
-    pub fn remove_pane(&mut self, id: i32) {
+    pub fn remove_pane(&mut self, id: PaneId) {
         if self.last_pane == Some(id) {
             self.last_pane = None;
             self.drag_update = None;
@@ -438,7 +438,7 @@ impl ClientMouse {
     pub fn classify(&mut self, m: &mut MouseEvent, double_click: bool, view: &MouseView) -> MouseOutcome {
         let r = m.report;
         let mut timer = ClickTimer::Leave;
-        let mut ignore = 0;
+        let mut ignore = false;
         log_debug!(
             "mouse 0x{:02x} at {},{} (last {},{}) ({})",
             r.b,
@@ -455,7 +455,7 @@ impl ClientMouse {
         let (mut kind, x, y, b);
         if double_click {
             (kind, x, y, b) = (KeyType::DoubleClick, r.x, r.y, r.b);
-            ignore = 1;
+            ignore = true;
             log_debug!("double-click at {x},{y}");
         } else if (r.sgr_type != b' ' && MOUSE_DRAG(r.sgr_b) && MOUSE_RELEASE(r.sgr_b))
             || (r.sgr_type == b' ' && MOUSE_DRAG(r.b) && MOUSE_RELEASE(r.b) && MOUSE_RELEASE(r.lb))
@@ -511,9 +511,9 @@ impl ClientMouse {
         }
 
         // Save the session.
-        m.s = view.session;
-        m.w = -1;
-        m.wp = -1;
+        m.s = Some(view.session);
+        m.w = None;
+        m.wp = None;
         m.ignore = ignore;
 
         // Is this on the status line?
@@ -531,20 +531,20 @@ impl ClientMouse {
                 Some(StatusHit::Right) => Loc::of(MouseLocation::StatusRight),
                 Some(StatusHit::Pane(pane)) => {
                     let Some(pane) = pane else { return MouseOutcome::unknown(timer) };
-                    m.wp = pane;
-                    log_debug!("mouse range: pane %{pane}");
+                    m.wp = Some(pane);
+                    log_debug!("mouse range: pane %{}", pane.0);
                     Loc::of(MouseLocation::Status)
                 }
                 Some(StatusHit::Window(window)) => {
                     let Some(window) = window else { return MouseOutcome::unknown(timer) };
-                    m.w = window;
-                    log_debug!("mouse range: window @{window}");
+                    m.w = Some(window);
+                    log_debug!("mouse range: window @{}", window.0);
                     Loc::of(MouseLocation::Status)
                 }
                 Some(StatusHit::Session(session)) => {
                     let Some(session) = session else { return MouseOutcome::unknown(timer) };
-                    m.s = session;
-                    log_debug!("mouse range: session ${session}");
+                    m.s = Some(session);
+                    log_debug!("mouse range: session ${}", session.0);
                     Loc::of(MouseLocation::Status)
                 }
                 Some(StatusHit::User) => Loc::of(MouseLocation::Status),
@@ -571,7 +571,7 @@ impl ClientMouse {
                     y
                 };
                 (m.ox, m.oy) = (view.ox, view.oy);
-                log_debug!("mouse window @{} at {},{} ({}x{})", view.window, m.ox, m.oy, view.sx, view.sy);
+                log_debug!("mouse window @{} at {},{} ({}x{})", view.window.0, m.ox, m.oy, view.sx, view.sy);
                 if px > view.sx || py > view.sy {
                     return MouseOutcome::unknown(timer);
                 }
@@ -618,27 +618,27 @@ impl ClientMouse {
                 };
                 match pane {
                     Some(wp) if modal_drag => {
-                        m.wp = wp.id;
-                        m.w = wp.window;
+                        m.wp = Some(wp.id);
+                        m.w = Some(wp.window);
                         Loc::of(MouseLocation::Pane)
                     }
                     None => {
-                        m.w = view.window;
+                        m.w = Some(view.window);
                         log_debug!("mouse {x},{y} on empty area");
                         Loc::of(MouseLocation::Empty)
                     }
                     Some(wp) => {
                         let mut location = view.place_in_pane(wp, px, py);
                         if location == Loc::of(MouseLocation::Pane) {
-                            log_debug!("mouse {x},{y} on pane %{}", wp.id);
+                            log_debug!("mouse {x},{y} on pane %{}", wp.id.0);
                         } else if location == Loc::of(MouseLocation::Border) {
                             if let Some(range) = view.pane_range(wp, px, py) {
                                 location = Loc::control(range.argument);
                             }
-                            log_debug!("mouse on pane %{} border", wp.id);
+                            log_debug!("mouse on pane %{} border", wp.id.0);
                         }
-                        m.wp = wp.id;
-                        m.w = wp.window;
+                        m.wp = Some(wp.id);
+                        m.w = Some(wp.window);
                         location
                     }
                 }
@@ -737,6 +737,13 @@ impl ClientMouse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An event's ID as a number, -1 for none.
+    macro_rules! raw {
+        ($id:expr) => {
+            $id.map_or(-1, |id| id.0 as i32)
+        };
+    }
     use crate::key_codes::mouse_key_name;
     use crate::tty_keys::parser::MouseReport;
 
@@ -746,21 +753,21 @@ mod tests {
     /// (10 to 19), a range that takes no clicks (20 to 29) and a gone
     /// window (30 to 39).
     fn view() -> MouseView {
-        let pane = |id, xoff, sx| PaneBox { id, window: 3, xoff, yoff: 0, sx, sy: 22, visible: true, floating: false, no_border: false, status: PaneStatus::Off, ranges: Vec::new() };
+        let pane = |id, xoff, sx| PaneBox { id: PaneId(id), window: WindowId(3), xoff, yoff: 0, sx, sy: 22, visible: true, floating: false, no_border: false, status: PaneStatus::Off, ranges: Vec::new() };
         let range = |start, end, hit| StatusRange { start, end, hit };
         MouseView {
-            session: 0,
+            session: SessionId(0),
             status_at: 22,
             status_lines: 2,
             status: vec![vec![
                 range(0, 10, StatusHit::Left),
-                range(10, 20, StatusHit::Window(Some(7))),
+                range(10, 20, StatusHit::Window(Some(WindowId(7)))),
                 range(20, 30, StatusHit::Nothing),
                 range(30, 40, StatusHit::Window(None)),
             ]],
             sx: 80,
             sy: 22,
-            window: 3,
+            window: WindowId(3),
             panes: vec![pane(0, 0, 40), pane(1, 41, 39)],
             ..MouseView::default()
         }
@@ -827,10 +834,10 @@ mod tests {
         let down = f.sgr(0, 5, 2, b'M');
         assert_eq!(name(down.key), "MouseDown1Pane");
         assert_eq!(down.timer, ClickTimer::Start);
-        assert_eq!((f.event.wp, f.event.w, f.event.s), (0, 3, 0));
+        assert_eq!((raw!(f.event.wp), raw!(f.event.w), raw!(f.event.s)), (0, 3, 0));
         assert_eq!(f.name(0, 5, 2, b'm'), "MouseUp1Pane");
         assert_eq!(f.name(2, 50, 2, b'M'), "MouseDown3Pane");
-        assert_eq!(f.event.wp, 1);
+        assert_eq!(raw!(f.event.wp), 1);
     }
 
     #[test]
@@ -859,7 +866,7 @@ mod tests {
         let mut event = again;
         let double = f.mouse.classify(&mut event, true, &f.view.clone());
         assert_eq!(name(double.key), "DoubleClick1Pane");
-        assert_eq!(event.ignore, 1);
+        assert!(event.ignore);
         // The sequence is over: the next press is a new click.
         assert_eq!(f.name(0, 5, 2, b'M'), "MouseDown1Pane");
     }
@@ -921,7 +928,7 @@ mod tests {
         f.sgr(0, 12, 22, b'M');
         assert_eq!(f.name(32, 13, 22, b'M'), "MouseDrag1Status");
         assert_eq!(f.name(32, 5, 2, b'M'), "MouseDrag1Status");
-        assert_eq!(f.event.w, 7);
+        assert_eq!(raw!(f.event.w), 7);
     }
 
     #[test]
@@ -941,7 +948,7 @@ mod tests {
         assert_eq!(f.name(0, 2, 22, b'M'), "MouseDown1StatusLeft");
         f.mouse.click_timer_expired();
         assert_eq!(f.name(0, 12, 22, b'M'), "MouseDown1Status");
-        assert_eq!((f.event.w, f.event.wp), (7, -1));
+        assert_eq!((raw!(f.event.w), raw!(f.event.wp)), (7, -1));
         f.mouse.click_timer_expired();
         assert_eq!(f.name(0, 22, 22, b'M'), "unknown");
         f.mouse.click_timer_expired();
@@ -972,7 +979,7 @@ mod tests {
         assert_eq!(f.name(4, 5, 2, b'm'), "S-MouseUp1Pane");
         let moved = f.sgr(35, 50, 3, b'M');
         assert_eq!(name(moved.key), "MouseMovePane");
-        assert_eq!(moved.moved_into, Some(1));
+        assert_eq!(moved.moved_into, Some(PaneId(1)));
         let on_border = f.sgr(35, 40, 3, b'M');
         // Motion off a pane has button 1 in 3.8 (its b is 0, button 1).
         assert_eq!(on_border.key, mouse_key_at(KeyType::MouseMove, 1, MouseLocation::Border as u64));
@@ -984,7 +991,7 @@ mod tests {
         let mut f = Feed::new();
         f.view.panes.truncate(1);
         assert_eq!(f.name(0, 60, 2, b'M'), "MouseDown1Empty");
-        assert_eq!((f.event.w, f.event.wp), (3, -1));
+        assert_eq!((raw!(f.event.w), raw!(f.event.wp)), (3, -1));
     }
 
     #[test]
@@ -992,17 +999,17 @@ mod tests {
         let mut f = Feed::new();
         f.sgr(0, 5, 2, b'M');
         assert_eq!(f.name(32, 6, 3, b'M'), "MouseDrag1Pane");
-        assert_eq!(f.mouse.last_pane, Some(0));
+        assert_eq!(f.mouse.last_pane, Some(PaneId(0)));
         // The adapter finds the last pane for the view.
         f.view.last_pane = Some(f.view.panes[0].clone());
         // Over the other pane the point is neither in %0 nor on a border:
         // 3.8's NOWHERE, a key without a name that runs no binding.
         let over = f.sgr(32, 50, 3, b'M').key;
         assert_eq!(over, mouse_key_at(KeyType::MouseDrag, 1, Loc::NOWHERE.0));
-        assert_eq!(f.event.wp, 0);
+        assert_eq!(raw!(f.event.wp), 0);
         assert_eq!(f.name(32, 8, 3, b'M'), "MouseDrag1Pane");
         assert_eq!(f.name(0, 50, 3, b'm'), "MouseDragEnd1Pane");
-        assert_eq!(f.event.wp, 1);
+        assert_eq!(raw!(f.event.wp), 1);
         assert_eq!(f.mouse.last_pane, None);
     }
 
@@ -1012,9 +1019,9 @@ mod tests {
         f.sgr(0, 5, 2, b'M');
         f.sgr(32, 6, 3, b'M');
         f.mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
-        f.mouse.remove_pane(1);
+        f.mouse.remove_pane(PaneId(1));
         assert_eq!(f.mouse.drag_update, Some(MouseDrag::CopySelection));
-        f.mouse.remove_pane(0);
+        f.mouse.remove_pane(PaneId(0));
         assert_eq!(f.mouse.drag_update, None);
         assert_eq!(f.name(32, 7, 3, b'M'), "MouseDrag1Pane");
         let end = f.sgr(0, 7, 3, b'm');
@@ -1047,23 +1054,23 @@ mod tests {
         let mut f = Feed::new();
         f.view.pane_status = PaneStatus::Top;
         f.view.panes = vec![
-            PaneBox { id: 0, window: 3, xoff: 0, yoff: 1, sx: 80, sy: 10, visible: true, floating: false, no_border: false, status: PaneStatus::Off, ranges: Vec::new() },
-            PaneBox { id: 1, window: 3, xoff: 0, yoff: 13, sx: 80, sy: 9, visible: true, floating: false, no_border: false, status: PaneStatus::Off, ranges: Vec::new() },
+            PaneBox { id: PaneId(0), window: WindowId(3), xoff: 0, yoff: 1, sx: 80, sy: 10, visible: true, floating: false, no_border: false, status: PaneStatus::Off, ranges: Vec::new() },
+            PaneBox { id: PaneId(1), window: WindowId(3), xoff: 0, yoff: 13, sx: 80, sy: 9, visible: true, floating: false, no_border: false, status: PaneStatus::Off, ranges: Vec::new() },
         ];
         for p in &mut f.view.panes {
             p.status = PaneStatus::Top;
         }
         assert_eq!(f.name(0, 5, 12, b'M'), "MouseDown1Border");
-        assert_eq!(f.event.wp, 1);
+        assert_eq!(raw!(f.event.wp), 1);
         f.mouse.click_timer_expired();
         assert_eq!(f.name(0, 5, 11, b'M'), "MouseDown1Border");
-        assert_eq!(f.event.wp, 0);
+        assert_eq!(raw!(f.event.wp), 0);
         f.mouse.click_timer_expired();
         assert_eq!(f.name(0, 5, 0, b'M'), "MouseDown1Border");
-        assert_eq!(f.event.wp, 0);
+        assert_eq!(raw!(f.event.wp), 0);
         f.mouse.click_timer_expired();
         assert_eq!(f.name(0, 5, 13, b'M'), "MouseDown1Pane");
-        assert_eq!(f.event.wp, 1);
+        assert_eq!(raw!(f.event.wp), 1);
     }
 
     #[test]
@@ -1071,8 +1078,8 @@ mod tests {
         let mut f = Feed::new();
         f.view.pane_status = PaneStatus::Bottom;
         f.view.panes = vec![PaneBox {
-            id: 0,
-            window: 3,
+            id: PaneId(0),
+            window: WindowId(3),
             xoff: 0,
             yoff: 0,
             sx: 80,
@@ -1110,8 +1117,8 @@ mod tests {
     /// borders on columns 9 and 28 and rows 4 and 9.
     fn with_floating(f: &mut Feed) {
         let floating = PaneBox {
-            id: 2,
-            window: 3,
+            id: PaneId(2),
+            window: WindowId(3),
             xoff: 10,
             yoff: 5,
             sx: 18,
@@ -1132,7 +1139,7 @@ mod tests {
         fn at(f: &mut Feed, x: u32, y: u32) -> (String, i32) {
             let key = f.name(0, x, y, b'M');
             f.mouse.click_timer_expired();
-            (key, f.event.wp)
+            (key, raw!(f.event.wp))
         }
         assert_eq!(at(&mut f, 15, 7), ("MouseDown1Pane".into(), 2));
         for (x, y) in [(9, 7), (28, 7), (15, 4), (15, 9), (9, 4), (28, 9)] {
@@ -1154,7 +1161,7 @@ mod tests {
     fn outside_a_modal_pane_the_mouse_does_nothing() {
         let mut f = Feed::new();
         with_floating(&mut f);
-        f.view.modal = Some(2);
+        f.view.modal = Some(PaneId(2));
         assert_eq!(f.name(0, 15, 7, b'M'), "MouseDown1Pane");
         assert_eq!(f.name(0, 15, 7, b'm'), "MouseUp1Pane");
         f.mouse.click_timer_expired();
@@ -1164,11 +1171,11 @@ mod tests {
         f.sgr(0, 40, 15, b'm');
         // With new-pane -C a press closes it, a release does not.
         f.view.modal_close_on_click = true;
-        assert_eq!(f.sgr(0, 40, 15, b'M').close_modal, Some(2));
+        assert_eq!(f.sgr(0, 40, 15, b'M').close_modal, Some(PaneId(2)));
         assert_eq!(f.sgr(0, 40, 15, b'm').close_modal, None);
         // A tiled pane's status line does not count either.
         f.view.pane_status = PaneStatus::Top;
-        assert_eq!(f.sgr(0, 40, 0, b'M').close_modal, Some(2));
+        assert_eq!(f.sgr(0, 40, 0, b'M').close_modal, Some(PaneId(2)));
     }
 
     #[test]
@@ -1177,7 +1184,7 @@ mod tests {
         with_floating(&mut f);
         f.view.panes.truncate(1);
         assert_eq!(f.name(2, 50, 15, b'M'), "MouseDown3Empty");
-        assert_eq!((f.event.wp, f.event.w), (-1, 3));
+        assert_eq!((raw!(f.event.wp), raw!(f.event.w)), (-1, 3));
         assert_eq!(f.name(2, 15, 7, b'M'), "MouseDown3Pane");
     }
 
@@ -1201,11 +1208,11 @@ mod tests {
         with_floating(&mut f);
         f.view.panes[0].no_border = true;
         assert_eq!(f.name(0, 10, 5, b'M'), "MouseDown1Pane");
-        assert_eq!(f.event.wp, 2);
+        assert_eq!(raw!(f.event.wp), 2);
         f.mouse.click_timer_expired();
         for (x, y) in [(9, 7), (28, 7), (15, 4), (15, 9)] {
             assert_eq!(f.name(0, x, y, b'M'), "MouseDown1Pane", "{x},{y}");
-            assert_eq!(f.event.wp, 0, "{x},{y}");
+            assert_eq!(raw!(f.event.wp), 0, "{x},{y}");
             f.mouse.click_timer_expired();
         }
     }

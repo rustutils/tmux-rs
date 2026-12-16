@@ -26,7 +26,7 @@ use crate::window::{
     winlink_find_by_window, winlink_window,
 };
 use crate::{
-    ArgsValue, CmdEntry, CmdFlag, CmdParseInputFlags, MouseEvent, PaneId, Session,
+    ArgsValue, CmdEntry, CmdFlag, CmdParseInputFlags, MouseEvent, Session,
     WindowId, WindowPane, opt_as_ptr,
 };
 
@@ -680,27 +680,22 @@ pub unsafe fn cmd_mouse_window(
     sp: *mut *mut Session,
 ) -> Option<Winlink> {
     unsafe {
-        let s: *mut Session;
 
         if !m.valid {
             return None;
         }
-        if m.s == -1
-            || ({
-                s = opt_as_ptr(session_find_by_id(m.s as u32));
-                s.is_null()
-            })
-        {
+        let s: *mut Session = opt_as_ptr(session_find_by_id(m.s?.0));
+        if s.is_null() {
             return None;
         }
-        let wl = if m.w == -1 {
-            (*s).curw()
-        } else {
-            let w = window_find_by_id(m.w as u32);
+        let wl = if let Some(window) = m.w {
+            let w = window_find_by_id(window.0);
             if w.is_null() {
                 return None;
             }
             winlink_find_by_window((*s).sid(), WindowId((*w).id))
+        } else {
+            (*s).curw()
         };
         if !sp.is_null() {
             *sp = s;
@@ -718,13 +713,13 @@ pub unsafe fn cmd_mouse_pane(
         let wl = cmd_mouse_window(m, sp)?;
         let wp;
 
-        if m.wp == -1 {
-            wp = NonNull::new(window_active_pane(winlink_window(wl)));
-        } else {
-            wp = Some(NonNull::new(window_pane_find_by_id(m.wp as u32))?);
-            if !window_has_pane(&*winlink_window(wl), Some(PaneId(m.wp as u32))) {
+        if let Some(pane) = m.wp {
+            wp = Some(NonNull::new(window_pane_find_by_id(pane.0))?);
+            if !window_has_pane(&*winlink_window(wl), Some(pane)) {
                 return None;
             }
+        } else {
+            wp = NonNull::new(window_active_pane(winlink_window(wl)));
         }
         // While there is a modal pane the mouse finds no other.
         let modal = (*winlink_window(wl)).state.modal;

@@ -276,7 +276,7 @@ pub unsafe fn window_clock_key(
     _s: *mut Session,
     _wl: Option<WinlinkId>,
     _key: KeyCode,
-    _m: *mut MouseEvent,
+    _m: Option<&MouseEvent>,
 ) {
     unsafe {
         window_pane_reset_mode(pane_ptr_from_id((*wme.as_ptr()).wp));

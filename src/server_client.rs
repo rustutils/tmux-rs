@@ -129,7 +129,7 @@ use crate::{
     ClientWindow, CmdFindFlags, CmdFindState, CmdFlag, CmdRetval, ExitType, KEYC_CLICK_TIMEOUT,
     KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE, KEYC_SENT, KEYC_UNKNOWN,
     KeyCode, KeyEvent, Keyc, ModeFlag, MouseDrag, PaneId, PaneLines, ProgressBar, Screen, Session,
-    SessionId, Tty, TtyCodeCode, TtyFlags, TtySize, WINLINK_ALERTFLAGS, Window, WindowModeEntry,
+    SessionId, Tty, TtyCodeCode, TtyFlags, TtySize, WINLINK_ALERTFLAGS, Window, WindowId, WindowModeEntry,
     WindowPane, WindowPaneFlags, WindowPaneOffset, WindowSizeOption, c, colour, libc, pane_prompt,
     status_line, tty, tty_features, tty_out, tty_term,
 };
@@ -1038,11 +1038,11 @@ pub unsafe fn server_client_exec(c: *mut Client, cmd: *const u8) {
 /// Check for mouse keys.
 pub unsafe fn server_client_check_mouse(c: *mut Client, event: &mut KeyEvent) -> KeyCode {
     unsafe {
-        let m = &raw mut event.m;
+        let m = &mut event.m;
         let s = client_get_session(c);
         let view = server_client_mouse_view(c, s);
         let double_click = event.key == Keyc::DoubleClick as u64;
-        let outcome = (*c).mouse.classify(&mut *m, double_click, &view);
+        let outcome = (*c).mouse.classify(m, double_click, &view);
 
         match outcome.timer {
             ClickTimer::Leave => (),
@@ -1059,7 +1059,7 @@ pub unsafe fn server_client_check_mouse(c: *mut Client, event: &mut KeyEvent) ->
             window_copy_drag_release(c, m);
         }
         if let Some(modal) = outcome.close_modal {
-            let wp = window_pane_find_by_id(modal as u32);
+            let wp = window_pane_find_by_id(modal.0);
             if !wp.is_null() {
                 server_kill_pane(wp);
             }
@@ -1070,7 +1070,7 @@ pub unsafe fn server_client_check_mouse(c: *mut Client, event: &mut KeyEvent) ->
             && options_get_number((*s).options, "focus-follows-mouse") != 0
         {
             let w = winlink_window((*s).curw_id());
-            let wp = window_pane_find_by_id(pane as u32);
+            let wp = window_pane_find_by_id(pane.0);
             if !wp.is_null() && (*w).state.active != Some(PaneId((*wp).id)) {
                 window_redraw_active_switch(w, wp);
                 window_set_active_pane(w, wp, 1);
@@ -1099,13 +1099,13 @@ unsafe fn server_client_mouse_view(c: *mut Client, s: *mut Session) -> MouseView
             RangeType::Left => StatusHit::Left,
             RangeType::Right => StatusHit::Right,
             RangeType::Pane => {
-                StatusHit::Pane((!window_pane_find_by_id(sr.argument).is_null()).then_some(sr.argument as i32))
+                StatusHit::Pane((!window_pane_find_by_id(sr.argument).is_null()).then_some(PaneId(sr.argument)))
             }
             RangeType::Window => StatusHit::Window(
-                winlink_find_by_index((*s).sid(), sr.argument as i32).map(|wl| (*winlink_window(wl)).id as i32),
+                winlink_find_by_index((*s).sid(), sr.argument as i32).map(|wl| WindowId((*winlink_window(wl)).id)),
             ),
             RangeType::Session => {
-                StatusHit::Session(session_find_by_id(sr.argument).map(|_| sr.argument as i32))
+                StatusHit::Session(session_find_by_id(sr.argument).map(|_| SessionId(sr.argument)))
             }
             RangeType::User => StatusHit::User,
             RangeType::Control => StatusHit::Control(sr.argument),
@@ -1129,8 +1129,8 @@ unsafe fn server_client_mouse_view(c: *mut Client, s: *mut Session) -> MouseView
             })
             .collect();
         let pane_box = |wp: *mut WindowPane| PaneBox {
-            id: (*wp).id as i32,
-            window: (*window_pane_window(wp)).id as i32,
+            id: PaneId((*wp).id),
+            window: WindowId((*window_pane_window(wp)).id),
             xoff: (*wp).xoff,
             yoff: (*wp).yoff,
             sx: (*wp).sx,
@@ -1149,11 +1149,11 @@ unsafe fn server_client_mouse_view(c: *mut Client, s: *mut Session) -> MouseView
         // Top first, as 3.8 walks them.
         let panes = (*w).state.panes.z_ids().iter().map(|&id| pane_box(window_pane_ptr(Some(id)))).collect();
         let last_pane = (*c).mouse.last_pane.and_then(|id| {
-            let wp = window_pane_find_by_id(id as u32);
+            let wp = window_pane_find_by_id(id.0);
             (!wp.is_null()).then(|| pane_box(wp))
         });
         MouseView {
-            session: (*s).id as i32,
+            session: SessionId((*s).id),
             status_at: status_at_line(c),
             status_lines: status_line_size(c),
             status,
@@ -1161,11 +1161,11 @@ unsafe fn server_client_mouse_view(c: *mut Client, s: *mut Session) -> MouseView
             oy,
             sx,
             sy,
-            window: (*w).id as i32,
+            window: WindowId((*w).id),
             pane_status: window_get_pane_status(&*w),
             panes,
             last_pane,
-            modal: (*w).state.modal.map(|m| m.0 as i32),
+            modal: (*w).state.modal,
             modal_close_on_click: (*w).state.modal.is_some_and(|m| {
                 let wp = window_pane_ptr(Some(m));
                 !wp.is_null() && (*wp).flags.intersects(WindowPaneFlags::PANE_CLOSEONCLICK)
@@ -1316,14 +1316,14 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
                     if (key & KEYC_MASK_KEY) == Keyc::Dragging as u64 {
                         match (*c).mouse.drag_update {
                             Some(MouseDrag::ResizePane) => {
-                                crate::pane_ops::resize_pane_mouse_update(c, m);
+                                crate::pane_ops::resize_pane_mouse_update(c, &*m);
                             }
-                            Some(MouseDrag::CopySelection) => window_copy_drag_update(c, m),
+                            Some(MouseDrag::CopySelection) => window_copy_drag_update(c, &*m),
                             Some(MouseDrag::ResizeFloating) => {
-                                crate::pane_ops::resize_floating_mouse_update(c, m);
+                                crate::pane_ops::resize_floating_mouse_update(c, &*m);
                             }
-                            Some(MouseDrag::MoveFloating) => crate::pane_ops::move_floating_mouse_update(c, m),
-                            Some(MouseDrag::NewPane) => crate::pane_ops::new_pane_mouse_update(c, m),
+                            Some(MouseDrag::MoveFloating) => crate::pane_ops::move_floating_mouse_update(c, &*m),
+                            Some(MouseDrag::NewPane) => crate::pane_ops::new_pane_mouse_update(c, &*m),
                             None => unreachable!("a drag in progress has an update"),
                         }
                         break 'out;
@@ -1333,7 +1333,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
 
                 // Find affected pane.
                 if !KEYC_IS_MOUSE(key)
-                    || cmd_find_from_mouse(&raw mut fs, m, CmdFindFlags::empty()) != 0
+                    || cmd_find_from_mouse(&raw mut fs, Some(&*m), CmdFindFlags::empty()) != 0
                 {
                     cmd_find_from_client(&raw mut fs, c, CmdFindFlags::empty());
                 }
@@ -1442,7 +1442,9 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
                 break 'out;
             }
             if !wp.is_null() {
-                window_pane_key(wp, c, s, wl, key, m);
+                // Every key from a client comes with its event, a mouse
+                // one or not, as in C (a tree mode's t moves down then).
+                window_pane_key(wp, c, s, wl, key, Some(&*m));
             }
         } // 'out:
         if !s.is_null() && key != Keyc::FocusOut as u64 {
@@ -1621,7 +1623,7 @@ unsafe fn server_client_handle_key0(
                     && !KEYC_IS_MOUSE(event.key)
                     && !flags.intersects(WindowPaneFlags::PANE_EXITED)
                 {
-                    window_pane_key(wp, c, s, wl, event.key, &raw mut event.m);
+                    window_pane_key(wp, c, s, wl, event.key, Some(&event.m));
                     return None;
                 }
             }
@@ -1632,7 +1634,7 @@ unsafe fn server_client_handle_key0(
             // incremental prompt, goes on to the key bindings.
             if (*c).prompt.is_some()
                 && matches!(
-                    status_prompt_key(c, event.key, &raw const event.m),
+                    status_prompt_key(c, event.key, Some(&event.m)),
                     KeyResult::Handled | KeyResult::Close
                 )
             {
@@ -1650,7 +1652,7 @@ unsafe fn server_client_handle_key0(
                     .unwrap_or(null_mut());
             }
             if !wp.is_null() && pane_prompt::window_pane_has_prompt(wp) && window_pane_visible(wp) {
-                match pane_prompt::window_pane_prompt_key(wp, c, event.key, &raw const event.m) {
+                match pane_prompt::window_pane_prompt_key(wp, c, event.key, Some(&event.m)) {
                     KeyResult::Handled | KeyResult::Close | KeyResult::Move => return None,
                     KeyResult::NotHandled if KEYC_IS_MOUSE(event.key) => return None,
                     KeyResult::NotHandled => {}
@@ -2120,7 +2122,7 @@ pub fn server_client_remove_pane(id: u32) {
     // holds a reference to their mouse state during the loop.
     unsafe {
         for c in clients_iter() {
-            (*c).mouse.remove_pane(id as i32);
+            (*c).mouse.remove_pane(PaneId(id));
         }
     }
 }

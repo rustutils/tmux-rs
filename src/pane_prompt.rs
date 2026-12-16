@@ -222,7 +222,7 @@ pub unsafe fn window_pane_prompt_key(
     wp: *mut WindowPane,
     c: *mut Client,
     key: KeyCode,
-    m: *const MouseEvent,
+    m: Option<&MouseEvent>,
 ) -> KeyResult {
     unsafe {
         let pane = PaneId((*wp).id);
@@ -235,12 +235,12 @@ pub unsafe fn window_pane_prompt_key(
         let out = if KEYC_IS_MOUSE(key) {
             let mut x = 0;
             let mut y = 0;
-            if m.is_null()
-                || MOUSE_BUTTONS((*m).report.b) != MOUSE_BUTTON_1
-                || MOUSE_DRAG((*m).report.b)
-                || MOUSE_RELEASE((*m).report.b)
-                || cmd_mouse_at(wp, &*m, &raw mut x, &raw mut y, 0) != 0
-                || y != window_pane_prompt_line(wp, c)
+            if m.is_none_or(|m| {
+                MOUSE_BUTTONS(m.report.b) != MOUSE_BUTTON_1
+                    || MOUSE_DRAG(m.report.b)
+                    || MOUSE_RELEASE(m.report.b)
+                    || cmd_mouse_at(wp, m, &raw mut x, &raw mut y, 0) != 0
+            }) || y != window_pane_prompt_line(wp, c)
             {
                 None
             } else {

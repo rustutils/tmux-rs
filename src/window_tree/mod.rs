@@ -807,7 +807,7 @@ unsafe fn window_tree_menu(mode: &TreeMode, c: *mut Client, key: KeyCode) {
         if let Some(wme) = (*wp.as_ptr()).modes.first().copied().and_then(NonNull::new)
             && mode.is((*wme.as_ptr()).data)
         {
-            window_tree_key(wme, c, null_mut(), None, key, null_mut());
+            window_tree_key(wme, c, null_mut(), None, key, None);
         }
     }
 }
@@ -1216,7 +1216,7 @@ unsafe fn window_tree_key(
     _: *mut Session,
     _: Option<WinlinkId>,
     mut key: KeyCode,
-    m: *mut MouseEvent,
+    m: Option<&MouseEvent>,
 ) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
@@ -1237,7 +1237,7 @@ unsafe fn window_tree_key(
             item = current;
             mode.data_mut().moved();
         }
-        if KEYC_IS_MOUSE(key) && !m.is_null() {
+        if KEYC_IS_MOUSE(key) && m.is_some() {
             key = match mode.data().click(key == crate::key_codes::KEYC_MOUSEDOWN1_PANE, x) {
                 Click::None => KEYC_NONE,
                 Click::Left => '<' as KeyCode,

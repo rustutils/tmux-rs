@@ -478,7 +478,7 @@ unsafe fn panes_run_command(data: &PanesData, c: *mut Client, target: *mut Windo
 
 /// The pane a key or a click picks, None with -N
 /// (`window_panes_get_target`).
-unsafe fn panes_target(wme: NonNull<WindowModeEntry>, key: KeyCode, m: *mut MouseEvent) -> *mut WindowPane {
+unsafe fn panes_target(wme: NonNull<WindowModeEntry>, key: KeyCode, m: Option<&MouseEvent>) -> *mut WindowPane {
     unsafe {
         let data = panes_data(wme);
         if data.ignore_keys {
@@ -488,8 +488,7 @@ unsafe fn panes_target(wme: NonNull<WindowModeEntry>, key: KeyCode, m: *mut Mous
             let (mut x, mut y) = (0, 0);
             let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
             if key != crate::key_codes::KEYC_MOUSEDOWN1_PANE
-                || m.is_null()
-                || cmd_mouse_at(wp, &*m, &raw mut x, &raw mut y, 0) != 0
+                || m.is_none_or(|m| cmd_mouse_at(wp, m, &raw mut x, &raw mut y, 0) != 0)
             {
                 return null_mut();
             }
@@ -514,7 +513,7 @@ unsafe fn window_panes_key(
     _s: *mut Session,
     _wl: Option<WinlinkId>,
     key: KeyCode,
-    m: *mut MouseEvent,
+    m: Option<&MouseEvent>,
 ) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);

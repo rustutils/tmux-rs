@@ -669,7 +669,7 @@ fn status_line_next_to(status: PaneStatus, yoff: i32, sy: u32, window_sy: u32) -
 
 /// The drag update of resize-pane -M: moves the borders under the
 /// mouse with it.
-pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: *mut MouseEvent) {
+pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: &MouseEvent) {
     unsafe {
         let mut y: u32;
         let mut ly: u32;
@@ -678,25 +678,25 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: *mut MouseEvent
         let mut cells: Vec<LayoutCellId> = Vec::with_capacity(OFFSETS.len());
         let mut resizes: u32 = 0;
 
-        let Some(wl) = cmd_mouse_window(&*m, null_mut()) else {
+        let Some(wl) = cmd_mouse_window(m, null_mut()) else {
             (*c).mouse.drag_update = None;
             return;
         };
         let w: *mut Window = winlink_window(wl);
 
-        y = (*m).report.y + (*m).oy;
-        let x: u32 = (*m).report.x + (*m).ox;
-        if (*m).statusat == 0 && y >= (*m).statuslines {
-            y -= (*m).statuslines;
-        } else if (*m).statusat > 0 && y >= (*m).statusat as u32 {
-            y = ((*m).statusat - 1) as u32;
+        y = m.report.y + m.oy;
+        let x: u32 = m.report.x + m.ox;
+        if m.statusat == 0 && y >= m.statuslines {
+            y -= m.statuslines;
+        } else if m.statusat > 0 && y >= m.statusat as u32 {
+            y = (m.statusat - 1) as u32;
         }
-        ly = (*m).report.ly + (*m).oy;
-        let lx: u32 = (*m).report.lx + (*m).ox;
-        if (*m).statusat == 0 && ly >= (*m).statuslines {
-            ly -= (*m).statuslines;
-        } else if (*m).statusat > 0 && ly >= (*m).statusat as u32 {
-            ly = ((*m).statusat - 1) as u32;
+        ly = m.report.ly + m.oy;
+        let lx: u32 = m.report.lx + m.ox;
+        if m.statusat == 0 && ly >= m.statuslines {
+            ly -= m.statuslines;
+        } else if m.statusat > 0 && ly >= m.statusat as u32 {
+            ly = (m.statusat - 1) as u32;
         }
 
         for offset in OFFSETS {
@@ -738,7 +738,7 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: *mut MouseEvent
 /// (3.8's `cmd_resize_pane_mouse_update` and `cmd_join_pane_mouse_update`).
 unsafe fn start_mouse_drag(item: *mut CmdqItem, resize: bool) {
     unsafe {
-        let mut event = cmdq_get_event(item);
+        let event = cmdq_get_event(item);
         let c = cmdq_get_client(item);
         let mut s = (*cmdq_get_target(item))
             .s
@@ -759,7 +759,7 @@ unsafe fn start_mouse_drag(item: *mut CmdqItem, resize: bool) {
         let floating = window_pane_is_floating(&*w, PaneId((*wp).id));
         if resize && !floating {
             (*c).mouse.take_drag(MouseDrag::ResizePane, None);
-            resize_pane_mouse_update(c, &raw mut event.m);
+            resize_pane_mouse_update(c, &event.m);
             return;
         }
         // Only a floating pane moves.
@@ -770,10 +770,10 @@ unsafe fn start_mouse_drag(item: *mut CmdqItem, resize: bool) {
         window_set_active_pane(w, wp, 1);
         if resize {
             (*c).mouse.take_drag(MouseDrag::ResizeFloating, None);
-            resize_floating_mouse_update(c, &raw mut event.m);
+            resize_floating_mouse_update(c, &event.m);
         } else {
             (*c).mouse.take_drag(MouseDrag::MoveFloating, None);
-            move_floating_mouse_update(c, &raw mut event.m);
+            move_floating_mouse_update(c, &event.m);
         }
     }
 }
@@ -800,10 +800,10 @@ fn mouse_drag_points(m: &MouseEvent) -> ((i32, i32), (i32, i32)) {
 /// The floating pane under the mouse of a drag, its window and its cell.
 /// None stops the drag: the pane is gone or no longer floats (3.8 would
 /// resize whatever cell it has then).
-unsafe fn mouse_floating_pane(c: *mut Client, m: *mut MouseEvent) -> Option<(*mut WindowPane, *mut Window, LayoutCellId)> {
+unsafe fn mouse_floating_pane(c: *mut Client, m: &MouseEvent) -> Option<(*mut WindowPane, *mut Window, LayoutCellId)> {
     unsafe {
         let mut wl = None;
-        let found = cmd_mouse_pane(&*m, null_mut(), &raw mut wl).and_then(|wp| {
+        let found = cmd_mouse_pane(m, null_mut(), &raw mut wl).and_then(|wp| {
             let w = winlink_window(wl);
             let pane = PaneId((*wp.as_ptr()).id);
             window_pane_is_floating(&*w, pane)
@@ -833,7 +833,7 @@ unsafe fn mouse_set_floating(w: *mut Window, lc: LayoutCellId, sx: i32, sy: i32,
 /// decides: a corner resizes both ways (the cell next to a corner counts
 /// as the corner, cells being narrow), a left, right or bottom border
 /// one way, the top border moves the pane.
-pub(crate) unsafe fn resize_floating_mouse_update(c: *mut Client, m: *mut MouseEvent) {
+pub(crate) unsafe fn resize_floating_mouse_update(c: *mut Client, m: &MouseEvent) {
     unsafe {
         let Some((wp, w, lc)) = mouse_floating_pane(c, m) else {
             return;
@@ -843,7 +843,7 @@ pub(crate) unsafe fn resize_floating_mouse_update(c: *mut Client, m: *mut MouseE
         let (xoff, yoff, sx, sy) = ((*wp).xoff, (*wp).yoff, (*wp).sx as i32, (*wp).sy as i32);
         // No scrollbars yet (ENG-118).
         let (left, right) = (xoff - 1, xoff + sx);
-        let ((x, y), (lx, ly)) = mouse_drag_points(&*m);
+        let ((x, y), (lx, ly)) = mouse_drag_points(m);
         let min = PANE_MINIMUM as i32;
 
         let (top, bottom) = (ly == yoff - 1, ly == yoff + sy);
@@ -885,12 +885,12 @@ pub(crate) unsafe fn resize_floating_mouse_update(c: *mut Client, m: *mut MouseE
 
 /// The drag update of move-pane -M: the floating pane moves as the mouse
 /// does (3.8's `cmd_join_pane_mouse_move`).
-pub(crate) unsafe fn move_floating_mouse_update(c: *mut Client, m: *mut MouseEvent) {
+pub(crate) unsafe fn move_floating_mouse_update(c: *mut Client, m: &MouseEvent) {
     unsafe {
         let Some((_, w, lc)) = mouse_floating_pane(c, m) else {
             return;
         };
-        let ((x, y), (lx, ly)) = mouse_drag_points(&*m);
+        let ((x, y), (lx, ly)) = mouse_drag_points(m);
         if x != lx || y != ly {
             let cell = (*w).state.layout.cell(lc).expect("a cell");
             let (sx, sy, xoff, yoff) = (cell.sx as i32, cell.sy as i32, cell.xoff, cell.yoff);
@@ -902,23 +902,23 @@ pub(crate) unsafe fn move_floating_mouse_update(c: *mut Client, m: *mut MouseEve
 /// The drag update of new-pane -M: the new floating pane (the drag's
 /// pane) spans from where the drag started to the mouse, its border
 /// included (3.8's `cmd_split_window_mouse_resize`).
-pub(crate) unsafe fn new_pane_mouse_update(c: *mut Client, m: *mut MouseEvent) {
+pub(crate) unsafe fn new_pane_mouse_update(c: *mut Client, m: &MouseEvent) {
     unsafe {
         let Some(id) = (*c).mouse.last_pane else {
             return;
         };
-        let wp = window_pane_find_by_id(id as u32);
+        let wp = window_pane_find_by_id(id.0);
         let found = (!wp.is_null())
             .then(|| window_pane_window(wp))
             .and_then(|w| {
-                let pane = PaneId(id as u32);
+                let pane = id;
                 window_pane_is_floating(&*w, pane).then(|| (*w).state.layout.pane_cell(pane)).flatten().map(|lc| (w, lc))
             });
         let Some((w, lc)) = found else {
             (*c).mouse.drag_update = None;
             return;
         };
-        let ((x, y), _) = mouse_drag_points(&*m);
+        let ((x, y), _) = mouse_drag_points(m);
         let (start_x, start_y) = (*c).mouse.drag_start();
         let (start_x, start_y) = (start_x as i32, start_y as i32);
         let border = i32::from(window_pane_has_border(&*w, &*wp));
@@ -1458,7 +1458,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
 
         // new-pane -M runs from a mouse drag, and does nothing otherwise.
         let mouse = floating && matches!(split.kind, SplitKind::NewPane { mouse: true, .. });
-        let mut event = cmdq_get_event(item);
+        let event = cmdq_get_event(item);
         if mouse && (!event.m.valid || tc.is_null()) {
             return Ok(Applied::Done);
         }
@@ -1600,9 +1600,9 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
 
         // The new pane follows the rest of the drag.
         if mouse {
-            (*tc).mouse.last_pane = Some((*new_wp).id as i32);
+            (*tc).mouse.last_pane = Some(PaneId((*new_wp).id));
             (*tc).mouse.take_drag(MouseDrag::NewPane, None);
-            new_pane_mouse_update(tc, &raw mut event.m);
+            new_pane_mouse_update(tc, &event.m);
         }
 
         if let Some(template) = &split.print {

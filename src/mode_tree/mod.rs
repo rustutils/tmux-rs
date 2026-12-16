@@ -785,7 +785,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
                 let c = cmdq_get_client(item);
                 let mut key = b'y' as KeyCode;
                 if mode.prompt.borrow().is_some() && !c.is_null() {
-                    mode_tree_key(&mode, c, &mut key, null_mut(), None, None);
+                    mode_tree_key(&mode, c, &mut key, None, None, None);
                 }
                 CmdRetval::Normal
             });
@@ -832,7 +832,7 @@ unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
     c: *mut Client,
     key: KeyCode,
-    m: *const MouseEvent,
+    m: Option<&MouseEvent>,
 ) -> KeyResult {
     unsafe {
         let serial = {
@@ -851,12 +851,12 @@ unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
             let py = if mode.prompt_top.get() { 0 } else { screen_size_y(s).saturating_sub(1) };
             let mut x = 0;
             let mut y = 0;
-            if m.is_null()
-                || MOUSE_BUTTONS((*m).report.b) != MOUSE_BUTTON_1
-                || MOUSE_DRAG((*m).report.b)
-                || MOUSE_RELEASE((*m).report.b)
-                || cmd_mouse_at(wp, &*m, &raw mut x, &raw mut y, 0) != 0
-                || y != py
+            if m.is_none_or(|m| {
+                MOUSE_BUTTONS(m.report.b) != MOUSE_BUTTON_1
+                    || MOUSE_DRAG(m.report.b)
+                    || MOUSE_RELEASE(m.report.b)
+                    || cmd_mouse_at(wp, m, &raw mut x, &raw mut y, 0) != 0
+            }) || y != py
             {
                 None
             } else {
@@ -1106,7 +1106,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
     c: *mut Client,
     key: &mut KeyCode,
-    m: *mut MouseEvent,
+    m: Option<&MouseEvent>,
     xp: Option<&mut u32>,
     yp: Option<&mut u32>,
 ) -> i32 {
@@ -1141,8 +1141,10 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
             return 0;
         }
 
-        if KEYC_IS_MOUSE(*key) && !m.is_null() {
-            if cmd_mouse_at(pane_ptr_from_id(mode.wp), &*m, &raw mut x, &raw mut y, 0) != 0 {
+        if KEYC_IS_MOUSE(*key)
+            && let Some(m) = m
+        {
+            if cmd_mouse_at(pane_ptr_from_id(mode.wp), m, &raw mut x, &raw mut y, 0) != 0 {
                 *key = KEYC_NONE;
                 return 0;
             }
@@ -1188,7 +1190,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
             return 0;
         }
 
-        let action = mode.tree.borrow_mut().key(*key, !m.is_null());
+        let action = mode.tree.borrow_mut().key(*key, m.is_some());
         match action {
             TreeKey::Pass => (),
             TreeKey::Close => return 1,

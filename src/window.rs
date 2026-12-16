@@ -1866,7 +1866,7 @@ unsafe fn window_pane_copy_key(wp: *mut WindowPane, key: KeyCode) {
                 && window_pane_visible(loop_)
                 && options_get_number_id((*loop_).options, option_id!("synchronize-panes")) != 0
             {
-                input_key_pane(loop_, key, null_mut());
+                input_key_pane(loop_, key, None);
             }
         }
     }
@@ -1920,9 +1920,9 @@ pub unsafe fn window_pane_key(
     s: *mut Session,
     wl: Option<WinlinkId>,
     mut key: KeyCode,
-    m: *mut MouseEvent,
+    m: Option<&MouseEvent>,
 ) -> i32 {
-    if KEYC_IS_MOUSE(key) && m.is_null() {
+    if KEYC_IS_MOUSE(key) && m.is_none() {
         return -1;
     }
     unsafe {

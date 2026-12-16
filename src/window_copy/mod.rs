@@ -603,7 +603,7 @@ pub unsafe fn window_copy_command(
     s: *mut Session,
     wl: Option<WinlinkId>,
     args: Option<&Args>,
-    m: *mut MouseEvent,
+    m: Option<&MouseEvent>,
 ) {
     unsafe {
         let wme = wme.as_ptr();
@@ -616,7 +616,10 @@ pub unsafe fn window_copy_command(
         }
         let command = CStr::from_ptr(args_string(args, 0).cast()).to_bytes();
 
-        if !m.is_null() && (*m).valid && !MOUSE_WHEEL((*m).report.b) {
+        if let Some(m) = m
+            && m.valid
+            && !MOUSE_WHEEL(m.report.b)
+        {
             window_copy_move_mouse(m);
         }
 
@@ -636,7 +639,7 @@ pub unsafe fn window_copy_command(
                 action = match entry.command {
                     // begin-selection from the mouse starts a drag,
                     // which needs the client and the event.
-                    command::CoreCommand::BeginSelection if !m.is_null() => {
+                    command::CoreCommand::BeginSelection if let Some(m) = m => {
                         window_copy_start_drag(c, m);
                         Action::Move
                     }
@@ -1191,9 +1194,9 @@ pub unsafe fn window_copy_set_selection(
     }
 }
 
-pub unsafe fn window_copy_move_mouse(m: *mut MouseEvent) {
+pub unsafe fn window_copy_move_mouse(m: &MouseEvent) {
     unsafe {
-        let Some(wp) = cmd_mouse_pane(&*m, null_mut(), null_mut()) else {
+        let Some(wp) = cmd_mouse_pane(m, null_mut(), null_mut()) else {
             return;
         };
         let wme = (*wp.as_ptr()).modes.first().copied().unwrap_or(null_mut());
@@ -1206,7 +1209,7 @@ pub unsafe fn window_copy_move_mouse(m: *mut MouseEvent) {
 
         let mut x = 0;
         let mut y = 0;
-        if cmd_mouse_at(wp.as_ptr(), &*m, &raw mut x, &raw mut y, 0) != 0 {
+        if cmd_mouse_at(wp.as_ptr(), m, &raw mut x, &raw mut y, 0) != 0 {
             return;
         }
 
@@ -1216,13 +1219,13 @@ pub unsafe fn window_copy_move_mouse(m: *mut MouseEvent) {
     }
 }
 
-pub unsafe fn window_copy_start_drag(c: *mut Client, m: *mut MouseEvent) {
+pub unsafe fn window_copy_start_drag(c: *mut Client, m: &MouseEvent) {
     unsafe {
         if c.is_null() {
             return;
         }
 
-        let Some(wp) = cmd_mouse_pane(&*m, null_mut(), null_mut()) else {
+        let Some(wp) = cmd_mouse_pane(m, null_mut(), null_mut()) else {
             return;
         };
         let wme = (*wp.as_ptr()).modes.first().copied().unwrap_or(null_mut());
@@ -1235,7 +1238,7 @@ pub unsafe fn window_copy_start_drag(c: *mut Client, m: *mut MouseEvent) {
 
         let mut x = 0;
         let mut y = 0;
-        if cmd_mouse_at(wp.as_ptr(), &*m, &raw mut x, &raw mut y, 1) != 0 {
+        if cmd_mouse_at(wp.as_ptr(), m, &raw mut x, &raw mut y, 1) != 0 {
             return;
         }
         (*c).mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
@@ -1245,7 +1248,7 @@ pub unsafe fn window_copy_start_drag(c: *mut Client, m: *mut MouseEvent) {
     }
 }
 
-pub unsafe fn window_copy_drag_update(c: *mut Client, m: *mut MouseEvent) {
+pub unsafe fn window_copy_drag_update(c: *mut Client, m: &MouseEvent) {
     unsafe {
         let mut x: u32 = 0;
         let mut y: u32 = 0;
@@ -1254,7 +1257,7 @@ pub unsafe fn window_copy_drag_update(c: *mut Client, m: *mut MouseEvent) {
             return;
         }
 
-        let Some(wp) = cmd_mouse_pane(&*m, null_mut(), null_mut()) else {
+        let Some(wp) = cmd_mouse_pane(m, null_mut(), null_mut()) else {
             return;
         };
         let wme: *mut WindowModeEntry = (*wp.as_ptr()).modes.first().copied().unwrap_or(null_mut());
@@ -1268,7 +1271,7 @@ pub unsafe fn window_copy_drag_update(c: *mut Client, m: *mut MouseEvent) {
         let data: *mut WindowCopyModeData = (*wme).data.cast();
         (*data).dragtimer = None;
 
-        if cmd_mouse_at(wp.as_ptr(), &*m, &raw mut x, &raw mut y, 0) != 0 {
+        if cmd_mouse_at(wp.as_ptr(), m, &raw mut x, &raw mut y, 0) != 0 {
             return;
         }
         if window_copy_draw(wme, |mode, sink, look, host| mode.drag_update(sink, look, host, x, y)) {
@@ -1277,13 +1280,13 @@ pub unsafe fn window_copy_drag_update(c: *mut Client, m: *mut MouseEvent) {
     }
 }
 
-pub unsafe fn window_copy_drag_release(c: *mut Client, m: *mut MouseEvent) {
+pub unsafe fn window_copy_drag_release(c: *mut Client, m: &MouseEvent) {
     unsafe {
         if c.is_null() {
             return;
         }
 
-        let Some(wp) = cmd_mouse_pane(&*m, null_mut(), null_mut()) else {
+        let Some(wp) = cmd_mouse_pane(m, null_mut(), null_mut()) else {
             return;
         };
         let wme = (*wp.as_ptr()).modes.first().copied().unwrap_or(null_mut());
@@ -1298,7 +1301,7 @@ pub unsafe fn window_copy_drag_release(c: *mut Client, m: *mut MouseEvent) {
         let data: *mut WindowCopyModeData = (*wme).data.cast();
         let mut x = 0;
         let mut y = 0;
-        if cmd_mouse_at(wp.as_ptr(), &*m, &raw mut x, &raw mut y, 0) == 0 {
+        if cmd_mouse_at(wp.as_ptr(), m, &raw mut x, &raw mut y, 0) == 0 {
             window_copy_draw(wme, |mode, sink, look, host| mode.drag_release(sink, look, host, x, y));
         }
         (*data).dragtimer = None;

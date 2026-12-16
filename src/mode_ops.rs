@@ -127,8 +127,7 @@ unsafe fn copy_mode(item: *mut CmdqItem, copy: CopyMode) {
         let Some(wp) = pane_from_id(copy.pane) else { return };
         window_copy_set_line_numbers(wp, copy.line_numbers);
         if started && let Some(c) = copy.drag.and_then(|id| client_from_id(id)) {
-            let mut event = cmdq_get_event(item);
-            window_copy_start_drag(c, &raw mut event.m);
+            window_copy_start_drag(c, &cmdq_get_event(item).m);
         }
         if copy.page_up {
             window_copy_pageup(wp, 0);

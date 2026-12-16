@@ -813,7 +813,7 @@ unsafe fn window_customize_menu(mode: &CustomizeMode, c: *mut Client, key: KeyCo
             return;
         }
 
-        window_customize_key(wme, c, null_mut(), None, key, null_mut());
+        window_customize_key(wme, c, null_mut(), None, key, None);
     }
 }
 
@@ -1226,7 +1226,7 @@ pub unsafe fn window_customize_key(
     __s: *mut Session,
     _wl: Option<WinlinkId>,
     mut key: KeyCode,
-    m: *mut MouseEvent,
+    m: Option<&MouseEvent>,
 ) {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);

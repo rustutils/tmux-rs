@@ -25,7 +25,7 @@ use crate::options::{option_id, options_get_number_id};
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::window::{window_pane_arm_write, window_pane_visible};
 use crate::{
-    _s, ALL_MOUSE_MODES, C0, EXTENDED_KEY_MODES, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR,
+    _s, ALL_MOUSE_MODES, C0, PaneId, EXTENDED_KEY_MODES, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR,
     KEYC_IMPLIED_META, KEYC_IS_MOUSE, KEYC_IS_SPECIAL, KEYC_IS_UNICODE, KEYC_IS_USER, KEYC_KEYPAD,
     KEYC_LITERAL, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META, KEYC_SHIFT,
     KeyCode, Keyc, MOTION_MOUSE_MODES, MOUSE_DRAG, MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_MAX,
@@ -208,7 +208,7 @@ pub fn input_key_build() {
 }
 
 /// Translate a key code into an output key sequence for a pane.
-pub unsafe fn input_key_pane(wp: *mut WindowPane, key: KeyCode, m: *mut MouseEvent) -> i32 {
+pub unsafe fn input_key_pane(wp: *mut WindowPane, key: KeyCode, m: Option<&MouseEvent>) -> i32 {
     unsafe {
         if log_get_level() != 0 {
             log_debug!(
@@ -220,7 +220,9 @@ pub unsafe fn input_key_pane(wp: *mut WindowPane, key: KeyCode, m: *mut MouseEve
         }
 
         if KEYC_IS_MOUSE(key) {
-            if !m.is_null() && (*m).wp != -1 && (*m).wp as u32 == (*wp).id {
+            if let Some(m) = m
+                && m.wp == Some(PaneId((*wp).id))
+            {
                 input_key_mouse(wp, m);
                 if !(*wp).event_output.is_empty() {
                     window_pane_arm_write(wp);
@@ -569,10 +571,10 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
 ///
 /// # Safety
 /// `s` and `m` must be valid.
-pub unsafe fn input_key_get_mouse(s: *mut Screen, m: *mut MouseEvent, x: u32, y: u32) -> Option<Vec<u8>> {
+pub unsafe fn input_key_get_mouse(s: *mut Screen, m: &MouseEvent, x: u32, y: u32) -> Option<Vec<u8>> {
     unsafe {
         // If this pane is not in button or all mode, discard motion events.
-        if MOUSE_DRAG((*m).report.b) && !(*s).mode.intersects(MOTION_MOUSE_MODES) {
+        if MOUSE_DRAG(m.report.b) && !(*s).mode.intersects(MOTION_MOUSE_MODES) {
             return None;
         }
         if !(*s).mode.intersects(ALL_MOUSE_MODES) {
@@ -583,16 +585,16 @@ pub unsafe fn input_key_get_mouse(s: *mut Screen, m: *mut MouseEvent, x: u32, y:
         // In SGR mode we can tell absolutely because a release is normally
         // shown by the last character. Without SGR, we check if the last
         // buttons was also a release.
-        if (*m).report.sgr_type != b' ' {
-            if MOUSE_DRAG((*m).report.sgr_b)
-                && MOUSE_RELEASE((*m).report.sgr_b)
+        if m.report.sgr_type != b' ' {
+            if MOUSE_DRAG(m.report.sgr_b)
+                && MOUSE_RELEASE(m.report.sgr_b)
                 && !(*s).mode.intersects(ModeFlag::MODE_MOUSE_ALL)
             {
                 return None;
             }
-        } else if MOUSE_DRAG((*m).report.b)
-            && MOUSE_RELEASE((*m).report.b)
-            && MOUSE_RELEASE((*m).report.lb)
+        } else if MOUSE_DRAG(m.report.b)
+            && MOUSE_RELEASE(m.report.b)
+            && MOUSE_RELEASE(m.report.lb)
             && !(*s).mode.intersects(ModeFlag::MODE_MOUSE_ALL)
         {
             return None;
@@ -608,35 +610,35 @@ pub unsafe fn input_key_get_mouse(s: *mut Screen, m: *mut MouseEvent, x: u32, y:
         // A popup passes a place on its border as one before its screen,
         // which wraps in C's unsigned arithmetic and is reported so.
         let mut buf: Vec<u8> = Vec::with_capacity(40);
-        if (*m).report.sgr_type != b' ' && (*s).mode.intersects(ModeFlag::MODE_MOUSE_SGR) {
+        if m.report.sgr_type != b' ' && (*s).mode.intersects(ModeFlag::MODE_MOUSE_SGR) {
             buf.extend_from_slice(
                 format!(
                     "\x1b[<{};{};{}{}",
-                    (*m).report.sgr_b,
+                    m.report.sgr_b,
                     x.wrapping_add(1),
                     y.wrapping_add(1),
-                    (*m).report.sgr_type as char
+                    m.report.sgr_type as char
                 )
                 .as_bytes(),
             );
         } else if (*s).mode.intersects(ModeFlag::MODE_MOUSE_UTF8) {
-            if (*m).report.b > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_BTN_OFF)
+            if m.report.b > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_BTN_OFF)
                 || x > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_POS_OFF)
                 || y > (MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_POS_OFF)
             {
                 return None;
             }
             buf.extend_from_slice(b"\x1b[M");
-            input_key_split2((*m).report.b + MOUSE_PARAM_BTN_OFF, &mut buf);
+            input_key_split2(m.report.b + MOUSE_PARAM_BTN_OFF, &mut buf);
             input_key_split2(x + MOUSE_PARAM_POS_OFF, &mut buf);
             input_key_split2(y + MOUSE_PARAM_POS_OFF, &mut buf);
         } else {
-            if (*m).report.b + MOUSE_PARAM_BTN_OFF > MOUSE_PARAM_MAX {
+            if m.report.b + MOUSE_PARAM_BTN_OFF > MOUSE_PARAM_MAX {
                 return None;
             }
 
             buf.extend_from_slice(b"\x1b[M");
-            buf.push(((*m).report.b + MOUSE_PARAM_BTN_OFF) as u8);
+            buf.push((m.report.b + MOUSE_PARAM_BTN_OFF) as u8);
 
             // The incoming x and y may be out of the range which can be
             // supported by the "normal" mouse protocol. Clamp the
@@ -655,16 +657,16 @@ pub unsafe fn input_key_get_mouse(s: *mut Screen, m: *mut MouseEvent, x: u32, y:
 }
 
 /// Translate mouse and output.
-pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: *mut MouseEvent) {
+pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: &MouseEvent) {
     unsafe {
         let s = (*wp).screen;
         let mut x = 0;
         let mut y = 0;
         // Ignore events if no mouse mode or the pane is not visible.
-        if (*m).ignore != 0 || !(*s).mode.intersects(ALL_MOUSE_MODES) {
+        if m.ignore || !(*s).mode.intersects(ALL_MOUSE_MODES) {
             return;
         }
-        if cmd_mouse_at(wp, &*m, &raw mut x, &raw mut y, 0) != 0 {
+        if cmd_mouse_at(wp, m, &raw mut x, &raw mut y, 0) != 0 {
             return;
         }
         if !window_pane_visible(wp) {
@@ -686,9 +688,9 @@ mod tests {
     fn mouse(mode: ModeFlag, b: u32, sgr_type: u8, x: u32, y: u32) -> Option<Vec<u8>> {
         let mut s = screen_placeholder();
         s.mode = mode;
-        // SAFETY: both pointers are to locals.
+        // SAFETY: the screen is a local.
         unsafe {
-            let mut m = MouseEvent {
+            let m = MouseEvent {
                 report: crate::tty_keys::parser::MouseReport {
                     b,
                     sgr_b: b,
@@ -697,7 +699,7 @@ mod tests {
                 },
                 ..MouseEvent::default()
             };
-            input_key_get_mouse(&raw mut s, &raw mut m, x, y)
+            input_key_get_mouse(&raw mut s, &m, x, y)
         }
     }
 

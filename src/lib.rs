@@ -992,7 +992,7 @@ struct WindowMode {
             *mut Session,
             Option<WinlinkId>,
             KeyCode,
-            *mut MouseEvent,
+            Option<&MouseEvent>,
         ),
     >,
 
@@ -1004,7 +1004,7 @@ struct WindowMode {
             *mut Session,
             Option<WinlinkId>,
             Option<&Args>,
-            *mut MouseEvent,
+            Option<&MouseEvent>,
         ),
     >,
     formats: Option<unsafe fn(*mut WindowModeEntry, *mut FormatTree)>,
@@ -1426,7 +1426,7 @@ struct MouseEvent {
     valid: bool,
     /// A double click from the click timer, which a pane must not get
     /// as a report.
-    ignore: i32,
+    ignore: bool,
 
     /// The key the event became.
     key: KeyCode,
@@ -1443,10 +1443,10 @@ struct MouseEvent {
     ox: u32,
     oy: u32,
 
-    /// The session, window and pane the event is for (-1 for none).
-    s: i32,
-    w: i32,
-    wp: i32,
+    /// The session, window and pane the event is for.
+    s: Option<SessionId>,
+    w: Option<WindowId>,
+    wp: Option<PaneId>,
 }
 
 /// What a mouse drag does once a command took it over (C's

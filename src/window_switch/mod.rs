@@ -404,7 +404,7 @@ unsafe fn window_switch_key(
     _s: *mut Session,
     _wl: Option<WinlinkId>,
     key: KeyCode,
-    m: *mut MouseEvent,
+    m: Option<&MouseEvent>,
 ) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
@@ -413,10 +413,11 @@ unsafe fn window_switch_key(
 
         if KEYC_IS_MOUSE(key) {
             let (mut x, mut y) = (0, 0);
-            if m.is_null() || cmd_mouse_at(wp, &*m, &raw mut x, &raw mut y, 0) != 0 {
+            let Some(m) = m else { return };
+            if cmd_mouse_at(wp, m, &raw mut x, &raw mut y, 0) != 0 {
                 return;
             }
-            let b = (*m).report.b;
+            let b = m.report.b;
             if sy != 0 && y == sy - 1 && MOUSE_BUTTONS(b) == MOUSE_BUTTON_1 && !MOUSE_DRAG(b) && !MOUSE_RELEASE(b) {
                 let pl = prompt_layout(&raw const data.prompt, &raw mut data.state, 0, sx);
                 let out = data.prompt.mouse(x, &pl);

@@ -1164,18 +1164,17 @@ unsafe fn cmd_apply_effects(
                     {
                         let target = cmdq_get_target(item);
                         let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-                        let mut event = cmdq_get_event(item);
-                        let m = if event.m.valid { &raw mut event.m } else { null_mut() };
+                        let event = cmdq_get_event(item);
+                        let m = event.m.valid.then_some(&event.m);
                         command(NonNull::new_unchecked(wme), tc, s, (*target).wl, Some(cmd_get_args((*item).cmd)), m);
                     }
                 }
                 CmdEffect::MouseKey { client } => {
                     let tc = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                    let mut event = cmdq_get_event(item);
-                    let m = &raw mut event.m;
+                    let event = cmdq_get_event(item);
                     let mut s = null_mut();
-                    if let Some(wp) = cmd_mouse_pane(&*m, &raw mut s, null_mut()) {
-                        window_pane_key(wp.as_ptr(), tc, s, (*cmdq_get_target(item)).wl, (*m).key, m);
+                    if let Some(wp) = cmd_mouse_pane(&event.m, &raw mut s, null_mut()) {
+                        window_pane_key(wp.as_ptr(), tc, s, (*cmdq_get_target(item)).wl, event.m.key, Some(&event.m));
                     }
                 }
                 CmdEffect::ResetPane(pane) => {
@@ -1889,7 +1888,7 @@ unsafe fn cmd_send_keys_inject_key(
         let wl = (*target).wl;
         let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
         if wme.is_null() || (*(*wme).mode).key_table.is_none() {
-            if window_pane_key(wp, tc, s, wl, key, null_mut()) != 0 {
+            if window_pane_key(wp, tc, s, wl, key, None) != 0 {
                 return null_mut();
             }
             return item;
