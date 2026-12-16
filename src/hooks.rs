@@ -52,10 +52,10 @@ use crate::format::{
 };
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{
-    OptionTableEntry, Options, options_array_commands, options_get, options_get_only,
-    options_get_string, options_hook_fired, options_search,
+    OptionTableEntry, Options, options_get_mut, options_get_string, options_search,
 };
 use crate::options_table::OPTIONS_TABLE;
+use crate::server::CURRENT_TIME;
 use crate::server_client::{client_from_id, client_to_id};
 use crate::session::session_from_id;
 use crate::tmux::GLOBAL_S_OPTIONS;
@@ -152,29 +152,32 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
         let mut o;
         if !hd.oo.is_null() {
             oo = hd.oo;
-            o = options_get_only(oo, hd.name);
+            o = (*oo).get_only_mut(hd.name);
         } else {
             oo = match fs.s.and_then(|id| session_from_id(id)) {
                 Some(s) => (*s).options,
                 None => GLOBAL_S_OPTIONS,
             };
-            o = options_get(&mut *oo, hd.name);
-            if o.is_null()
+            o = options_get_mut(&mut *oo, hd.name);
+            if o.is_none()
                 && let Some(wp) = fs.wp.and_then(|id| pane_from_id(id))
             {
                 oo = (*wp).options;
-                o = options_get(&mut *oo, hd.name);
+                o = options_get_mut(&mut *oo, hd.name);
             }
-            if o.is_null() && fs.wl.is_some() {
+            if o.is_none() && fs.wl.is_some() {
                 oo = (*winlink_window(fs.wl)).options;
-                o = options_get(&mut *oo, hd.name);
+                o = options_get_mut(&mut *oo, hd.name);
             }
         }
-        if o.is_null() {
+        let Some(o) = o else {
             log_debug!("{}: hook {} not found", function_name!(), hd.name);
             return;
-        }
-        options_hook_fired(o);
+        };
+        o.hook_fired(CURRENT_TIME);
+        // Copies of the command lists, so the hook may change the option.
+        let cmdlists: Vec<CmdList> =
+            o.array_items().filter_map(|(_, v)| v.as_command().cloned()).collect();
 
         let event = (!item.is_null()).then(|| cmdq_get_event(item));
         let state = cmdq_new_state(&raw mut fs, event.as_ref(), CmdqStateFlags::CMDQ_STATE_NOHOOKS);
@@ -196,7 +199,7 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
                 }
             }
         } else {
-            for (_, cmdlist) in options_array_commands(o) {
+            for cmdlist in cmdlists {
                 item = hooks_insert_one(item, hd, &cmdlist, &state);
             }
         }

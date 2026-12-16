@@ -15,7 +15,7 @@
 use tmux_types::{Colour, ThemeColours};
 
 use crate::libc::{sscanf, strlen};
-use crate::options::{ArrayKey, Options, options_array_numbers, options_get};
+use crate::options::{ArrayKey, Options, options_get};
 use crate::{_s, TermFlags};
 
 /// Whether colours are dark or light: what a terminal reports about
@@ -144,9 +144,13 @@ pub unsafe fn colour_palette_from_option(p: Option<&mut ColourPalette>, oo: *mut
             return;
         };
 
-        let o = options_get(&mut *oo, "pane-colours");
-
-        let items = options_array_numbers(o);
+        let items: Vec<(ArrayKey, i64)> = match options_get(&*oo, "pane-colours") {
+            Some(o) => o
+                .array_items()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_number()?)))
+                .collect(),
+            None => Vec::new(),
+        };
         if items.is_empty() {
             p.default_palette.take();
             return;

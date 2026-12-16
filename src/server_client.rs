@@ -72,8 +72,8 @@ use crate::links::WinlinkId;
 use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
 use crate::names::check_window_name;
 use crate::options::{
-    option_id, options_get_command, options_get_number, options_get_number_id,
-    options_get_string, options_get_string_id, options_set_number,
+    option_id, options_get_command, options_get_number, options_get_number_id, options_get_string,
+    options_get_string_id,
 };
 use crate::overlay::ClientOverlay;
 use crate::proc::{
@@ -1473,7 +1473,7 @@ unsafe fn server_client_handle_dead_key(wp: *mut WindowPane, key: KeyCode) -> bo
         if remain_on_exit != 3 && remain_on_exit != 4 {
             return false;
         }
-        options_set_number((*wp).options, "remain-on-exit", 0);
+        (*(*wp).options).set_number("remain-on-exit", 0);
         server_destroy_pane(wp, 0);
         true
     }

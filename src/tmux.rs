@@ -34,9 +34,7 @@ use crate::libc::{
     tzset,
 };
 use crate::options::store::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
-use crate::options::{
-    Options, options_create, options_default, options_set_number, options_set_string,
-};
+use crate::options::{Options, options_create, options_set_string};
 use crate::options_table::OPTIONS_TABLE;
 use crate::timestamp::Timestamp;
 use crate::{
@@ -475,13 +473,13 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
 
         for oe in &OPTIONS_TABLE {
             if oe.scope & OPTIONS_TABLE_SERVER != 0 {
-                options_default(GLOBAL_OPTIONS, oe);
+                (*GLOBAL_OPTIONS).set_default(oe);
             }
             if oe.scope & OPTIONS_TABLE_SESSION != 0 {
-                options_default(GLOBAL_S_OPTIONS, oe);
+                (*GLOBAL_S_OPTIONS).set_default(oe);
             }
             if oe.scope & OPTIONS_TABLE_WINDOW != 0 {
-                options_default(GLOBAL_W_OPTIONS, oe);
+                (*GLOBAL_W_OPTIONS).set_default(oe);
             }
         }
 
@@ -509,8 +507,8 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
             } else {
                 ModeKey::Emacs
             };
-            options_set_number(GLOBAL_S_OPTIONS, "status-keys", keys as _);
-            options_set_number(GLOBAL_W_OPTIONS, "mode-keys", keys as _);
+            (*GLOBAL_S_OPTIONS).set_number("status-keys", keys as _);
+            (*GLOBAL_W_OPTIONS).set_number("mode-keys", keys as _);
         }
 
         // If socket is specified on the command-line with -S or -L, it is

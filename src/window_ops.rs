@@ -31,7 +31,7 @@ use crate::layout::{
     layout_spread_out,
 };
 use crate::links::WinlinkId;
-use crate::options::{options_get_number_as, options_set_number};
+use crate::options::options_get_number_as;
 use crate::pane_ops::{filter_true, print_created, spawn_context_for};
 use crate::resize::{default_window_size, recalculate_size, recalculate_sizes};
 use crate::server::MARKED_PANE;
@@ -75,7 +75,7 @@ pub unsafe fn window_op_apply(item: *mut CmdqItem, op: WindowOp) -> Result<(), B
                 // Names come from C strings and hold no NUL.
                 let name = CString::new(name).expect("name with a NUL");
                 window_set_name(w, name.as_ptr().cast(), false);
-                options_set_number((*w).options, "automatic-rename", 0);
+                (*(*w).options).set_number("automatic-rename", 0);
                 server_redraw_window_borders(w);
                 server_status_window(w);
             }
@@ -348,7 +348,7 @@ unsafe fn resize_window(resize: ResizeWindow) {
             (sx, sy) = (size.sx, size.sy);
         }
 
-        options_set_number((*w).options, "window-size", WindowSizeOption::Manual as i64);
+        (*(*w).options).set_number("window-size", WindowSizeOption::Manual as i64);
         (*w).state.manual_sx = sx;
         (*w).state.manual_sy = sy;
         recalculate_size(w, 1);

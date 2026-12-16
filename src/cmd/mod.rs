@@ -17,7 +17,6 @@ use std::rc::Rc;
 
 use crate::arguments::{Args, args_copy, args_escape, args_parse, args_print};
 use crate::links::{Winlink, WinlinkId};
-use crate::options::{options_array_strings, options_get_only};
 use crate::session::session_find_by_id;
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_OPTIONS;
@@ -370,12 +369,9 @@ pub unsafe fn cmd_get_source<'a>(cmd: *const Cmd) -> (Option<&'a str>, u32) {
 /// The command `name` is an alias for in command-alias, if any.
 pub unsafe fn cmd_get_alias(name: &[u8]) -> Option<Vec<u8>> {
     unsafe {
-        let o = options_get_only(GLOBAL_OPTIONS, "command-alias");
-        if o.is_null() {
-            return None;
-        }
-        options_array_strings(o).into_iter().find_map(|(_, value)| {
-            let value = value.to_bytes();
+        let o = (*GLOBAL_OPTIONS).get_only("command-alias")?;
+        o.array_items().find_map(|(_, value)| {
+            let value = value.as_string()?.to_bytes();
             let equals = value.iter().position(|&b| b == b'=')?;
             (value[..equals] == *name).then(|| value[equals + 1..].to_vec())
         })

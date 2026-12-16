@@ -45,7 +45,7 @@ use crate::monitor::{
     MonitorChange, MonitorFlags, MonitorKey, MonitorSet, MonitorTarget, monitor_items, monitor_now,
     monitor_observe,
 };
-use crate::options::{Options, OptionsEntry, options_get_only, options_set_string_bytes};
+use crate::options::{Options, OptionsEntry};
 use crate::session::{session_from_id, sessions_iter};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 use crate::window::{
@@ -98,20 +98,21 @@ impl Drop for HookMonitor {
     }
 }
 
-/// The option entry of monitor `id`, if it still has that monitor.
+/// Runs `f` on monitor `id`, if its option still has that monitor. The
+/// monitor is borrowed from its option tree only while `f` runs.
 ///
 /// # Safety
-/// The registries must hold valid entities.
-unsafe fn hooks_monitor_entry(id: u32) -> Option<*mut OptionsEntry> {
+/// The registries must hold valid entities, and `f` must not change the
+/// monitor's option tree.
+unsafe fn hooks_monitor_with<R>(id: u32, f: impl FnOnce(&mut HookMonitor) -> R) -> Option<R> {
     unsafe {
         let (tree, name) = MONITORS.with_borrow(|m| m.get(&id).cloned())?;
         let oo = option_tree_ptr(tree);
         if oo.is_null() {
             return None;
         }
-        let o = options_get_only(oo, &name);
-        let monitor = o.as_ref()?.monitor()?;
-        (monitor.id == id).then_some(o)
+        let monitor = (*oo).get_only_mut(&name)?.monitor_mut()?;
+        (monitor.id == id).then(|| f(monitor))
     }
 }
 
@@ -129,29 +130,24 @@ unsafe fn hooks_monitor_session(session: Option<SessionId>) -> *mut Session {
 /// The timer: checks the monitor's value and fires an event for a change.
 unsafe fn hooks_monitor_tick(id: u32) {
     unsafe {
-        let Some(o) = hooks_monitor_entry(id) else {
+        let Some((session, items)) = hooks_monitor_with(id, |hm| {
+            hm.timer = timer_add(Duration::from_secs(1), Box::new(move || hooks_monitor_tick(id)));
+            (hm.session, monitor_items(&hm.set))
+        }) else {
             return;
         };
-        let Some(hm) = (*o).monitor_mut() else {
-            return;
-        };
-        hm.timer = timer_add(Duration::from_secs(1), Box::new(move || hooks_monitor_tick(id)));
-        let s = hooks_monitor_session(hm.session);
+        let s = hooks_monitor_session(session);
         if s.is_null() {
             return;
         }
-        let items = monitor_items(&hm.set);
 
         let observed = monitor_observe(&items, null_mut(), s);
 
         // Expanding formats ran other code, look the monitor up again.
-        let Some(o) = hooks_monitor_entry(id) else {
+        let changes = hooks_monitor_with(id, |hm| hm.set.check(observed, monitor_now()));
+        let Some(changes) = changes else {
             return;
         };
-        let Some(hm) = (*o).monitor_mut() else {
-            return;
-        };
-        let changes = hm.set.check(observed, monitor_now());
         for change in &changes {
             hooks_monitor_report(id, s, change);
         }
@@ -246,9 +242,8 @@ pub unsafe fn hooks_monitor_add(
 ) {
     unsafe {
         hooks_monitor_remove(oo, name);
-        let mut o = options_get_only(oo, name);
-        if o.is_null() {
-            o = options_set_string_bytes(oo, name, b"", false);
+        if (*oo).get_only(name).is_none() {
+            (*oo).set_string(name, b"", false);
         }
 
         let id = NEXT_ID.get();
@@ -264,7 +259,9 @@ pub unsafe fn hooks_monitor_add(
             sink: events_add_sink(name, Sink::HookMonitor(id)),
             timer: timer_add(Duration::from_secs(1), Box::new(move || hooks_monitor_tick(id))),
         };
-        (*o).set_monitor(Some(monitor));
+        if let Some(o) = (*oo).get_only_mut(name) {
+            o.set_monitor(Some(monitor));
+        }
     }
 }
 
@@ -274,34 +271,23 @@ pub unsafe fn hooks_monitor_add(
 /// `oo` must be a valid tree.
 pub unsafe fn hooks_monitor_remove(oo: *mut Options, name: &str) {
     unsafe {
-        let o = options_get_only(oo, name);
-        if !o.is_null() {
-            drop((*o).set_monitor(None));
+        if let Some(o) = (*oo).get_only_mut(name) {
+            drop(o.set_monitor(None));
         }
     }
 }
 
 /// The monitor's target and format, if the option has a monitor.
-///
-/// # Safety
-/// `o` must be a valid entry.
-pub unsafe fn hooks_monitor_get(o: *mut OptionsEntry) -> Option<(MonitorTarget, String)> {
-    unsafe {
-        let monitor = (*o).monitor()?;
-        let (_, target, format) = monitor.set.items().next()?;
-        Some((target, format.to_string()))
-    }
+pub fn hooks_monitor_get(o: &OptionsEntry) -> Option<(MonitorTarget, String)> {
+    let monitor = o.monitor()?;
+    let (_, target, format) = monitor.set.items().next()?;
+    Some((target, format.to_string()))
 }
 
 /// The monitor as set-hook -B takes it: `name:target:format`.
-///
-/// # Safety
-/// `o` must be a valid entry.
-pub unsafe fn hooks_monitor_to_string(o: *mut OptionsEntry) -> Option<String> {
-    unsafe {
-        let (target, format) = hooks_monitor_get(o)?;
-        Some(format!("{}:{}:{}", (*o).name(), monitor_target_string(target), format))
-    }
+pub fn hooks_monitor_to_string(o: &OptionsEntry) -> Option<String> {
+    let (target, format) = hooks_monitor_get(o)?;
+    Some(format!("{}:{}:{}", o.name(), monitor_target_string(target), format))
 }
 
 /// A monitor target as written in `name:target:format`.
@@ -317,15 +303,10 @@ pub fn monitor_target_string(target: MonitorTarget) -> String {
 
 /// How often the monitor reported a change, and when it last did (0 for
 /// never). Zero for an option without a monitor.
-///
-/// # Safety
-/// `o` must be a valid entry.
-pub unsafe fn hooks_monitor_fired(o: *mut OptionsEntry) -> (u32, i64) {
-    unsafe {
-        let Some(monitor) = (*o).monitor() else {
-            return (0, 0);
-        };
-        let name = (*o).name();
-        (monitor.set.fire_count(name), monitor.set.fire_time(name))
-    }
+pub fn hooks_monitor_fired(o: &OptionsEntry) -> (u32, i64) {
+    let Some(monitor) = o.monitor() else {
+        return (0, 0);
+    };
+    let name = o.name();
+    (monitor.set.fire_count(name), monitor.set.fire_time(name))
 }

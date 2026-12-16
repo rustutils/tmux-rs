@@ -847,7 +847,6 @@ impl<X: OptionsExt> OptionStore<X> {
     }
 
     /// Every entry, in name order.
-    #[cfg(test)]
     pub fn entries(&self) -> impl Iterator<Item = &OptionEntry<X>> {
         let mut all: Vec<&OptionEntry<X>> = self
             .by_id
@@ -855,13 +854,6 @@ impl<X: OptionsExt> OptionStore<X> {
             .filter_map(|e| e.as_deref())
             .chain(self.user.values().map(|e| &**e))
             .collect();
-        all.sort_by(|a, b| a.name().cmp(b.name()));
-        all.into_iter()
-    }
-
-    /// Every entry, in name order.
-    pub fn entries_mut(&mut self) -> impl Iterator<Item = &mut OptionEntry<X>> {
-        let mut all: Vec<&mut OptionEntry<X>> = self.all_mut().collect();
         all.sort_by(|a, b| a.name().cmp(b.name()));
         all.into_iter()
     }

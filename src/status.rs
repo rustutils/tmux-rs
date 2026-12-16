@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
@@ -29,8 +29,7 @@ use crate::format::{
 use crate::format_draw::format_draw;
 use crate::message_log::server_add_message;
 use crate::options::{
-    ArrayKey, options_array_string, options_get, options_get_number, options_get_string,
-    options_string_to_style,
+    ArrayKey, Value, options_get, options_get_number, options_get_string, options_string_to_style,
 };
 use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt};
 use crate::prompt_draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
@@ -279,8 +278,7 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
         screen_write_start(&raw mut ctx, base);
 
         // Write the status lines.
-        let o = options_get(&mut *(*s).options, "status-format");
-        if o.is_null() {
+        if options_get(&*(*s).options, "status-format").is_none() {
             for _ in 0..(width * lines) {
                 screen_write_putc(&raw mut ctx, &raw mut gc, b' ');
             }
@@ -288,7 +286,13 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
             for i in 0..lines {
                 screen_write_cursormove(&raw mut ctx, 0, i as i32, 0);
 
-                let Some(value) = options_array_string(o, &ArrayKey::Number(i)) else {
+                // Expanding the last line ran other code, look the option
+                // up again.
+                let value = options_get(&*(*s).options, "status-format")
+                    .and_then(|o| o.array_get(&ArrayKey::Number(i)))
+                    .and_then(Value::as_string)
+                    .map(CStr::to_owned);
+                let Some(value) = value else {
                     for _ in 0..width {
                         screen_write_putc(&raw mut ctx, &raw mut gc, b' ');
                     }

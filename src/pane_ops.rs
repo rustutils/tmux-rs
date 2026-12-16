@@ -46,8 +46,8 @@ use crate::layout::{
 use crate::links::WinlinkId;
 use crate::names::default_window_name;
 use crate::options::{
-    options_get_number_as, options_get_string, options_search, options_set_number,
-    options_set_parent, options_set_string, options_set_string_bytes,
+    options_get_number_as, options_get_string, options_search, options_set_parent,
+    options_set_string,
 };
 use crate::resize::recalculate_sizes;
 use crate::screen_redraw::redraw_invalidate_scene;
@@ -453,10 +453,9 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
 
         if let Some(style) = &select.style {
             let style = String::from_utf8_lossy(style);
-            let o = options_set_string!(oo, "window-style", false, "{}", style);
-            if o.is_null() {
-                return Err(format!("bad style: {style}"));
-            }
+            // Setting a string option cannot fail (3.8 checks for a NULL
+            // option that never comes): a bad style shows when it is used.
+            options_set_string!(oo, "window-style", false, "{}", style);
             options_set_string!(oo, "window-active-style", false, "{}", style);
             (*wp).flags |= WindowPaneFlags::PANE_REDRAW
                 | WindowPaneFlags::PANE_STYLECHANGED
@@ -1234,7 +1233,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
             }
             if let Some(name) = &name {
                 window_set_name(w, name.as_ptr().cast(), false);
-                options_set_number((*w).options, "automatic-rename", 0);
+                (*(*w).options).set_number("automatic-rename", 0);
             }
             server_unlink_window(src_s, src_wl.id);
             let Some(new_wl) = winlink_find_by_window((*dst_s).sid(), WindowId((*w).id)) else {
@@ -1279,7 +1278,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
             }
             Some(name) => {
                 window_set_name(w, name.as_ptr().cast(), false);
-                options_set_number((*w).options, "automatic-rename", 0);
+                (*(*w).options).set_number("automatic-rename", 0);
             }
         }
         window_set_fill_cells(w);
@@ -1524,20 +1523,12 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
                 }
             }
         }
-        // As 3.8, a pane whose options cannot be set goes again.
-        let fail = |cause: String| {
-            window_remove_pane(window_pane_window(wp), new_wp);
-            if restore_zoom || !floating {
-                window_pop_zoom(window_pane_window(wp));
-            }
-            Err(cause.into())
-        };
+        // Setting a string option cannot fail (3.8 checks for a NULL
+        // option that never comes): a bad style shows when it is used.
         let oo = (*new_wp).options;
         if let Some(style) = &split.style {
             let style = String::from_utf8_lossy(style);
-            if options_set_string!(oo, "window-style", false, "{}", style).is_null() {
-                return fail(format!("bad style: {style}"));
-            }
+            options_set_string!(oo, "window-style", false, "{}", style);
             options_set_string!(oo, "window-active-style", false, "{}", style);
             (*new_wp).flags |= WindowPaneFlags::PANE_REDRAW
                 | WindowPaneFlags::PANE_STYLECHANGED
@@ -1545,24 +1536,20 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         }
         if let Some(style) = &split.active_border_style {
             let style = String::from_utf8_lossy(style);
-            if options_set_string!(oo, "pane-active-border-style", false, "{}", style).is_null() {
-                return fail(format!("bad active border style: {style}"));
-            }
+            options_set_string!(oo, "pane-active-border-style", false, "{}", style);
         }
         if let Some(style) = &split.inactive_border_style {
             let style = String::from_utf8_lossy(style);
-            if options_set_string!(oo, "pane-border-style", false, "{}", style).is_null() {
-                return fail(format!("bad inactive border style: {style}"));
-            }
+            options_set_string!(oo, "pane-border-style", false, "{}", style);
         }
         if split.border_lines.is_some() {
-            options_set_number((*new_wp).options, "pane-border-lines", lines as i64);
+            (*(*new_wp).options).set_number("pane-border-lines", lines as i64);
         }
         if let Some(message) = &split.keep {
             // remain-on-exit key.
-            options_set_number((*new_wp).options, "remain-on-exit", 3);
+            (*(*new_wp).options).set_number("remain-on-exit", 3);
             if let Some(message) = message {
-                options_set_string_bytes((*new_wp).options, "remain-on-exit-format", message, false);
+                (*(*new_wp).options).set_string("remain-on-exit-format", message, false);
             }
         }
         if let Some(template) = &split.title {

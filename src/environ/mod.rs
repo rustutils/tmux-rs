@@ -22,7 +22,7 @@ use std::os::unix::ffi::OsStrExt;
 
 pub use self::store::{Environ, EnvironEntry, EnvironFlags, ProcessVars};
 use crate::global::with_global_environ;
-use crate::options::{Options, options_array_strings, options_get, options_get_string};
+use crate::options::{Options, options_get, options_get_string};
 use crate::tmux::{GLOBAL_OPTIONS, getversion, socket_path};
 use crate::{Session, libc};
 
@@ -60,13 +60,11 @@ pub fn global_environ_change(f: impl FnOnce(&mut Environ)) {
 /// `oo` must be a valid options tree.
 pub unsafe fn environ_update(oo: *mut Options, src: &Environ, dst: &mut Environ) {
     unsafe {
-        let o = options_get(&mut *oo, "update-environment");
-        if o.is_null() {
+        let Some(o) = options_get(&*oo, "update-environment") else {
             return;
-        }
-        let patterns = options_array_strings(o);
+        };
         dst.update(
-            patterns.iter().map(|(_, p)| p.as_bytes()),
+            o.array_items().filter_map(|(_, p)| Some(p.as_string()?.to_bytes())),
             src,
             fnmatch_bytes,
         );

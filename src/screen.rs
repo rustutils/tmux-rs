@@ -836,20 +836,20 @@ pub(crate) mod tests {
         use std::sync::Once;
         static INIT: Once = Once::new();
         INIT.call_once(|| unsafe {
-            use crate::options::{options_create, options_default};
+            use crate::options::options_create;
             use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
             GLOBAL_OPTIONS = options_create(null_mut());
             GLOBAL_S_OPTIONS = options_create(null_mut());
             GLOBAL_W_OPTIONS = options_create(null_mut());
             for oe in &OPTIONS_TABLE {
                 if oe.scope & OPTIONS_TABLE_SERVER != 0 {
-                    options_default(GLOBAL_OPTIONS, oe);
+                    (*GLOBAL_OPTIONS).set_default(oe);
                 }
                 if oe.scope & OPTIONS_TABLE_SESSION != 0 {
-                    options_default(GLOBAL_S_OPTIONS, oe);
+                    (*GLOBAL_S_OPTIONS).set_default(oe);
                 }
                 if oe.scope & OPTIONS_TABLE_WINDOW != 0 {
-                    options_default(GLOBAL_W_OPTIONS, oe);
+                    (*GLOBAL_W_OPTIONS).set_default(oe);
                 }
             }
         });

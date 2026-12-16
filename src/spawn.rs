@@ -39,7 +39,7 @@ use crate::libc::{
 };
 use crate::links::WinlinkId;
 use crate::names::default_window_name;
-use crate::options::{options_get_number, options_get_string, options_set_number};
+use crate::options::{options_get_number, options_get_string};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::resize::default_window_size;
 use crate::screen_write::{
@@ -195,7 +195,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
             if let Some(name) = &sc.name {
                 // The command expanded and cleaned the name (3.8).
                 (*w).name = Some(name.clone());
-                options_set_number((*w).options, "automatic-rename", 0);
+                (*(*w).options).set_number("automatic-rename", 0);
             } else {
                 (*w).name = Some(default_window_name(w));
             }
@@ -842,7 +842,7 @@ pub unsafe fn spawn_editor(c: *mut Client, buf: &[u8], done: EditorDone) -> Opti
             return None;
         };
         let wp = wp.as_ptr();
-        options_set_number((*wp).options, "remain-on-exit", 0);
+        (*(*wp).options).set_number("remain-on-exit", 0);
         (*wp).editor = Some(es);
         Some(Editor { pane: PaneId((*wp).id), pid: (*wp).pid })
     }

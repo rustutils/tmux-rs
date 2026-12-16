@@ -48,10 +48,7 @@ use crate::global::{with_format_engine, with_format_jobs, with_loop_lists};
 use crate::job::{JobId, job_free, job_run, job_with_input};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
-use crate::options::{
-    ArrayKey, Options, options_array_keys, options_entries, options_is_array, options_name,
-    options_parse_get, options_table_entry, options_to_string,
-};
+use crate::options::{ArrayKey, Options, OptionsEntry, options_parse_get};
 use crate::server::clients_iter;
 use crate::server_client::{client_from_id, client_get_session, server_client_get_cwd};
 use crate::server_fn::server_status_client;
@@ -400,34 +397,17 @@ fn criteria(sort: LoopSort) -> SortCriteria {
 unsafe fn format_lookup(ft: &FormatTree, key: &[u8], for_time: bool) -> Option<Value> {
     unsafe {
         if let Ok(name) = std::str::from_utf8(key) {
-            let mut idx: Option<ArrayKey> = None;
             let wp = ft.wp.and_then(|id| pane_from_id(id));
             let w = ft.w.and_then(|id| window_from_id(id));
             let s = ft.s.and_then(|id| session_from_id(id));
-            let mut o = options_parse_get(GLOBAL_OPTIONS, name, &mut idx, false);
-            if o.is_null()
-                && let Some(wp) = wp
-            {
-                o = options_parse_get((*wp).options, name, &mut idx, false);
-            }
-            if o.is_null()
-                && let Some(w) = w
-            {
-                o = options_parse_get((*w).options, name, &mut idx, false);
-            }
-            if o.is_null() {
-                o = options_parse_get(GLOBAL_W_OPTIONS, name, &mut idx, false);
-            }
-            if o.is_null()
-                && let Some(s) = s
-            {
-                o = options_parse_get((*s).options, name, &mut idx, false);
-            }
-            if o.is_null() {
-                o = options_parse_get(GLOBAL_S_OPTIONS, name, &mut idx, false);
-            }
-            if !o.is_null() {
-                return Some(Value::Bytes(options_to_string(o, idx.as_ref(), true)));
+            let found = options_parse_get(&*GLOBAL_OPTIONS, name, false)
+                .or_else(|| wp.and_then(|wp| options_parse_get(&*(*wp).options, name, false)))
+                .or_else(|| w.and_then(|w| options_parse_get(&*(*w).options, name, false)))
+                .or_else(|| options_parse_get(&*GLOBAL_W_OPTIONS, name, false))
+                .or_else(|| s.and_then(|s| options_parse_get(&*(*s).options, name, false)))
+                .or_else(|| options_parse_get(&*GLOBAL_S_OPTIONS, name, false));
+            if let Some((o, idx)) = found {
+                return Some(Value::Bytes(o.to_bytes(idx.as_ref(), true)));
             }
         }
 
@@ -482,10 +462,10 @@ unsafe fn add_window_neighbour(nft: *mut FormatTree, wl: Winlink, s: *mut Sessio
         if w.is_null() {
             return;
         }
-        for o in options_entries((*w).options) {
-            let name = options_name(o);
+        for o in (*(*w).options).entries() {
+            let name = o.name();
             if name.starts_with('@') {
-                let value = options_to_string(o, None, true);
+                let value = o.to_bytes(None, true);
                 format_add_bytes(nft, format!("{prefix}_{name}").as_bytes(), &value);
             }
         }
@@ -614,27 +594,31 @@ impl TreeEnv {
                 return Vec::new();
             }
 
-            let entries = options_entries(oo);
+            let entries: Vec<&OptionsEntry> = (*oo).entries().collect();
             let mut out = Vec::new();
             let mut i = 0u32;
             for (at, &o) in entries.iter().enumerate() {
                 let last_option = at + 1 == entries.len();
-                let name = options_name(o);
-                let oe = options_table_entry(o);
-                let is_hook = !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_HOOK != 0;
-                let is_array = options_is_array(o);
-                let keys = if is_array { options_array_keys(o) } else { Vec::new() };
+                let name = o.name();
+                let oe = o.table();
+                let is_hook = oe.is_some_and(|oe| oe.flags & OPTIONS_TABLE_IS_HOOK != 0);
+                let is_array = o.is_array();
+                let keys: Vec<&ArrayKey> = if is_array {
+                    o.array_items().map(|(k, _)| k).collect()
+                } else {
+                    Vec::new()
+                };
                 let n = keys.len();
                 let common = |nft: *mut FormatTree| {
                     format_add!(nft, "option_name", "{name}");
                     format_add!(nft, "option_array_count", "{n}");
                     format_add!(nft, "option_is_hook", "{}", i32::from(is_hook));
-                    format_add!(nft, "option_is_user", "{}", i32::from(oe.is_null()));
+                    format_add!(nft, "option_is_user", "{}", i32::from(oe.is_none()));
                 };
                 if keys.is_empty() {
                     let nft = self.scoped_child();
                     common(nft);
-                    format_add_bytes(nft, b"option_value", &options_to_string(o, None, false));
+                    format_add_bytes(nft, b"option_value", &o.to_bytes(None, false));
                     format_add!(nft, "option_is_array", "{}", i32::from(is_array));
                     format_add!(nft, "option_array_key", "");
                     format_add!(nft, "option_array_index", "");
@@ -647,10 +631,10 @@ impl TreeEnv {
                     i += 1;
                     continue;
                 }
-                for (k, key) in keys.iter().enumerate() {
+                for (k, &key) in keys.iter().enumerate() {
                     let nft = self.scoped_child();
                     common(nft);
-                    format_add_bytes(nft, b"option_value", &options_to_string(o, Some(key), false));
+                    format_add_bytes(nft, b"option_value", &o.to_bytes(Some(key), false));
                     format_add!(nft, "option_is_array", "1");
                     format_add!(nft, "option_array_key", "{key}");
                     format_add!(nft, "option_array_index", "{key}");

@@ -33,9 +33,7 @@ use crate::format::{
     format_expand_time, format_free,
 };
 use crate::format_draw::{format_draw, format_width};
-use crate::options::{
-    options_array_strings, options_get_number, options_get_only, options_get_string,
-};
+use crate::options::{options_get_number, options_get_string};
 use crate::paste::paste_get_top;
 use crate::prompt::{Align, Fire, Layout, Prompt, PromptEnv, PromptLook, PromptSetup};
 use crate::prompt_history::{HistoryPositions, PromptType, prompt_history_down, prompt_history_up};
@@ -88,14 +86,12 @@ impl PromptEnv for PromptEnvAdapter {
 /// The global options must exist.
 unsafe fn prompt_aliases() -> Vec<String> {
     unsafe {
-        let o = options_get_only(GLOBAL_OPTIONS, "command-alias");
-        if o.is_null() {
+        let Some(o) = (*GLOBAL_OPTIONS).get_only("command-alias") else {
             return Vec::new();
-        }
-        options_array_strings(o)
-            .into_iter()
+        };
+        o.array_items()
             .filter_map(|(_, value)| {
-                let value = value.to_string_lossy();
+                let value = value.as_string()?.to_string_lossy();
                 value.split_once('=').map(|(name, _)| name.to_string())
             })
             .collect()

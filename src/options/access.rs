@@ -27,10 +27,8 @@ use crate::hook_monitor::{
 use crate::hooks::hooks_is_event;
 use crate::options::store::{ArrayKey, OPTIONS_TABLE_IS_HOOK};
 use crate::options::{
-    Options, OptionsEntry, options_array_assign, options_array_clear, options_array_keys,
-    options_array_set, options_empty, options_entries, options_from_string, options_get,
-    options_get_only, options_is_array, options_is_string, options_name, options_remove_or_default,
-    options_search, options_set_string_bytes, options_table_entry, options_to_string,
+    Options, OptionsEntry, options_from_string, options_get, options_remove_or_default,
+    options_search,
 };
 use crate::window::pane_from_id;
 
@@ -40,48 +38,39 @@ use crate::window::pane_from_id;
 pub struct ServerOptions;
 
 /// A snapshot of an option entry.
-///
-/// # Safety
-/// `o` must be a valid option entry.
-unsafe fn option_view(o: *mut OptionsEntry) -> OptionView {
-    unsafe {
-        let name = options_name(o).to_string();
-        let oe = options_table_entry(o);
-        let array = options_is_array(o);
-        let monitor = hooks_monitor_to_string(o).and_then(|text| {
-            let (target, format) = hooks_monitor_get(o)?;
-            let (fire_count, fire_time) = hooks_monitor_fired(o);
-            Some(MonitorView {
-                text,
-                target: monitor_target_string(target),
-                format,
-                fire_count,
-                fire_time,
-            })
-        });
-        OptionView {
-            event: oe.is_null() && hooks_is_event(&name),
-            user: oe.is_null(),
-            hook: !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_HOOK != 0,
-            array,
-            string: options_is_string(o),
-            value: if array { Vec::new() } else { options_to_string(o, None, false) },
-            items: if array {
-                options_array_keys(o)
-                    .into_iter()
-                    .map(|key| {
-                        let value = options_to_string(o, Some(&key), false);
-                        (key, value)
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            },
-            fire_count: (*o).fire_count(),
-            fire_time: (*o).fire_time(),
-            monitor,
-            name,
-        }
+fn option_view(o: &OptionsEntry) -> OptionView {
+    let name = o.name().to_string();
+    let oe = o.table();
+    let array = o.is_array();
+    let monitor = hooks_monitor_to_string(o).and_then(|text| {
+        let (target, format) = hooks_monitor_get(o)?;
+        let (fire_count, fire_time) = hooks_monitor_fired(o);
+        Some(MonitorView {
+            text,
+            target: monitor_target_string(target),
+            format,
+            fire_count,
+            fire_time,
+        })
+    });
+    OptionView {
+        event: oe.is_none() && hooks_is_event(&name),
+        user: oe.is_none(),
+        hook: oe.is_some_and(|oe| oe.flags & OPTIONS_TABLE_IS_HOOK != 0),
+        array,
+        string: o.is_string(),
+        value: if array { Vec::new() } else { o.to_bytes(None, false) },
+        items: if array {
+            o.array_items()
+                .map(|(key, _)| (key.clone(), o.to_bytes(Some(key), false)))
+                .collect()
+        } else {
+            Vec::new()
+        },
+        fire_count: o.fire_count(),
+        fire_time: o.fire_time(),
+        monitor,
+        name,
     }
 }
 
@@ -101,20 +90,19 @@ unsafe fn option_tree(tree: OptionTree) -> Result<*mut Options, String> {
 /// not set there.
 ///
 /// # Safety
-/// `oo` must be a valid tree.
-unsafe fn option_or_empty(oo: *mut Options, name: &str) -> Result<*mut OptionsEntry, String> {
-    unsafe {
-        let o = options_get_only(oo, name);
-        if !o.is_null() {
-            return Ok(o);
-        }
-        let parent = options_get(&mut *oo, name);
-        let oe = if parent.is_null() { null() } else { options_table_entry(parent) };
-        if oe.is_null() {
+/// The parents of `oo` must be valid.
+unsafe fn option_or_empty<'a>(
+    oo: &'a mut Options,
+    name: &str,
+) -> Result<&'a mut OptionsEntry, String> {
+    if oo.get_only(name).is_none() {
+        // SAFETY: the caller's promise.
+        let Some(oe) = unsafe { options_get(oo, name) }.and_then(OptionsEntry::table) else {
             return Err(format!("not an array: {name}"));
-        }
-        Ok(options_empty(oo, oe))
+        };
+        oo.add_empty(oe);
     }
+    oo.get_only_mut(name).ok_or_else(|| format!("not an array: {name}"))
 }
 
 // SAFETY (for every method): the server's thread is the only one that
@@ -135,8 +123,7 @@ impl OptionAccess for ServerOptions {
         // SAFETY: see above.
         unsafe {
             let oo = option_tree(tree).ok()?;
-            let o = options_get_only(oo, name);
-            (!o.is_null()).then(|| option_view(o))
+            (*oo).get_only(name).map(option_view)
         }
     }
 
@@ -144,8 +131,7 @@ impl OptionAccess for ServerOptions {
         // SAFETY: see above.
         unsafe {
             let oo = option_tree(tree).ok()?;
-            let o = options_get(&mut *oo, name);
-            (!o.is_null()).then(|| option_view(o))
+            options_get(&*oo, name).map(option_view)
         }
     }
 
@@ -155,7 +141,7 @@ impl OptionAccess for ServerOptions {
             let Ok(oo) = option_tree(tree) else {
                 return Vec::new();
             };
-            options_entries(oo).into_iter().map(|o| option_view(o)).collect()
+            (*oo).entries().map(option_view).collect()
         }
     }
 
@@ -163,7 +149,7 @@ impl OptionAccess for ServerOptions {
         // SAFETY: see above.
         unsafe {
             if let Ok(oo) = option_tree(tree) {
-                options_set_string_bytes(oo, name, value, append);
+                (*oo).set_string(name, value, append);
             }
         }
     }
@@ -186,23 +172,22 @@ impl OptionAccess for ServerOptions {
     fn remove_or_default(&mut self, tree: OptionTree, name: &str, key: Option<&ArrayKey>) -> Result<(), String> {
         // SAFETY: see above.
         unsafe {
-            let oo = option_tree(tree)?;
-            let o = options_get_only(oo, name);
-            if o.is_null() {
+            let oo = &mut *option_tree(tree)?;
+            if oo.get_only(name).is_none() {
                 return Ok(());
             }
-            options_remove_or_default(o, key).map_err(|e| e.to_string())
+            options_remove_or_default(oo, name, key).map_err(|e| e.to_string())
         }
     }
 
     fn array_assign(&mut self, tree: OptionTree, name: &str, value: &[u8], clear: bool) -> Result<(), String> {
         // SAFETY: see above.
         unsafe {
-            let o = option_or_empty(option_tree(tree)?, name)?;
+            let o = option_or_empty(&mut *option_tree(tree)?, name)?;
             if clear {
-                options_array_clear(o);
+                o.array_clear();
             }
-            options_array_assign(o, value).map_err(|e| e.to_string())
+            o.array_assign(value).map_err(|e| e.to_string())
         }
     }
 
@@ -216,8 +201,8 @@ impl OptionAccess for ServerOptions {
     ) -> Result<(), String> {
         // SAFETY: see above.
         unsafe {
-            let o = option_or_empty(option_tree(tree)?, name)?;
-            options_array_set(o, key, Some(value), append).map_err(|e| e.to_string())
+            let o = option_or_empty(&mut *option_tree(tree)?, name)?;
+            o.array_set(key, Some(value), append).map_err(|e| e.to_string())
         }
     }
 }

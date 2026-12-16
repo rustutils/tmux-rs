@@ -38,7 +38,7 @@ use crate::libc::{
 };
 use crate::links::WinlinkId;
 use crate::message_log::message_log_reset;
-use crate::options::{options_get_number, options_set_number};
+use crate::options::options_get_number;
 use crate::proc::{
     proc_clear_signals, proc_fork_and_daemon, proc_loop, proc_set_signals, proc_start,
     proc_toggle_log,
@@ -346,7 +346,7 @@ pub unsafe fn server_start(
         if !flags.intersects(ClientFlag::NOFORK) {
             c = server_client_create(fd);
         } else {
-            options_set_number(GLOBAL_OPTIONS, "exit-empty", 0);
+            (*GLOBAL_OPTIONS).set_number("exit-empty", 0);
         }
 
         if lockfd >= 0 {

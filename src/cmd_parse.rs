@@ -544,7 +544,7 @@ pub fn fuzz_cmd_parse(input: &[u8]) {
         use crate::options::store::{
             OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
         };
-        use crate::options::{options_create, options_default};
+        use crate::options::options_create;
         use crate::options_table::OPTIONS_TABLE;
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
         GLOBAL_OPTIONS = options_create(null_mut());
@@ -552,13 +552,13 @@ pub fn fuzz_cmd_parse(input: &[u8]) {
         GLOBAL_W_OPTIONS = options_create(null_mut());
         for oe in &OPTIONS_TABLE {
             if oe.scope & OPTIONS_TABLE_SERVER != 0 {
-                options_default(GLOBAL_OPTIONS, oe);
+                (*GLOBAL_OPTIONS).set_default(oe);
             }
             if oe.scope & OPTIONS_TABLE_SESSION != 0 {
-                options_default(GLOBAL_S_OPTIONS, oe);
+                (*GLOBAL_S_OPTIONS).set_default(oe);
             }
             if oe.scope & OPTIONS_TABLE_WINDOW != 0 {
-                options_default(GLOBAL_W_OPTIONS, oe);
+                (*GLOBAL_W_OPTIONS).set_default(oe);
             }
         }
     });
@@ -1305,7 +1305,7 @@ pub(crate) mod tests {
         use std::sync::Once;
         static INIT: Once = Once::new();
         INIT.call_once(|| unsafe {
-            use crate::options::{options_create, options_default};
+            use crate::options::options_create;
             use crate::options_table::OPTIONS_TABLE;
             use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
@@ -1314,13 +1314,13 @@ pub(crate) mod tests {
             GLOBAL_W_OPTIONS = options_create(null_mut());
             for oe in &OPTIONS_TABLE {
                 if oe.scope & OPTIONS_TABLE_SERVER != 0 {
-                    options_default(GLOBAL_OPTIONS, oe);
+                    (*GLOBAL_OPTIONS).set_default(oe);
                 }
                 if oe.scope & OPTIONS_TABLE_SESSION != 0 {
-                    options_default(GLOBAL_S_OPTIONS, oe);
+                    (*GLOBAL_S_OPTIONS).set_default(oe);
                 }
                 if oe.scope & OPTIONS_TABLE_WINDOW != 0 {
-                    options_default(GLOBAL_W_OPTIONS, oe);
+                    (*GLOBAL_W_OPTIONS).set_default(oe);
                 }
             }
         });
@@ -1905,10 +1905,10 @@ pub(crate) mod tests {
         unsafe {
             init_globals();
             // Set up a command alias: "myalias" = "set -g status off"
-            use crate::options::{options_array_set, options_get_only, ArrayKey};
-            let o = options_get_only(GLOBAL_OPTIONS, "command-alias");
-            if !o.is_null() {
-                let _ = options_array_set(o, &ArrayKey::Number(0), Some(b"myalias=set -g status off"), false);
+            use crate::options::ArrayKey;
+            if let Some(o) = (*GLOBAL_OPTIONS).get_only_mut("command-alias") {
+                let alias = b"myalias=set -g status off";
+                let _ = o.array_set(&ArrayKey::Number(0), Some(alias), false);
                 let result = parse("myalias");
                 assert!(result.is_ok(), "expected Ok, got: {result:?}");
                 let s = result.unwrap();

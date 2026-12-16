@@ -51,10 +51,9 @@ use crate::options::store::{
     OPTIONS_TABLE_PANE, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW, OptionType,
 };
 use crate::options::{
-    ArrayKey, CmdList, Options, OptionsEntry, options_array_has, options_array_keys,
-    options_create, options_default, options_default_to_string, options_entries, options_free,
-    options_get, options_get_number_as, options_get_only, options_get_parent, options_name,
-    options_owner, options_push_changes, options_table_entry, options_to_string,
+    ArrayKey, CmdList, OptionTableEntry, Options, OptionsEntry, options_create,
+    options_default_to_string, options_free, options_get, options_get_number_as,
+    options_get_parent, options_push_changes,
 };
 use crate::options_table::OPTIONS_TABLE;
 use crate::prompt::{CallbackResult, answered_yes};
@@ -70,8 +69,8 @@ use crate::window::{
 };
 use crate::{
     Client, CmdFindFlags, CmdFindState, KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc, ModeMenuItem,
-    MouseEvent, OptionsTableEntry, PaneId, PromptFlags, Screen, ScreenWriteCtx, Session,
-    WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, c, spawn,
+    MouseEvent, PaneId, PromptFlags, Screen, ScreenWriteCtx, Session, WindowMode, WindowModeEntry,
+    WindowModeFlags, WindowPane, WindowPaneFlags, c, spawn,
 };
 
 mod answer;
@@ -216,25 +215,27 @@ fn window_customize_is_current(mode: &CustomizeMode, item: &Item) -> bool {
 /// (3.8's `window_customize_option_is_changed`). User options and options
 /// with a monitor always count as changed.
 ///
-/// # Safety
-/// `o` must be a valid entry.
-unsafe fn window_customize_option_is_changed(o: *mut OptionsEntry, key: Option<&ArrayKey>) -> bool {
+fn window_customize_option_is_changed(o: &OptionsEntry, key: Option<&ArrayKey>) -> bool {
+    let Some(oe) = o.table() else {
+        return true;
+    };
+    if o.monitor().is_some() {
+        return true;
+    }
+    if oe.flags & OPTIONS_TABLE_IS_ARRAY == 0 {
+        return o.to_bytes(None, false) != options_default_to_string(oe).as_bytes();
+    }
+    // An array is compared with the default entry of a tree of its own.
+    // SAFETY: the tree is made here and freed once, after its entry's
+    // last use.
     unsafe {
-        let oe = options_table_entry(o);
-        if oe.is_null() || (*o).monitor().is_some() {
-            return true;
-        }
-        if (*oe).flags & OPTIONS_TABLE_IS_ARRAY == 0 {
-            return options_to_string(o, None, false) != options_default_to_string(&*oe).as_bytes();
-        }
-        // An array is compared with the default entry of a tree of its own.
         let oo = options_create(null_mut());
-        let defaults = options_default(oo, oe);
+        let defaults = (*oo).set_default(oe);
         let changed = match key {
-            Some(key) if !options_array_has(o, key) || !options_array_has(defaults, key) => {
-                options_array_has(o, key) != options_array_has(defaults, key)
+            Some(key) if o.array_get(key).is_none() || defaults.array_get(key).is_none() => {
+                o.array_get(key).is_some() != defaults.array_get(key).is_some()
             }
-            _ => options_to_string(o, key, false) != options_to_string(defaults, key, false),
+            _ => o.to_bytes(key, false) != defaults.to_bytes(key, false),
         };
         options_free(oo);
         changed
@@ -332,22 +333,16 @@ unsafe fn window_customize_scope_text(
 
 /// How an option is listed: a hook of the table, an option with a
 /// monitor, a user option named after an event, or an option.
-///
-/// # Safety
-/// `o` must be a valid entry.
-unsafe fn window_customize_option_kind(o: *mut OptionsEntry) -> OptionKind {
-    unsafe {
-        let oe = options_table_entry(o);
-        let name = options_name(o);
-        if !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_HOOK != 0 {
-            OptionKind::Hook
-        } else if (*o).monitor().is_some() {
-            OptionKind::Monitor
-        } else if name.starts_with('@') && crate::hooks::hooks_is_event(name) {
-            OptionKind::UserHook
-        } else {
-            OptionKind::Option
-        }
+fn window_customize_option_kind(o: &OptionsEntry) -> OptionKind {
+    let name = o.name();
+    if o.table().is_some_and(|oe| oe.flags & OPTIONS_TABLE_IS_HOOK != 0) {
+        OptionKind::Hook
+    } else if o.monitor().is_some() {
+        OptionKind::Monitor
+    } else if name.starts_with('@') && crate::hooks::hooks_is_event(name) {
+        OptionKind::UserHook
+    } else {
+        OptionKind::Option
     }
 }
 
@@ -371,43 +366,39 @@ impl Drop for BuildServer {
 
 /// An option entry as the build sees it, found `depth` up from the tree
 /// it was asked in.
-///
-/// # Safety
-/// `o` must be a valid entry.
-unsafe fn window_customize_option_line(o: *mut OptionsEntry, depth: usize) -> OptionLine {
-    unsafe {
-        let oe = options_table_entry(o);
-        let kind = window_customize_option_kind(o);
-        let array = !oe.is_null() && (*oe).flags & OPTIONS_TABLE_IS_ARRAY != 0;
-        let items = if array {
-            options_array_keys(o)
-                .into_iter()
-                .map(|key| {
-                    let value = options_to_string(o, Some(&key), false);
-                    let changed = window_customize_option_is_changed(o, Some(&key));
-                    (key, value, changed)
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let table_index = NonNull::new(oe.cast_mut()).map(|oe| {
-            oe.offset_from_unsigned(NonNull::new((&raw const OPTIONS_TABLE) as *mut OptionsTableEntry).unwrap())
-        });
-        OptionLine {
-            name: options_name(o).to_string(),
-            table_index,
-            address: o.addr() as u64,
-            depth,
-            kind,
-            array,
-            unit: oe.as_ref().and_then(|oe| oe.unit),
-            monitor: (kind == OptionKind::Monitor)
-                .then(|| crate::hook_monitor::hooks_monitor_to_string(o).unwrap_or_default()),
-            value: options_to_string(o, None, false),
-            changed: window_customize_option_is_changed(o, None),
-            items,
-        }
+fn window_customize_option_line(o: &OptionsEntry, depth: usize) -> OptionLine {
+    let oe = o.table();
+    let kind = window_customize_option_kind(o);
+    let array = oe.is_some_and(|oe| oe.flags & OPTIONS_TABLE_IS_ARRAY != 0);
+    let items = if array {
+        o.array_items()
+            .map(|(key, _)| {
+                let value = o.to_bytes(Some(key), false);
+                let changed = window_customize_option_is_changed(o, Some(key));
+                (key.clone(), value, changed)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    // The table entries are the elements of OPTIONS_TABLE.
+    let table_index = oe.map(|oe| {
+        let offset = std::ptr::from_ref(oe).addr() - OPTIONS_TABLE.as_ptr().addr();
+        offset / size_of::<OptionTableEntry>()
+    });
+    OptionLine {
+        name: o.name().to_string(),
+        table_index,
+        address: std::ptr::from_ref(o).addr() as u64,
+        depth,
+        kind,
+        array,
+        unit: oe.and_then(|oe| oe.unit),
+        monitor: (kind == OptionKind::Monitor)
+            .then(|| crate::hook_monitor::hooks_monitor_to_string(o).unwrap_or_default()),
+        value: o.to_bytes(None, false),
+        changed: window_customize_option_is_changed(o, None),
+        items,
     }
 }
 
@@ -419,7 +410,7 @@ impl BuildHost for BuildServer {
             if oo.is_null() {
                 return Vec::new();
             }
-            options_entries(oo).into_iter().map(|o| options_name(o).to_string()).collect()
+            (*oo).entries().map(|o| o.name().to_string()).collect()
         }
     }
 
@@ -430,11 +421,8 @@ impl BuildHost for BuildServer {
             if oo.is_null() {
                 return None;
             }
-            let o = options_get(&mut *oo, name);
-            if o.is_null() {
-                return None;
-            }
-            let owner = options_owner(o);
+            let o = options_get(&*oo, name)?;
+            let owner = o.owner();
             let mut depth = 0;
             let mut p = oo;
             while !p.is_null() && p != owner {
@@ -627,16 +615,24 @@ unsafe fn window_customize_draw_option(
         if oo.is_null() {
             return;
         }
-        let o = options_get(&mut *oo, name);
-        if o.is_null() {
+        // What is needed from the entry, before expanding formats runs
+        // other code.
+        let Some(o) = options_get(&*oo, name) else {
             return;
-        }
-        let oe = options_table_entry(o).as_ref();
+        };
+        let oe = o.table();
         let kind = window_customize_option_kind(o);
+        let owner = o.owner();
+        let value_bytes = o.to_bytes(key.as_ref(), false);
+        let monitor = crate::hook_monitor::hooks_monitor_to_string(o);
+        let fired = if kind == OptionKind::Monitor {
+            crate::hook_monitor::hooks_monitor_fired(o)
+        } else {
+            (o.fire_count(), o.fire_time())
+        };
         let ft = format_create_from_state(null_mut(), null_mut(), &raw mut fs);
 
         let lossy = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-        let value_bytes = options_to_string(o, key.as_ref(), false);
         let mut facts = OptionFacts {
             kind,
             in_table: oe.is_some(),
@@ -649,7 +645,7 @@ unsafe fn window_customize_draw_option(
                 Some(oe) if oe.scope & OPTIONS_TABLE_SESSION != 0 => "session",
                 Some(_) => "server",
             },
-            monitor: crate::hook_monitor::hooks_monitor_to_string(o),
+            monitor,
             is_array: oe.is_some_and(|oe| oe.flags & OPTIONS_TABLE_IS_ARRAY != 0),
             array_key: key.as_ref().map(ToString::to_string),
             value: lossy(&value_bytes),
@@ -687,11 +683,7 @@ unsafe fn window_customize_draw_option(
             }
         }
         if kind.is_hook() {
-            let (count, time) = if kind == OptionKind::Monitor {
-                crate::hook_monitor::hooks_monitor_fired(o)
-            } else {
-                ((*o).fire_count(), (*o).fire_time())
-            };
+            let (count, time) = fired;
             facts.fire_count = count;
             if time != 0 {
                 let tft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
@@ -716,17 +708,18 @@ unsafe fn window_customize_draw_option(
                 _ => (null_mut(), null_mut()),
             }
         };
-        if !wo.is_null() && options_owner(o) != wo {
-            let parent = options_get_only(wo, name);
-            if !parent.is_null() {
-                facts.window_value = Some((winlink_of(fs.wl).idx as u32, lossy(&options_to_string(parent, None, false))));
-            }
+        if !wo.is_null()
+            && owner != wo
+            && let Some(parent) = (*wo).get_only(name)
+        {
+            let value = lossy(&parent.to_bytes(None, false));
+            facts.window_value = Some((winlink_of(fs.wl).idx as u32, value));
         }
-        if !go.is_null() && options_owner(o) != go {
-            let parent = options_get_only(go, name);
-            if !parent.is_null() {
-                facts.global_value = Some(lossy(&options_to_string(parent, None, false)));
-            }
+        if !go.is_null()
+            && owner != go
+            && let Some(parent) = (*go).get_only(name)
+        {
+            facts.global_value = Some(lossy(&parent.to_bytes(None, false)));
         }
 
         window_customize_write(ctx, sx, sy, &customize_preview::option_paras(&facts));

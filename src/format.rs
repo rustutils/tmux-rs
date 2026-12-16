@@ -982,7 +982,7 @@ pub fn fuzz_format_expand(input: &[u8]) {
         use crate::options::store::{
             OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
         };
-        use crate::options::{options_create, options_default};
+        use crate::options::options_create;
         use crate::options_table::OPTIONS_TABLE;
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
         GLOBAL_OPTIONS = options_create(null_mut());
@@ -990,13 +990,13 @@ pub fn fuzz_format_expand(input: &[u8]) {
         GLOBAL_W_OPTIONS = options_create(null_mut());
         for oe in &OPTIONS_TABLE {
             if oe.scope & OPTIONS_TABLE_SERVER != 0 {
-                options_default(GLOBAL_OPTIONS, oe);
+                (*GLOBAL_OPTIONS).set_default(oe);
             }
             if oe.scope & OPTIONS_TABLE_SESSION != 0 {
-                options_default(GLOBAL_S_OPTIONS, oe);
+                (*GLOBAL_S_OPTIONS).set_default(oe);
             }
             if oe.scope & OPTIONS_TABLE_WINDOW != 0 {
-                options_default(GLOBAL_W_OPTIONS, oe);
+                (*GLOBAL_W_OPTIONS).set_default(oe);
             }
         }
     });

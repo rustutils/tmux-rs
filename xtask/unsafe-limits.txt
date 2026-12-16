@@ -44,7 +44,7 @@
 91 src/format.rs
 3 src/format_draw.rs
 54 src/format_env.rs
-22 src/hook_monitor.rs
+16 src/hook_monitor.rs
 12 src/hooks.rs
 59 src/input.rs
 15 src/input_keys.rs
@@ -61,9 +61,9 @@
 66 src/mode_tree/mod.rs
 6 src/monitor/mod.rs
 6 src/names.rs
-15 src/options/access.rs
+13 src/options/access.rs
 4 src/options/changes.rs
-82 src/options/mod.rs
+38 src/options/mod.rs
 13 src/osdep.rs
 18 src/overlay.rs
 10 src/overlay_ops.rs
@@ -103,7 +103,7 @@
 24 src/window_client/mod.rs
 14 src/window_clock.rs
 88 src/window_copy/mod.rs
-78 src/window_customize/mod.rs
+73 src/window_customize/mod.rs
 16 src/window_ops.rs
 28 src/window_panes/mod.rs
 24 src/window_switch/mod.rs

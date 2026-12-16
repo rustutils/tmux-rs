@@ -61,9 +61,7 @@ use crate::input_parser::{
     InputConfig, InputEffect, InputEnd, InputHost, InputOption, InputParser, Released, RequestKind,
     ShellMark, ThemeRequest, osc_colour_reply,
 };
-use crate::options::{
-    options_get_number, options_get_only, options_remove_or_default, options_set_number,
-};
+use crate::options::{options_get_number, options_remove_or_default};
 use crate::pane_terminal::PaneView;
 use crate::paste::{paste_add, paste_get_top};
 use crate::screen_write::{
@@ -610,14 +608,15 @@ unsafe fn input_rename(wp: *mut WindowPane, name: &[u8]) {
         let w = window_pane_window(wp);
 
         if name.is_empty() {
-            if let Some(o) = NonNull::new(options_get_only((*w).options, "automatic-rename")) {
-                _ = options_remove_or_default(o.as_ptr(), None);
+            let oo = &mut *(*w).options;
+            if oo.get_only("automatic-rename").is_some() {
+                _ = options_remove_or_default(oo, "automatic-rename", None);
             }
             if options_get_number((*w).options, "automatic-rename") == 0 {
                 window_set_name(w, c!(""), true);
             }
         } else {
-            options_set_number((*w).options, "automatic-rename", 0);
+            (*(*w).options).set_number("automatic-rename", 0);
             let name = CString::new(name).unwrap_or_default();
             window_set_name(w, name.as_ptr().cast(), true);
         }
@@ -982,7 +981,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
         use crate::options::store::{
             OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
         };
-        use crate::options::{options_create, options_default};
+        use crate::options::options_create;
         use crate::options_table::OPTIONS_TABLE;
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
@@ -991,13 +990,13 @@ pub fn fuzz_input_parse(data: &[u8]) {
         GLOBAL_W_OPTIONS = options_create(null_mut());
         for oe in &OPTIONS_TABLE {
             if oe.scope & OPTIONS_TABLE_SERVER != 0 {
-                options_default(GLOBAL_OPTIONS, oe);
+                (*GLOBAL_OPTIONS).set_default(oe);
             }
             if oe.scope & OPTIONS_TABLE_SESSION != 0 {
-                options_default(GLOBAL_S_OPTIONS, oe);
+                (*GLOBAL_S_OPTIONS).set_default(oe);
             }
             if oe.scope & OPTIONS_TABLE_WINDOW != 0 {
-                options_default(GLOBAL_W_OPTIONS, oe);
+                (*GLOBAL_W_OPTIONS).set_default(oe);
             }
         }
 
@@ -1043,7 +1042,7 @@ mod tests {
         use std::sync::Once;
         static INIT: Once = Once::new();
         INIT.call_once(|| unsafe {
-            use crate::options::{options_create, options_default};
+            use crate::options::options_create;
             use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
             crate::screen_write::test_utf8_locale();
@@ -1052,13 +1051,13 @@ mod tests {
             GLOBAL_W_OPTIONS = options_create(null_mut());
             for oe in &OPTIONS_TABLE {
                 if oe.scope & OPTIONS_TABLE_SERVER != 0 {
-                    options_default(GLOBAL_OPTIONS, oe);
+                    (*GLOBAL_OPTIONS).set_default(oe);
                 }
                 if oe.scope & OPTIONS_TABLE_SESSION != 0 {
-                    options_default(GLOBAL_S_OPTIONS, oe);
+                    (*GLOBAL_S_OPTIONS).set_default(oe);
                 }
                 if oe.scope & OPTIONS_TABLE_WINDOW != 0 {
-                    options_default(GLOBAL_W_OPTIONS, oe);
+                    (*GLOBAL_W_OPTIONS).set_default(oe);
                 }
             }
         });
