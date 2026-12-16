@@ -694,3 +694,34 @@ fn hook_commands_still_notify_control_clients() {
     cleanup(stdin, child);
     drop(tmux);
 }
+
+/// A pane's output bytes of 0x80 and up go into %output as they are,
+/// as in 3.8, not each turned into a character of its own.
+#[test]
+fn output_passes_bytes_above_ascii_through() {
+    let (tmux, child, mut stdin, mut reader) = setup_control();
+    let _initial = read_until(&mut reader, Duration::from_secs(3), |line| {
+        line.starts_with("%end")
+    });
+
+    let lines = send_and_collect(
+        &mut stdin,
+        &mut reader,
+        "send-keys -l é",
+        Duration::from_secs(5),
+        |line| line.starts_with("%output") && (line.contains('é') || line.contains('Ã')),
+    );
+    let output = lines
+        .iter()
+        .find(|l| l.starts_with("%output"))
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        output.contains('é') && !output.contains('Ã'),
+        "expected the raw bytes of é, got:\n{}",
+        lines.join("\n")
+    );
+
+    cleanup(stdin, child);
+    drop(tmux);
+}

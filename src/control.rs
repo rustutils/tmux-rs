@@ -689,7 +689,7 @@ pub unsafe fn control_append_data(
             if ch < b' ' || ch == b'\\' {
                 _ = write!(message, "\\{:03o}", ch as i32);
             } else {
-                _ = write!(message, "{}", ch as char);
+                message.add(&[ch]);
             }
         }
         *offset = (*wp).used_data(*offset, size);
