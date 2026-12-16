@@ -35,6 +35,7 @@ use std::sync::atomic;
 
 use tmux_log::fatalx;
 
+use crate::function_name;
 use crate::cmd::cmd_find::cmd_find_copy_state;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_target, cmdq_get_target_client};
 use crate::cmd::{
@@ -188,7 +189,6 @@ pub unsafe fn args_parse_flags(
     args: *mut Args,
     i: &mut usize,
 ) -> Result<i32, Option<String>> {
-    let __func__ = "args_parse_flags";
     unsafe {
         let value = &values[*i];
         let ArgsValue::String { string: string_cs } = value else {
@@ -196,7 +196,7 @@ pub unsafe fn args_parse_flags(
         };
 
         let mut string = string_cs.as_ptr().cast::<u8>();
-        log_debug!("{}: next {}", __func__, _s(string));
+        log_debug!("{}: next {}", function_name!(), _s(string));
         if ({
             let tmp = *string != b'-';
             string = string.add(1);
@@ -227,7 +227,7 @@ pub unsafe fn args_parse_flags(
                 return Err(Some(format!("unknown flag -{}", flag as char)));
             };
             if found + 1 >= (&(*parse).template).len() || (*parse).template.as_bytes()[found + 1] != b':' {
-                log_debug!("{}: -{}", __func__, flag as char);
+                log_debug!("{}: -{}", function_name!(), flag as char);
                 args_set(args, flag, None, 0);
                 continue;
             }
@@ -251,7 +251,6 @@ pub unsafe fn args_parse(
     parse: *const ArgsParse,
     values: &[ArgsValue],
 ) -> Result<*mut Args, Option<String>> {
-    let __func__ = "args_parse";
     unsafe {
         let mut type_: ArgsParseType;
 
@@ -272,7 +271,7 @@ pub unsafe fn args_parse(
                 }
             }
         }
-        log_debug!("{}: flags end at {} of {}", __func__, i, values.len());
+        log_debug!("{}: flags end at {} of {}", function_name!(), i, values.len());
         if i != values.len() {
             while i < values.len() {
                 let value = &values[i];
@@ -280,7 +279,7 @@ pub unsafe fn args_parse(
                 let s = args_value_as_string(value);
                 log_debug!(
                     "{}: {} = {} (type {})",
-                    __func__,
+                    function_name!(),
                     i,
                     _s(s),
                     args_type_to_string(value),
@@ -364,9 +363,8 @@ unsafe fn args_copy_value_expanded(from: &ArgsValue, argv: &[CString]) -> ArgsVa
 
 /// Copy an arguments set.
 pub unsafe fn args_copy(args: *mut Args, argv: &[CString]) -> *mut Args {
-    let __func__ = "args_copy";
     unsafe {
-        cmd_log_argv!(argv, "{__func__}");
+        cmd_log_argv!(argv, "{}", function_name!());
 
         let new_args = args_create();
         for entry in (*args).tree.values() {
@@ -622,7 +620,6 @@ pub unsafe fn args_make_commands_prepare<'a>(
     wait: bool,
     expand: bool,
 ) -> *mut ArgsCommandState<'a> {
-    let __func__ = "args_make_commands_prepare";
     unsafe {
         let args = cmd_get_args(self_);
         let target = cmdq_get_target(item);
@@ -664,7 +661,7 @@ pub unsafe fn args_make_commands_prepare<'a>(
         } else {
             (*state).cmd = CStr::from_ptr(cmd.cast()).to_bytes().to_vec();
         }
-        log_debug!("{}: {}", __func__, String::from_utf8_lossy(&(*state).cmd));
+        log_debug!("{}: {}", function_name!(), String::from_utf8_lossy(&(*state).cmd));
 
         (*state).wait = wait;
         let (file, line) = cmd_get_source(self_);
@@ -685,7 +682,6 @@ pub unsafe fn args_make_commands(
     item: *mut CmdqItem,
     argv: &[CString],
 ) -> CmdParseResult {
-    let __func__ = "args_make_commands";
     unsafe {
         // The caller always gets its own reference to the list.
         if !(*state).cmdlist.is_null() {
@@ -697,20 +693,20 @@ pub unsafe fn args_make_commands(
         }
 
         let mut cmd = (*state).cmd.clone();
-        log_debug!("{}: {}", __func__, String::from_utf8_lossy(&cmd));
+        log_debug!("{}: {}", function_name!(), String::from_utf8_lossy(&cmd));
         cmd_log_argv!(argv, "args_make_commands");
         for (i, arg) in (1..).zip(argv) {
             let arg = arg.to_bytes();
             cmd = template_replace(&cmd, arg, i);
             log_debug!(
                 "{}: %%{} {}: {}",
-                __func__,
+                function_name!(),
                 i,
                 String::from_utf8_lossy(arg),
                 String::from_utf8_lossy(&cmd)
             );
         }
-        log_debug!("{}: {}", __func__, String::from_utf8_lossy(&cmd));
+        log_debug!("{}: {}", function_name!(), String::from_utf8_lossy(&cmd));
 
         // The item is lent to the parser for this call only.
         if (*state).wait {

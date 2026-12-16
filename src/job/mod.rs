@@ -23,6 +23,7 @@ use std::sync::atomic;
 use tmux_event::{EV_READ, EV_WRITE, IoHandle, io_register};
 use tmux_log::fatal;
 
+use crate::function_name;
 use crate::cfg::CFG_FINISHED;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_print};
 use crate::cmd::{cmd_log_argv, cmd_stringify_argv};
@@ -106,7 +107,6 @@ pub unsafe fn job_run(
     sx: i32,
     sy: i32,
 ) -> Option<JobId> {
-    let __func__ = "job_run";
     unsafe {
         let mut env: Environ;
         let pid: pid_t;
@@ -168,17 +168,17 @@ pub unsafe fn job_run(
             }
 
             if cmd.is_null() {
-                cmd_log_argv!(argv, "{__func__}");
+                cmd_log_argv!(argv, "{}", function_name!());
                 log_debug!(
                     "{} cwd={} shell={}",
-                    __func__,
+                    function_name!(),
                     _s(if cwd.is_null() { c!("") } else { cwd }),
                     _s(shell),
                 );
             } else {
                 log_debug!(
                     "{} cmd={} cwd={} shell={}",
-                    __func__,
+                    function_name!(),
                     _s(cmd),
                     _s(if cwd.is_null() { c!("") } else { cwd }),
                     _s(shell),

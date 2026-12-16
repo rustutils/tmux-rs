@@ -552,7 +552,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
                     if (systemd_move_pid_to_new_cgroup((*new_wp).pid, &raw mut cg_cause) < 0) {
                         log_debug!(
                             "{}: moving pane to new cgroup failed: {}",
-                            _s(__func__),
+                            function_name!(),
                             _s(cg_cause)
                         );
                         ::libc::free(cg_cause.cast());

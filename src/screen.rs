@@ -19,6 +19,7 @@ use std::rc::Rc;
 use tmux_grid::{Grid, GridAttr, GridCell, GridFlags};
 use tmux_log::fatalx;
 
+use crate::function_name;
 use crate::bitstr::BitStr;
 use crate::hyperlinks::HyperlinksRef;
 use crate::options::global_option_number;
@@ -286,7 +287,6 @@ impl Screen {
     /// it the cursor ends at the start of the first visible line. The
     /// images are freed (`screen_resize_cursor`).
     pub fn resize_cursor(&mut self, sx: u32, sy: u32, mut reflow: bool, eat_empty: bool, cursor: bool) {
-        let __func__ = "screen_resize_cursor";
         let mut cx = self.cx;
         let mut cy = self.grid.hsize + self.cy;
 
@@ -297,7 +297,7 @@ impl Screen {
 
         log_debug!(
             "{}: new size {}{}, now {}x{} (cursor {},{} = {},{})",
-            __func__,
+            function_name!(),
             sx,
             sy,
             self.grid.sx,
@@ -338,7 +338,7 @@ impl Screen {
 
         log_debug!(
             "{}: cursor finished at {},{} = {},{}",
-            __func__,
+            function_name!(),
             self.cx,
             self.cy,
             cx,

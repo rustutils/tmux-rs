@@ -1901,7 +1901,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
             // Adjust the base offset. If it would roll over, all the offsets into
             // the buffer need to be adjusted.
             if (*wp).base_offset > (usize::MAX - minimum) {
-                // log_debug("%s: %%%u base offset has wrapped", __func__, (*wp).id);
+                // log_debug("%s: %%%u base offset has wrapped", function_name!(), (*wp).id);
                 (*wp).offset.used -= (*wp).base_offset;
                 if (*wp).pipe_fd != -1 {
                     (*wp).pipe_offset.used -= (*wp).base_offset;
@@ -1925,7 +1925,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
         // it, do not read any more. This is true when there are attached
         // clients, all of which are control clients which are not able to
         // accept any more data.
-        // log_debug("%s: pane %%%u is %s", __func__, (*wp).id, off ? "off" : "on");
+        // log_debug("%s: pane %%%u is %s", function_name!(), (*wp).id, off ? "off" : "on");
         if off != 0 {
             (*wp).event_read = None;
         } else {
@@ -1982,7 +1982,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
             mode = (*s).mode;
         }
         if log_get_level() != 0 {
-            // log_debug( "%s: client %s mode %s", __func__, (*c).name, screen_mode_to_string(mode),);
+            // log_debug( "%s: client %s mode %s", function_name!(), (*c).name, screen_mode_to_string(mode),);
         }
 
         // Move cursor to pane cursor and offset.

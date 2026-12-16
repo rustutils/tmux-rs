@@ -36,6 +36,7 @@ use std::ptr::null_mut;
 
 use tmux_log::log_get_level;
 
+use crate::function_name;
 use crate::cmd::cmd_find::{
     cmd_find_clear_state, cmd_find_copy_state, cmd_find_empty_state, cmd_find_from_nothing,
     cmd_find_valid_state,
@@ -142,9 +143,8 @@ unsafe fn hooks_insert_one(
 /// `item` must be null or valid. The target in `hd` must be empty or
 /// name live entities.
 unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
-    let __func__ = "hooks_insert";
     unsafe {
-        log_debug!("{}: inserting hook {}", __func__, hd.name);
+        log_debug!("{}: inserting hook {}", function_name!(), hd.name);
 
         let mut fs = CmdFindState::default();
         cmd_find_clear_state(&raw mut fs, CmdFindFlags::empty());
@@ -177,7 +177,7 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
             }
         }
         if o.is_null() {
-            log_debug!("{}: hook {} not found", __func__, hd.name);
+            log_debug!("{}: hook {} not found", function_name!(), hd.name);
             return;
         }
         options_hook_fired(o);
@@ -192,7 +192,7 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
                 Err(error) => {
                     log_debug!(
                         "{}: can't parse hook {}: {}",
-                        __func__,
+                        function_name!(),
                         hd.name,
                         error.to_string_lossy()
                     );

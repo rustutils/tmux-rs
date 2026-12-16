@@ -19,6 +19,7 @@ use tmux_event::Evbuffer;
 use tmux_log::log_get_level;
 use tmux_utf8::Utf8Data;
 
+use crate::function_name;
 use crate::cmd::cmd_mouse_at;
 use crate::key_string::key_string_lookup_key;
 use crate::libc::strlen;
@@ -240,20 +241,19 @@ pub unsafe fn input_key_pane(wp: *mut WindowPane, key: KeyCode, m: *mut MouseEve
 }
 
 pub unsafe fn input_key_write(
-    from: *const u8,
+    from: &str,
     bev: *mut Evbuffer,
     data: *const u8,
     size: usize,
 ) {
     unsafe {
-        log_debug!("input_key_write {0}: {2:1$}", _s(from), size, _s(data));
+        log_debug!("input_key_write {0}: {2:1$}", from, size, _s(data));
         let slice = std::slice::from_raw_parts(data, size);
         (*bev).add(slice);
     }
 }
 
 pub unsafe fn input_key_extended(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
-    let __func__ = c!("input_key_extended");
     unsafe {
         let sizeof_tmp = 64;
         let mut tmp = MaybeUninit::<[u8; 64]>::uninit();
@@ -303,7 +303,7 @@ pub unsafe fn input_key_extended(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
         }
 
         input_key_write(
-            __func__,
+            function_name!(),
             bev,
             tmp.as_ptr().cast(),
             strlen(tmp.as_ptr().cast()),
@@ -325,14 +325,13 @@ static STANDARD_MAP: [SyncCharPtr; 2] = [
 /// complicated output mode, with a lot of remapping in order to
 /// emulate quirks of terminals that today can be only found in museums.
 pub unsafe fn input_key_vt10x(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
-    let __func__ = c!("input_key_vt10x");
     unsafe {
         let mut ud = Utf8Data::ZERO;
 
-        log_debug!("{}: key in {}", _s(__func__), key);
+        log_debug!("{}: key in {}", function_name!(), key);
 
         if key & KEYC_META != 0 {
-            input_key_write(__func__, bev, c!("\x1b"), 1);
+            input_key_write(function_name!(), bev, c!("\x1b"), 1);
         }
 
         /*
@@ -341,7 +340,7 @@ pub unsafe fn input_key_vt10x(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
          */
         if KEYC_IS_UNICODE(key) {
             ud = Utf8Data::from_char(key as u32);
-            input_key_write(__func__, bev, ud.data.as_ptr().cast(), ud.size as usize);
+            input_key_write(function_name!(), bev, ud.data.as_ptr().cast(), ud.size as usize);
             return 0;
         }
 
@@ -376,10 +375,10 @@ pub unsafe fn input_key_vt10x(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
             };
         }
 
-        log_debug!("{}: key out {}", _s(__func__), key);
+        log_debug!("{}: key out {}", function_name!(), key);
 
         ud.data[0] = (key & 0x7f) as u8;
-        input_key_write(__func__, bev, ud.data.as_ptr().cast(), 1);
+        input_key_write(function_name!(), bev, ud.data.as_ptr().cast(), 1);
 
         0
     }
@@ -434,7 +433,6 @@ fn backspace_byte(newkey: KeyCode) -> Option<u8> {
 
 /// Translate a key code into an output key sequence.
 pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
-    let __func__ = c!("input_key");
     unsafe {
         let mut ike: Option<&CStr> = None;
         let mut ud = Utf8Data::ZERO;
@@ -447,7 +445,7 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
         // Literal keys go as themselves (can't be more than eight bits).
         if key & KEYC_LITERAL != 0 {
             ud.data[0] = key as u8;
-            input_key_write(__func__, bev, ud.data.as_ptr().cast(), 1);
+            input_key_write(function_name!(), bev, ud.data.as_ptr().cast(), 1);
             return 0;
         }
 
@@ -464,7 +462,7 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
             if key & KEYC_MASK_MODIFIERS == 0
                 && let Some(byte) = backspace_byte(newkey)
             {
-                input_key_write(__func__, bev, (&raw const byte).cast(), 1);
+                input_key_write(function_name!(), bev, (&raw const byte).cast(), 1);
                 return 0;
             }
             key = newkey | (key & (KEYC_MASK_MODIFIERS | KEYC_MASK_FLAGS));
@@ -491,12 +489,12 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
                 || (0x20..=0x7f).contains(&key)
             {
                 ud.data[0] = key as u8;
-                input_key_write(__func__, bev, ud.data.as_ptr().cast(), 1);
+                input_key_write(function_name!(), bev, ud.data.as_ptr().cast(), 1);
                 return 0;
             }
             if KEYC_IS_UNICODE(key) {
                 ud = Utf8Data::from_char(key as u32);
-                input_key_write(__func__, bev, ud.data.as_ptr().cast(), ud.size as usize);
+                input_key_write(function_name!(), bev, ud.data.as_ptr().cast(), ud.size as usize);
                 return 0;
             }
         }
@@ -524,7 +522,7 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
         if let Some(data) = ike {
             log_debug!(
                 "{}: found key 0x{}: \"{}\"",
-                _s(__func__),
+                function_name!(),
                 key,
                 data.to_string_lossy()
             );
@@ -535,15 +533,15 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
                 return 0;
             }
             if (key & KEYC_META != 0) && (!key & KEYC_IMPLIED_META != 0) {
-                input_key_write(__func__, bev, c!("\x1b"), 1);
+                input_key_write(function_name!(), bev, c!("\x1b"), 1);
             }
-            input_key_write(__func__, bev, data.as_ptr().cast(), data.count_bytes());
+            input_key_write(function_name!(), bev, data.as_ptr().cast(), data.count_bytes());
             return 0;
         }
 
         // Ignore internal function key codes.
         if KEYC_IS_USER(key) || KEYC_IS_SPECIAL(key) || KEYC_IS_MOUSE(key) {
-            log_debug!("{}: ignoring key 0x{}", _s(__func__), key);
+            log_debug!("{}: ignoring key 0x{}", function_name!(), key);
             return 0;
         }
 
@@ -675,7 +673,6 @@ pub unsafe fn input_key_get_mouse(s: *mut Screen, m: *mut MouseEvent, x: u32, y:
 
 /// Translate mouse and output.
 pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: *mut MouseEvent) {
-    let __func__ = c!("input_key_mouse");
     unsafe {
         let s = (*wp).screen;
         let mut x = 0;
@@ -694,7 +691,7 @@ pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: *mut MouseEvent) {
             return;
         };
         log_debug!("writing mouse {} to %{}", String::from_utf8_lossy(&buf), (*wp).id);
-        input_key_write(__func__, &raw mut (*wp).event_output, buf.as_ptr(), buf.len());
+        input_key_write(function_name!(), &raw mut (*wp).event_output, buf.as_ptr(), buf.len());
     }
 }
 

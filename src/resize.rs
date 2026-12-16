@@ -17,6 +17,7 @@
 use std::ffi::CStr;
 use std::ptr::null_mut;
 
+use crate::function_name;
 use crate::events::events_fire_window;
 use crate::layout::layout_resize;
 use crate::options::{options_get_number_, options_get_string_};
@@ -196,14 +197,13 @@ unsafe fn recalculate_size_skip_client(loop_: *mut Client, current: bool, w: *mu
 /// Works out the size of `w` from its clients and resizes it now
 /// (`now`, or window-size manual) or later (`WindowState::size_change`).
 pub unsafe fn recalculate_size(w: *mut Window, now: i32) {
-    let __func__ = "recalculate_size";
     unsafe {
         // Do not attempt to resize windows which have no pane, they must be on
         // the way to destruction.
         if (*w).state.active.is_none() {
             return;
         }
-        log_debug!("{}: @{} is {}x{}", __func__, (*w).id, (*w).state.sx, (*w).state.sy);
+        log_debug!("{}: @{} is {}x{}", function_name!(), (*w).id, (*w).state.sx, (*w).state.sy);
 
         // Current is aggressive-resize: only clients whose current window
         // this is count.
@@ -217,15 +217,15 @@ pub unsafe fn recalculate_size(w: *mut Window, now: i32) {
         let manual = type_ == WindowSizeOption::Manual;
         match (*w).state.size_change(found, now != 0, manual) {
             SizeChange::Same => {
-                log_debug!("{}: @{} no size change", __func__, (*w).id);
+                log_debug!("{}: @{} no size change", function_name!(), (*w).id);
                 tty_update_window_offset(w);
             }
             SizeChange::Now(size) => {
-                log_debug!("{}: @{} new size {}x{}", __func__, (*w).id, size.sx, size.sy);
+                log_debug!("{}: @{} new size {}x{}", function_name!(), (*w).id, size.sx, size.sy);
                 resize_window(w, size.sx, size.sy, size.xpixel as i32, size.ypixel as i32);
             }
             SizeChange::Later => {
-                log_debug!("{}: @{} new size {}x{} later", __func__, (*w).id, (*w).state.new_sx, (*w).state.new_sy);
+                log_debug!("{}: @{} new size {}x{} later", function_name!(), (*w).id, (*w).state.new_sx, (*w).state.new_sy);
                 tty_update_window_offset(w);
             }
         }

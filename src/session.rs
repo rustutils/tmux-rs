@@ -242,7 +242,6 @@ unsafe fn session_free_deferred(sid: SessionId) {
 
 /// Destroy a session.
 pub unsafe fn session_destroy(s: *mut Session, notify: i32, from: *const u8) {
-    let __func__ = c!("session_destroy");
     unsafe {
         log_debug!("session {} destroyed ({})", (*s).name, _s(from));
 

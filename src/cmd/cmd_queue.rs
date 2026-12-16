@@ -21,6 +21,7 @@ use std::sync::atomic;
 use tmux_event::{Evbuffer, evbuffer_add, evbuffer_add_vprintf, evbuffer_free, evbuffer_new};
 use tmux_log::{fatalx, log_get_level};
 
+use crate::function_name;
 use crate::arguments::{
     args_count, args_entry_list, args_flag_values, args_get, args_print, args_string,
 };
@@ -476,7 +477,6 @@ pub unsafe fn cmdq_merge_formats(item: *mut CmdqItem, ft: *mut FormatTree) {
 /// # Safety
 /// `c` must be null or a client in the registry.
 pub unsafe fn cmdq_append(c: *mut Client, items: NewItems) -> *mut CmdqItem {
-    let __func__ = "cmdq_append";
 
     unsafe {
         let queue = queue_ref(c);
@@ -489,7 +489,7 @@ pub unsafe fn cmdq_append(c: *mut Client, items: NewItems) -> *mut CmdqItem {
             (*item).client = client_to_id(c);
             (*item).queue = Some(queue);
             with_queue(queue, |q| q.list.push_back(id));
-            log_debug!("{} {}: {}", __func__, cmdq_name(c.as_ref()), (*item).name());
+            log_debug!("{} {}: {}", function_name!(), cmdq_name(c.as_ref()), (*item).name());
             last = item;
         }
         debug_assert!(!last.is_null(), "no items appended");
@@ -777,7 +777,6 @@ pub unsafe fn cmdq_add_message(item: *mut CmdqItem) {
 /// Runs a command item: resolves its targets, runs the exec, prints
 /// the control mode guards and fires the after- hook.
 pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
-    let __func__ = "cmdq_fire_command";
 
     unsafe {
         let name = cmdq_name(cmdq_get_client(item).as_ref());
@@ -806,7 +805,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
             }
             if log_get_level() > 1 {
                 let tmp = cmd_print(cmd);
-                log_debug!("{} {}: ({}) {}", __func__, name, (*item).group, tmp);
+                log_debug!("{} {}: ({}) {}", function_name!(), name, (*item).group, tmp);
             }
 
             flags = state
@@ -999,7 +998,6 @@ pub unsafe fn cmdq_fire_callback(item: *mut CmdqItem) -> CmdRetval {
 /// Runs the items of a client's queue (or the global queue when null)
 /// until it is empty or an item waits. Returns how many ran.
 pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
-    let __func__ = "cmdq_next";
     thread_local! {
         /// Number of the last command item run, for logs.
         static NUMBER: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -1014,16 +1012,16 @@ pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
 
         'waiting: {
             let Some(first) = front() else {
-                // log_debug!("{} {}: empty", __func__, name);
+                // log_debug!("{} {}: empty", function_name!(), name);
                 return 0;
             };
             if item_from_id(first).is_some_and(|i| (*i).flags & CMDQ_WAITING != 0) {
                 // Too noisy:
-                // log_debug!("{} {}: waiting", __func__, name);
+                // log_debug!("{} {}: waiting", function_name!(), name);
                 return 0;
             }
 
-            log_debug!("{} {}: enter", __func__, name);
+            log_debug!("{} {}: enter", function_name!(), name);
             while let Some(first) = front() {
                 with_queue(queue, |q| q.item = Some(first));
                 let Some(item) = item_from_id(first) else {
@@ -1034,7 +1032,7 @@ pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
                 };
                 log_debug!(
                     "{} {}: {} ({}), flags {}",
-                    __func__,
+                    function_name!(),
                     name,
                     (*item).name(),
                     (*item).type_ as i32,
@@ -1072,11 +1070,11 @@ pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
             }
             with_queue(queue, |q| q.item = None);
 
-            log_debug!("{} {}: exit (empty)", __func__, name);
+            log_debug!("{} {}: exit (empty)", function_name!(), name);
             return items;
         } // 'waiting
         // waiting:
-        log_debug!("{} {}: exit (wait)", __func__, name);
+        log_debug!("{} {}: exit (wait)", function_name!(), name);
         items
     }
 }

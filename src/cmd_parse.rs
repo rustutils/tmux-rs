@@ -19,6 +19,7 @@ use std::sync::atomic;
 
 use tmux_log::fatalx;
 
+use crate::function_name;
 use crate::cmd::cmd_queue::{SharedCmdqState, cmdq_append, cmdq_get_command, cmdq_print};
 use crate::cmd::{
     cmd_get_alias, cmd_list_append, cmd_list_append_all, cmd_list_free, cmd_list_move,
@@ -292,7 +293,6 @@ pub unsafe fn cmd_parse_expand_alias<'a>(
     pi: &'a CmdParseInput<'a>,
     pr: &mut CmdParseResult,
 ) -> bool {
-    let __func__ = "cmd_parse_expand_alias";
     unsafe {
         if pi
             .flags
@@ -318,7 +318,7 @@ pub unsafe fn cmd_parse_expand_alias<'a>(
         };
         log_debug!(
             "{}: {} alias {} = {}",
-            __func__,
+            function_name!(),
             pi.line.load(atomic::Ordering::SeqCst),
             _s(name.as_ptr()),
             ByteText::from(alias.as_slice())
@@ -344,7 +344,7 @@ pub unsafe fn cmd_parse_expand_alias<'a>(
         if let Some(last) = cmds.last_mut() {
             last.arguments.extend(remaining);
         }
-        cmd_parse_log_commands(&cmds, __func__);
+        cmd_parse_log_commands(&cmds, function_name!());
 
         (&pi.flags).bitor_assign(CmdParseInputFlags::CMD_PARSE_NOALIAS);
         cmd_parse_build_commands(&cmds, pi, pr);
@@ -849,7 +849,7 @@ unsafe fn yylex_get_word(ps: &mut CmdParseState, mut ch: i32) -> Vec<u8> {
         yylex_ungetc(ps, ch);
 
         buf.push(b'\0');
-        // log_debug("%s: %s", __func__, buf.as_ptr());
+        // log_debug("%s: %s", function_name!(), buf.as_ptr());
         buf
     }
 }
@@ -1027,7 +1027,7 @@ unsafe fn yylex_format(ps: &mut CmdParseState) -> Option<Vec<u8>> {
         }
 
         buf.push(b'\0');
-        // log_debug("%s: %s", __func__, buf.as_ptr());
+        // log_debug("%s: %s", function_name!(), buf.as_ptr());
         return Some(buf);
     } // error:
 
@@ -1128,7 +1128,7 @@ unsafe fn yylex_token_tilde(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
             return false;
         };
 
-        // log_debug("%s: ~%s -> %s", __func__, name, home);
+        // log_debug("%s: ~%s -> %s", function_name!(), name, home);
         yylex_append(buf, home_slice);
         true
     }
@@ -1164,7 +1164,7 @@ unsafe fn yylex_token(ps: &mut CmdParseState, mut ch: i32) -> Option<Vec<u8>> {
                     'skip: {
                         // EOF or \n are always the end of the token.
                         if ch == libc::EOF {
-                            // log_debug("%s: end at EOF", __func__);
+                            // log_debug("%s: end at EOF", function_name!());
                             break 'aloop;
                         }
                         if state == State::None && ch == '\r' as i32 {
@@ -1175,17 +1175,17 @@ unsafe fn yylex_token(ps: &mut CmdParseState, mut ch: i32) -> Option<Vec<u8>> {
                             }
                         }
                         if state == State::None && ch == '\n' as i32 {
-                            // log_debug("%s: end at EOL", __func__);
+                            // log_debug("%s: end at EOL", function_name!());
                             break 'aloop;
                         }
 
                         // Whitespace or ; or } ends a token unless inside quotes.
                         if state == State::None && (ch == ' ' as i32 || ch == '\t' as i32) {
-                            // log_debug("%s: end at WS", __func__);
+                            // log_debug("%s: end at WS", function_name!());
                             break 'aloop;
                         }
                         if state == State::None && (ch == ';' as i32 || ch == '}' as i32) {
-                            // log_debug("%s: end at %c", __func__, ch);
+                            // log_debug("%s: end at %c", function_name!(), ch);
                             break 'aloop;
                         }
 
@@ -1271,7 +1271,7 @@ unsafe fn yylex_token(ps: &mut CmdParseState, mut ch: i32) -> Option<Vec<u8>> {
             yylex_ungetc(ps, ch);
 
             buf.push(b'\0');
-            // log_debug("%s: %s", __func__, buf.as_ptr());
+            // log_debug("%s: %s", function_name!(), buf.as_ptr());
             return Some(buf);
         } // error:
 

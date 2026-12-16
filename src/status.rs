@@ -319,7 +319,7 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
         format_free(ft);
 
         // Return if the status line has changed.
-        // log_debug("%s exit: force=%d, changed=%d", __func__, force, changed);
+        // log_debug("%s exit: force=%d, changed=%d", function_name!(), force, changed);
         (force || changed) as i32
     }
 }
@@ -350,7 +350,7 @@ pub unsafe fn status_message_set_(
     unsafe {
         let s = args.to_string();
 
-        // log_debug("%s: %s", __func__, s);
+        // log_debug("%s: %s", function_name!(), s);
 
         if c.is_null() {
             server_add_message!("message: {}", s);

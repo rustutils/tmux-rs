@@ -16,6 +16,7 @@ use std::ptr::{null, null_mut};
 
 use tmux_log::fatalx;
 
+use crate::function_name;
 use crate::cmd::cmd_queue::{
     CmdqItem, cmdq_error, cmdq_get_client, cmdq_get_current, cmdq_get_event,
 };
@@ -71,7 +72,6 @@ static CMD_FIND_PANE_TABLE: [[&str; 2]; 15] = [
 ];
 
 pub unsafe fn cmd_find_inside_pane(c: *mut Client) -> *mut WindowPane {
-    let __func__ = "cmd_find_inside_pane";
     unsafe {
         if c.is_null() {
             return null_mut();
@@ -98,7 +98,7 @@ pub unsafe fn cmd_find_inside_pane(c: *mut Client) -> *mut WindowPane {
         if !wp.is_null() {
             log_debug!(
                 "{}: got pane %{} ({})",
-                __func__,
+                function_name!(),
                 (*wp).id,
                 _s((*wp).tty.as_ptr())
             );
@@ -190,10 +190,9 @@ pub unsafe fn cmd_find_best_session(
 }
 
 pub unsafe fn cmd_find_best_session_with_window(fs: *mut CmdFindState) -> i32 {
-    let __func__ = "cmd_find_best_session_with_window";
     unsafe {
         let fs_w = (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
-        log_debug!("{}: window is @{}", __func__, (*fs_w).id);
+        log_debug!("{}: window is @{}", function_name!(), (*fs_w).id);
 
         let slist: Vec<*mut Session> = sessions_iter().filter(|&s| session_has(s, &*fs_w)).collect();
         if slist.is_empty() {
@@ -210,10 +209,9 @@ pub unsafe fn cmd_find_best_session_with_window(fs: *mut CmdFindState) -> i32 {
 }
 
 pub unsafe fn cmd_find_best_winlink_with_window(fs: *mut CmdFindState) -> i32 {
-    let __func__ = "cmd_find_best_winlink_with_window";
     unsafe {
         let fs_w = (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
-        log_debug!("{}: window is @{}", __func__, (*fs_w).id);
+        log_debug!("{}: window is @{}", function_name!(), (*fs_w).id);
 
         let target_w = (*fs).w;
         let curw = session_curw_id((*fs).s).and_then(winlink_get);
@@ -285,9 +283,8 @@ pub fn cmd_find_map_table<'a>(table: &[[&'static str; 2]], s: &'a str) -> &'a st
 }
 
 pub unsafe fn cmd_find_get_session(fs: *mut CmdFindState, session: &str) -> i32 {
-    let __func__ = "cmd_find_get_session";
     unsafe {
-        log_debug!("{}: {}", __func__, session);
+        log_debug!("{}: {}", function_name!(), session);
 
         if session.starts_with('$') {
             (*fs).s = { let __p = session_find_by_id_str(session); if __p.is_null() { None } else { Some(SessionId((*__p).id)) } };
@@ -365,9 +362,8 @@ pub unsafe fn cmd_find_get_session(fs: *mut CmdFindState, session: &str) -> i32 
 }
 
 pub unsafe fn cmd_find_get_window(fs: *mut CmdFindState, window: &str, only: bool) -> i32 {
-    let __func__ = "cmd_find_get_window";
     unsafe {
-        log_debug!("{}: {}", __func__, window);
+        log_debug!("{}: {}", function_name!(), window);
 
         if window.starts_with('@') {
             let __p = window_find_by_id_str(window);
@@ -400,9 +396,8 @@ pub unsafe fn cmd_find_get_window(fs: *mut CmdFindState, window: &str, only: boo
 }
 
 pub unsafe fn cmd_find_get_window_with_session(fs: *mut CmdFindState, window: &str) -> i32 {
-    let __func__ = "cmd_find_get_window_with_session";
     unsafe {
-        log_debug!("{}: {}", __func__, window);
+        log_debug!("{}: {}", function_name!(), window);
 
         let exact = (*fs)
             .flags
@@ -574,9 +569,8 @@ pub unsafe fn cmd_find_get_window_with_session(fs: *mut CmdFindState, window: &s
 }
 
 pub unsafe fn cmd_find_get_pane(fs: *mut CmdFindState, pane: &str, only: bool) -> i32 {
-    let __func__ = "cmd_find_get_pane";
     unsafe {
-        log_debug!("{}: {}", __func__, pane);
+        log_debug!("{}: {}", function_name!(), pane);
 
         if pane.starts_with('%') {
             { let __p = window_pane_find_by_id_str(pane); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
@@ -606,9 +600,8 @@ pub unsafe fn cmd_find_get_pane(fs: *mut CmdFindState, pane: &str, only: bool) -
 }
 
 pub unsafe fn cmd_find_get_pane_with_session(fs: *mut CmdFindState, pane: &str) -> i32 {
-    let __func__ = "cmd_find_get_pane_with_session";
     unsafe {
-        log_debug!("{}: {}", __func__, pane);
+        log_debug!("{}: {}", function_name!(), pane);
 
         if pane.starts_with('%') {
             { let __p = window_pane_find_by_id_str(pane); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
@@ -628,9 +621,8 @@ pub unsafe fn cmd_find_get_pane_with_session(fs: *mut CmdFindState, pane: &str) 
 }
 
 pub unsafe fn cmd_find_get_pane_with_window(fs: *mut CmdFindState, pane: &str) -> i32 {
-    let __func__ = "cmd_find_get_pane_with_window";
     unsafe {
-        log_debug!("{}: {}", __func__, pane);
+        log_debug!("{}: {}", function_name!(), pane);
         let fs_w = (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
 
         if pane.starts_with('%') {
@@ -769,29 +761,29 @@ pub unsafe fn cmd_find_copy_state(dst: *mut CmdFindState, src: *const CmdFindSta
     }
 }
 
-pub unsafe fn cmd_find_log_state(prefix: *const u8, fs: *const CmdFindState) {
+pub unsafe fn cmd_find_log_state(prefix: &str, fs: *const CmdFindState) {
     unsafe {
         if (*fs).s.is_some() {
-            log_debug!("{}: s=${} {}", _s(prefix), (*(*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())).id, (*(*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())).name);
+            log_debug!("{}: s=${} {}", prefix, (*(*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())).id, (*(*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())).name);
         } else {
-            log_debug!("{}: s=none", _s(prefix));
+            log_debug!("{}: s=none", prefix);
         }
         if let Some(wl) = (*fs).wl.and_then(winlink_get) {
-            log_debug!("{}: wl={}", _s(prefix), wl.idx);
+            log_debug!("{}: wl={}", prefix, wl.idx);
         } else if let Some(wl) = (*fs).wl {
-            log_debug!("{}: wl={} (gone)", _s(prefix), wl.0);
+            log_debug!("{}: wl={} (gone)", prefix, wl.0);
         } else {
-            log_debug!("{}: wl=none", _s(prefix));
+            log_debug!("{}: wl=none", prefix);
         }
         if (*fs).wp.is_some() {
-            log_debug!("{}: wp=%%{}", _s(prefix), (*(*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())).id);
+            log_debug!("{}: wp=%%{}", prefix, (*(*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())).id);
         } else {
-            log_debug!("{}: wp=none", _s(prefix));
+            log_debug!("{}: wp=none", prefix);
         }
         if (*fs).idx != -1 {
-            log_debug!("{}: idx={}", _s(prefix), (*fs).idx);
+            log_debug!("{}: idx={}", prefix, (*fs).idx);
         } else {
-            log_debug!("{}: idx=none", _s(prefix));
+            log_debug!("{}: idx=none", prefix);
         }
     }
 }
@@ -810,7 +802,7 @@ pub unsafe fn cmd_find_from_session(
         let fs_w = (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         { let __p = window_active_pane(fs_w); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
 
-        cmd_find_log_state(c!("cmd_find_from_session"), fs);
+        cmd_find_log_state("cmd_find_from_session", fs);
     }
 }
 
@@ -829,7 +821,7 @@ pub unsafe fn cmd_find_from_winlink(
         let fs_w = (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         { let __p = window_active_pane(fs_w); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
 
-        cmd_find_log_state(c!("cmd_find_from_winlink"), fs);
+        cmd_find_log_state("cmd_find_from_winlink", fs);
     }
 }
 
@@ -851,7 +843,7 @@ pub unsafe fn cmd_find_from_session_window(
         let fs_w = (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         { let __p = window_active_pane(fs_w); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
 
-        cmd_find_log_state(c!("cmd_find_from_session_window"), fs);
+        cmd_find_log_state("cmd_find_from_session_window", fs);
     }
     0
 }
@@ -876,7 +868,7 @@ pub unsafe fn cmd_find_from_window(
         let fs_w = (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         { let __p = window_active_pane(fs_w); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
 
-        cmd_find_log_state(c!("cmd_find_from_window"), fs);
+        cmd_find_log_state("cmd_find_from_window", fs);
         0
     }
 }
@@ -897,7 +889,7 @@ pub unsafe fn cmd_find_from_winlink_pane(
         (*fs).w = Some(wl.window);
         { let __p = wp; (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
 
-        cmd_find_log_state(c!("cmd_find_from_winlink_pane"), fs);
+        cmd_find_log_state("cmd_find_from_winlink_pane", fs);
     }
 }
 
@@ -912,7 +904,7 @@ pub unsafe fn cmd_find_from_pane(
         }
         { let __p = wp; (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
 
-        cmd_find_log_state(c!("cmd_find_from_pane"), fs);
+        cmd_find_log_state("cmd_find_from_pane", fs);
     }
 
     0
@@ -948,7 +940,7 @@ pub unsafe fn cmd_find_from_nothing(fs: *mut CmdFindState, flags: CmdFindFlags) 
         let fs_w = (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         { let __p = window_active_pane(fs_w); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
 
-        cmd_find_log_state(c!("cmd_find_from_nothing"), fs);
+        cmd_find_log_state("cmd_find_from_nothing", fs);
     }
     0
 }
@@ -974,7 +966,7 @@ pub unsafe fn cmd_find_from_mouse(
         }
         (*fs).w = Some(winlink_of((*fs).wl).window);
 
-        cmd_find_log_state(c!("cmd_find_from_mouse"), fs);
+        cmd_find_log_state("cmd_find_from_mouse", fs);
     }
     0
 }
@@ -984,7 +976,6 @@ pub unsafe fn cmd_find_from_client(
     c: *mut Client,
     flags: CmdFindFlags,
 ) -> i32 {
-    let __func__ = c!("cmd_find_from_client");
     unsafe {
         'unknown_pane: {
             if c.is_null() {
@@ -1003,7 +994,7 @@ pub unsafe fn cmd_find_from_client(
                 (*fs).wl = session_curw_id((*fs).s);
                 (*fs).w = Some(winlink_of((*fs).wl).window);
 
-                cmd_find_log_state(__func__, fs);
+                cmd_find_log_state(function_name!(), fs);
                 return 0;
             }
             cmd_find_clear_state(fs, flags);
@@ -1022,7 +1013,7 @@ pub unsafe fn cmd_find_from_client(
             let fs_w = (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
             { let __p = window_active_pane(fs_w); (*fs).wp = if __p.is_null() { None } else { Some(PaneId((*__p).id)) }; }
 
-            cmd_find_log_state(__func__, fs);
+            cmd_find_log_state(function_name!(), fs);
             return 0;
         }
         // unknown_pane
@@ -1037,7 +1028,6 @@ pub unsafe fn cmd_find_target(
     type_: CmdFindType,
     mut flags: CmdFindFlags,
 ) -> i32 {
-    let __func__ = "cmd_find_target";
 
     macro_rules! current {
         ($fs:expr, $flags:expr) => {
@@ -1097,7 +1087,7 @@ pub unsafe fn cmd_find_target(
         }
         log_debug!(
             "{}: target {}, type {}, item {:p}, flags {}",
-            __func__,
+            function_name!(),
             target.map_or(std::borrow::Cow::Borrowed("none"), String::from_utf8_lossy),
             s,
             item,
@@ -1108,13 +1098,13 @@ pub unsafe fn cmd_find_target(
 
         if server_check_marked() && flags.intersects(CmdFindFlags::CMD_FIND_DEFAULT_MARKED) {
             (*fs).current = &raw mut MARKED_PANE;
-            log_debug!("{}: current is marked pane", __func__);
+            log_debug!("{}: current is marked pane", function_name!());
         } else if cmd_find_valid_state(cmdq_get_current(item)) {
             (*fs).current = cmdq_get_current(item);
-            log_debug!("{}: current is from queue", __func__);
+            log_debug!("{}: current is from queue", function_name!());
         } else if cmd_find_from_client(&raw mut current, cmdq_get_client(item), flags) == 0 {
             (*fs).current = &raw mut current;
-            log_debug!("{}: current is from client", __func__);
+            log_debug!("{}: current is from client", function_name!());
         } else {
             if !flags.intersects(CmdFindFlags::CMD_FIND_QUIET) {
                 cmdq_error!(item, "no current target");
@@ -1291,7 +1281,7 @@ pub unsafe fn cmd_find_target(
         if session.is_some() || window.is_some() || pane.is_some() {
             log_debug!(
                 "{}: target {} is {}{}{}{}{}{}",
-                __func__,
+                function_name!(),
                 target,
                 if session.is_none() { "" } else { "session " },
                 session.unwrap_or_default(),
@@ -1385,7 +1375,7 @@ pub unsafe fn cmd_find_target(
         macro_rules! found {
             ($fs:expr) => {
                 (*$fs).current = null_mut();
-                cmd_find_log_state(c!("cmd_find_target"), $fs);
+                cmd_find_log_state("cmd_find_target", $fs);
                 return 0;
             };
         }
@@ -1438,7 +1428,6 @@ pub unsafe fn cmd_find_target(
 }
 
 pub unsafe fn cmd_find_current_client(item: *mut CmdqItem, quiet: i32) -> *mut Client {
-    let __func__ = "cmd_find_current_client";
     unsafe {
         let mut c: *mut Client = null_mut();
         let wp;
@@ -1472,7 +1461,7 @@ pub unsafe fn cmd_find_current_client(item: *mut CmdqItem, quiet: i32) -> *mut C
         if found.is_null() && !item.is_null() && quiet == 0 {
             cmdq_error!(item, "no current client");
         }
-        log_debug!("{}: no target, return {:p}", __func__, found);
+        log_debug!("{}: no target, return {:p}", function_name!(), found);
         found
     }
 }
@@ -1482,7 +1471,6 @@ pub unsafe fn cmd_find_client(
     target: Option<&[u8]>,
     quiet: i32,
 ) -> *mut Client {
-    let __func__ = "cmd_find_client";
     unsafe {
         // struct client *c;
         // char *copy;
@@ -1534,7 +1522,7 @@ pub unsafe fn cmd_find_client(
 
         log_debug!(
             "{}: target {}, return {:p}",
-            __func__,
+            function_name!(),
             String::from_utf8_lossy(target),
             c
         );

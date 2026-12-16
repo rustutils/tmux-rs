@@ -23,6 +23,7 @@ use tmux_event::{
 };
 use tmux_log::fatalx;
 
+use crate::function_name;
 use crate::cmd::cmd_queue::{
     CmdqItem, cmdq_append, cmdq_get_client, cmdq_get_closure, cmdq_guard, cmdq_new_state,
 };
@@ -444,7 +445,6 @@ pub unsafe fn control_check_age(
     wp: *mut WindowPane,
     cp: *mut ControlPane,
 ) -> i32 {
-    let __func__ = "control_check_age";
     unsafe {
         let cb = (*cp).blocks.first().copied().unwrap_or(null_mut());
         if cb.is_null() {
@@ -458,7 +458,7 @@ pub unsafe fn control_check_age(
         let age = t - (*cb).t;
         log_debug!(
             "{}: {}: %%{} is {} behind",
-            __func__,
+            function_name!(),
             (*c).name,
             (*wp).id,
             age as u64,
@@ -485,7 +485,6 @@ pub unsafe fn control_check_age(
 }
 
 pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
-    let __func__ = "control_write_output";
     unsafe {
         let Some(cs_box) = (*c).control_state.as_mut() else {
             return;
@@ -537,7 +536,7 @@ pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
             (*cp).blocks.push(cb);
             log_debug!(
                 "{}: {}: new output block of {} for %%{}",
-                __func__,
+                function_name!(),
                 (*c).name,
                 (*cb).size,
                 (*wp).id,
@@ -546,7 +545,7 @@ pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
             if (*cp).pending_flag == 0 {
                 log_debug!(
                     "{}: {}: %%{} now pending",
-                    __func__,
+                    function_name!(),
                     (*c).name,
                     (*wp).id
                 );
@@ -560,7 +559,7 @@ pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
         // ignore:
         log_debug!(
             "{}: {}: ignoring pane %%{}",
-            __func__,
+            function_name!(),
             (*c).name,
             (*wp).id
         );
@@ -583,7 +582,6 @@ unsafe fn control_error(item: *mut CmdqItem, error: &ByteText) -> CmdRetval {
 
 /// Read callback: reads data from the control client fd, parses lines as commands.
 unsafe fn control_read_fire(cid: ClientId) {
-    let __func__ = "control_read_callback";
 
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
@@ -604,7 +602,7 @@ unsafe fn control_read_fire(cid: ClientId) {
 
         let buffer = &raw mut (*cs).read_input;
         while let Some(line) = evbuffer_readline(buffer) {
-            log_debug!("{}: {}: {}", __func__, (*c).name, String::from_utf8_lossy(&line));
+            log_debug!("{}: {}: {}", function_name!(), (*c).name, String::from_utf8_lossy(&line));
             if line.is_empty() {
                 (*c).flags |= ClientFlag::EXIT;
                 break;
@@ -638,7 +636,6 @@ pub unsafe fn control_all_done(c: *mut Client) -> i32 {
 }
 
 pub unsafe fn control_flush_all_blocks(c: *mut Client) {
-    let __func__ = "control_flush_all_blocks";
     unsafe {
         let Some(cs_box) = (*c).control_state.as_mut() else {
             return;
@@ -651,7 +648,7 @@ pub unsafe fn control_flush_all_blocks(c: *mut Client) {
             }
             log_debug!(
                 "{}: {}: flushing line: {}",
-                __func__,
+                function_name!(),
                 (*c).name,
                 String::from_utf8_lossy(&(*cb).line)
             );
