@@ -21,9 +21,6 @@
 //! Module `backend` is named to avoid the name clash with the external
 //! `::calloop` crate that it wraps.
 
-//#![allow(non_upper_case_globals)]
-//#![allow(unused)]
-
 use std::ffi::c_int;
 
 // ---------------------------------------------------------------------------

@@ -24,10 +24,6 @@
 //! The freestanding fns are shims over these methods. A future
 //! refactor can migrate callers and delete them.
 
-// Several of the freestanding fns are translated-from-C with nested
-// pointer arithmetic. Inline SAFETY comments explain each site.
-#![allow(unsafe_op_in_unsafe_fn)]
-
 use std::cell::RefCell;
 
 use libc::wchar_t;

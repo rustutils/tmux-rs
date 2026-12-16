@@ -28,6 +28,7 @@ use crate::text_bytes::ByteText;
 use crate::{
     _s, ArgsValue, Client, CmdParseInput, CmdParseInputFlags, CmdParseResult, c, libc,
 };
+
 #[expect(unused_imports)]
 #[allow(clippy::all)]
 #[allow(clippy::pedantic)]
