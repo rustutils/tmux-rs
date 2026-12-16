@@ -81,8 +81,8 @@ use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::tty::{tty_default_colours, tty_putcode_ss, tty_puts, tty_set_selection};
 use crate::window::{
     pane_id_from_ptr, pane_ptr_from_id, window_pane_arm_write, window_pane_get_bg,
-    window_pane_get_fg, window_pane_get_fg_control_client, window_pane_get_new_data,
-    window_pane_get_theme, window_pane_update_used_data, window_pane_window, window_set_name,
+    window_pane_get_fg, window_pane_get_fg_control_client,
+    window_pane_get_theme, window_pane_window, window_set_name,
     window_update_activity, winlink_get,
 };
 use crate::{
@@ -631,13 +631,13 @@ unsafe fn input_rename(wp: *mut WindowPane, name: &[u8]) {
 /// Parse input from pane.
 pub unsafe fn input_parse_pane(wp: *mut WindowPane) {
     unsafe {
-        let mut new_size: usize = 0;
-        let new_data = window_pane_get_new_data(wp, &raw mut (*wp).offset, &raw mut new_size);
+        let new_data = (*wp).new_data((*wp).offset);
+        let (data, new_size) = (new_data.as_ptr().cast_mut(), new_data.len());
         if new_size != 0 {
             (*wp).last_output_time = libc::time(null_mut());
         }
-        input_parse_buffer(wp, new_data.cast(), new_size);
-        window_pane_update_used_data(wp, &raw mut (*wp).offset, new_size);
+        input_parse_buffer(wp, data, new_size);
+        (*wp).offset = (*wp).used_data((*wp).offset, new_size);
     }
 }
 

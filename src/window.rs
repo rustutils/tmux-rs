@@ -1517,15 +1517,14 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
             return;
         }
 
-        let wpo: *mut WindowPaneOffset = &raw mut (*wp).pipe_offset;
         let size = (*wp).event_input.len();
-        let mut new_size: usize = 0;
 
         if (*wp).pipe_fd != -1 {
-            let new_data = window_pane_get_new_data(wp, wpo, &raw mut new_size);
+            let pane = &mut *wp;
+            let new_size = pane.new_data(pane.pipe_offset).len();
             if new_size > 0 {
-                let slice = std::slice::from_raw_parts(new_data as *const u8, new_size);
-                (*wp).pipe_output.add(slice);
+                let used = pane.pipe_offset.used - pane.base_offset;
+                pane.pipe_output.add(&pane.event_input.as_slice()[used..]);
                 // Arm the pipe write IoHandle if not already registered.
                 if (*wp).pipe_write.is_none() {
                     let pipe_pid = pid;
@@ -1537,7 +1536,7 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
                         }),
                     );
                 }
-                window_pane_update_used_data(wp, wpo, new_size);
+                (*wp).pipe_offset = (*wp).used_data((*wp).pipe_offset, new_size);
             }
         }
 
@@ -2363,31 +2362,17 @@ pub unsafe fn window_pane_start_input(
     }
 }
 
-pub unsafe fn window_pane_get_new_data(
-    wp: *mut WindowPane,
-    wpo: *mut WindowPaneOffset,
-    size: *mut usize,
-) -> *mut c_void {
-    unsafe {
-        let used = (*wpo).used - (*wp).base_offset;
-
-        *size = (*wp).event_input.len() - used;
-        (*wp).event_input.as_mut_ptr().add(used) as _
+impl WindowPane {
+    /// The pane's output that a reader at `wpo` has not used yet
+    /// (`window_pane_get_new_data`).
+    pub fn new_data(&self, wpo: WindowPaneOffset) -> &[u8] {
+        &self.event_input.as_slice()[wpo.used - self.base_offset..]
     }
-}
 
-pub unsafe fn window_pane_update_used_data(
-    wp: *mut WindowPane,
-    wpo: *mut WindowPaneOffset,
-    mut size: usize,
-) {
-    unsafe {
-        let used = (*wpo).used - (*wp).base_offset;
-
-        if size > (*wp).event_input.len() - used {
-            size = (*wp).event_input.len() - used;
-        }
-        (*wpo).used += size;
+    /// `wpo` moved on past `size` more bytes of output, at most to its
+    /// end (`window_pane_update_used_data`).
+    pub fn used_data(&self, wpo: WindowPaneOffset, size: usize) -> WindowPaneOffset {
+        WindowPaneOffset { used: wpo.used + size.min(self.new_data(wpo).len()) }
     }
 }
 

@@ -112,7 +112,7 @@ use crate::tty_term::{tty_term_create, tty_term_has};
 use crate::utf8::{utf8_sanitize, utf8_stravisx};
 use crate::window::{
     ALL_WINDOW_PANES, pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
-    window_pane_arm_read, window_pane_find_by_id, window_pane_get_new_data,
+    window_pane_arm_read, window_pane_find_by_id,
     window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_is_floating,
     window_pane_key, window_pane_paste, window_pane_ptr, window_pane_send_resize,
     window_pane_send_theme_update, window_pane_visible, window_pane_window, window_panes,
@@ -1847,7 +1847,6 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
         let mut off = 1;
         let mut flag: i32 = 0;
         let mut attached_clients = 0;
-        let mut new_size: usize = 0;
 
         'out: {
             // Work out the minimum used size. This is the most that can be removed
@@ -1877,8 +1876,6 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
                     off = 0;
                 }
 
-                window_pane_get_new_data(wp, wpo, &raw mut new_size);
-                // log_debug("%s: %s has %zu bytes used and %zu left for %%%u", __func__, (*c).name, (*wpo).used - (*wp).base_offset, new_size, (*wp).id);
                 if (*wpo).used < minimum {
                     minimum = (*wpo).used;
                 }

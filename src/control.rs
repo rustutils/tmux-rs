@@ -13,7 +13,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
-use std::ffi::{c_uchar, c_ulonglong};
+use std::ffi::c_ulonglong;
 use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
@@ -33,7 +33,7 @@ use crate::server_client::{client_from_id, client_get_session};
 use crate::text_bytes::ByteText;
 use crate::tmux::{get_timer, setblocking};
 use crate::window::{
-    window_pane_find_by_id, window_pane_get_new_data, window_pane_update_used_data,
+    window_pane_find_by_id,
     window_pane_window, winlink_find_by_window,
 };
 use crate::{
@@ -493,7 +493,6 @@ pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
         };
         let cs = &raw mut **cs_box;
         let cp: *mut ControlPane;
-        let mut new_size = 0usize;
 
         'ignore: {
             if winlink_find_by_window(
@@ -523,11 +522,11 @@ pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
                 return;
             }
 
-            window_pane_get_new_data(wp, &raw mut (*cp).queued, &raw mut new_size);
+            let new_size = (*wp).new_data((*cp).queued).len();
             if new_size == 0 {
                 return;
             }
-            window_pane_update_used_data(wp, &raw mut (*cp).queued, new_size);
+            (*cp).queued = (*wp).used_data((*cp).queued, new_size);
 
             let cb = Box::into_raw(Box::new(ControlBlock {
                 size: new_size,
@@ -566,8 +565,8 @@ pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
             (*c).name,
             (*wp).id
         );
-        window_pane_update_used_data(wp, &raw mut (*cp).offset, usize::MAX);
-        window_pane_update_used_data(wp, &raw mut (*cp).queued, usize::MAX);
+        (*cp).offset = (*wp).used_data((*cp).offset, usize::MAX);
+        (*cp).queued = (*wp).used_data((*cp).queued, usize::MAX);
     }
 }
 
@@ -687,20 +686,18 @@ pub unsafe fn control_append_data(
             }
         }
 
-        let mut new_size = 0usize;
-        let new_data: *mut c_uchar =
-            window_pane_get_new_data(wp, &raw mut (*cp).offset, &raw mut new_size).cast();
-        if new_size < size {
-            fatalx_!("not enough data: {} < {}", new_size, size);
+        let new_data = (*wp).new_data((*cp).offset);
+        if new_data.len() < size {
+            fatalx_!("not enough data: {} < {}", new_data.len(), size);
         }
-        for i in 0..size {
-            if *new_data.add(i) < b' ' || *new_data.add(i) == b'\\' {
-                evbuffer_add_printf!(message, "\\{:03o}", *new_data.add(i) as i32);
+        for &ch in &new_data[..size] {
+            if ch < b' ' || ch == b'\\' {
+                evbuffer_add_printf!(message, "\\{:03o}", ch as i32);
             } else {
-                evbuffer_add_printf!(message, "{}", *new_data.add(i) as char);
+                evbuffer_add_printf!(message, "{}", ch as char);
             }
         }
-        window_pane_update_used_data(wp, &raw mut (*cp).offset, size);
+        (*cp).offset = (*wp).used_data((*cp).offset, size);
         message
     }
 }
