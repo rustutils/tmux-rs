@@ -1483,6 +1483,8 @@ fn cmd_file_wait(place: Place, then: FileThen) -> FileCb {
             return;
         }
         let Some(then) = then.take() else { return };
+        // SAFETY: file callbacks run from the event loop, where
+        // cmd_resume may run a continuation; strerror's text is copied.
         unsafe {
             let done = if ev.error != 0 {
                 Err(FileError {

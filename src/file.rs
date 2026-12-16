@@ -124,6 +124,7 @@ pub fn file_client_buffered(id: ClientId) -> bool {
 pub fn file_client_lost(id: ClientId) {
     for key in file_client_keys(id) {
         if let Some(cf) = file_ptr(key) {
+            // SAFETY: a file in the registry is valid.
             unsafe { (*cf).error = EINTR };
             file_fire_done(key);
         }
@@ -185,6 +186,8 @@ fn file_free(key: FileKey) {
     let Some(cf) = FILES.with_borrow_mut(|files| files.remove(&key)) else {
         return;
     };
+    // SAFETY: the file is valid until dropped here; its client is looked
+    // up by ID, so it is valid or null.
     unsafe {
         let c = file_client(&*cf);
         drop(cf);
@@ -225,6 +228,8 @@ unsafe fn file_fire(key: FileKey, closed: bool) {
 /// Ends file `key` from the event loop: tells its owner and frees it. A
 /// file gone by then is ignored.
 pub fn file_fire_done(key: FileKey) {
+    // SAFETY: deferred work runs from the event loop with nothing
+    // borrowed, and the file is looked up again by key.
     defer(Box::new(move || unsafe {
         let Some(cf) = file_ptr(key) else { return };
         if (*cf).closed != 0 || !file_client_dead(cf) {

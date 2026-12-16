@@ -693,7 +693,11 @@ unsafe fn client_signal(sig: i32) {
     }
 }
 
+/// The client process's file check: exits once the server has said so
+/// and the files are written.
 fn client_file_check_cb() {
+    // SAFETY: the client state is only touched from the client's event
+    // loop, which runs this.
     unsafe {
         if CLIENT_EXITFLAG != 0 {
             client_exit();
