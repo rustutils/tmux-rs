@@ -635,14 +635,14 @@ pub unsafe fn window_copy_command(
             // clears nothing, as in 3.8 (where the error is dropped).
             if let Ok(wargs) = args_parse(&entry.args, args_values(args)) {
                 clear = entry.clears_marks(window_copy_keys(wme));
-                action = match entry.command {
+                action = match (entry.command, m) {
                     // begin-selection from the mouse starts a drag,
                     // which needs the client and the event.
-                    command::CoreCommand::BeginSelection if let Some(m) = m => {
+                    (command::CoreCommand::BeginSelection, Some(m)) => {
                         window_copy_start_drag(c, m);
                         Action::Move
                     }
-                    cmd => window_copy_run_core(wme, c, s, wl, args, &wargs, cmd),
+                    (cmd, _) => window_copy_run_core(wme, c, s, wl, args, &wargs, cmd),
                 };
             }
         }
