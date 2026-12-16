@@ -13,12 +13,10 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_void};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 
-use tmux_event::Evbuffer;
 use tmux_log::{fatal, fatalx};
 use tmux_protocol::{MsgCommand, MsgType, PROTOCOL_VERSION};
 
@@ -51,7 +49,7 @@ use crate::tmux::{
     shell_argv0, shell_command, socket_path,
 };
 use crate::tty_term::tty_term_read_list;
-use crate::{_s, ArgsValue, Client, ClientFiles, ClientFlag, CmdFlag, c, libc};
+use crate::{_s, ArgsValue, ClientFlag, CmdFlag, c, libc};
 
 pub static mut CLIENT_PEER: PeerId = PeerId(0);
 pub static mut CLIENT_FLAGS: ClientFlag = ClientFlag::empty();
@@ -80,7 +78,6 @@ static mut CLIENT_EXITMESSAGE: Option<String> = None;
 static mut CLIENT_EXECSHELL: Option<CString> = None;
 static mut CLIENT_EXECCMD: Option<CString> = None;
 static mut CLIENT_ATTACHED: i32 = 0;
-static mut CLIENT_FILES: ClientFiles = BTreeMap::new();
 
 pub unsafe fn client_get_lock(lockfile: &CStr) -> i32 {
     unsafe {
@@ -218,7 +215,7 @@ pub unsafe fn client_exit_message() -> Cow<'static, str> {
 
 unsafe fn client_exit() {
     unsafe {
-        if file_write_left(&raw mut CLIENT_FILES) == 0 {
+        if !file_write_left() {
             proc_exit();
         }
     }
@@ -696,14 +693,7 @@ unsafe fn client_signal(sig: i32) {
     }
 }
 
-unsafe fn client_file_check_cb(
-    _c: *mut Client,
-    _path: *mut u8,
-    _error: i32,
-    _closed: i32,
-    _buffer: *mut Evbuffer,
-    _data: *mut c_void,
-) {
+fn client_file_check_cb() {
     unsafe {
         if CLIENT_EXITFLAG != 0 {
             client_exit();
@@ -841,29 +831,25 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
             MsgType::Exited => proc_exit(),
             MsgType::ReadOpen => {
                 file_read_open(
-                    &raw mut CLIENT_FILES,
                     CLIENT_PEER,
                     imsg,
                     1,
                     !(*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROL) as i32,
-                    Some(client_file_check_cb),
-                    null_mut(),
+                    client_file_check_cb,
                 );
             }
-            MsgType::ReadCancel => file_read_cancel(&raw mut CLIENT_FILES, imsg),
+            MsgType::ReadCancel => file_read_cancel(imsg),
             MsgType::WriteOpen => {
                 file_write_open(
-                    &raw mut CLIENT_FILES,
                     CLIENT_PEER,
                     imsg,
                     1,
                     !(*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROL) as i32,
-                    Some(client_file_check_cb),
-                    null_mut(),
+                    client_file_check_cb,
                 );
             }
-            MsgType::Write => file_write_data(&raw mut CLIENT_FILES, imsg),
-            MsgType::WriteClose => file_write_close(&raw mut CLIENT_FILES, imsg),
+            MsgType::Write => file_write_data(imsg),
+            MsgType::WriteClose => file_write_close(imsg),
             MsgType::OldStderr | MsgType::OldStdin | MsgType::OldStdout => {
                 eprintln!("server version is too old for client");
                 proc_exit();

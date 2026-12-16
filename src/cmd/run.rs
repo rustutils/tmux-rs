@@ -24,7 +24,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{CStr, CString, c_void};
+use std::ffi::{CStr, CString};
 use std::os::unix::ffi::OsStrExt;
 use std::ptr::{NonNull, null, null_mut};
 use std::rc::Rc;
@@ -69,7 +69,7 @@ use crate::control::{
 };
 use crate::environ::{Environ, EnvironFlags, global_environ_change};
 use crate::events::{Payload, events_remove_sink};
-use crate::file::{file_can_print, file_print, file_print_buffer, file_read, file_write};
+use crate::file::{FileCb, file_can_print, file_print, file_print_buffer, file_read, file_write};
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add_bytes, format_add_time, format_create,
     format_create_from_target, format_defaults, format_defaults_paste_buffer, format_each,
@@ -1292,12 +1292,6 @@ unsafe fn cmd_change_environ(session: Option<SessionId>, change: EnvironChange) 
     }
 }
 
-/// A command waiting for a client file.
-struct FileWait {
-    place: Place,
-    then: FileThen,
-}
-
 /// Prints a command's error: with `cmdq_error` for an item, as a status
 /// message on the client of a detached context, the first letter upper
 /// case (as if-shell and run-shell do without an item).
@@ -1356,13 +1350,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
             Ok(CmdFlow::ReadFile { path, then }) => {
                 debug_assert!(!item.is_null(), "a detached context reads no file");
                 let path = file_path(path);
-                let wait = Box::into_raw(Box::new(FileWait { place, then }));
-                file_read(
-                    cmdq_get_client(item),
-                    path.as_ptr().cast(),
-                    Some(cmd_file_done),
-                    wait.cast(),
-                );
+                file_read(cmdq_get_client(item), path.as_ptr().cast(), Some(cmd_file_wait(place, then)));
                 CmdRetval::Wait
             }
             Ok(CmdFlow::WriteFile {
@@ -1373,16 +1361,13 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
             }) => {
                 debug_assert!(!item.is_null(), "a detached context writes no file");
                 let path = file_path(path);
-                let wait = Box::into_raw(Box::new(FileWait { place, then }));
                 let flags = if append { O_APPEND } else { O_TRUNC };
                 file_write(
                     cmdq_get_client(item),
                     path.as_ptr().cast(),
                     flags,
-                    data.as_ptr().cast(),
-                    data.len(),
-                    Some(cmd_file_done),
-                    wait.cast(),
+                    &data,
+                    Some(cmd_file_wait(place, then)),
                 );
                 CmdRetval::Wait
             }
@@ -1495,40 +1480,27 @@ unsafe fn cmd_resume(mut place: Place, f: impl FnOnce(&mut CmdCtx<'_>) -> CmdRes
     }
 }
 
-/// The file callback: runs the continuation once the file is closed,
-/// then lets the queue go on unless it waits again.
-///
-/// # Safety
-/// `data` is the [`FileWait`] given to `file_read` or `file_write`, and is
-/// freed here once the file is closed.
-unsafe fn cmd_file_done(
-    _c: *mut Client,
-    path: *mut u8,
-    error: i32,
-    closed: i32,
-    buffer: *mut Evbuffer,
-    data: *mut c_void,
-) {
-    if closed == 0 {
-        return;
-    }
-    unsafe {
-        let FileWait { place, then } = *Box::from_raw(data.cast::<FileWait>());
-        let done = if error != 0 {
-            let path = if path.is_null() {
-                ByteText::default()
+/// The file callback of a command waiting at `place`: runs `then` once
+/// the file is closed, then lets the queue go on unless it waits again.
+fn cmd_file_wait(place: Place, then: FileThen) -> FileCb {
+    let mut then = Some(then);
+    Box::new(move |ev| {
+        if !ev.closed {
+            return;
+        }
+        let Some(then) = then.take() else { return };
+        unsafe {
+            let done = if ev.error != 0 {
+                Err(FileError {
+                    message: strerror(ev.error).to_string(),
+                    path: ev.path.to_bytes().into(),
+                })
             } else {
-                CStr::from_ptr(path.cast()).to_bytes().into()
+                Ok(ev.buffer.as_slice().to_vec())
             };
-            Err(FileError {
-                message: strerror(error).to_string(),
-                path,
-            })
-        } else {
-            Ok(buffer.as_ref().map_or_else(Vec::new, |b| b.as_slice().to_vec()))
-        };
-        cmd_resume(place, |ctx| then(ctx, done));
-    }
+            cmd_resume(place, |ctx| then(ctx, done));
+        }
+    })
 }
 
 thread_local! {

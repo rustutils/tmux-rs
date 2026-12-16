@@ -11,10 +11,12 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_int, c_void};
 use std::mem::{size_of, zeroed};
 use std::ptr::{NonNull, null_mut};
+use std::rc::Rc;
 use std::sync::atomic;
 use std::sync::atomic::AtomicU32;
 
@@ -34,7 +36,7 @@ use crate::colour::{
 use crate::compat::{HOST_NAME_MAX, strtonum_};
 use crate::control::control_write_output;
 use crate::events::{events_fire_pane, events_fire_window};
-use crate::file::{file_cancel, file_read};
+use crate::file::{FileCb, FileEvent, FileKey, file_cancel, file_read};
 use crate::global::with_links;
 use crate::input::{input_free_pane, input_init_pane, input_parse_buffer, input_parse_pane};
 use crate::input_keys::input_key_pane;
@@ -68,7 +70,7 @@ use crate::utempter::utempter_remove_record;
 use crate::window_border::window_set_fill_cells;
 use crate::window_state::{Direction, PaneSpot, WindowEvent, WindowState};
 use crate::{
-    _s, TTY_NAME_MAX, CLIENT_UNATTACHEDFLAGS, Client, ClientFile, ClientFlag, CmdFindState, KEYC_IS_MOUSE,
+    _s, TTY_NAME_MAX, CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, CmdFindState, KEYC_IS_MOUSE,
     KEYC_MASK_FLAGS, KEYC_MASK_KEY, KeyCode, Keyc, ModeFlag, MouseEvent,
     PANE_STATUS_BOTTOM_FLOATING, PANE_STATUS_TOP_FLOATING, PaneId, PaneLines, PaneStatus,
     SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, Screen, Session, SessionId, SpawnFlags, Window,
@@ -158,14 +160,6 @@ pub unsafe fn window_from_id(id: WindowId) -> Option<*mut Window> {
             .get_mut(&id)
             .map(|b| &mut **b as *mut Window)
     }
-}
-
-#[derive(Copy, Clone)]
-pub struct WindowPaneInputData {
-    /// The waiting item, continued when the input ends.
-    item: ItemId,
-    wp: u32,
-    file: *mut ClientFile,
 }
 
 impl Window {
@@ -2287,37 +2281,38 @@ pub unsafe fn winlink_shuffle_up(s: *mut Session, wl: Option<WinlinkId>, before:
     with_links(|l| l.shuffle_up(sid, wl, before)).unwrap_or(-1)
 }
 
+/// What `window_pane_start_input`'s file is told: data is parsed into
+/// pane `wp`, and the end continues the waiting `item`. `file` is the
+/// file's key, None when `file_read` was done at once.
 unsafe fn window_pane_input_callback(
-    c: *mut Client,
-    _path: *mut u8,
-    error: i32,
-    closed: i32,
-    buffer: *mut Evbuffer,
-    data: *mut c_void,
+    ev: FileEvent<'_>,
+    item: ItemId,
+    wp: u32,
+    file: Option<FileKey>,
 ) {
     unsafe {
-        let cdata: *mut WindowPaneInputData = data as *mut WindowPaneInputData;
-        let wp = window_pane_find_by_id((*cdata).wp);
+        let c = ev.client;
+        let wp = window_pane_find_by_id(wp);
         // A client that is gone (null) counts as dead.
         let dead = c.is_null() || (*c).flags.intersects(ClientFlag::DEAD);
-        if !(*cdata).file.is_null() && (wp.is_null() || dead) {
+        if let Some(file) = file
+            && (wp.is_null() || dead)
+        {
             if wp.is_null() && !c.is_null() {
                 (*c).retval = 1;
                 (*c).flags |= ClientFlag::EXIT;
             }
-            file_cancel((*cdata).file);
-        } else if (*cdata).file.is_null() || closed != 0 || error != 0 {
+            file_cancel(file);
+        } else if file.is_none() || ev.closed || ev.error != 0 {
             // The item is in the client's queue, which goes with the
             // client.
             if !c.is_null() {
-                cmdq_continue((*cdata).item);
+                cmdq_continue(item);
             }
-            // Made with Box::leak in window_pane_start_input.
-            drop(Box::from_raw(cdata));
-        } else if let Some(buffer) = buffer.as_mut() {
-            let len = buffer.len();
-            input_parse_buffer(wp, buffer.as_mut_ptr(), len);
-            buffer.drain(len);
+        } else {
+            let len = ev.buffer.len();
+            input_parse_buffer(wp, ev.buffer.as_mut_ptr(), len);
+            ev.buffer.drain(len);
         }
     }
 }
@@ -2342,12 +2337,13 @@ pub unsafe fn window_pane_start_input(
             return Ok(1);
         }
 
-        let cdata = Box::leak(Box::new(WindowPaneInputData {
-            item: (*item).id,
-            wp: (*wp).id,
-            file: null_mut(),
-        })) as *mut WindowPaneInputData;
-        (*cdata).file = file_read(c, c!("-"), Some(window_pane_input_callback), cdata as _);
+        // The callback only runs from the event loop, after the key is
+        // set.
+        let file = Rc::new(Cell::new(None));
+        let (item, wp) = ((*item).id, (*wp).id);
+        let key = file.clone();
+        let cb: FileCb = Box::new(move |ev| window_pane_input_callback(ev, item, wp, key.get()));
+        file.set(file_read(c, c!("-"), Some(cb)));
 
         Ok(0)
     }

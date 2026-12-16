@@ -1841,35 +1841,6 @@ struct CmdEntry {
     exec: cmd::context::CmdExecFn,
 }
 
-// File in client.
-type ClientFileCb = Option<unsafe fn(*mut Client, *mut u8, i32, i32, *mut Evbuffer, *mut c_void)>;
-struct ClientFile {
-    /// The server's client the file belongs to, by ID. None in the client
-    /// process and for a file without a client.
-    c: Option<ClientId>,
-    peer: PeerId,
-    tree: *mut ClientFiles,
-
-    references: i32,
-    stream: i32,
-
-    path: CString,
-    buffer: *mut Evbuffer,
-
-    /// I/O buffer for local file operations (output in write mode, input in read mode).
-    event_buf: tmux_event::Evbuffer,
-    /// Calloop I/O registration for the local file fd.
-    event_io: Option<IoHandle>,
-
-    fd: i32,
-    error: i32,
-    closed: i32,
-
-    cb: ClientFileCb,
-    data: *mut c_void,
-}
-type ClientFiles = BTreeMap<i32, Box<ClientFile>>;
-
 // Client window.
 struct ClientWindow {
     sx: u32,
@@ -2105,8 +2076,6 @@ struct Client {
     /// numbers), set with `server_client_set_overlay`.
     overlay: Option<ClientOverlay>,
     overlay_timer: Option<TimerHandle>,
-
-    files: ClientFiles,
 }
 
 // Option table entries, defined in options/store.rs.

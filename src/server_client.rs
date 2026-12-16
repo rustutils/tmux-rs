@@ -50,7 +50,7 @@ use crate::control::{
 use crate::environ::{Environ, EnvironFlags};
 use crate::events::events_fire_client;
 use crate::file::{
-    file_fire_done, file_print, file_print_buffer, file_read_data, file_read_done, file_write_done,
+    file_client_buffered, file_client_has_files, file_client_lost, file_print, file_print_buffer, file_read_data, file_read_done, file_write_done,
     file_write_ready,
 };
 use crate::format::{
@@ -119,7 +119,7 @@ use crate::window_copy::{
 };
 use crate::{
     _PATH_TTY, _s, ALL_MOUSE_MODES, CLIENT_ALLREDRAWFLAGS, CLIENT_NODETACHFLAGS,
-    CLIENT_UNATTACHEDFLAGS, CURSOR_MODES, Client, ClientFile, ClientFlag, ClientId, ClientView,
+    CLIENT_UNATTACHEDFLAGS, CURSOR_MODES, Client, ClientFlag, ClientId, ClientView,
     ClientWindow, CmdFindFlags, CmdFindState, CmdFlag, CmdRetval, ExitType, KEYC_CLICK_TIMEOUT,
     KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE, KEYC_SENT, KEYC_UNKNOWN,
     KeyCode, KeyEvent, Keyc, ModeFlag, MouseDrag, PaneId, PaneLines, ProgressBar, Screen, Session,
@@ -485,7 +485,6 @@ impl Client {
             pan_oy: 0,
             overlay: None,
             overlay_timer: None,
-            files: BTreeMap::new(),
         }
     }
 }
@@ -813,10 +812,7 @@ pub unsafe fn server_client_lost(c: *mut Client) {
         status_prompt_clear(c);
         status_message_clear(NonNull::new_unchecked(c));
 
-        for cf in (*c).files.values_mut() {
-            cf.error = libc::EINTR;
-            file_fire_done(&mut **cf as *mut ClientFile);
-        }
+        file_client_lost((*c).id);
         (*c).windows.clear();
 
         log_debug!("lost client {:p} ({:?})", c, (*c).id);
@@ -943,7 +939,7 @@ unsafe fn server_client_can_free(c: *const Client) -> bool {
     unsafe {
         (*c).flags.intersects(ClientFlag::DEAD)
             && (*c).queue.list.is_empty()
-            && (*c).files.is_empty()
+            && !file_client_has_files((*c).id)
     }
 }
 
@@ -2181,13 +2177,9 @@ pub unsafe fn server_client_check_exit(c: *mut Client, force: bool) {
                 }
             }
         }
-        if !force {
-            for cf in (*c).files.values() {
-                if cf.buffer.as_ref().is_some_and(|b| !b.is_empty()) {
-                    server_client_start_exit_timer(c);
-                    return;
-                }
-            }
+        if !force && file_client_buffered((*c).id) {
+            server_client_start_exit_timer(c);
+            return;
         }
         (*c).flags |= ClientFlag::EXITED;
 
@@ -2544,10 +2536,10 @@ unsafe fn server_client_dispatch_message(c: *mut Client, imsg: *mut Imsg) -> i32
 
                 server_client_dispatch_shell(c);
             }
-            MsgType::WriteReady => return file_write_ready(&raw mut (*c).files, imsg),
-            MsgType::WriteDone => return file_write_done(&raw mut (*c).files, imsg),
-            MsgType::Read => return file_read_data(&raw mut (*c).files, imsg),
-            MsgType::ReadDone => return file_read_done(&raw mut (*c).files, imsg),
+            MsgType::WriteReady => return file_write_ready((*c).id, imsg),
+            MsgType::WriteDone => return file_write_done((*c).id, imsg),
+            MsgType::Read => return file_read_data((*c).id, imsg),
+            MsgType::ReadDone => return file_read_done((*c).id, imsg),
             _ => (),
         }
         0
