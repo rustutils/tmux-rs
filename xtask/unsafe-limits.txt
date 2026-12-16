@@ -37,7 +37,7 @@
 91 src/cmd/run.rs
 119 src/cmd_parse.rs
 4 src/colour.rs
-72 src/control.rs
+68 src/control.rs
 12 src/control_notify.rs
 8 src/environ/mod.rs
 36 src/events/mod.rs

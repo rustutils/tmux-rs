@@ -12,8 +12,10 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::collections::BTreeMap;
+use std::cell::Cell;
+use std::collections::{BTreeMap, VecDeque};
 use std::ptr::{NonNull, null_mut};
+use std::rc::Rc;
 use std::time::Duration;
 
 use tmux_event::{
@@ -37,11 +39,15 @@ use crate::window::{
 };
 use crate::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, CmdRetval, CmdqStateFlags, Session,
-    WindowId, WindowPane, WindowPaneOffset, c, libc, opt_as_ptr,
+    WindowId, WindowPane, WindowPaneOffset, c, libc,
 };
 
+/// A queued line or block of pane output. A block of pane output is in
+/// both its pane's `blocks` and the client's `all_blocks`, as in C, so it
+/// is shared; it is freed when the last of the two lets go of it.
 pub struct ControlBlock {
-    pub size: usize,
+    /// Pane output bytes still to write; 0 for a line.
+    pub size: Cell<usize>,
     /// A line to write, without its newline. Empty for a block of pane
     /// output.
     pub line: Vec<u8>,
@@ -59,20 +65,18 @@ pub struct ControlPane {
 
     pub flags: i32,
 
-    pub pending_flag: i32,
-
-    pub blocks: Vec<*mut ControlBlock>,
+    pub blocks: VecDeque<Rc<ControlBlock>>,
 }
-pub type ControlPanes = BTreeMap<u32, Box<ControlPane>>;
+pub type ControlPanes = BTreeMap<u32, ControlPane>;
 
 pub struct ControlState {
     pub panes: ControlPanes,
 
-    pub pending_list: Vec<*mut ControlPane>,
+    /// Ids of the panes with output blocks waiting, in the order they
+    /// became pending. A pane is pending while its id is here.
+    pub pending_list: Vec<u32>,
 
-    pub pending_count: u32,
-
-    pub all_blocks: Vec<*mut ControlBlock>,
+    pub all_blocks: VecDeque<Rc<ControlBlock>>,
 
     /// Buffered data read from the control client fd.
     pub read_input: tmux_event::Evbuffer,
@@ -144,63 +148,42 @@ pub const CONTROL_MAXIMUM_AGE: u64 = 300000;
 pub const CONTROL_IGNORE_FLAGS: ClientFlag =
     ClientFlag::CONTROL_NOOUTPUT.union(CLIENT_UNATTACHEDFLAGS);
 
-pub unsafe fn control_free_block(cs: *mut ControlState, cb: *mut ControlBlock) {
-    unsafe {
-        (*cs).all_blocks.retain(|&p| p != cb);
-        drop(Box::from_raw(cb));
-    }
+/// The control state of a client, if it is in control mode.
+///
+/// # Safety
+/// `c` must be a valid client, and the reference not outlive its state.
+unsafe fn control_state<'a>(c: *mut Client) -> Option<&'a mut ControlState> {
+    unsafe { (*c).control_state.as_deref_mut() }
 }
 
-pub unsafe fn control_get_pane(c: *mut Client, wp: *mut WindowPane) -> *mut ControlPane {
-    unsafe {
-        let Some(cs) = (*c).control_state.as_mut() else {
-            return null_mut();
-        };
-        match cs.panes.get_mut(&(*wp).id) {
-            Some(cp) => &mut **cp as *mut ControlPane,
-            None => null_mut(),
-        }
-    }
+/// Takes a block out of the client-wide list. It is freed once its pane
+/// lets go of it too.
+pub fn control_free_block(all_blocks: &mut VecDeque<Rc<ControlBlock>>, cb: &Rc<ControlBlock>) {
+    all_blocks.retain(|b| !Rc::ptr_eq(b, cb));
 }
 
-pub unsafe fn control_add_pane(
-    c: *mut Client,
-    wp: *mut WindowPane,
-) -> Option<NonNull<ControlPane>> {
-    unsafe {
-        let cs_box = (*c).control_state.as_mut()?;
-        let cs = &raw mut **cs_box;
-        let id = (*wp).id;
-
-        let cp = (*cs).panes.entry(id).or_insert_with(|| {
-            Box::new(ControlPane {
-                pane: id,
-                offset: (*wp).offset,
-                queued: (*wp).offset,
-                flags: 0,
-                pending_flag: 0,
-                blocks: Vec::new(),
-            })
-        });
-
-        Some(NonNull::new_unchecked(&mut **cp as *mut ControlPane))
-    }
+pub fn control_get_pane(cs: &mut ControlState, pane: u32) -> Option<&mut ControlPane> {
+    cs.panes.get_mut(&pane)
 }
 
-pub unsafe fn control_discard_pane(c: *mut Client, cp: *mut ControlPane) {
-    unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
-            return;
-        };
-        let cs = &raw mut **cs_box;
-
-        for &cb in &(*cp).blocks {
-            control_free_block(cs, cb);
-        }
-        (*cp).blocks.clear();
-    }
+pub fn control_add_pane<'a>(cs: &'a mut ControlState, wp: &WindowPane) -> &'a mut ControlPane {
+    cs.panes.entry(wp.id).or_insert_with(|| ControlPane {
+        pane: wp.id,
+        offset: wp.offset,
+        queued: wp.offset,
+        flags: 0,
+        blocks: VecDeque::new(),
+    })
 }
 
+pub fn control_discard_pane(cs: &mut ControlState, pane: u32) {
+    let Some(cp) = cs.panes.get_mut(&pane) else {
+        return;
+    };
+    for cb in cp.blocks.drain(..) {
+        control_free_block(&mut cs.all_blocks, &cb);
+    }
+}
 pub unsafe fn control_window_pane(c: *mut Client, pane: u32) -> Option<NonNull<WindowPane>> {
     unsafe {
         if client_get_session(c).is_null() {
@@ -219,87 +202,110 @@ pub unsafe fn control_window_pane(c: *mut Client, pane: u32) -> Option<NonNull<W
 
 pub unsafe fn control_reset_offsets(c: *mut Client) {
     unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
+        let Some(cs) = control_state(c) else {
             return;
         };
-        let cs = &raw mut **cs_box;
 
         // Free each pane's queued blocks first, or they stay in all_blocks
         // and control_all_done never becomes true (a hang on exit after
         // toggling no-output, upstream issue 5049).
-        let panes: Vec<*mut ControlPane> = (*cs)
-            .panes
-            .values_mut()
-            .map(|cp| &mut **cp as *mut ControlPane)
-            .collect();
-        for cp in panes {
-            control_discard_pane(c, cp);
+        let panes: Vec<u32> = cs.panes.keys().copied().collect();
+        for pane in panes {
+            control_discard_pane(cs, pane);
         }
-        (*cs).panes.clear();
+        cs.panes.clear();
 
-        (*cs).pending_list.clear();
-        (*cs).pending_count = 0;
+        cs.pending_list.clear();
     }
 }
 
-pub unsafe fn control_pane_offset(
-    c: *mut Client,
-    wp: *mut WindowPane,
-    off: *mut i32,
-) -> *mut WindowPaneOffset {
+/// A control client's offset into a pane's output, as C's
+/// `control_pane_offset` gives it with its `off` out-parameter.
+#[derive(Clone, Copy)]
+pub enum ControlPaneOffset {
+    /// The client keeps no offset for the pane (no output wanted, a pane it
+    /// has not seen, or a paused one), and does not stop it being read
+    /// (`NULL` with `off` 0).
+    None,
+    /// The pane's output is off for the client (`NULL` with `off` 1).
+    Off,
+    /// The client's offset; `full` is set when its output buffer is at or
+    /// past the low watermark, so it cannot take more yet (`off`).
+    Ready { offset: WindowPaneOffset, full: bool },
+}
+
+pub unsafe fn control_pane_offset(c: *mut Client, wp: *mut WindowPane) -> ControlPaneOffset {
     unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
-            *off = 0;
-            return null_mut();
-        };
-        let cs = &raw mut **cs_box;
-
         if (*c).flags.intersects(ClientFlag::CONTROL_NOOUTPUT) {
-            *off = 0;
-            return null_mut();
+            return ControlPaneOffset::None;
         }
+        let Some(cs) = control_state(c) else {
+            return ControlPaneOffset::None;
+        };
+        let full = cs.write_output.len() >= CONTROL_BUFFER_LOW as usize;
 
-        let cp = control_get_pane(c, wp);
-        if cp.is_null() || ((*cp).flags & CONTROL_PANE_PAUSED != 0) {
-            *off = 0;
-            return null_mut();
+        let Some(cp) = control_get_pane(cs, (*wp).id) else {
+            return ControlPaneOffset::None;
+        };
+        if cp.flags & CONTROL_PANE_PAUSED != 0 {
+            return ControlPaneOffset::None;
         }
-        if (*cp).flags & CONTROL_PANE_OFF != 0 {
-            *off = 1;
-            return null_mut();
+        if cp.flags & CONTROL_PANE_OFF != 0 {
+            return ControlPaneOffset::Off;
         }
-        *off = ((*cs).write_output.len() >= CONTROL_BUFFER_LOW as usize) as i32;
-        &raw mut (*cp).offset
+        ControlPaneOffset::Ready { offset: cp.offset, full }
+    }
+}
+
+/// Moves a control client's offset into a pane back by `base` when the
+/// pane's base offset wraps. As in C, only an offset given with room in
+/// the output buffer is moved.
+pub unsafe fn control_rebase_pane_offset(c: *mut Client, wp: *mut WindowPane, base: usize) {
+    unsafe {
+        if let ControlPaneOffset::Ready { full: false, .. } = control_pane_offset(c, wp)
+            && let Some(cs) = control_state(c)
+            && let Some(cp) = control_get_pane(cs, (*wp).id)
+        {
+            cp.offset.used -= base;
+        }
     }
 }
 
 pub unsafe fn control_set_pane_on(c: *mut Client, wp: *mut WindowPane) {
     unsafe {
-        let cp = control_get_pane(c, wp);
-        if !cp.is_null() && (*cp).flags & CONTROL_PANE_OFF != 0 {
-            (*cp).flags &= !CONTROL_PANE_OFF;
-            (*cp).offset = (*wp).offset;
-            (*cp).queued = (*wp).offset;
+        let Some(cs) = control_state(c) else {
+            return;
+        };
+        if let Some(cp) = control_get_pane(cs, (*wp).id)
+            && cp.flags & CONTROL_PANE_OFF != 0
+        {
+            cp.flags &= !CONTROL_PANE_OFF;
+            cp.offset = (*wp).offset;
+            cp.queued = (*wp).offset;
         }
     }
 }
 
 pub unsafe fn control_set_pane_off(c: *mut Client, wp: *mut WindowPane) {
     unsafe {
-        let Some(cp) = control_add_pane(c, wp) else {
+        let Some(cs) = control_state(c) else {
             return;
         };
-        (*cp.as_ptr()).flags |= CONTROL_PANE_OFF;
+        control_add_pane(cs, &*wp).flags |= CONTROL_PANE_OFF;
     }
 }
 
 pub unsafe fn control_continue_pane(c: *mut Client, wp: *mut WindowPane) {
     unsafe {
-        let cp = control_get_pane(c, wp);
-        if !cp.is_null() && ((*cp).flags & CONTROL_PANE_PAUSED) != 0 {
-            (*cp).flags &= !CONTROL_PANE_PAUSED;
-            (*cp).offset = (*wp).offset;
-            (*cp).queued = (*wp).offset;
+        let Some(cs) = control_state(c) else {
+            return;
+        };
+        if let Some(cp) = control_get_pane(cs, (*wp).id)
+            && cp.flags & CONTROL_PANE_PAUSED != 0
+        {
+            cp.flags &= !CONTROL_PANE_PAUSED;
+            cp.offset = (*wp).offset;
+            cp.queued = (*wp).offset;
             control_notify_write!(c, "%continue %{}", (*wp).id);
         }
     }
@@ -307,13 +313,13 @@ pub unsafe fn control_continue_pane(c: *mut Client, wp: *mut WindowPane) {
 
 pub unsafe fn control_pause_pane(c: *mut Client, wp: *mut WindowPane) {
     unsafe {
-        let Some(cp) = control_add_pane(c, wp) else {
+        let Some(cs) = control_state(c) else {
             return;
         };
-        let cp = cp.as_ptr();
-        if !(*cp).flags & CONTROL_PANE_PAUSED != 0 {
-            (*cp).flags |= CONTROL_PANE_PAUSED;
-            control_discard_pane(c, cp);
+        let cp = control_add_pane(cs, &*wp);
+        if !cp.flags & CONTROL_PANE_PAUSED != 0 {
+            cp.flags |= CONTROL_PANE_PAUSED;
+            control_discard_pane(cs, (*wp).id);
             control_notify_write!(c, "%pause %{}", (*wp).id);
         }
     }
@@ -411,64 +417,63 @@ pub unsafe fn control_notify_write_fmt(c: *mut Client, args: std::fmt::Arguments
 
 pub unsafe fn control_write_fmt(c: *mut Client, args: std::fmt::Arguments) {
     unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
+        let Some(cs) = control_state(c) else {
             return;
         };
-        let cs = &raw mut **cs_box;
 
-        if (*cs).all_blocks.is_empty() {
+        if cs.all_blocks.is_empty() {
             control_vwrite(c, args);
             return;
         }
 
         // Bytes, as 3.8 writes them: a name need not be UTF-8.
-        let cb = Box::into_raw(Box::new(ControlBlock {
-            size: 0,
+        let cb = Rc::new(ControlBlock {
+            size: Cell::new(0),
             line: crate::text_bytes::text_bytes(args),
             t: get_timer(),
-        }));
-        (*cs).all_blocks.push(cb);
-
+        });
         log_debug!(
             "{}: {}: storing line: {}",
             "control_write",
             (*c).name,
-            String::from_utf8_lossy(&(*cb).line)
+            String::from_utf8_lossy(&cb.line)
         );
+        cs.all_blocks.push_back(cb);
+
         control_arm_write(c);
     }
 }
 
-pub unsafe fn control_check_age(
-    c: *mut Client,
-    wp: *mut WindowPane,
-    cp: *mut ControlPane,
-) -> i32 {
+pub unsafe fn control_check_age(c: *mut Client, wp: *mut WindowPane, pane: u32) -> i32 {
     unsafe {
-        let cb = (*cp).blocks.first().copied().unwrap_or(null_mut());
-        if cb.is_null() {
+        let Some(cs) = control_state(c) else {
             return 0;
-        }
+        };
+        let Some(cb) = control_get_pane(cs, pane).and_then(|cp| cp.blocks.front()) else {
+            return 0;
+        };
         let t = get_timer();
-        if (*cb).t >= t {
+        if cb.t >= t {
             return 0;
         }
 
-        let age = t - (*cb).t;
+        let age = t - cb.t;
         log_debug!(
             "{}: {}: %%{} is {} behind",
             function_name!(),
             (*c).name,
             (*wp).id,
-            age as u64,
+            age,
         );
 
         if (*c).flags.intersects(ClientFlag::CONTROL_PAUSEAFTER) {
             if age < (*c).pause_age as u64 {
                 return 0;
             }
-            (*cp).flags |= CONTROL_PANE_PAUSED;
-            control_discard_pane(c, cp);
+            if let Some(cp) = control_get_pane(cs, pane) {
+                cp.flags |= CONTROL_PANE_PAUSED;
+            }
+            control_discard_pane(cs, pane);
             control_notify_write!(c, "%pause %{}", (*wp).id);
         } else {
             if age < CONTROL_MAXIMUM_AGE {
@@ -485,11 +490,10 @@ pub unsafe fn control_check_age(
 
 pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
     unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
+        let Some(cs) = control_state(c) else {
             return;
         };
-        let cs = &raw mut **cs_box;
-        let cp: *mut ControlPane;
+        let pane = (*wp).id;
 
         'ignore: {
             if winlink_find_by_window(
@@ -502,55 +506,54 @@ pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
             }
 
             if (*c).flags.intersects(CONTROL_IGNORE_FLAGS) {
-                cp = control_get_pane(c, wp);
-                if !cp.is_null() {
+                if control_get_pane(cs, pane).is_some() {
                     break 'ignore;
                 }
                 return;
             }
-            let Some(cp_nn) = control_add_pane(c, wp) else {
-                return;
-            };
-            cp = cp_nn.as_ptr();
-            if (*cp).flags & (CONTROL_PANE_OFF | CONTROL_PANE_PAUSED) != 0 {
+            let cp = control_add_pane(cs, &*wp);
+            if cp.flags & (CONTROL_PANE_OFF | CONTROL_PANE_PAUSED) != 0 {
                 break 'ignore;
             }
-            if control_check_age(c, wp, cp) != 0 {
+            if control_check_age(c, wp, pane) != 0 {
                 return;
             }
 
-            let new_size = (*wp).new_data((*cp).queued).len();
+            let Some(cs) = control_state(c) else {
+                return;
+            };
+            let Some(cp) = control_get_pane(cs, pane) else {
+                return;
+            };
+            let new_size = (*wp).new_data(cp.queued).len();
             if new_size == 0 {
                 return;
             }
-            (*cp).queued = (*wp).used_data((*cp).queued, new_size);
+            cp.queued = (*wp).used_data(cp.queued, new_size);
 
-            let cb = Box::into_raw(Box::new(ControlBlock {
-                size: new_size,
+            let cb = Rc::new(ControlBlock {
+                size: Cell::new(new_size),
                 line: Vec::new(),
                 t: get_timer(),
-            }));
-            (*cs).all_blocks.push(cb);
-
-            (*cp).blocks.push(cb);
+            });
+            cp.blocks.push_back(Rc::clone(&cb));
+            cs.all_blocks.push_back(cb);
             log_debug!(
                 "{}: {}: new output block of {} for %%{}",
                 function_name!(),
                 (*c).name,
-                (*cb).size,
+                new_size,
                 (*wp).id,
             );
 
-            if (*cp).pending_flag == 0 {
+            if !cs.pending_list.contains(&pane) {
                 log_debug!(
                     "{}: {}: %%{} now pending",
                     function_name!(),
                     (*c).name,
                     (*wp).id
                 );
-                (*cs).pending_list.push(cp);
-                (*cp).pending_flag = 1;
-                (*cs).pending_count += 1;
+                cs.pending_list.push(pane);
             }
             control_arm_write(c);
             return;
@@ -562,8 +565,13 @@ pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
             (*c).name,
             (*wp).id
         );
-        (*cp).offset = (*wp).used_data((*cp).offset, usize::MAX);
-        (*cp).queued = (*wp).used_data((*cp).queued, usize::MAX);
+        let Some(cs) = control_state(c) else {
+            return;
+        };
+        if let Some(cp) = control_get_pane(cs, pane) {
+            cp.offset = (*wp).used_data(cp.offset, usize::MAX);
+            cp.queued = (*wp).used_data(cp.queued, usize::MAX);
+        }
     }
 }
 
@@ -622,47 +630,44 @@ unsafe fn control_read_fire(cid: ClientId) {
 
 pub unsafe fn control_all_done(c: *mut Client) -> i32 {
     unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
+        let Some(cs) = control_state(c) else {
             return 1;
         };
-        let cs = &raw mut **cs_box;
 
-        if !(*cs).all_blocks.is_empty() {
+        if !cs.all_blocks.is_empty() {
             return 0;
         }
-        (*cs).write_output.is_empty() as i32
+        cs.write_output.is_empty() as i32
     }
 }
 
 pub unsafe fn control_flush_all_blocks(c: *mut Client) {
     unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
+        let Some(cs) = control_state(c) else {
             return;
         };
-        let cs = &raw mut **cs_box;
 
-        while let Some(&cb) = (*cs).all_blocks.first() {
-            if (*cb).size != 0 {
+        while let Some(cb) = cs.all_blocks.front() {
+            if cb.size.get() != 0 {
                 break;
             }
             log_debug!(
                 "{}: {}: flushing line: {}",
                 function_name!(),
                 (*c).name,
-                String::from_utf8_lossy(&(*cb).line)
+                String::from_utf8_lossy(&cb.line)
             );
 
-            (*cs).write_output.add(&(*cb).line);
-            (*cs).write_output.add(b"\n");
-            (*cs).all_blocks.remove(0);
-            drop(Box::from_raw(cb));
+            cs.write_output.add(&cb.line);
+            cs.write_output.add(b"\n");
+            cs.all_blocks.pop_front();
         }
     }
 }
 
 pub unsafe fn control_append_data(
     c: *mut Client,
-    cp: *mut ControlPane,
+    offset: &mut WindowPaneOffset,
     age: u64,
     mut message: *mut Evbuffer,
     wp: *mut WindowPane,
@@ -681,7 +686,7 @@ pub unsafe fn control_append_data(
             }
         }
 
-        let new_data = (*wp).new_data((*cp).offset);
+        let new_data = (*wp).new_data(*offset);
         if new_data.len() < size {
             fatalx_!("not enough data: {} < {}", new_data.len(), size);
         }
@@ -692,7 +697,7 @@ pub unsafe fn control_append_data(
                 evbuffer_add_printf!(message, "{}", ch as char);
             }
         }
-        (*cp).offset = (*wp).used_data((*cp).offset, size);
+        *offset = (*wp).used_data(*offset, size);
         message
     }
 }
@@ -722,30 +727,29 @@ pub unsafe fn control_write_data(c: *mut Client, message: *mut Evbuffer) {
     }
 }
 
-pub unsafe fn control_write_pending(c: *mut Client, cp: *mut ControlPane, limit: usize) -> i32 {
+pub unsafe fn control_write_pending(c: *mut Client, pane: u32, limit: usize) -> i32 {
     unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
-            return 0;
-        };
-        let cs = &raw mut **cs_box;
         let mut message: *mut Evbuffer = null_mut();
         let mut used = 0;
-        let mut size;
-        let mut cb;
         let t = get_timer();
 
-        let wp = control_window_pane(c, (*cp).pane);
-        if wp.is_none() || (*wp.unwrap().as_ptr()).fd == -1 {
-            for &cb in &(*cp).blocks {
-                control_free_block(cs, cb);
+        let wp = match control_window_pane(c, pane) {
+            Some(wp) if (*wp.as_ptr()).fd != -1 => wp.as_ptr(),
+            _ => {
+                if let Some(cs) = control_state(c) {
+                    control_discard_pane(cs, pane);
+                }
+                control_flush_all_blocks(c);
+                return 0;
             }
-            (*cp).blocks.clear();
-            control_flush_all_blocks(c);
-            return 0;
-        }
+        };
 
-        while used != limit && !(*cp).blocks.is_empty() {
-            if control_check_age(c, opt_as_ptr(wp), cp) != 0 {
+        while used != limit
+            && control_state(c)
+                .and_then(|cs| control_get_pane(cs, pane))
+                .is_some_and(|cp| !cp.blocks.is_empty())
+        {
+            if control_check_age(c, wp, pane) != 0 {
                 if !message.is_null() {
                     evbuffer_free(message);
                 }
@@ -753,35 +757,39 @@ pub unsafe fn control_write_pending(c: *mut Client, cp: *mut ControlPane, limit:
                 break;
             }
 
-            cb = (&(*cp).blocks)[0];
-            let age = t.saturating_sub((*cb).t);
+            let Some(cs) = control_state(c) else {
+                break;
+            };
+            let Some(cp) = cs.panes.get_mut(&pane) else {
+                break;
+            };
+            let Some(cb) = cp.blocks.front().cloned() else {
+                break;
+            };
+            let age = t.saturating_sub(cb.t);
             log_debug!(
                 "{}: {}: output block {} (age {}) for %%{} (used {}/{})",
                 "control_write_pending",
                 (*c).name,
-                (*cb).size,
+                cb.size.get(),
                 age,
-                (*cp).pane,
+                cp.pane,
                 used,
                 limit,
             );
 
-            size = (*cb).size;
-            if size > limit - used {
-                size = limit - used;
-            }
+            let size = cb.size.get().min(limit - used);
             used += size;
 
-            message = control_append_data(c, cp, age, message, opt_as_ptr(wp), size);
+            message = control_append_data(c, &mut cp.offset, age, message, wp, size);
 
-            (*cb).size -= size;
-            if (*cb).size == 0 {
-                (*cp).blocks.remove(0);
-                control_free_block(cs, cb);
+            cb.size.set(cb.size.get() - size);
+            if cb.size.get() == 0 {
+                cp.blocks.pop_front();
+                control_free_block(&mut cs.all_blocks, &cb);
 
-                let first_all = (*cs).all_blocks.first().copied().unwrap_or(null_mut());
-                if !first_all.is_null() && (*first_all).size == 0 {
-                    if wp.is_some() && !message.is_null() {
+                if cs.all_blocks.front().is_some_and(|first| first.size.get() == 0) {
+                    if !message.is_null() {
                         control_write_data(c, message);
                         message = null_mut();
                     }
@@ -792,7 +800,9 @@ pub unsafe fn control_write_pending(c: *mut Client, cp: *mut ControlPane, limit:
         if !message.is_null() {
             control_write_data(c, message);
         }
-        !(*cp).blocks.is_empty() as i32
+        control_state(c)
+            .and_then(|cs| control_get_pane(cs, pane))
+            .is_some_and(|cp| !cp.blocks.is_empty()) as i32
     }
 }
 
@@ -827,7 +837,8 @@ unsafe fn control_write_fire(cid: ClientId) {
         control_flush_all_blocks(c);
 
         while (*cs).write_output.len() < CONTROL_BUFFER_HIGH as usize {
-            if (*cs).pending_count == 0 {
+            let pending_count = (*cs).pending_list.len();
+            if pending_count == 0 {
                 break;
             }
             let space = CONTROL_BUFFER_HIGH as usize - (*cs).write_output.len();
@@ -836,28 +847,24 @@ unsafe fn control_write_fire(cid: ClientId) {
                 "control_write_callback",
                 (*c).name,
                 space,
-                (*cs).pending_count,
+                pending_count,
             );
 
-            let mut limit: usize = space / (*cs).pending_count as usize / 3;
+            let mut limit: usize = space / pending_count / 3;
             if limit < CONTROL_WRITE_MINIMUM as usize {
                 limit = CONTROL_WRITE_MINIMUM as usize;
             }
 
-            let pending = &mut (*cs).pending_list;
             let mut i = 0;
-            while i < pending.len() {
+            while let Some(pane) = control_state(c).and_then(|cs| cs.pending_list.get(i).copied()) {
                 if (*cs).write_output.len() >= CONTROL_BUFFER_HIGH as usize {
                     break;
                 }
-                let cp = pending[i];
-                if control_write_pending(c, cp, limit) != 0 {
+                if control_write_pending(c, pane, limit) != 0 {
                     i += 1;
                     continue;
                 }
-                pending.remove(i);
-                (*cp).pending_flag = 0;
-                (*cs).pending_count -= 1;
+                (*cs).pending_list.remove(i);
             }
         }
         if (*cs).write_output.is_empty() {
@@ -879,8 +886,7 @@ pub unsafe fn control_start(c: *mut Client) {
         (*c).control_state = Some(Box::new(ControlState {
             panes: BTreeMap::new(),
             pending_list: Vec::new(),
-            pending_count: 0,
-            all_blocks: Vec::new(),
+            all_blocks: VecDeque::new(),
             read_input: tmux_event::Evbuffer::new(),
             read_io: None,
             write_output: tmux_event::Evbuffer::new(),
@@ -927,15 +933,12 @@ pub unsafe fn control_discard_all(c: *mut Client) {
         let Some(cs_box) = (*c).control_state.as_mut() else {
             return;
         };
-        let cs = &raw mut **cs_box;
-        for cb in (*cs).all_blocks.clone() {
-            control_free_block(cs, cb);
-        }
-        for cp in (*cs).panes.values_mut() {
+        cs_box.all_blocks.clear();
+        for cp in cs_box.panes.values_mut() {
             cp.blocks.clear();
         }
         // Stop writing. What is left in the buffer is freed with the client.
-        (*cs).write_io = None;
+        cs_box.write_io = None;
     }
 }
 
@@ -944,12 +947,12 @@ pub unsafe fn control_discard(c: *mut Client) {
         let Some(cs_box) = (*c).control_state.as_mut() else {
             return;
         };
-        let cs = &raw mut **cs_box;
-        for cp in (*cs).panes.values_mut() {
-            control_discard_pane(c, &mut **cp as *mut ControlPane);
+        let panes: Vec<u32> = cs_box.panes.keys().copied().collect();
+        for pane in panes {
+            control_discard_pane(cs_box, pane);
         }
         // Drop the read IoHandle to stop reading.
-        (*cs).read_io = None;
+        cs_box.read_io = None;
     }
 }
 
@@ -966,11 +969,9 @@ pub unsafe fn control_stop(c: *mut Client) {
         (*cs).subs = crate::monitor::MonitorSet::new();
         (*cs).subs_timer = None;
 
-        for &cb in &(*cs).all_blocks {
-            drop(Box::from_raw(cb));
-        }
-        (*cs).all_blocks.clear();
+        // As C: the panes first, then the lines left in all_blocks.
         control_reset_offsets(c);
+        (*cs).all_blocks.clear();
 
         // Box drop handles all field cleanup (Vec, BTreeMap, Evbuffer, IoHandle, TimerHandle)
         (*c).control_state = None;

@@ -47,8 +47,9 @@ use crate::cmd_parse::cmd_parse_from_arguments;
 use crate::compat::VisFlags;
 use crate::compat::imsg::{IMSG_HEADER_SIZE, Imsg, imsg_get_fd};
 use crate::control::{
-    control_all_done, control_discard, control_discard_all, control_pane_offset, control_ready,
-    control_reset_offsets, control_start, control_stop, control_write,
+    ControlPaneOffset, control_all_done, control_discard, control_discard_all, control_pane_offset,
+    control_ready, control_rebase_pane_offset, control_reset_offsets, control_start, control_stop,
+    control_write,
 };
 use crate::environ::{Environ, EnvironFlags};
 use crate::events::events_fire_client;
@@ -129,7 +130,7 @@ use crate::{
     KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE, KEYC_SENT, KEYC_UNKNOWN,
     KeyCode, KeyEvent, Keyc, ModeFlag, MouseDrag, PaneId, PaneLines, ProgressBar, Screen, Session,
     SessionId, Tty, TtyCodeCode, TtyFlags, TtySize, WINLINK_ALERTFLAGS, Window, WindowId, WindowModeEntry,
-    WindowPane, WindowPaneFlags, WindowPaneOffset, WindowSizeOption, c, colour, libc, pane_prompt,
+    WindowPane, WindowPaneFlags, WindowSizeOption, c, colour, libc, pane_prompt,
     status_line, tty, tty_features, tty_out, tty_term,
 };
 
@@ -1848,9 +1849,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
     unsafe {
         let evb = &raw mut (*wp).event_input;
         let mut minimum: usize;
-        let mut wpo: *mut WindowPaneOffset;
         let mut off = 1;
-        let mut flag: i32 = 0;
         let mut attached_clients = 0;
 
         'out: {
@@ -1870,19 +1869,17 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
                     off = 0;
                     continue;
                 }
-                wpo = control_pane_offset(c, wp, &raw mut flag);
-                if wpo.is_null() {
-                    if flag == 0 {
-                        off = 0;
+                match control_pane_offset(c, wp) {
+                    ControlPaneOffset::None => off = 0,
+                    ControlPaneOffset::Off => {}
+                    ControlPaneOffset::Ready { offset, full } => {
+                        if !full {
+                            off = 0;
+                        }
+                        if offset.used < minimum {
+                            minimum = offset.used;
+                        }
                     }
-                    continue;
-                }
-                if flag == 0 {
-                    off = 0;
-                }
-
-                if (*wpo).used < minimum {
-                    minimum = (*wpo).used;
                 }
             }
             if attached_clients == 0 {
@@ -1915,10 +1912,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
                     if client_get_session(c).is_null() || !(*c).flags.intersects(ClientFlag::CONTROL) {
                         continue;
                     }
-                    wpo = control_pane_offset(c, wp, &raw mut flag);
-                    if !wpo.is_null() && flag == 0 {
-                        (*wpo).used -= (*wp).base_offset;
-                    }
+                    control_rebase_pane_offset(c, wp, (*wp).base_offset);
                 }
                 (*wp).base_offset = minimum;
             } else {
