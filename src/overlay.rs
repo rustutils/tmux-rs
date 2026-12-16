@@ -22,12 +22,8 @@
 //! each callback did. A popup cuts what is under it, has its own cursor,
 //! takes keys and follows a resize.
 
-use std::ptr::NonNull;
-
-use crate::popup::{
-    PopupData, popup_check_cb, popup_draw_cb, popup_free_cb, popup_key_cb, popup_mode_cb,
-    popup_resize_cb,
-};
+use crate::popup::geometry::PopupGeometry;
+use crate::popup::{PopupData, popup_free_cb};
 use crate::server_client::client_from_id;
 use crate::tty_cmd::Overlay;
 use crate::window_visible::VisibleRanges;
@@ -40,16 +36,16 @@ pub enum ClientOverlay {
     Popup(Box<PopupData>),
 }
 
-/// The popup over client `c`, if it has one. The pointer is the box's,
-/// valid while the client keeps the overlay: the popup's functions may
-/// close it, so it is not kept across one.
+/// The popup over client `c`, if it has one.
 ///
 /// # Safety
-/// `c` must be a valid client.
-unsafe fn overlay_of(c: *mut Client) -> Option<NonNull<PopupData>> {
+/// `c` must be a valid client. The popup is the client's, borrowed for
+/// as long as the caller says: it is not kept across a call that may
+/// close the popup or reach the client's overlay again.
+unsafe fn overlay_of<'a>(c: *mut Client) -> Option<&'a mut PopupData> {
     unsafe {
         match (*c).overlay.as_mut()? {
-            ClientOverlay::Popup(pd) => Some(NonNull::from(&mut **pd)),
+            ClientOverlay::Popup(pd) => Some(&mut **pd),
         }
     }
 }
@@ -58,10 +54,13 @@ unsafe fn overlay_of(c: *mut Client) -> Option<NonNull<PopupData>> {
 /// or its overlay is not a popup.
 ///
 /// # Safety
-/// The clients in the registry must be valid.
-pub(crate) unsafe fn client_popup(cid: ClientId) -> Option<*mut PopupData> {
+/// The clients in the registry must be valid. The popup is not kept
+/// across a call that may close it.
+pub(crate) unsafe fn client_popup<'a>(cid: ClientId) -> Option<&'a PopupData> {
     unsafe {
-        overlay_of(client_from_id(cid)?).map(NonNull::as_ptr)
+        match (*client_from_id(cid)?).overlay.as_ref()? {
+            ClientOverlay::Popup(pd) => Some(&**pd),
+        }
     }
 }
 
@@ -72,27 +71,25 @@ pub(crate) unsafe fn client_popup(cid: ClientId) -> Option<*mut PopupData> {
 /// `c` must be a valid client.
 pub(crate) unsafe fn overlay_cut(c: *mut Client) -> Option<OverlayCut> {
     unsafe {
-        overlay_of(c).map(OverlayCut::Popup)
+        match (*c).overlay.as_ref()? {
+            ClientOverlay::Popup(pd) => Some(OverlayCut::Popup(pd.geo)),
+        }
     }
 }
 
 /// Something that cuts what is drawn under it, as an [`Overlay`] for
-/// the terminal writer. It is made for one drawing step and must not be
-/// kept across a call that may close what it points to.
+/// the terminal writer: a copy of its place and size, made for one
+/// drawing step.
 #[derive(Clone, Copy)]
 pub(crate) enum OverlayCut {
     /// A popup.
-    Popup(NonNull<PopupData>),
+    Popup(PopupGeometry),
 }
 
 impl Overlay for OverlayCut {
     fn visible(&self, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
-        // SAFETY: a cut is made for one drawing step, while the popup
-        // is open, and the check reads only its place and size.
-        unsafe {
-            match *self {
-                Self::Popup(pd) => popup_check_cb(pd.as_ptr(), px, py, nx, r),
-            }
+        match self {
+            Self::Popup(geo) => geo.visible(px, py, nx, r),
         }
     }
 }
@@ -114,15 +111,19 @@ pub unsafe fn overlay_visible(c: *mut Client, px: u32, py: u32, nx: u32, r: &mut
 
 /// The screen whose mode the terminal takes while client `c`'s overlay
 /// is open, with the cursor's place on the terminal (`overlay_mode`).
-/// None without an overlay or for one without a cursor.
+/// None without an overlay or for one without a cursor. The screen is
+/// the overlay's, valid while the client keeps it.
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn overlay_mode(c: *mut Client) -> Option<(*mut Screen, u32, u32)> {
+pub unsafe fn overlay_mode(c: *mut Client) -> Option<(*const Screen, u32, u32)> {
     unsafe {
-        let (mut cx, mut cy) = (0, 0);
-        let s = popup_mode_cb(overlay_of(c)?.as_ptr(), &mut cx, &mut cy);
-        Some((s, cx, cy))
+        match (*c).overlay.as_ref()? {
+            ClientOverlay::Popup(pd) => {
+                let (s, cx, cy) = pd.mode_screen();
+                Some((s, cx, cy))
+            }
+        }
     }
 }
 
@@ -133,7 +134,7 @@ pub unsafe fn overlay_mode(c: *mut Client) -> Option<(*mut Screen, u32, u32)> {
 pub unsafe fn overlay_draw(c: *mut Client) {
     unsafe {
         if let Some(pd) = overlay_of(c) {
-            popup_draw_cb(c, pd.as_ptr());
+            pd.draw(c);
         }
     }
 }
@@ -144,11 +145,9 @@ pub unsafe fn overlay_draw(c: *mut Client) {
 /// is to close and the key goes on.
 ///
 /// # Safety
-/// `c` must be a valid client with a session and `event` a valid event.
-pub unsafe fn overlay_key(c: *mut Client, event: &mut KeyEvent) -> Option<i32> {
-    unsafe {
-        Some(popup_key_cb(c, overlay_of(c)?.as_ptr(), event))
-    }
+/// `c` must be a valid client with a session.
+pub unsafe fn overlay_key(c: *mut Client, event: &KeyEvent) -> Option<i32> {
+    unsafe { Some(overlay_of(c)?.key(c, event)) }
 }
 
 /// Frees `overlay`, which a client held until now (`overlay_free`).
@@ -173,7 +172,7 @@ pub unsafe fn overlay_resize(c: *mut Client) -> bool {
     unsafe {
         match overlay_of(c) {
             Some(pd) => {
-                popup_resize_cb(pd.as_ptr());
+                pd.resize();
                 true
             }
             None => false,

@@ -66,13 +66,13 @@
 4 src/options/changes.rs
 82 src/options/mod.rs
 13 src/osdep.rs
-19 src/overlay.rs
+18 src/overlay.rs
 10 src/overlay_ops.rs
 38 src/pane_ops.rs
 8 src/pane_pipe.rs
 24 src/pane_prompt.rs
 14 src/paste/mod.rs
-36 src/popup/mod.rs
+35 src/popup/mod.rs
 35 src/proc.rs
 20 src/prompt_draw.rs
 12 src/prompt_history/mod.rs

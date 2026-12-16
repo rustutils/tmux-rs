@@ -1594,7 +1594,7 @@ unsafe fn server_client_handle_key0(
                 status_line::MessageKey::Ignore => return None,
                 status_line::MessageKey::Clear => status_message_clear(NonNull::new_unchecked(c)),
             }
-            if let Some(done) = crate::overlay::overlay_key(c, &mut event) {
+            if let Some(done) = crate::overlay::overlay_key(c, &event) {
                 match done {
                     0 => return None,
                     1 => {
@@ -1944,7 +1944,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
     unsafe {
         let w = winlink_window((*client_get_session(c)).curw_id());
         let wp = server_client_get_pane(c);
-        let mut s = null_mut();
+        let mut s: *const Screen = null();
         let oo = (*client_get_session(c)).options;
         let mut mode = ModeFlag::empty();
         let mut pane_mode = ModeFlag::empty();
@@ -2036,7 +2036,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
         // the cursor where and how the terminal has it.
         let sync = pane_mode.intersects(ModeFlag::MODE_SYNC);
         if sync {
-            s = null_mut();
+            s = null();
         }
 
         // Set mouse mode if requested. To support dragging, always use button

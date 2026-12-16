@@ -29,7 +29,6 @@ use crate::libc::{time_t};
 use crate::options::{global_option_number, options_get_string};
 use crate::overlay::overlay_cut;
 use crate::pane_terminal::PaneGeometry;
-use crate::popup::{popup_place, popup_redraw};
 use crate::screen_writer::{TtyCmd, TtyPos};
 use crate::server::clients_iter;
 use crate::server_client::{
@@ -893,15 +892,14 @@ unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const Colo
             }
             WriteTarget::Popup(cid) => {
                 let pd = crate::overlay::client_popup(cid)?;
-                let mut defaults = (*pd).defaults;
-                let palette = &raw const (*pd).palette;
+                let mut defaults = pd.defaults;
                 if defaults.fg == Colour::DEFAULT {
-                    defaults.fg = (*palette).fg;
+                    defaults.fg = pd.palette.fg;
                 }
                 if defaults.bg == Colour::DEFAULT {
-                    defaults.bg = (*palette).bg;
+                    defaults.bg = pd.palette.bg;
                 }
-                Some((defaults, palette, 0))
+                Some((defaults, &raw const pd.palette, 0))
             }
         }
     }
@@ -924,7 +922,7 @@ pub(crate) unsafe fn tty_target_redraw(target: WriteTarget) {
             }
             WriteTarget::Popup(cid) => {
                 if let Some(pd) = crate::overlay::client_popup(cid) {
-                    popup_redraw(pd);
+                    pd.redraw();
                 }
             }
         }
@@ -1006,7 +1004,7 @@ unsafe fn tty_target_shown(
                 let Some(pd) = crate::overlay::client_popup(cid) else {
                     return Shown::Stop;
                 };
-                let Some((x, y)) = popup_place(pd, c) else {
+                let Some((x, y)) = pd.place(c) else {
                     return Shown::Skip;
                 };
                 let size = (*c).tty_size();
