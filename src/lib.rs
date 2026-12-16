@@ -155,7 +155,7 @@ cfg_pub_mods! {
     mod key_bytes;
     mod client_mouse;
     mod status_line;
-mod key_codes;
+    mod key_codes;
     mod tty_keys;
     mod tty_term;
     mod utf8;
@@ -174,6 +174,7 @@ mod key_codes;
 
 #[macro_use] // log_debug!, fatalx_!
 extern crate tmux_log;
+
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_void};
@@ -185,8 +186,7 @@ use std::sync::atomic::AtomicU32;
 use crate::links::WinlinkId;
 use crate::options::Options;
 use crate::overlay::ClientOverlay;
-pub use crate::pane_list::PaneList;
-pub use crate::timestamp::Timestamp;
+use crate::timestamp::Timestamp;
 pub use crate::tmux::tmux_main;
 use crate::window_clock::WINDOW_CLOCK_TABLE;
 use crate::window_state::WindowState;
@@ -623,9 +623,6 @@ enum TtyCodeCode {
     Xt,
 }
 
-// WHITESPACE moved to tmux_grid (it's specifically a reader input for
-// word-boundary classification). Re-exported via the Grid pub use below.
-
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
 enum ModeKey {
@@ -684,12 +681,6 @@ const MOUSE_PARAM_UTF8_MAX: u32 = 0x7ff;
 const MOUSE_PARAM_BTN_OFF: u32 = 0x20;
 const MOUSE_PARAM_POS_OFF: u32 = 0x21;
 
-// Re-export shared types from `tmux-types`. These items were previously
-// defined here. The `pub use` keeps every call site in the tmux-rs tree
-// working unchanged (`use crate::{GridAttr, ...}`), while future
-// extracted crates can import them directly from tmux-types without a
-// tmux-rs dependency.
-
 /// Cell positions.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -716,11 +707,6 @@ enum CellType {
 const CELL_BORDERS: [u8; 13] = *b" xqlkmjwvtun~";
 const SIMPLE_BORDERS: [u8; 13] = *b" |-+++++++++.";
 const PADDED_BORDERS: [u8; 13] = [b' '; 13];
-
-// All Grid* types (the Grid struct, GridReader, the per-cell and
-// per-line data types, and the bitflag families) live in the
-// `tmux-grid` crate. Re-exported here so existing `use crate::{Grid,
-// GridCell, ...}` call sites throughout tmux-rs keep resolving.
 
 #[cfg(feature = "sixel")]
 struct Image {

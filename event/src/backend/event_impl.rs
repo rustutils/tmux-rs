@@ -315,7 +315,7 @@ use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, Interest, LoopHandle, Mode, PostAction, RegistrationToken};
 use tmux_log::log_debug;
 
-use super::super::{EV_READ, EV_SIGNAL, EV_TIMEOUT, EV_WRITE, EVLOOP_NONBLOCK, EventLogCb};
+use super::super::{EVLOOP_NONBLOCK, EventLogCb};
 
 /// A ready event notification, queued when a calloop source fires.
 struct ReadyEvent {

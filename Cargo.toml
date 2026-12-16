@@ -71,6 +71,11 @@ num_enum     = { version = "0.7.4" }
 terminfo-lean = { version = "0.1.2" }
 thiserror = "2"
 
+[dev-dependencies]
+nix = { version = "0.32.0", features = ["term"] }
+proptest = "1.11.0"
+tempfile = "3.27.0"
+
 [build-dependencies]
 lalrpop      = { version = "0.23.0", default-features = false }
 
@@ -123,38 +128,11 @@ codegen-units = 1
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
 
 [lints.clippy]
-# # All about Lints
-# 
-# Clippy has many lint groups (restriction, pedantic, style, etc.).
-# None of those groups actually matter to me. What actually matters if they are default enabled or disabled.
-# Sometimes a lint may change groups (and therefore it's default enabled behavior) from one Rust version to the next.
-# 
-# If a lint is default enabled and we disable it, the reason should be stated as a comment.
-#
-# Some lints are more useful for certain rust compiler versions.
-# Since I want to support multiple compiler versions, I primarily care about the latest stable rust version.
-# 
-# I have gotten burned before wasting time fixing lints enabled on nightly, only to see those lints
-# removed by the time they were stabilized.
-#
-# # References
-# 
-# - [Clippy Lints Index](https://rust-lang.github.io/rust-clippy/master/index.html)
-# - [Cargo Manifest Lints Section](https://doc.rust-lang.org/nightly/cargo/reference/manifest.html#the-lints-section)
-# - [Clippy Lints Section Docs](https://doc.rust-lang.org/clippy/lints.html)
-#
-# I occasionally enable lint groups which are disabled by default to see if
-# there's any value to enabling some of the lints in this code base.
-# Note I don't think these lint groups shoudn't be default enabled, because it makes adding new code unnecessarily difficult.
-# However, if a specific lint finds real bugs in this codebase, I'm open to enabling it.
 
 # Enabled by Default: disabled
 too_many_arguments                  = "allow" # match upstream code
 deref_addrof                        = "allow" # (*(&raw mut STATIC)) is how statics are reached until Track 2 removes them
 missing_safety_doc                  = "allow" # most unsafe fns go away in Track 2, new ones need a Safety section
-
-# cargo = { level = "warn", priority = -1 }
-multiple_crate_versions             = "warn"
 
 # Disabled by Default (nursery): enabled
 # nursery     = { level = "warn", priority = -1 }
@@ -169,8 +147,6 @@ allow_attributes                    = "warn"
 # as_conversions                      = "warn"
 shadow_same                         = "warn"
 unused_result_ok                    = "warn"
-
-# Disabled by Default (pedantic): enabled
 assigning_clones                    = "warn"
 bool_to_int_with_if                 = "warn"
 cloned_instead_of_copied            = "warn"
@@ -187,54 +163,9 @@ manual_string_new                   = "warn"
 map_unwrap_or                       = "warn"
 match_bool                          = "warn"
 no_effect_underscore_binding        = "warn"
-# ptr_offset_by_literal               = "warn" # nightly only
 redundant_closure_for_method_calls  = "warn"
 semicolon_if_nothing_returned       = "warn"
 trivially_copy_pass_by_ref          = "warn"
 uninlined_format_args               = "warn"
 unnecessary_semicolon               = "warn"
 used_underscore_binding             = "warn"
-#
-# setting these to allow is a bit redundant unless you enable the pedantic lint group
-# pedantic    = { level = "warn", priority = -1 }
-#
-# considering fixing and warning by default:
-cast_lossless                       = "allow"
-cast_possible_truncation            = "allow"
-cast_possible_wrap                  = "allow"
-cast_precision_loss                 = "allow"
-cast_ptr_alignment                  = "allow"
-cast_sign_loss                      = "allow"
-items_after_statements              = "allow"
-manual_assert                       = "allow"
-many_single_char_names              = "allow"
-match_same_arms                     = "allow"
-match_wild_err_arm                  = "allow"
-match_wildcard_for_single_variants  = "allow"
-missing_panics_doc                  = "allow"
-needless_continue                   = "allow"
-ptr_as_ptr                          = "allow"
-ptr_cast_constness                  = "allow" # TODO this one probably does indicate some real issues
-redundant_else                      = "allow"
-ref_as_ptr                          = "allow" # enable after no raw pointers are used
-single_match_else                   = "allow"
-unnecessary_box_returns             = "allow"
-#
-# WON'T FIX
-# I don't think these lints should be fixed or enabled in this project
-borrow_as_ptr                       = "allow" # pattern is good for slowly transitioning to safer code
-fn_params_excessive_bools           = "allow" # match upstream code
-if_not_else                         = "allow" # match upstream code
-linkedlist                          = "allow" # we want to use a linked list
-similar_names                       = "allow" # match upstream code
-struct_field_names                  = "allow" # used in libevent and tree
-too_many_lines                      = "allow" # match upstream code
-unnested_or_patterns                = "allow" # I think it's more readable the other way
-unreadable_literal                  = "allow" # too many color constants
-used_underscore_items               = "allow" # _s and other's will naturally be removed in transition to safer rust
-wildcard_imports                    = "allow" # too many, c style codebase, eventually will be fixed / refactored
-
-[dev-dependencies]
-nix = { version = "0.32.0", features = ["term"] }
-proptest = "1.11.0"
-tempfile = "3.27.0"
