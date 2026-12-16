@@ -18,9 +18,7 @@ use std::ptr::{NonNull, null_mut};
 use std::sync::atomic;
 use std::sync::atomic::AtomicU32;
 
-use tmux_event::{
-    EV_READ, EV_WRITE, EVBUFFER_DATA, EVBUFFER_LENGTH, Evbuffer, evbuffer_drain, io_register,
-};
+use tmux_event::{EV_READ, EV_WRITE, Evbuffer, io_register};
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell, grid_cells_look_equal};
 use tmux_log::{fatal, fatalx};
 use tmux_types::Colour;
@@ -2304,9 +2302,6 @@ unsafe fn window_pane_input_callback(
 ) {
     unsafe {
         let cdata: *mut WindowPaneInputData = data as *mut WindowPaneInputData;
-        let buf: *mut u8 = EVBUFFER_DATA(buffer);
-        let len: usize = EVBUFFER_LENGTH(buffer);
-
         let wp = window_pane_find_by_id((*cdata).wp);
         // A client that is gone (null) counts as dead.
         let dead = c.is_null() || (*c).flags.intersects(ClientFlag::DEAD);
@@ -2324,9 +2319,10 @@ unsafe fn window_pane_input_callback(
             }
             // Made with Box::leak in window_pane_start_input.
             drop(Box::from_raw(cdata));
-        } else {
-            input_parse_buffer(wp, buf, len);
-            evbuffer_drain(buffer, len);
+        } else if let Some(buffer) = buffer.as_mut() {
+            let len = buffer.len();
+            input_parse_buffer(wp, buffer.as_mut_ptr(), len);
+            buffer.drain(len);
         }
     }
 }

@@ -16,10 +16,7 @@ use std::mem::{MaybeUninit, size_of, zeroed};
 use std::ptr::null_mut;
 use std::sync::atomic;
 
-use tmux_event::{
-    EV_READ, EV_WRITE, EVBUFFER_DATA, EVBUFFER_LENGTH, defer, evbuffer_add, evbuffer_add_vprintf,
-    evbuffer_drain, evbuffer_free, evbuffer_new, io_register,
-};
+use tmux_event::{EV_READ, EV_WRITE, Evbuffer, defer, io_register};
 use tmux_log::fatalx;
 use tmux_protocol::{
     MsgReadCancel, MsgReadData, MsgReadDone, MsgReadOpen, MsgType, MsgWriteClose, MsgWriteData,
@@ -28,7 +25,7 @@ use tmux_protocol::{
 
 use crate::compat::imsg::{IMSG_HEADER_SIZE, Imsg, MAX_IMSGSIZE};
 use crate::libc::{
-    BUFSIZ, E2BIG, EBADF, EINVAL, EIO, ENOMEM, FILE, O_APPEND, O_CREAT, O_NONBLOCK, O_RDONLY,
+    BUFSIZ, E2BIG, EBADF, EINVAL, EIO, FILE, O_APPEND, O_CREAT, O_NONBLOCK, O_RDONLY,
     O_WRONLY, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, close, dup, errno, fclose, ferror, fopen,
     fread, fwrite, open,
 };
@@ -64,10 +61,7 @@ pub unsafe fn file_create_with_peer(
     cbdata: *mut c_void,
 ) -> *mut ClientFile {
     unsafe {
-        let buffer = evbuffer_new();
-        if buffer.is_null() {
-            fatalx("out of memory");
-        }
+        let buffer = Box::into_raw(Box::new(Evbuffer::new()));
 
         let cf = Box::new(ClientFile {
             c: None,
@@ -102,10 +96,7 @@ pub unsafe fn file_create_with_client(
             c = null_mut();
         }
 
-        let buffer = evbuffer_new();
-        if buffer.is_null() {
-            fatalx("out of memory");
-        }
+        let buffer = Box::into_raw(Box::new(Evbuffer::new()));
 
         let peer = if !c.is_null() { (*c).peer } else { PeerId::default() };
         let tree = if !c.is_null() { &raw mut (*c).files } else { null_mut() };
@@ -166,7 +157,9 @@ pub unsafe fn file_free(cf: *mut ClientFile) {
             return;
         }
 
-        evbuffer_free((*cf).buffer);
+        if !(*cf).buffer.is_null() {
+            drop(Box::from_raw((*cf).buffer));
+        }
 
         let c = file_client(cf);
         let tree = (*cf).tree;
@@ -241,14 +234,14 @@ pub unsafe fn file_vprint(c: *mut Client, args: std::fmt::Arguments) {
 
         if let Some(cf) = (*c).files.get_mut(&1) {
             let cf = &mut **cf as *mut ClientFile;
-            evbuffer_add_vprintf((*cf).buffer, args);
+            (*(*cf).buffer).add_printf(args);
             file_push(cf);
         } else {
             let cf = file_create_with_client(c, 1, None, null_mut());
             c"-".clone_into(&mut (*cf).path);
 
             // TODO
-            evbuffer_add_vprintf((*cf).buffer, args);
+            (*(*cf).buffer).add_printf(args);
 
             let mut msg: MsgWriteOpen = zeroed();
             msg.stream = 1;
@@ -265,7 +258,7 @@ pub unsafe fn file_vprint(c: *mut Client, args: std::fmt::Arguments) {
     }
 }
 
-pub unsafe fn file_print_buffer(c: *mut Client, data: *mut c_void, size: usize) {
+pub unsafe fn file_print_buffer(c: *mut Client, data: &[u8]) {
     unsafe {
         if !file_can_print(c) {
             return;
@@ -273,13 +266,13 @@ pub unsafe fn file_print_buffer(c: *mut Client, data: *mut c_void, size: usize) 
 
         if let Some(cf) = (*c).files.get_mut(&1) {
             let cf = &mut **cf as *mut ClientFile;
-            evbuffer_add((*cf).buffer, data, size);
+            (*(*cf).buffer).add(data);
             file_push(cf);
         } else {
             let cf = file_create_with_client(c, 1, None, null_mut());
             c"-".clone_into(&mut (*cf).path);
 
-            evbuffer_add((*cf).buffer, data, size);
+            (*(*cf).buffer).add(data);
 
             let mut msg: MsgWriteOpen = zeroed();
             msg.stream = 1;
@@ -312,13 +305,13 @@ pub unsafe fn file_error_fmt(c: *mut Client, args: std::fmt::Arguments) {
         let text = crate::text_bytes::text_bytes(args);
         if let Some(cf) = (*c).files.get_mut(&2) {
             let cf = &mut **cf as *mut ClientFile;
-            evbuffer_add((*cf).buffer, text.as_ptr().cast(), text.len());
+            (*(*cf).buffer).add(&text);
             file_push(cf);
         } else {
             let cf = file_create_with_client(c, 2, None, null_mut());
             c"-".clone_into(&mut (*cf).path);
 
-            evbuffer_add((*cf).buffer, text.as_ptr().cast(), text.len());
+            (*(*cf).buffer).add(&text);
 
             let mut msg: MsgWriteOpen = zeroed();
             msg.stream = 2;
@@ -394,7 +387,7 @@ pub unsafe fn file_write(
             }
 
             // skip:
-            evbuffer_add((*cf).buffer, bdata, bsize);
+            (*(*cf).buffer).add(std::slice::from_raw_parts(bdata.cast::<u8>(), bsize));
 
             msglen = (*cf).path.as_bytes_with_nul().len() + size_of::<MsgWriteOpen>();
             if msglen > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
@@ -462,10 +455,7 @@ pub unsafe fn file_read(
                     }
                     loop {
                         size = fread(buffer.as_mut_ptr().cast(), 1, BUFSIZ as usize, f);
-                        if evbuffer_add((*cf).buffer, buffer.as_ptr().cast(), size) != 0 {
-                            (*cf).error = ENOMEM;
-                            break 'done;
-                        }
+                        (*(*cf).buffer).add(std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), size));
                         if size != BUFSIZ as usize {
                             break;
                         }
@@ -544,7 +534,7 @@ pub unsafe fn file_push(cf: *mut ClientFile) {
         let mut sent: usize;
 
         let mut msg: Vec<u8> = Vec::with_capacity(size_of::<MsgWriteData>());
-        let mut left = EVBUFFER_LENGTH((*cf).buffer);
+        let mut left = (*(*cf).buffer).len();
         while left != 0 {
             sent = left;
             if sent > MAX_IMSGSIZE - IMSG_HEADER_SIZE - size_of::<MsgWriteData>() {
@@ -559,10 +549,7 @@ pub unsafe fn file_push(cf: *mut ClientFile) {
                 &raw const msg_header as *const u8,
                 size_of::<MsgWriteData>(),
             ));
-            msg.extend_from_slice(std::slice::from_raw_parts(
-                EVBUFFER_DATA((*cf).buffer).cast(),
-                sent,
-            ));
+            msg.extend_from_slice(&(*(*cf).buffer).as_slice()[..sent]);
             if proc_send(
                 (*cf).peer,
                 MsgType::Write,
@@ -573,9 +560,9 @@ pub unsafe fn file_push(cf: *mut ClientFile) {
             {
                 break;
             }
-            evbuffer_drain((*cf).buffer, sent);
+            (*(*cf).buffer).drain(sent);
 
-            left = EVBUFFER_LENGTH((*cf).buffer);
+            left = (*(*cf).buffer).len();
             log_debug!("file {} sent {}, left {}", (*cf).stream, sent, left);
         }
         if left != 0 {
@@ -1092,12 +1079,8 @@ pub unsafe fn file_read_data(files: *mut ClientFiles, imsg: *mut Imsg) -> i32 {
 
         log_debug!("file {} read {} bytes", (*cf).stream, bsize);
         if (*cf).error == 0 && (*cf).closed == 0 {
-            if evbuffer_add((*cf).buffer, bdata, bsize) != 0 {
-                (*cf).error = ENOMEM;
-                file_fire_done(cf);
-            } else {
-                file_fire_read(cf);
-            }
+            (*(*cf).buffer).add(std::slice::from_raw_parts(bdata.cast::<u8>(), bsize));
+            file_fire_read(cf);
         }
         0
     }

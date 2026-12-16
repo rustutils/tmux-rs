@@ -20,10 +20,7 @@ use std::ptr::{NonNull, null, null_mut};
 use std::sync::atomic;
 use std::time::Duration;
 
-use tmux_event::{
-    EVBUFFER_DATA, EVBUFFER_LENGTH, Evbuffer, TimerHandle, defer, evbuffer_add, evbuffer_drain,
-    evbuffer_readline, timer_add,
-};
+use tmux_event::{Evbuffer, TimerHandle, defer, timer_add};
 use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_protocol::{MsgCommand, MsgType};
@@ -1847,7 +1844,6 @@ pub unsafe fn server_client_check_pane_resize(wp: *mut WindowPane) {
 /// Check pane buffer size.
 pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
     unsafe {
-        let evb = &raw mut (*wp).event_input;
         let mut minimum: usize;
         let mut off = 1;
         let mut attached_clients = 0;
@@ -1896,9 +1892,9 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
                 "server_client_check_pane_buffer",
                 (*wp).id,
                 minimum,
-                EVBUFFER_LENGTH(evb)
+                (*wp).event_input.len()
             );
-            evbuffer_drain(evb, minimum);
+            (*wp).event_input.drain(minimum);
 
             // Adjust the base offset. If it would roll over, all the offsets into
             // the buffer need to be adjusted.
@@ -2206,7 +2202,7 @@ pub unsafe fn server_client_check_exit(c: *mut Client, force: bool) {
         }
         if !force {
             for cf in (*c).files.values() {
-                if EVBUFFER_LENGTH(cf.buffer) != 0 {
+                if cf.buffer.as_ref().is_some_and(|b| !b.is_empty()) {
                     server_client_start_exit_timer(c);
                     return;
                 }
@@ -3065,31 +3061,30 @@ pub unsafe fn server_client_get_pane(c: *mut Client) -> *mut WindowPane {
 }
 
 /// Print to a client.
-pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: *mut Evbuffer) {
+pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer) {
     unsafe {
-        let data = EVBUFFER_DATA(evb);
-        let mut size = EVBUFFER_LENGTH(evb);
-        let msg: *mut u8;
+        let size = evb.len();
+        let msg: *const u8;
         // The escaped copy msg points into when parse is 0.
         let escaped: CString;
 
         'out: {
             if parse == 0 {
                 let v = utf8_stravis(
-                    std::slice::from_raw_parts(data.cast(), size),
+                    evb.as_slice(),
                     VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_NOSLASH,
                 );
                 escaped = CString::new(v).unwrap_or_default();
-                msg = escaped.as_ptr().cast_mut().cast();
+                msg = escaped.as_ptr().cast();
             } else if size == 0 {
-                msg = c!("").cast_mut();
+                msg = c!("");
             } else {
                 // Adding the NUL can move the data, so the pointer is
                 // taken after it.
-                if *data.add(size - 1) != b'\0' {
-                    evbuffer_add(evb, c!("").cast(), 1);
+                if evb.as_slice()[size - 1] != b'\0' {
+                    evb.add(b"\0");
                 }
-                msg = EVBUFFER_DATA(evb).cast();
+                msg = evb.as_slice().as_ptr();
             }
 
             if c.is_null() {
@@ -3112,21 +3107,19 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: *mut Evbuffer
                     // (show-environment prints names and values as they are).
                     let mut line = CStr::from_ptr(msg.cast()).to_bytes().to_vec();
                     line.push(b'\n');
-                    file_print_buffer(c, line.as_mut_ptr().cast(), line.len());
+                    file_print_buffer(c, &line);
                 }
                 break 'out;
             }
 
             let Some(wp) = window_copy_view_mode(server_client_get_pane(c)) else { break 'out };
             if parse != 0 {
-                while let Some(line) = evbuffer_readline(evb) {
+                while let Some(line) = evb.readline() {
                     window_copy_add(wp, true, &line);
                 }
 
-                size = EVBUFFER_LENGTH(evb);
-                if size != 0 {
-                    let line = EVBUFFER_DATA(evb);
-                    window_copy_add(wp, true, std::slice::from_raw_parts(line, size));
+                if !evb.is_empty() {
+                    window_copy_add(wp, true, evb.as_slice());
                 }
             } else {
                 window_copy_add(wp, false, CStr::from_ptr(msg.cast()).to_bytes());

@@ -29,10 +29,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::ptr::{NonNull, null, null_mut};
 use std::rc::Rc;
 
-use tmux_event::{
-    EVBUFFER_DATA, EVBUFFER_LENGTH, Evbuffer, TimerHandle, evbuffer_add, evbuffer_free,
-    evbuffer_new, timer_add,
-};
+use tmux_event::{Evbuffer, TimerHandle, timer_add};
 use tmux_grid::{Grid, HyperlinkLookup};
 use tmux_protocol::MsgType;
 
@@ -82,7 +79,7 @@ use crate::format_env::format_engine_expand;
 use crate::hook_monitor::{hooks_monitor_add, hooks_monitor_remove, option_tree_ptr};
 use crate::hooks::{hooks_add_event, hooks_run};
 use crate::input::{input_pending, input_reset_pane};
-use crate::job::{JobId, job_get_data, job_get_input, job_get_status, job_print_summary, job_run};
+use crate::job::{JobId, job_get_data, job_get_status, job_print_summary, job_run, job_with_input};
 use crate::key_bindings::{
     KeyTableRef, key_bindings_add, key_bindings_dispatch, key_bindings_get,
     key_bindings_remove_table,
@@ -965,11 +962,10 @@ unsafe fn cmd_apply_effects(
                 CmdEffect::ControlMessage { client, text } => {
                     if let Some(c) = client_from_id(client) {
                         // parse 0: server_client_print escapes the text.
-                        let evb = evbuffer_new();
-                        evbuffer_add(evb, b"%message ".as_ptr().cast(), 9);
-                        evbuffer_add(evb, text.as_ptr().cast(), text.len());
-                        server_client_print(c, 0, evb);
-                        evbuffer_free(evb);
+                        let mut evb = Evbuffer::new();
+                        evb.add(b"%message ");
+                        evb.add(&text);
+                        server_client_print(c, 0, &mut evb);
                     }
                 }
                 CmdEffect::Acl(change) => match change {
@@ -1211,7 +1207,7 @@ unsafe fn cmd_apply_effects(
                         if (*c).flags.intersects(ClientFlag::CONTROL) {
                             control_write!(c, "{}", String::from_utf8_lossy(&data));
                         } else {
-                            file_print_buffer(c, data.as_ptr().cast_mut().cast(), data.len());
+                            file_print_buffer(c, &data);
                             file_print!(c, "\n");
                         }
                     }
@@ -1537,11 +1533,8 @@ unsafe fn cmd_file_done(
                 message: strerror(error).to_string(),
                 path,
             })
-        } else if buffer.is_null() || EVBUFFER_LENGTH(buffer) == 0 {
-            Ok(Vec::new())
         } else {
-            let size = EVBUFFER_LENGTH(buffer);
-            Ok(std::slice::from_raw_parts(EVBUFFER_DATA(buffer).cast::<u8>(), size).to_vec())
+            Ok(buffer.as_ref().map_or_else(Vec::new, |b| b.as_slice().to_vec()))
         };
         cmd_resume(place, |ctx| then(ctx, done));
     }
@@ -1669,12 +1662,7 @@ unsafe fn cmd_job_done(job: JobId) {
             return;
         };
         let place = (*wait).place;
-        let evb = job_get_input(job);
-        let output = if evb.is_null() || EVBUFFER_LENGTH(evb) == 0 {
-            Vec::new()
-        } else {
-            std::slice::from_raw_parts(EVBUFFER_DATA(evb).cast::<u8>(), EVBUFFER_LENGTH(evb)).to_vec()
-        };
+        let output = job_with_input(job, |evb| evb.as_slice().to_vec()).unwrap_or_default();
         let done = JobDone {
             status: job_get_status(job),
             output,

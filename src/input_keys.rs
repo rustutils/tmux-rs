@@ -25,7 +25,7 @@ use crate::options::{option_id, options_get_number_id};
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::window::{window_pane_arm_write, window_pane_visible};
 use crate::{
-    _s, ALL_MOUSE_MODES, C0, PaneId, EXTENDED_KEY_MODES, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR,
+    ALL_MOUSE_MODES, C0, PaneId, EXTENDED_KEY_MODES, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR,
     KEYC_IMPLIED_META, KEYC_IS_MOUSE, KEYC_IS_SPECIAL, KEYC_IS_UNICODE, KEYC_IS_USER, KEYC_KEYPAD,
     KEYC_LITERAL, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META, KEYC_SHIFT,
     KeyCode, Keyc, MOTION_MOUSE_MODES, MOUSE_DRAG, MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_MAX,
@@ -230,7 +230,7 @@ pub unsafe fn input_key_pane(wp: *mut WindowPane, key: KeyCode, m: Option<&Mouse
             }
             return 0;
         }
-        let ret = input_key((*wp).screen, &raw mut (*wp).event_output, key);
+        let ret = input_key((*wp).screen, &mut (*wp).event_output, key);
         // Arm the write IoHandle to flush output to the PTY fd.
         if !(*wp).event_output.is_empty() {
             window_pane_arm_write(wp);
@@ -239,20 +239,12 @@ pub unsafe fn input_key_pane(wp: *mut WindowPane, key: KeyCode, m: Option<&Mouse
     }
 }
 
-pub unsafe fn input_key_write(
-    from: &str,
-    bev: *mut Evbuffer,
-    data: *const u8,
-    size: usize,
-) {
-    unsafe {
-        log_debug!("input_key_write {0}: {2:1$}", from, size, _s(data));
-        let slice = std::slice::from_raw_parts(data, size);
-        (*bev).add(slice);
-    }
+pub fn input_key_write(from: &str, bev: &mut Evbuffer, data: &[u8]) {
+    log_debug!("input_key_write {}: {}", from, String::from_utf8_lossy(data));
+    bev.add(data);
 }
 
-pub unsafe fn input_key_extended(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
+pub unsafe fn input_key_extended(bev: &mut Evbuffer, mut key: KeyCode) -> i32 {
     unsafe {
 
         const KEYC_SHIFT_OR_META: u64 = KEYC_SHIFT | KEYC_META;
@@ -287,12 +279,7 @@ pub unsafe fn input_key_extended(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
             format!("\x1b[{};{}u", key, modifier as char)
         };
 
-        input_key_write(
-            function_name!(),
-            bev,
-            tmp.as_bytes().as_ptr(),
-            tmp.len(),
-        );
+        input_key_write(function_name!(), bev, tmp.as_bytes());
         0
     }
 }
@@ -309,14 +296,14 @@ static STANDARD_MAP: [SyncCharPtr; 2] = [
 /// Outputs the key in the "standard" mode. This is by far the most
 /// complicated output mode, with a lot of remapping in order to
 /// emulate quirks of terminals that today can be only found in museums.
-pub unsafe fn input_key_vt10x(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
+pub unsafe fn input_key_vt10x(bev: &mut Evbuffer, mut key: KeyCode) -> i32 {
     unsafe {
         let mut ud = Utf8Data::ZERO;
 
         log_debug!("{}: key in {}", function_name!(), key);
 
         if key & KEYC_META != 0 {
-            input_key_write(function_name!(), bev, c!("\x1b"), 1);
+            input_key_write(function_name!(), bev, b"\x1b");
         }
 
         /*
@@ -325,7 +312,7 @@ pub unsafe fn input_key_vt10x(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
          */
         if KEYC_IS_UNICODE(key) {
             ud = Utf8Data::from_char(key as u32);
-            input_key_write(function_name!(), bev, ud.data.as_ptr().cast(), ud.size as usize);
+            input_key_write(function_name!(), bev, &ud.data[..ud.size as usize]);
             return 0;
         }
 
@@ -363,14 +350,14 @@ pub unsafe fn input_key_vt10x(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
         log_debug!("{}: key out {}", function_name!(), key);
 
         ud.data[0] = (key & 0x7f) as u8;
-        input_key_write(function_name!(), bev, ud.data.as_ptr().cast(), 1);
+        input_key_write(function_name!(), bev, &ud.data[..1]);
 
         0
     }
 }
 
 /// Pick keys that are reported as vt10x keys in modifyOtherKeys=1 mode.
-pub unsafe fn input_key_mode1(bev: *mut Evbuffer, key: KeyCode) -> i32 {
+pub unsafe fn input_key_mode1(bev: &mut Evbuffer, key: KeyCode) -> i32 {
     unsafe {
         log_debug!("{}: key in {}", "input_key_mode1", key);
 
@@ -417,7 +404,7 @@ fn backspace_byte(newkey: KeyCode) -> Option<u8> {
 }
 
 /// Translate a key code into an output key sequence.
-pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
+pub unsafe fn input_key(s: *mut Screen, bev: &mut Evbuffer, mut key: KeyCode) -> i32 {
     unsafe {
         let mut ike: Option<&CStr> = None;
         let mut ud = Utf8Data::ZERO;
@@ -430,7 +417,7 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
         // Literal keys go as themselves (can't be more than eight bits).
         if key & KEYC_LITERAL != 0 {
             ud.data[0] = key as u8;
-            input_key_write(function_name!(), bev, ud.data.as_ptr().cast(), 1);
+            input_key_write(function_name!(), bev, &ud.data[..1]);
             return 0;
         }
 
@@ -447,7 +434,7 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
             if key & KEYC_MASK_MODIFIERS == 0
                 && let Some(byte) = backspace_byte(newkey)
             {
-                input_key_write(function_name!(), bev, (&raw const byte).cast(), 1);
+                input_key_write(function_name!(), bev, &[byte]);
                 return 0;
             }
             key = newkey | (key & (KEYC_MASK_MODIFIERS | KEYC_MASK_FLAGS));
@@ -474,12 +461,12 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
                 || (0x20..=0x7f).contains(&key)
             {
                 ud.data[0] = key as u8;
-                input_key_write(function_name!(), bev, ud.data.as_ptr().cast(), 1);
+                input_key_write(function_name!(), bev, &ud.data[..1]);
                 return 0;
             }
             if KEYC_IS_UNICODE(key) {
                 ud = Utf8Data::from_char(key as u32);
-                input_key_write(function_name!(), bev, ud.data.as_ptr().cast(), ud.size as usize);
+                input_key_write(function_name!(), bev, &ud.data[..ud.size as usize]);
                 return 0;
             }
         }
@@ -518,9 +505,9 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
                 return 0;
             }
             if (key & KEYC_META != 0) && (!key & KEYC_IMPLIED_META != 0) {
-                input_key_write(function_name!(), bev, c!("\x1b"), 1);
+                input_key_write(function_name!(), bev, b"\x1b");
             }
-            input_key_write(function_name!(), bev, data.as_ptr().cast(), data.count_bytes());
+            input_key_write(function_name!(), bev, data.to_bytes());
             return 0;
         }
 
@@ -676,7 +663,7 @@ pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: &MouseEvent) {
             return;
         };
         log_debug!("writing mouse {} to %{}", String::from_utf8_lossy(&buf), (*wp).id);
-        input_key_write(function_name!(), &raw mut (*wp).event_output, buf.as_ptr(), buf.len());
+        input_key_write(function_name!(), &mut (*wp).event_output, &buf);
     }
 }
 

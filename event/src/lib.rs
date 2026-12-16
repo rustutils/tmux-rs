@@ -63,34 +63,3 @@ pub use buf::Evbuffer;
 
 mod backend;
 pub use backend::*;
-
-// ---------------------------------------------------------------------------
-// Shared helpers
-// ---------------------------------------------------------------------------
-
-/// Format into an Evbuffer (`format_args!`-based). Convenience macro that
-/// expands to `$crate::evbuffer_add_vprintf(buf, format_args!(...))`.
-#[macro_export]
-macro_rules! evbuffer_add_printf {
-   ($buf:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
-        $crate::evbuffer_add_vprintf($buf, format_args!($fmt $(, $args)*))
-    };
-}
-
-#[expect(clippy::disallowed_methods)]
-pub unsafe fn evbuffer_add_vprintf(buf: *mut Evbuffer, args: std::fmt::Arguments) -> i32 {
-    let s = args.to_string();
-    unsafe { evbuffer_add(buf, s.as_ptr().cast(), s.len()) }
-}
-
-#[expect(non_snake_case)]
-#[inline]
-pub unsafe fn EVBUFFER_LENGTH(x: *mut Evbuffer) -> usize {
-    unsafe { evbuffer_get_length(x) }
-}
-
-#[expect(non_snake_case)]
-#[inline]
-pub unsafe fn EVBUFFER_DATA(x: *mut Evbuffer) -> *mut u8 {
-    unsafe { evbuffer_pullup(x, -1) }
-}

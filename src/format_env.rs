@@ -27,7 +27,7 @@ use std::cell::OnceCell;
 use std::ffi::CString;
 use std::ptr::{NonNull, null_mut};
 
-use tmux_event::{EVBUFFER_DATA, EVBUFFER_LENGTH, evbuffer_readline, timer_add};
+use tmux_event::timer_add;
 use tmux_format::{
     ClientQuery, ExpandFlags, FormatEnv, Host, LoopChild, LoopKind, LoopSort, NameKind, Tm, Value,
 };
@@ -45,7 +45,7 @@ use crate::format::{
 };
 use crate::format_jobs::FormatJobs;
 use crate::global::{with_format_engine, with_format_jobs, with_loop_lists};
-use crate::job::{JobId, job_free, job_get_input, job_run};
+use crate::job::{JobId, job_free, job_run, job_with_input};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{
@@ -1171,12 +1171,14 @@ unsafe fn job_redraw(owner: &JobOwner) {
 /// `job` must be a running job.
 pub unsafe fn format_job_update(job: JobId) {
     unsafe {
-        let evb = job_get_input(job);
-        let mut line = None;
-        while let Some(next) = evbuffer_readline(evb) {
-            line = Some(next);
-        }
-        let Some(line) = line else {
+        let line = job_with_input(job, |evb| {
+            let mut line = None;
+            while let Some(next) = evb.readline() {
+                line = Some(next);
+            }
+            line
+        });
+        let Some(line) = line.flatten() else {
             return;
         };
         let Some(owner) = job_owner(job) else {
@@ -1196,11 +1198,8 @@ pub unsafe fn format_job_update(job: JobId) {
 /// `job` must be a job that just finished.
 pub unsafe fn format_job_complete(job: JobId) {
     unsafe {
-        let evb = job_get_input(job);
-        let out = evbuffer_readline(evb).unwrap_or_else(|| {
-            let len = EVBUFFER_LENGTH(evb);
-            if len == 0 { Vec::new() } else { std::slice::from_raw_parts(EVBUFFER_DATA(evb), len).to_vec() }
-        });
+        let out = job_with_input(job, |evb| evb.readline().unwrap_or_else(|| evb.as_slice().to_vec()))
+            .unwrap_or_default();
         let Some(owner) = job_owner(job) else {
             return;
         };

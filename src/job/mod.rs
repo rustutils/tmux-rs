@@ -507,17 +507,18 @@ pub fn job_get_data(id: JobId) -> *mut c_void {
     job_ptr(id).map_or(null_mut(), |j| unsafe { (*j).data })
 }
 
-/// What job `id` has written and nobody read yet, valid while the job
-/// lives.
-pub fn job_get_input(id: JobId) -> *mut tmux_event::Evbuffer {
-    // SAFETY: as for job_get_status. The buffer is inside the boxed job.
-    job_ptr(id).map_or(null_mut(), |j| unsafe { &raw mut (*j).event_input })
+/// Runs `f` on what job `id` has written and nobody read yet. None for
+/// a job that has gone. The job list is borrowed while `f` runs, so `f`
+/// must not call back into the jobs.
+pub fn job_with_input<R>(id: JobId, f: impl FnOnce(&mut tmux_event::Evbuffer) -> R) -> Option<R> {
+    JOBS.with_borrow_mut(|(jobs, _)| jobs.get_mut(&id).map(|j| f(&mut j.event_input)))
 }
 
-/// What is waiting to be written to job `id`, valid while the job lives.
-pub fn job_get_output(id: JobId) -> *mut tmux_event::Evbuffer {
-    // SAFETY: as for job_get_input.
-    job_ptr(id).map_or(null_mut(), |j| unsafe { &raw mut (*j).event_output })
+/// Runs `f` on what is waiting to be written to job `id`. None for a job
+/// that has gone. As for [`job_with_input`], `f` must not call back into
+/// the jobs. Call [`job_arm_write`] after adding to it.
+pub fn job_with_output<R>(id: JobId, f: impl FnOnce(&mut tmux_event::Evbuffer) -> R) -> Option<R> {
+    JOBS.with_borrow_mut(|(jobs, _)| jobs.get_mut(&id).map(|j| f(&mut j.event_output)))
 }
 
 /// Writes `data` to job `id`'s process.
@@ -539,7 +540,7 @@ pub unsafe fn job_write(id: JobId, data: *const c_void, size: usize) {
 
 /// Watches job `id`'s descriptor for writing when its output has
 /// something to write, after something was added to it (by
-/// [`job_write`], or through [`job_get_output`]), as a bufferevent
+/// [`job_write`], or through [`job_with_output`]), as a bufferevent
 /// starts writing when its output grows.
 pub fn job_arm_write(id: JobId) {
     JOBS.with_borrow_mut(|(jobs, _)| {

@@ -18,7 +18,7 @@ use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::atomic;
 
-use tmux_event::{Evbuffer, evbuffer_add, evbuffer_add_vprintf, evbuffer_free, evbuffer_new};
+use tmux_event::Evbuffer;
 use tmux_log::{fatalx, log_get_level};
 
 use crate::function_name;
@@ -1082,7 +1082,7 @@ pub unsafe fn cmdq_guard(item: *mut CmdqItem, guard: *const u8, flags: bool) {
 
 /// Show output from a command to the item's client. Since 3.8 the output
 /// is shown as it is, without escaping.
-pub unsafe fn cmdq_print_data(item: *mut CmdqItem, evb: *mut Evbuffer) {
+pub unsafe fn cmdq_print_data(item: *mut CmdqItem, evb: &mut Evbuffer) {
     unsafe {
         server_client_print(cmdq_get_client(item), 1, evb);
     }
@@ -1095,13 +1095,9 @@ pub unsafe fn cmdq_print_data(item: *mut CmdqItem, evb: *mut Evbuffer) {
 /// `item` must be a valid queue item.
 pub unsafe fn cmdq_print_bytes(item: *mut CmdqItem, data: &[u8]) {
     unsafe {
-        let evb = evbuffer_new();
-        if evb.is_null() {
-            fatalx("out of memory");
-        }
-        evbuffer_add(evb, data.as_ptr().cast(), data.len());
-        cmdq_print_data(item, evb);
-        evbuffer_free(evb);
+        let mut evb = Evbuffer::new();
+        evb.add(data);
+        cmdq_print_data(item, &mut evb);
     }
 }
 
@@ -1116,15 +1112,9 @@ pub(crate) use cmdq_print;
 /// pane in view mode when it has a session).
 pub unsafe fn cmdq_print_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
     unsafe {
-        let evb = evbuffer_new();
-        if evb.is_null() {
-            fatalx("out of memory");
-        }
-
-        evbuffer_add_vprintf(evb, args);
-
-        cmdq_print_data(item, evb);
-        evbuffer_free(evb);
+        let mut evb = Evbuffer::new();
+        evb.add_printf(args);
+        cmdq_print_data(item, &mut evb);
     }
 }
 

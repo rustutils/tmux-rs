@@ -17,9 +17,8 @@
 5 compat/src/unvis.rs
 14 compat/src/vis.rs
 20 event/src/backend/event_impl.rs
-16 event/src/backend/mod.rs
 6 event/src/buf.rs
-7 event/src/lib.rs
+1 event/src/lib.rs
 1 grid/src/entry.rs
 28 grid/src/lib.rs
 1 log/src/lib.rs
@@ -47,9 +46,9 @@
 54 src/format_env.rs
 22 src/hook_monitor.rs
 12 src/hooks.rs
-61 src/input.rs
-17 src/input_keys.rs
-26 src/job/mod.rs
+59 src/input.rs
+15 src/input_keys.rs
+24 src/job/mod.rs
 9 src/key_bindings/mod.rs
 23 src/key_string.rs
 40 src/layout.rs

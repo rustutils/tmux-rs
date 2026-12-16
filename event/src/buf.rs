@@ -18,9 +18,8 @@
 //! tmux. It supports appending data, draining consumed bytes from the front,
 //! reading lines, and direct fd I/O.
 //!
-//! The `Evbuffer` struct provides the Rust-native API. Thin C-shaped wrapper
-//! functions in `event_.rs` delegate to these methods so existing call sites
-//! compile unchanged during the migration.
+//! Text is appended with `write!`, as `Evbuffer` implements
+//! [`std::fmt::Write`].
 
 use std::ffi::c_int;
 
@@ -82,15 +81,8 @@ impl Evbuffer {
 
     /// Append the formatted string to the end of the buffer.
     pub fn add_printf(&mut self, args: std::fmt::Arguments) {
-        use std::fmt::Write;
-        struct VecWriter<'a>(&'a mut Vec<u8>);
-        impl std::fmt::Write for VecWriter<'_> {
-            fn write_str(&mut self, s: &str) -> std::fmt::Result {
-                self.0.extend_from_slice(s.as_bytes());
-                Ok(())
-            }
-        }
-        let _ = VecWriter(&mut self.buf).write_fmt(args);
+        // Writing to an Evbuffer cannot fail.
+        let _ = std::fmt::Write::write_fmt(self, args);
     }
 
     /// Remove `n` bytes from the front of the buffer.
@@ -111,6 +103,19 @@ impl Evbuffer {
         let pos = memchr::memchr(b'\n', data)?;
         let line = data[..pos].to_vec();
         self.drain(pos + 1);
+        Some(line)
+    }
+
+    /// Read and remove one line ending in LF, as libevent's
+    /// `evbuffer_readline` does: the line ends at its first NUL, as the C
+    /// string libevent returns would.
+    ///
+    /// Returns `None` if no complete line is available.
+    pub fn readline(&mut self) -> Option<Vec<u8>> {
+        let mut line = self.readln_lf()?;
+        if let Some(nul) = memchr::memchr(0, &line) {
+            line.truncate(nul);
+        }
         Some(line)
     }
 
@@ -160,6 +165,13 @@ impl Evbuffer {
             self.buf.drain(..self.cursor);
             self.cursor = 0;
         }
+    }
+}
+
+impl std::fmt::Write for Evbuffer {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.add(s.as_bytes());
+        Ok(())
     }
 }
 
@@ -275,6 +287,24 @@ mod tests {
         let mut buf = Evbuffer::new();
         buf.add_printf(format_args!("hello {} {}", "world", 42));
         assert_eq!(buf.as_slice(), b"hello world 42");
+    }
+
+    #[test]
+    fn write_fmt() {
+        use std::fmt::Write;
+        let mut buf = Evbuffer::new();
+        write!(buf, "%output %{} ", 3).unwrap();
+        buf.write_str("x").unwrap();
+        assert_eq!(buf.as_slice(), b"%output %3 x");
+    }
+
+    #[test]
+    fn readline_stops_at_nul() {
+        let mut buf = Evbuffer::new();
+        buf.add(b"ab\0cd\nef\n");
+        assert_eq!(buf.readline().unwrap(), b"ab");
+        assert_eq!(buf.readline().unwrap(), b"ef");
+        assert!(buf.readline().is_none());
     }
 
     #[test]

@@ -14,16 +14,14 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::Cell;
 use std::collections::{BTreeMap, VecDeque};
+use std::fmt::Write as _;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 use std::time::Duration;
 
 use tmux_event::{
-    EV_READ, EV_WRITE, EVBUFFER_DATA, EVBUFFER_LENGTH, Evbuffer, IoHandle, TimerHandle,
-    evbuffer_add, evbuffer_add_printf, evbuffer_free, evbuffer_new, evbuffer_readline, io_register,
-    timer_add,
+    EV_READ, EV_WRITE, Evbuffer, IoHandle, TimerHandle, io_register, timer_add,
 };
-use tmux_log::fatalx;
 
 use crate::function_name;
 use crate::cmd::cmd_queue::{
@@ -607,8 +605,7 @@ unsafe fn control_read_fire(cid: ClientId) {
             return;
         }
 
-        let buffer = &raw mut (*cs).read_input;
-        while let Some(line) = evbuffer_readline(buffer) {
+        while let Some(line) = (*cs).read_input.readline() {
             log_debug!("{}: {}: {}", function_name!(), (*c).name, String::from_utf8_lossy(&line));
             if line.is_empty() {
                 (*c).flags |= ClientFlag::EXIT;
@@ -669,22 +666,20 @@ pub unsafe fn control_append_data(
     c: *mut Client,
     offset: &mut WindowPaneOffset,
     age: u64,
-    mut message: *mut Evbuffer,
+    message: &mut Option<Evbuffer>,
     wp: *mut WindowPane,
     size: usize,
-) -> *mut Evbuffer {
+) {
     unsafe {
-        if message.is_null() {
-            message = evbuffer_new();
-            if message.is_null() {
-                fatalx("out of memory");
-            }
+        let message = message.get_or_insert_with(|| {
+            let mut message = Evbuffer::new();
             if (*c).flags.intersects(ClientFlag::CONTROL_PAUSEAFTER) {
-                evbuffer_add_printf!(message, "%extended-output %{} {} : ", (*wp).id, age);
+                _ = write!(message, "%extended-output %{} {} : ", (*wp).id, age);
             } else {
-                evbuffer_add_printf!(message, "%output %{} ", (*wp).id);
+                _ = write!(message, "%output %{} ", (*wp).id);
             }
-        }
+            message
+        });
 
         let new_data = (*wp).new_data(*offset);
         if new_data.len() < size {
@@ -692,44 +687,36 @@ pub unsafe fn control_append_data(
         }
         for &ch in &new_data[..size] {
             if ch < b' ' || ch == b'\\' {
-                evbuffer_add_printf!(message, "\\{:03o}", ch as i32);
+                _ = write!(message, "\\{:03o}", ch as i32);
             } else {
-                evbuffer_add_printf!(message, "{}", ch as char);
+                _ = write!(message, "{}", ch as char);
             }
         }
         *offset = (*wp).used_data(*offset, size);
-        message
     }
 }
 
-pub unsafe fn control_write_data(c: *mut Client, message: *mut Evbuffer) {
+pub unsafe fn control_write_data(c: *mut Client, mut message: Evbuffer) {
     unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
-            evbuffer_free(message);
+        let Some(cs) = (*c).control_state.as_mut() else {
             return;
         };
-        let cs = &raw mut **cs_box;
 
         log_debug!(
             "control_write_data: {}: {}",
             (*c).name,
-            String::from_utf8_lossy(std::slice::from_raw_parts(
-                EVBUFFER_DATA(message),
-                EVBUFFER_LENGTH(message)
-            )),
+            String::from_utf8_lossy(message.as_slice()),
         );
 
-        evbuffer_add(message, c!("\n").cast(), 1);
-        let data = std::slice::from_raw_parts(EVBUFFER_DATA(message), EVBUFFER_LENGTH(message));
-        (*cs).write_output.add(data);
+        message.add(b"\n");
+        cs.write_output.add(message.as_slice());
         control_arm_write(c);
-        evbuffer_free(message);
     }
 }
 
 pub unsafe fn control_write_pending(c: *mut Client, pane: u32, limit: usize) -> i32 {
     unsafe {
-        let mut message: *mut Evbuffer = null_mut();
+        let mut message: Option<Evbuffer> = None;
         let mut used = 0;
         let t = get_timer();
 
@@ -750,10 +737,7 @@ pub unsafe fn control_write_pending(c: *mut Client, pane: u32, limit: usize) -> 
                 .is_some_and(|cp| !cp.blocks.is_empty())
         {
             if control_check_age(c, wp, pane) != 0 {
-                if !message.is_null() {
-                    evbuffer_free(message);
-                }
-                message = null_mut();
+                message = None;
                 break;
             }
 
@@ -781,7 +765,7 @@ pub unsafe fn control_write_pending(c: *mut Client, pane: u32, limit: usize) -> 
             let size = cb.size.get().min(limit - used);
             used += size;
 
-            message = control_append_data(c, &mut cp.offset, age, message, wp, size);
+            control_append_data(c, &mut cp.offset, age, &mut message, wp, size);
 
             cb.size.set(cb.size.get() - size);
             if cb.size.get() == 0 {
@@ -789,15 +773,14 @@ pub unsafe fn control_write_pending(c: *mut Client, pane: u32, limit: usize) -> 
                 control_free_block(&mut cs.all_blocks, &cb);
 
                 if cs.all_blocks.front().is_some_and(|first| first.size.get() == 0) {
-                    if !message.is_null() {
+                    if let Some(message) = message.take() {
                         control_write_data(c, message);
-                        message = null_mut();
                     }
                     control_flush_all_blocks(c);
                 }
             }
         }
-        if !message.is_null() {
+        if let Some(message) = message {
             control_write_data(c, message);
         }
         control_state(c)

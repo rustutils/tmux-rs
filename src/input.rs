@@ -474,7 +474,7 @@ unsafe fn input_effect(
                 let Some(pb) = paste_get_top() else {
                     return;
                 };
-                input_reply_clipboard(target.event, pb.data(), end, clip);
+                input_reply_clipboard(&mut *target.event, pb.data(), end, clip);
             }
             InputEffect::Request { id, kind, idx } => {
                 input_add_request(wp, parser, id, kind, idx);
@@ -733,21 +733,19 @@ unsafe fn input_default_fg(wp: *mut WindowPane) -> i32 {
 /// Writes the answer to a clipboard query (OSC 52) to `evb`: the
 /// clipboard's letter when one is known (`clip`, 0 for none), the data in
 /// base64, and the terminator the query had.
-pub unsafe fn input_reply_clipboard(evb: *mut Evbuffer, data: &[u8], end: InputEnd, clip: u8) {
-    unsafe {
-        if data.len() >= (i32::MAX as usize * 3 / 4) - 1 {
-            return;
-        }
-        let out = b64_encode(data);
-
-        (*evb).add(b"\x1b]52;");
-        if clip != 0 {
-            (*evb).add(&[clip]);
-        }
-        (*evb).add(b";");
-        (*evb).add(&out);
-        (*evb).add(end.bytes());
+pub fn input_reply_clipboard(evb: &mut Evbuffer, data: &[u8], end: InputEnd, clip: u8) {
+    if data.len() >= (i32::MAX as usize * 3 / 4) - 1 {
+        return;
     }
+    let out = b64_encode(data);
+
+    evb.add(b"\x1b]52;");
+    if clip != 0 {
+        evb.add(&[clip]);
+    }
+    evb.add(b";");
+    evb.add(&out);
+    evb.add(end.bytes());
 }
 
 /// What an outside terminal answered to a request.
@@ -872,7 +870,7 @@ unsafe fn input_release(
                         if state == 3 {
                             paste_add(None, buf.to_vec());
                         }
-                        input_reply_clipboard(&raw mut (*wp).event_output, buf, end, *clip);
+                        input_reply_clipboard(&mut (*wp).event_output, buf, end, *clip);
                         window_pane_arm_write(wp);
                     }
                     None => (),

@@ -18,7 +18,7 @@
 use std::ffi::{CStr, CString, c_void};
 use std::ptr::null_mut;
 
-use tmux_event::{EVBUFFER_DATA, EVBUFFER_LENGTH, evbuffer_drain};
+use tmux_event::Evbuffer;
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_types::Colour;
 
@@ -28,8 +28,8 @@ use crate::format::{FormatTree, format_create_defaults, format_free};
 use crate::input::InputCtx;
 use crate::input_keys::{input_key, input_key_get_mouse};
 use crate::job::{
-    JobId, job_arm_write, job_free, job_get_data, job_get_input, job_get_output, job_get_status,
-    job_resize, job_run, job_write,
+    JobId, job_arm_write, job_free, job_get_data, job_get_status, job_resize, job_run,
+    job_with_input, job_with_output, job_write,
 };
 use crate::libc::{SIGHUP, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG};
 use crate::options::{Options, options_get_number};
@@ -354,7 +354,8 @@ impl PopupData {
                         job_write(job, buf.as_ptr().cast(), buf.len());
                         return 0;
                     }
-                    input_key(&raw mut self.s, job_get_output(job), event.key);
+                    let s = &raw mut self.s;
+                    job_with_output(job, |out| input_key(s, out, event.key));
                     job_arm_write(job);
                 }
                 return 0;
@@ -445,11 +446,7 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
         let Some(pd) = popup_of_job(job) else {
             return;
         };
-        let evb = job_get_input(job);
-        let data = EVBUFFER_DATA(evb);
-        let size = EVBUFFER_LENGTH(evb);
-
-        if size == 0 {
+        if job_with_input(job, |evb| evb.is_empty()).unwrap_or(true) {
             return;
         }
 
@@ -457,16 +454,17 @@ pub unsafe fn popup_job_update_cb(job: JobId) {
         let Some(ictx) = ictx.as_mut() else {
             return;
         };
+        // Taken out of the job first, as parsing may reach the jobs.
+        let data = job_with_input(job, |evb| {
+            let data = evb.as_slice().to_vec();
+            evb.drain(data.len());
+            data
+        })
+        .unwrap_or_default();
         // The program's answers go to the job's output.
-        ictx.parse_screen(
-            s,
-            WriteTarget::Popup(*c),
-            job_get_output(job).as_mut(),
-            Some(palette),
-            std::slice::from_raw_parts(data, size),
-        );
-
-        evbuffer_drain(evb, size);
+        let mut answers = Evbuffer::new();
+        ictx.parse_screen(s, WriteTarget::Popup(*c), Some(&mut answers), Some(palette), &data);
+        job_with_output(job, |out| out.add(answers.as_slice()));
         // The program's queries are answered into the job's output.
         job_arm_write(job);
     }
