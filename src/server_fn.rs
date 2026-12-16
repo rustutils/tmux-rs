@@ -400,53 +400,45 @@ pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
         if remain_on_exit != 0 && !(*wp).flags.intersects(WindowPaneFlags::PANE_STATUSREADY) {
             return;
         }
-        'out: {
-            match remain_on_exit {
-                0 => (),
-                // on and key always stay, failed and failed-key after a
-                // failure. key and failed-key close at a key
-                // (server_client_handle_dead_key).
-                1..=4 => {
-                    if (remain_on_exit == 2 || remain_on_exit == 4)
-                        && WIFEXITED((*wp).status)
-                        && WEXITSTATUS((*wp).status) == 0
-                    {
-                        break 'out;
-                    }
-                    if (*wp).flags.intersects(WindowPaneFlags::PANE_STATUSDRAWN) {
-                        return;
-                    }
-                    (*wp).flags |= WindowPaneFlags::PANE_STATUSDRAWN;
 
-                    (*wp).dead_time = Timestamp::now();
-                    if notify != 0 {
-                        server_fire_pane_exit("pane-died", wp);
-                    }
-
-                    let s = options_get_string((*wp).options, "remain-on-exit-format");
-                    if *s != b'\0' {
-                        let mut pen = ScreenPen::pane(wp);
-                        let mut w = pen.writer(&mut (*wp).term.base);
-                        w.scroll_region(0, sy.wrapping_sub(1));
-                        w.cursor_move(Some(0), sy.checked_sub(1), false);
-                        w.linefeed(true, 8);
-
-                        // The option may hold bytes that are not UTF-8, which
-                        // are expanded and drawn as they are. The expansion
-                        // reads the pane, so no writer is held over it.
-                        let expanded = format_single_bytes(null_mut(), s, null_mut(), null_mut(), None, wp);
-                        let mut w = pen.writer(&mut (*wp).term.base);
-                        format_draw(&mut w, &GRID_DEFAULT_CELL, sx, expanded.to_bytes(), None, false);
-
-                        w.finish();
-                    }
-                    (*wp).term.base.mode &= !ModeFlag::MODE_CURSOR;
-
-                    (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
-                    return;
-                }
-                _ => (),
+        // on and key always stay, failed and failed-key after a failure.
+        // key and failed-key close at a key (server_client_handle_dead_key).
+        if (1..=4).contains(&remain_on_exit)
+            && !((remain_on_exit == 2 || remain_on_exit == 4)
+                && WIFEXITED((*wp).status)
+                && WEXITSTATUS((*wp).status) == 0)
+        {
+            if (*wp).flags.intersects(WindowPaneFlags::PANE_STATUSDRAWN) {
+                return;
             }
+            (*wp).flags |= WindowPaneFlags::PANE_STATUSDRAWN;
+
+            (*wp).dead_time = Timestamp::now();
+            if notify != 0 {
+                server_fire_pane_exit("pane-died", wp);
+            }
+
+            let s = options_get_string((*wp).options, "remain-on-exit-format");
+            if *s != b'\0' {
+                let mut pen = ScreenPen::pane(wp);
+                let mut w = pen.writer(&mut (*wp).term.base);
+                w.scroll_region(0, sy.wrapping_sub(1));
+                w.cursor_move(Some(0), sy.checked_sub(1), false);
+                w.linefeed(true, 8);
+
+                // The option may hold bytes that are not UTF-8, which
+                // are expanded and drawn as they are. The expansion
+                // reads the pane, so no writer is held over it.
+                let expanded = format_single_bytes(null_mut(), s, null_mut(), null_mut(), None, wp);
+                let mut w = pen.writer(&mut (*wp).term.base);
+                format_draw(&mut w, &GRID_DEFAULT_CELL, sx, expanded.to_bytes(), None, false);
+
+                w.finish();
+            }
+            (*wp).term.base.mode &= !ModeFlag::MODE_CURSOR;
+
+            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+            return;
         }
 
         if notify != 0 {

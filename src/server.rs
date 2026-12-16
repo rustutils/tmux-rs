@@ -154,57 +154,57 @@ pub unsafe fn server_check_marked() -> bool {
 
 pub unsafe fn server_create_socket(flags: ClientFlag) -> Result<i32, String> {
     unsafe {
-        'fail: {
-            let mut sa: sockaddr_un = zeroed();
-            sa.sun_family = AF_UNIX as _;
-            let size = strlcpy(
-                sa.sun_path.as_mut_ptr().cast(),
-                socket_path().as_ptr().cast(),
-                size_of_val(&sa.sun_path),
-            );
-            if size >= size_of_val(&sa.sun_path) {
-                errno!() = ENAMETOOLONG;
-                break 'fail;
-            }
-            unlink(sa.sun_path.as_ptr().cast());
+        // The error for a failure, from errno.
+        let fail = || {
+            Err(format!(
+                "error creating {} ({})",
+                socket_path().to_string_lossy(),
+                strerror(errno!())
+            ))
+        };
 
-            let fd = socket(AF_UNIX, SOCK_STREAM, 0);
-            if fd == -1 {
-                break 'fail;
-            }
+        let mut sa: sockaddr_un = zeroed();
+        sa.sun_family = AF_UNIX as _;
+        let size = strlcpy(
+            sa.sun_path.as_mut_ptr().cast(),
+            socket_path().as_ptr().cast(),
+            size_of_val(&sa.sun_path),
+        );
+        if size >= size_of_val(&sa.sun_path) {
+            errno!() = ENAMETOOLONG;
+            return fail();
+        }
+        unlink(sa.sun_path.as_ptr().cast());
 
-            let mask = if flags.intersects(ClientFlag::DEFAULTSOCKET) {
-                umask(S_IXUSR | S_IXGRP | S_IRWXO)
-            } else {
-                umask(S_IXUSR | S_IRWXG | S_IRWXO)
-            };
-
-            let saved_errno: i32;
-            if bind(fd, &raw const sa as _, size_of::<sockaddr_un>() as _) == -1 {
-                saved_errno = errno!();
-                close(fd);
-                errno!() = saved_errno;
-                break 'fail;
-            }
-            umask(mask);
-
-            if listen(fd, 128) == -1 {
-                saved_errno = errno!();
-                close(fd);
-                errno!() = saved_errno;
-                break 'fail;
-            }
-            setblocking(fd, 0);
-
-            return Ok(fd);
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        if fd == -1 {
+            return fail();
         }
 
-        // fail:
-        Err(format!(
-            "error creating {} ({})",
-            socket_path().to_string_lossy(),
-            strerror(errno!())
-        ))
+        let mask = if flags.intersects(ClientFlag::DEFAULTSOCKET) {
+            umask(S_IXUSR | S_IXGRP | S_IRWXO)
+        } else {
+            umask(S_IXUSR | S_IRWXG | S_IRWXO)
+        };
+
+        let saved_errno: i32;
+        if bind(fd, &raw const sa as _, size_of::<sockaddr_un>() as _) == -1 {
+            saved_errno = errno!();
+            close(fd);
+            errno!() = saved_errno;
+            return fail();
+        }
+        umask(mask);
+
+        if listen(fd, 128) == -1 {
+            saved_errno = errno!();
+            close(fd);
+            errno!() = saved_errno;
+            return fail();
+        }
+        setblocking(fd, 0);
+
+        Ok(fd)
     }
 }
 

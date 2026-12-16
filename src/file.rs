@@ -328,6 +328,22 @@ pub unsafe fn file_error_fmt(c: *mut Client, args: std::fmt::Arguments) {
     }
 }
 
+/// The message asking a client to open `path`: `header` (a `MsgWriteOpen`
+/// or `MsgReadOpen`) followed by the path and its NUL. Fails with E2BIG if
+/// it is too long for one imsg.
+fn file_open_message(path: &CStr, header: &[i32]) -> Result<Vec<u8>, i32> {
+    let msglen = path.to_bytes_with_nul().len() + size_of_val(header);
+    if msglen > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
+        return Err(E2BIG);
+    }
+    let mut msg = Vec::with_capacity(msglen);
+    for field in header {
+        msg.extend_from_slice(&field.to_ne_bytes());
+    }
+    msg.extend_from_slice(path.to_bytes_with_nul());
+    Ok(msg)
+}
+
 pub unsafe fn file_write(
     c: *mut Client,
     path: *const u8,
@@ -338,77 +354,55 @@ pub unsafe fn file_write(
     cbdata: *mut c_void,
 ) {
     unsafe {
-        let cf: *mut ClientFile;
-        let msglen: usize;
-        let mut fd = -1;
         let stream: u32 = FILE_NEXT_STREAM.fetch_add(1, atomic::Ordering::Relaxed) as u32;
-        let f: *mut FILE;
-        let mode: *const u8;
+        let cf = file_create_with_client(c, stream as i32, cb, cbdata);
 
-        'done: {
-            'skip: {
-                if CStr::from_ptr(path.cast()).to_bytes() == "-".as_bytes() {
-                    cf = file_create_with_client(c, stream as i32, cb, cbdata);
-                    c"-".clone_into(&mut (*cf).path);
+        let fd;
+        if CStr::from_ptr(path.cast()).to_bytes() == b"-" {
+            c"-".clone_into(&mut (*cf).path);
 
-                    fd = STDOUT_FILENO;
-                    if c.is_null()
-                        || ((*c).flags.intersects(ClientFlag::ATTACHED))
-                        || ((*c).flags.intersects(ClientFlag::CONTROL))
-                    {
-                        (*cf).error = EBADF;
-                        break 'done;
-                    }
-                    break 'skip;
-                }
+            fd = STDOUT_FILENO;
+            if c.is_null()
+                || ((*c).flags.intersects(ClientFlag::ATTACHED))
+                || ((*c).flags.intersects(ClientFlag::CONTROL))
+            {
+                (*cf).error = EBADF;
+                file_fire_done(cf);
+                return;
+            }
+        } else {
+            (*cf).path = file_get_path(c, path);
 
-                cf = file_create_with_client(c, stream as i32, cb, cbdata);
-                (*cf).path = file_get_path(c, path);
-
-                if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {
-                    if flags & O_APPEND != 0 {
-                        mode = c!("ab");
-                    } else {
-                        mode = c!("wb");
-                    }
-                    f = fopen((*cf).path.as_ptr().cast(), mode);
-                    if f.is_null() {
-                        (*cf).error = errno!();
-                        break 'done;
-                    }
+            fd = -1;
+            if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {
+                // No client to write it, so write the file here.
+                let mode = if flags & O_APPEND != 0 { c!("ab") } else { c!("wb") };
+                let f: *mut FILE = fopen((*cf).path.as_ptr().cast(), mode);
+                if f.is_null() {
+                    (*cf).error = errno!();
+                } else {
                     if fwrite(bdata, 1, bsize, f) != bsize {
-                        fclose(f);
                         (*cf).error = EIO;
-                        break 'done;
                     }
                     fclose(f);
-                    break 'done;
                 }
+                file_fire_done(cf);
+                return;
             }
-
-            // skip:
-            (*(*cf).buffer).add(std::slice::from_raw_parts(bdata.cast::<u8>(), bsize));
-
-            msglen = (*cf).path.as_bytes_with_nul().len() + size_of::<MsgWriteOpen>();
-            if msglen > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
-                (*cf).error = E2BIG;
-                break 'done;
-            }
-            // A msg_write_open followed by the path and its NUL.
-            let mut msg = Vec::with_capacity(msglen);
-            for field in [(*cf).stream, fd, flags] {
-                msg.extend_from_slice(&field.to_ne_bytes());
-            }
-            msg.extend_from_slice((*cf).path.as_bytes_with_nul());
-            if proc_send((*cf).peer, MsgType::WriteOpen, -1, msg.as_ptr().cast(), msglen) != 0 {
-                (*cf).error = EINVAL;
-                break 'done;
-            }
-            return;
         }
 
-        // done:
-        file_fire_done(cf);
+        (*(*cf).buffer).add(std::slice::from_raw_parts(bdata.cast::<u8>(), bsize));
+
+        let sent = file_open_message(&(*cf).path, &[(*cf).stream, fd, flags]).and_then(|msg| {
+            match proc_send((*cf).peer, MsgType::WriteOpen, -1, msg.as_ptr().cast(), msg.len()) {
+                0 => Ok(()),
+                _ => Err(EINVAL),
+            }
+        });
+        if let Err(error) = sent {
+            (*cf).error = error;
+            file_fire_done(cf);
+        }
     }
 }
 
@@ -419,42 +413,35 @@ pub unsafe fn file_read(
     cbdata: *mut c_void,
 ) -> *mut ClientFile {
     unsafe {
-        let cf;
-        let msglen: usize;
-        let mut fd: i32 = -1;
         let stream: u32 = FILE_NEXT_STREAM.fetch_add(1, atomic::Ordering::Relaxed) as u32;
-        // Closed at done so error paths do not leak it (upstream 4ce893eb).
-        let mut f: *mut FILE = null_mut();
-        let mut size: usize;
-        let mut buffer = MaybeUninit::<[u8; BUFSIZ as usize]>::uninit();
-        'done: {
-            'skip: {
-                if CStr::from_ptr(path.cast()).to_bytes() == "-".as_bytes() {
-                    cf = file_create_with_client(c, stream as i32, cb, cbdata);
-                    c"-".clone_into(&mut (*cf).path);
+        let cf = file_create_with_client(c, stream as i32, cb, cbdata);
 
-                    fd = STDIN_FILENO;
-                    if c.is_null()
-                        || ((*c).flags.intersects(ClientFlag::ATTACHED))
-                        || ((*c).flags.intersects(ClientFlag::CONTROL))
-                    {
-                        (*cf).error = EBADF;
-                        break 'done;
-                    }
-                    break 'skip;
-                }
+        let fd;
+        if CStr::from_ptr(path.cast()).to_bytes() == b"-" {
+            c"-".clone_into(&mut (*cf).path);
 
-                cf = file_create_with_client(c, stream as i32, cb, cbdata);
-                (*cf).path = file_get_path(c, path);
+            fd = STDIN_FILENO;
+            if c.is_null()
+                || ((*c).flags.intersects(ClientFlag::ATTACHED))
+                || ((*c).flags.intersects(ClientFlag::CONTROL))
+            {
+                (*cf).error = EBADF;
+                file_fire_done(cf);
+                return null_mut();
+            }
+        } else {
+            (*cf).path = file_get_path(c, path);
 
-                if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {
-                    f = fopen((*cf).path.as_ptr().cast(), c!("rb"));
-                    if f.is_null() {
-                        (*cf).error = errno!();
-                        break 'done;
-                    }
+            fd = -1;
+            if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {
+                // No client to read it, so read the file here.
+                let f: *mut FILE = fopen((*cf).path.as_ptr().cast(), c!("rb"));
+                if f.is_null() {
+                    (*cf).error = errno!();
+                } else {
+                    let mut buffer = MaybeUninit::<[u8; BUFSIZ as usize]>::uninit();
                     loop {
-                        size = fread(buffer.as_mut_ptr().cast(), 1, BUFSIZ as usize, f);
+                        let size = fread(buffer.as_mut_ptr().cast(), 1, BUFSIZ as usize, f);
                         (*(*cf).buffer).add(std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), size));
                         if size != BUFSIZ as usize {
                             break;
@@ -462,37 +449,28 @@ pub unsafe fn file_read(
                     }
                     if ferror(f) != 0 {
                         (*cf).error = EIO;
-                        break 'done;
                     }
-                    break 'done;
+                    // Closed on every path so errors do not leak it
+                    // (upstream 4ce893eb).
+                    fclose(f);
                 }
+                file_fire_done(cf);
+                return null_mut();
             }
-
-            // skip:
-            msglen = (*cf).path.as_bytes_with_nul().len() + size_of::<MsgReadOpen>();
-            if msglen > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
-                (*cf).error = E2BIG;
-                break 'done;
-            }
-            // A msg_read_open followed by the path and its NUL.
-            let mut msg = Vec::with_capacity(msglen);
-            for field in [(*cf).stream, fd] {
-                msg.extend_from_slice(&field.to_ne_bytes());
-            }
-            msg.extend_from_slice((*cf).path.as_bytes_with_nul());
-            if proc_send((*cf).peer, MsgType::ReadOpen, -1, msg.as_ptr().cast(), msglen) != 0 {
-                (*cf).error = EINVAL;
-                break 'done;
-            }
-            return cf;
         }
 
-        // done:
-        if !f.is_null() {
-            fclose(f);
+        let sent = file_open_message(&(*cf).path, &[(*cf).stream, fd]).and_then(|msg| {
+            match proc_send((*cf).peer, MsgType::ReadOpen, -1, msg.as_ptr().cast(), msg.len()) {
+                0 => Ok(()),
+                _ => Err(EINVAL),
+            }
+        });
+        if let Err(error) = sent {
+            (*cf).error = error;
+            file_fire_done(cf);
+            return null_mut();
         }
-        file_fire_done(cf);
-        null_mut()
+        cf
     }
 }
 
@@ -696,71 +674,69 @@ pub unsafe fn file_write_open(
     unsafe {
         let msg = (*imsg).data as *mut MsgWriteOpen;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
-        let path: *const u8;
         let flags = O_NONBLOCK | O_WRONLY | O_CREAT;
-        let mut error: i32 = 0;
-        'reply: {
-            if msglen < size_of::<MsgWriteOpen>() {
-                fatalx("bad MSG_WRITE_OPEN size");
-            }
-            if msglen == size_of::<MsgWriteOpen>() {
-                path = c!("-");
-            } else {
-                path = msg.add(1).cast();
-            }
-            log_debug!("open write file {} {}", (*msg).stream, _s(path));
+        let reply = |error: i32| {
+            let reply: MsgWriteReady = MsgWriteReady {
+                stream: (*msg).stream,
+                error,
+            };
 
-            if (*files).contains_key(&(*msg).stream) {
-                error = EBADF;
-                break 'reply;
-            }
-            let cf = file_create_with_peer(peer, files, (*msg).stream, cb, cbdata);
-            if (*cf).closed != 0 {
-                error = EBADF;
-                break 'reply;
-            }
-
-            (*cf).fd = -1;
-            if (*msg).fd == -1 {
-                (*cf).fd = open(path, (*msg).flags | flags, 0o644);
-            } else if allow_streams != 0 {
-                if (*msg).fd != STDOUT_FILENO && (*msg).fd != STDERR_FILENO {
-                    errno!() = EBADF;
-                } else {
-                    (*cf).fd = dup((*msg).fd);
-                    if close_received != 0 {
-                        close((*msg).fd);
-                    } /* can only be used once */
-                }
-            } else {
-                errno!() = EBADF;
-            }
-            if (*cf).fd == -1 {
-                error = errno!();
-                break 'reply;
-            }
-
-            let cf_ptr = cf;
-            (*cf).event_io = io_register(
-                (*cf).fd,
-                EV_WRITE,
-                Box::new(move |_fd, _events| file_write_fire(cf_ptr)),
+            proc_send(
+                peer,
+                MsgType::WriteReady,
+                -1,
+                &raw const reply as _,
+                size_of::<MsgWriteReady>(),
             );
-            break 'reply;
-        }
-        // reply:
-        let reply: MsgWriteReady = MsgWriteReady {
-            stream: (*msg).stream,
-            error,
         };
 
-        proc_send(
-            peer,
-            MsgType::WriteReady,
-            -1,
-            &raw const reply as _,
-            size_of::<MsgWriteReady>(),
+        if msglen < size_of::<MsgWriteOpen>() {
+            fatalx("bad MSG_WRITE_OPEN size");
+        }
+        let path: *const u8 = if msglen == size_of::<MsgWriteOpen>() {
+            c!("-")
+        } else {
+            msg.add(1).cast()
+        };
+        log_debug!("open write file {} {}", (*msg).stream, _s(path));
+
+        if (*files).contains_key(&(*msg).stream) {
+            reply(EBADF);
+            return;
+        }
+        let cf = file_create_with_peer(peer, files, (*msg).stream, cb, cbdata);
+        if (*cf).closed != 0 {
+            reply(EBADF);
+            return;
+        }
+
+        (*cf).fd = -1;
+        if (*msg).fd == -1 {
+            (*cf).fd = open(path, (*msg).flags | flags, 0o644);
+        } else if allow_streams != 0 {
+            if (*msg).fd != STDOUT_FILENO && (*msg).fd != STDERR_FILENO {
+                errno!() = EBADF;
+            } else {
+                (*cf).fd = dup((*msg).fd);
+                if close_received != 0 {
+                    close((*msg).fd);
+                } /* can only be used once */
+            }
+        } else {
+            errno!() = EBADF;
+        }
+        if (*cf).fd == -1 {
+            reply(errno!());
+            return;
+        }
+
+        let cf_ptr = cf;
+        (*cf).event_io = io_register(
+            (*cf).fd,
+            EV_WRITE,
+            Box::new(move |_fd, _events| file_write_fire(cf_ptr)),
         );
+        reply(0);
     }
 }
 
@@ -916,71 +892,66 @@ pub unsafe fn file_read_open(
     unsafe {
         let msg = (*imsg).data as *mut MsgReadOpen;
         let msglen = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE;
-        let path: *const u8;
-        let cf: *mut ClientFile;
         let flags = O_NONBLOCK | O_RDONLY;
-        let error;
-
-        'reply: {
-            if msglen < size_of::<MsgReadDone>() {
-                fatalx("bad MSG_READ_OPEN size");
-            }
-            if msglen == size_of::<MsgReadDone>() {
-                path = c!("-");
-            } else {
-                path = msg.add(1).cast();
-            }
-            log_debug!("open read file {} {}", (*msg).stream, _s(path));
-
-            if (*files).contains_key(&(*msg).stream) {
-                error = EBADF;
-                break 'reply;
-            }
-            cf = file_create_with_peer(peer, files, (*msg).stream, cb, cbdata);
-            if (*cf).closed != 0 {
-                error = EBADF;
-                break 'reply;
-            }
-
-            (*cf).fd = -1;
-            if (*msg).fd == -1 {
-                (*cf).fd = open(path, flags, 0);
-            } else if allow_streams != 0 {
-                if (*msg).fd != STDIN_FILENO {
-                    errno!() = EBADF;
-                } else {
-                    (*cf).fd = dup((*msg).fd);
-                    if close_received != 0 {
-                        close((*msg).fd);
-                    }
-                }
-            } else {
-                errno!() = EBADF;
-            }
-            if (*cf).fd == -1 {
-                error = errno!();
-                break 'reply;
-            }
-
-            let cf_ptr = cf;
-            (*cf).event_io = io_register(
-                (*cf).fd,
-                EV_READ,
-                Box::new(move |_fd, _events| file_read_fire(cf_ptr)),
+        let reply = |error: i32| {
+            let reply = MsgReadDone {
+                stream: (*msg).stream,
+                error,
+            };
+            proc_send(
+                peer,
+                MsgType::ReadDone,
+                -1,
+                &raw const reply as _,
+                size_of::<MsgReadDone>(),
             );
+        };
+
+        if msglen < size_of::<MsgReadDone>() {
+            fatalx("bad MSG_READ_OPEN size");
+        }
+        let path: *const u8 = if msglen == size_of::<MsgReadDone>() {
+            c!("-")
+        } else {
+            msg.add(1).cast()
+        };
+        log_debug!("open read file {} {}", (*msg).stream, _s(path));
+
+        if (*files).contains_key(&(*msg).stream) {
+            reply(EBADF);
             return;
         }
-        // reply:
-        let reply = MsgReadDone {
-            stream: (*msg).stream,
-            error,
-        };
-        proc_send(
-            peer,
-            MsgType::ReadDone,
-            -1,
-            &raw const reply as _,
-            size_of::<MsgReadDone>(),
+        let cf = file_create_with_peer(peer, files, (*msg).stream, cb, cbdata);
+        if (*cf).closed != 0 {
+            reply(EBADF);
+            return;
+        }
+
+        (*cf).fd = -1;
+        if (*msg).fd == -1 {
+            (*cf).fd = open(path, flags, 0);
+        } else if allow_streams != 0 {
+            if (*msg).fd != STDIN_FILENO {
+                errno!() = EBADF;
+            } else {
+                (*cf).fd = dup((*msg).fd);
+                if close_received != 0 {
+                    close((*msg).fd);
+                }
+            }
+        } else {
+            errno!() = EBADF;
+        }
+        if (*cf).fd == -1 {
+            reply(errno!());
+            return;
+        }
+
+        let cf_ptr = cf;
+        (*cf).event_io = io_register(
+            (*cf).fd,
+            EV_READ,
+            Box::new(move |_fd, _events| file_read_fire(cf_ptr)),
         );
     }
 }

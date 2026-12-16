@@ -110,7 +110,6 @@ pub unsafe fn job_run(
 ) -> Option<JobId> {
     unsafe {
         let mut env: Environ;
-        let pid: pid_t;
         let nullfd: i32;
         let mut out: [i32; 2] = [0; 2];
         let mut master: i32 = 0;
@@ -123,209 +122,205 @@ pub unsafe fn job_run(
         let argvp: Vec<*const u8> = argv.iter().map(|arg| arg.as_ptr().cast()).chain(std::iter::once(null())).collect();
         // let mut tty = MaybeUninit::<[c_char; TTY_NAME_MAX]>::uninit();
         let mut tty = [0i8; 64];
-        let argv0: CString;
         let oo: *mut Options;
 
-        'fail: {
-            env = environ_for_session(s, !CFG_FINISHED.load(atomic::Ordering::Acquire));
-            if let Some(e) = e {
-                env.copy_from(e);
-            }
+        env = environ_for_session(s, !CFG_FINISHED.load(atomic::Ordering::Acquire));
+        if let Some(e) = e {
+            env.copy_from(e);
+        }
 
-            if !flags.intersects(JobFlag::JOB_DEFAULTSHELL) {
+        if !flags.intersects(JobFlag::JOB_DEFAULTSHELL) {
+            shell = _PATH_BSHELL;
+        } else {
+            if !s.is_null() {
+                oo = (*s).options;
+            } else {
+                oo = GLOBAL_S_OPTIONS;
+            }
+            shell = options_get_string(oo, "default-shell");
+            if !checkshell(ptr_to_cstr(shell)) {
                 shell = _PATH_BSHELL;
-            } else {
-                if !s.is_null() {
-                    oo = (*s).options;
-                } else {
-                    oo = GLOBAL_S_OPTIONS;
-                }
-                shell = options_get_string(oo, "default-shell");
-                if !checkshell(ptr_to_cstr(shell)) {
-                    shell = _PATH_BSHELL;
-                }
             }
-            argv0 = shell_argv0(CStr::from_ptr(shell.cast()).to_bytes(), false);
+        }
+        let argv0 = shell_argv0(CStr::from_ptr(shell.cast()).to_bytes(), false);
 
-            sigfillset(set.as_mut_ptr());
-            sigprocmask(SIG_BLOCK, set.as_mut_ptr(), oldset.as_mut_ptr());
+        sigfillset(set.as_mut_ptr());
+        sigprocmask(SIG_BLOCK, set.as_mut_ptr(), oldset.as_mut_ptr());
 
-            if flags.intersects(JobFlag::JOB_PTY) {
-                memset(ws.as_mut_ptr().cast(), 0, size_of::<winsize>());
-                (*ws.as_mut_ptr()).ws_col = sx as u16;
-                (*ws.as_mut_ptr()).ws_row = sy as u16;
-                pid = fdforkpty(
-                    ptm_fd(),
-                    &raw mut master,
-                    (&raw mut tty) as *mut u8,
-                    null_mut(),
-                    ws.as_mut_ptr(),
-                );
-            } else {
-                if socketpair(AF_UNIX, SOCK_STREAM, PF_UNSPEC, &raw mut out as *mut c_int) != 0 {
-                    break 'fail;
+        let pid: pid_t = if flags.intersects(JobFlag::JOB_PTY) {
+            memset(ws.as_mut_ptr().cast(), 0, size_of::<winsize>());
+            (*ws.as_mut_ptr()).ws_col = sx as u16;
+            (*ws.as_mut_ptr()).ws_row = sy as u16;
+            fdforkpty(
+                ptm_fd(),
+                &raw mut master,
+                (&raw mut tty) as *mut u8,
+                null_mut(),
+                ws.as_mut_ptr(),
+            )
+        } else {
+            if socketpair(AF_UNIX, SOCK_STREAM, PF_UNSPEC, &raw mut out as *mut c_int) != 0 {
+                sigprocmask(SIG_SETMASK, oldset.as_ptr(), null_mut());
+                return None;
+            }
+            fork()
+        };
+
+        if cmd.is_null() {
+            cmd_log_argv!(argv, "{}", function_name!());
+            log_debug!(
+                "{} cwd={} shell={}",
+                function_name!(),
+                _s(if cwd.is_null() { c!("") } else { cwd }),
+                _s(shell),
+            );
+        } else {
+            log_debug!(
+                "{} cmd={} cwd={} shell={}",
+                function_name!(),
+                _s(cmd),
+                _s(if cwd.is_null() { c!("") } else { cwd }),
+                _s(shell),
+            );
+        }
+
+        match pid {
+            -1 => {
+                if !flags.intersects(JobFlag::JOB_PTY) {
+                    close(out[0]);
+                    close(out[1]);
                 }
-                pid = fork();
+                sigprocmask(SIG_SETMASK, oldset.as_ptr(), null_mut());
+                return None;
             }
+            0 => {
+                proc_clear_signals(true);
+                sigprocmask(SIG_SETMASK, oldset.as_mut_ptr(), null_mut());
+                proc_unblock_signals();
 
-            if cmd.is_null() {
-                cmd_log_argv!(argv, "{}", function_name!());
-                log_debug!(
-                    "{} cwd={} shell={}",
-                    function_name!(),
-                    _s(if cwd.is_null() { c!("") } else { cwd }),
-                    _s(shell),
-                );
-            } else {
-                log_debug!(
-                    "{} cmd={} cwd={} shell={}",
-                    function_name!(),
-                    _s(cmd),
-                    _s(if cwd.is_null() { c!("") } else { cwd }),
-                    _s(shell),
-                );
-            }
+                // Without a cwd the job stays in the server's directory.
+                // Otherwise try cwd, then home, then the root, and tell
+                // the job where it ended up in PWD.
+                if !cwd.is_null() {
+                    let cwd = std::ffi::OsStr::from_bytes(CStr::from_ptr(cwd.cast()).to_bytes());
+                    let home = find_home().map(|h| std::path::Path::new(std::ffi::OsStr::from_bytes(h.to_bytes())));
+                    let dir = [Some(std::path::Path::new(cwd)), home, Some(std::path::Path::new("/"))]
+                        .into_iter()
+                        .flatten()
+                        .find(|dir| std::env::set_current_dir(dir).is_ok());
+                    match dir {
+                        Some(dir) => env.set(b"PWD", dir.as_os_str().as_bytes(), EnvironFlags::empty()),
+                        None => libc::_exit(1),
+                    }
+                }
 
-            match pid {
-                -1 => {
-                    if !flags.intersects(JobFlag::JOB_PTY) {
-                        close(out[0]);
+                environ_push(&env);
+
+                if !flags.intersects(JobFlag::JOB_PTY) {
+                    if dup2(out[1], STDIN_FILENO) == -1 {
+                        libc::_exit(1);
+                    }
+                    if dup2(out[1], STDOUT_FILENO) == -1 {
+                        libc::_exit(1);
+                    }
+
+                    if flags.intersects(JobFlag::JOB_SHOWSTDERR) {
+                        if dup2(out[1], STDERR_FILENO) == -1 {
+                            libc::_exit(1);
+                        }
+                    } else {
+                        nullfd = open(_PATH_DEVNULL, O_RDWR, 0);
+                        if nullfd == -1 {
+                            libc::_exit(1);
+                        }
+                        if dup2(nullfd, STDERR_FILENO) == -1 {
+                            libc::_exit(1);
+                        }
+                        if nullfd != STDERR_FILENO {
+                            close(nullfd);
+                        }
+                    }
+                    let show_stderr = flags.intersects(JobFlag::JOB_SHOWSTDERR);
+                    if out[1] != STDIN_FILENO
+                        && out[1] != STDOUT_FILENO
+                        && !(show_stderr && out[1] == STDERR_FILENO)
+                    {
                         close(out[1]);
                     }
-                    break 'fail;
+                    close(out[0]);
                 }
-                0 => {
-                    proc_clear_signals(true);
-                    sigprocmask(SIG_SETMASK, oldset.as_mut_ptr(), null_mut());
-                    proc_unblock_signals();
+                closefrom(STDERR_FILENO + 1);
 
-                    // Without a cwd the job stays in the server's directory.
-                    // Otherwise try cwd, then home, then the root, and tell
-                    // the job where it ended up in PWD.
-                    if !cwd.is_null() {
-                        let cwd = std::ffi::OsStr::from_bytes(CStr::from_ptr(cwd.cast()).to_bytes());
-                        let home = find_home().map(|h| std::path::Path::new(std::ffi::OsStr::from_bytes(h.to_bytes())));
-                        let dir = [Some(std::path::Path::new(cwd)), home, Some(std::path::Path::new("/"))]
-                            .into_iter()
-                            .flatten()
-                            .find(|dir| std::env::set_current_dir(dir).is_ok());
-                        match dir {
-                            Some(dir) => env.set(b"PWD", dir.as_os_str().as_bytes(), EnvironFlags::empty()),
-                            None => libc::_exit(1),
-                        }
-                    }
-
-                    environ_push(&env);
-
-                    if !flags.intersects(JobFlag::JOB_PTY) {
-                        if dup2(out[1], STDIN_FILENO) == -1 {
-                            libc::_exit(1);
-                        }
-                        if dup2(out[1], STDOUT_FILENO) == -1 {
-                            libc::_exit(1);
-                        }
-
-                        if flags.intersects(JobFlag::JOB_SHOWSTDERR) {
-                            if dup2(out[1], STDERR_FILENO) == -1 {
-                                libc::_exit(1);
-                            }
-                        } else {
-                            nullfd = open(_PATH_DEVNULL, O_RDWR, 0);
-                            if nullfd == -1 {
-                                libc::_exit(1);
-                            }
-                            if dup2(nullfd, STDERR_FILENO) == -1 {
-                                libc::_exit(1);
-                            }
-                            if nullfd != STDERR_FILENO {
-                                close(nullfd);
-                            }
-                        }
-                        let show_stderr = flags.intersects(JobFlag::JOB_SHOWSTDERR);
-                        if out[1] != STDIN_FILENO
-                            && out[1] != STDOUT_FILENO
-                            && !(show_stderr && out[1] == STDERR_FILENO)
-                        {
-                            close(out[1]);
-                        }
-                        close(out[0]);
-                    }
-                    closefrom(STDERR_FILENO + 1);
-
-                    if !cmd.is_null() {
-                        // Only popups use default-shell, and only they say so
-                        // in SHELL.
-                        if flags.intersects(JobFlag::JOB_DEFAULTSHELL) {
-                            std::env::set_var(
-                                "SHELL",
-                                std::ffi::OsStr::from_bytes(CStr::from_ptr(shell.cast()).to_bytes()),
-                            );
-                        }
-                        execl(
-                            shell.cast(),
-                            argv0.as_ptr(),
-                            c!("-c"),
-                            cmd,
-                            null_mut::<c_void>(),
+                if !cmd.is_null() {
+                    // Only popups use default-shell, and only they say so
+                    // in SHELL.
+                    if flags.intersects(JobFlag::JOB_DEFAULTSHELL) {
+                        std::env::set_var(
+                            "SHELL",
+                            std::ffi::OsStr::from_bytes(CStr::from_ptr(shell.cast()).to_bytes()),
                         );
-                        libc::_exit(1);
-                    } else {
-                        execvp(argvp[0].cast(), argvp.as_ptr().cast());
-                        libc::_exit(1);
                     }
+                    execl(
+                        shell.cast(),
+                        argv0.as_ptr(),
+                        c!("-c"),
+                        cmd,
+                        null_mut::<c_void>(),
+                    );
+                    libc::_exit(1);
+                } else {
+                    execvp(argvp[0].cast(), argvp.as_ptr().cast());
+                    libc::_exit(1);
                 }
-                _ => (),
             }
-
-            sigprocmask(SIG_SETMASK, oldset.as_ptr(), null_mut());
-
-            let cmd_bytes = if cmd.is_null() {
-                cmd_stringify_argv(argv).into_bytes()
-            } else {
-                CStr::from_ptr(cmd.cast()).to_bytes().to_vec()
-            };
-            let fd = if flags.intersects(JobFlag::JOB_PTY) {
-                master
-            } else {
-                close(out[1]);
-                out[0]
-            };
-            setblocking(fd, 0);
-
-            let id = JOBS.with_borrow_mut(|(_, last)| {
-                *last += 1;
-                JobId(*last)
-            });
-            let mut info = JobInfo::new(id, cmd_bytes, pid, flags.intersects(JobFlag::JOB_NOWAIT));
-            info.fd = fd;
-            let mut new = Box::new(Job {
-                info,
-                flags,
-                tty: [0; TTY_NAME_MAX],
-                event_input: tmux_event::Evbuffer::default(),
-                event_output: tmux_event::Evbuffer::default(),
-                event_read: None,
-                event_write: None,
-                updatecb,
-                completecb,
-                freecb,
-                data,
-            });
-            strlcpy(new.tty.as_mut_ptr(), tty.as_ptr().cast(), TTY_NAME_MAX);
-            new.event_read = io_register(fd, EV_READ, Box::new(move |_fd, _events| job_read_fire(id)));
-            new.event_write = io_register(fd, EV_WRITE, Box::new(move |_fd, _events| job_write_fire(id)));
-            log_debug!(
-                "run job {}: {} pid {}",
-                id.0,
-                String::from_utf8_lossy(&new.info.cmd),
-                pid
-            );
-            JOBS.with_borrow_mut(|(jobs, _)| jobs.insert(id, new));
-            return Some(id);
+            _ => (),
         }
 
         sigprocmask(SIG_SETMASK, oldset.as_ptr(), null_mut());
-        None
+
+        let cmd_bytes = if cmd.is_null() {
+            cmd_stringify_argv(argv).into_bytes()
+        } else {
+            CStr::from_ptr(cmd.cast()).to_bytes().to_vec()
+        };
+        let fd = if flags.intersects(JobFlag::JOB_PTY) {
+            master
+        } else {
+            close(out[1]);
+            out[0]
+        };
+        setblocking(fd, 0);
+
+        let id = JOBS.with_borrow_mut(|(_, last)| {
+            *last += 1;
+            JobId(*last)
+        });
+        let mut info = JobInfo::new(id, cmd_bytes, pid, flags.intersects(JobFlag::JOB_NOWAIT));
+        info.fd = fd;
+        let mut new = Box::new(Job {
+            info,
+            flags,
+            tty: [0; TTY_NAME_MAX],
+            event_input: tmux_event::Evbuffer::default(),
+            event_output: tmux_event::Evbuffer::default(),
+            event_read: None,
+            event_write: None,
+            updatecb,
+            completecb,
+            freecb,
+            data,
+        });
+        strlcpy(new.tty.as_mut_ptr(), tty.as_ptr().cast(), TTY_NAME_MAX);
+        new.event_read = io_register(fd, EV_READ, Box::new(move |_fd, _events| job_read_fire(id)));
+        new.event_write = io_register(fd, EV_WRITE, Box::new(move |_fd, _events| job_write_fire(id)));
+        log_debug!(
+            "run job {}: {} pid {}",
+            id.0,
+            String::from_utf8_lossy(&new.info.cmd),
+            pid
+        );
+        JOBS.with_borrow_mut(|(jobs, _)| jobs.insert(id, new));
+        Some(id)
     }
 }
 

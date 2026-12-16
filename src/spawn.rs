@@ -280,190 +280,185 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         let mut child: Environ;
         let cwd: Option<Vec<u8>>;
         let mut idx: u32 = 0;
-        let mut now: libc::termios = zeroed();
-        let hlimit: u32;
         let mut ws: libc::winsize = zeroed();
         let mut set: libc::sigset_t = zeroed();
         let mut oldset: libc::sigset_t = zeroed();
-        let key: KeyCode;
 
         let wp0 = pane_ptr_from_id(sc.wp0);
-        'complete: {
-            spawn_log("spawn_pane", sc);
+        spawn_log("spawn_pane", sc);
 
-            if sc.flags.intersects(SpawnFlags::SPAWN_MODAL) {
-                if !sc.flags.intersects(SPAWN_FLOATING) {
-                    return Err("modal pane must be floating".into());
-                }
-                if (*w).state.modal.is_some() {
-                    return Err("window already has a modal pane".into());
-                }
+        if sc.flags.intersects(SpawnFlags::SPAWN_MODAL) {
+            if !sc.flags.intersects(SPAWN_FLOATING) {
+                return Err("modal pane must be floating".into());
             }
+            if (*w).state.modal.is_some() {
+                return Err("window already has a modal pane".into());
+            }
+        }
 
-            if let Some(sc_cwd) = &sc.cwd {
-                // The directory may have bytes that are not UTF-8.
-                let dir = if item.is_null() {
-                    sc_cwd.to_bytes().to_vec()
-                } else {
-                    format_single_bytes(item, sc_cwd.as_ptr().cast(), c, target_s, None, null_mut()).into_bytes()
-                };
-                cwd = Some(if dir.starts_with(b"/") {
-                    dir
-                } else {
-                    use std::os::unix::ffi::OsStrExt;
-                    let base = server_client_get_cwd(c, target_s);
-                    let mut joined = base.as_os_str().as_bytes().to_vec();
-                    joined.push(b'/');
-                    joined.extend_from_slice(&dir);
-                    joined
-                });
-            } else if !sc.flags.intersects(SPAWN_RESPAWN) {
-                use std::os::unix::ffi::OsStringExt;
-                cwd = Some(server_client_get_cwd(c, target_s).into_os_string().into_vec());
+        if let Some(sc_cwd) = &sc.cwd {
+            // The directory may have bytes that are not UTF-8.
+            let dir = if item.is_null() {
+                sc_cwd.to_bytes().to_vec()
             } else {
-                cwd = None;
-            }
-
-            // If we are respawning then get rid of the old process. Otherwise
-            // either create a new cell or assign to the one we are given.
-            hlimit = options_get_number((*s).options, "history-limit") as u32;
-            if sc.flags.intersects(SPAWN_RESPAWN) {
-                if (*wp0).fd != -1 && !sc.flags.intersects(SPAWN_KILL) {
-                    window_pane_index(wp0, &raw mut idx);
-                    let msg = format!(
-                        "pane {}:{}.{} still active",
-                        (*s).name,
-                        winlink_of(sc.wl).idx,
-                        idx
-                    );
-                    return Err(msg);
-                }
-                if (*wp0).fd != -1 {
-                    (*wp0).event_read = None;
-                    (*wp0).event_write = None;
-                    close((*wp0).fd);
-                }
-                window_pane_clear_modes(wp0);
-                (*wp0).term.base.reinit();
-                input_free_pane(wp0);
-                new_wp = wp0;
-                (*new_wp).flags &=
-                    !(WindowPaneFlags::PANE_STATUSREADY | WindowPaneFlags::PANE_STATUSDRAWN);
-            } else if let Some(lc) = sc.lc {
-                new_wp = window_add_pane(w, wp0, hlimit, sc.flags);
-                layout_assign_pane(lc, new_wp, sc.flags.intersects(SPAWN_ZOOM));
-            } else {
-                new_wp = window_add_pane(w, null_mut(), hlimit, sc.flags);
-                layout_init(w, new_wp);
-            }
-            if sc.flags.intersects(SPAWN_FLOATING)
-                && let Some(lc) = (*w).state.layout.pane_cell(PaneId((*new_wp).id))
-            {
-                (*w).state.layout.set_floating(lc, true);
-            }
-            if sc.flags.intersects(SPAWN_FLOATOVERZOOM) {
-                (*new_wp).flags |= WindowPaneFlags::PANE_FLOATOVERZOOM;
-            }
-
-            // Now we have a pane with nothing running in it ready for the new
-            // process. Work out the command and arguments and store the working
-            // directory.
-            let argv: Vec<CString> = if sc.argv.is_empty() && !sc.flags.intersects(SPAWN_RESPAWN) {
-                let cmd = options_get_string((*s).options, "default-command");
-                if !cmd.is_null() && *cmd != b'\0' {
-                    vec![CStr::from_ptr(cmd.cast()).to_owned()]
-                } else {
-                    Vec::new()
-                }
-            } else {
-                sc.argv.clone()
+                format_single_bytes(item, sc_cwd.as_ptr().cast(), c, target_s, None, null_mut()).into_bytes()
             };
-            if let Some(cwd) = cwd {
-                (*new_wp).cwd = Some(path_from_bytes(&cwd));
-            }
+            cwd = Some(if dir.starts_with(b"/") {
+                dir
+            } else {
+                use std::os::unix::ffi::OsStrExt;
+                let base = server_client_get_cwd(c, target_s);
+                let mut joined = base.as_os_str().as_bytes().to_vec();
+                joined.push(b'/');
+                joined.extend_from_slice(&dir);
+                joined
+            });
+        } else if !sc.flags.intersects(SPAWN_RESPAWN) {
+            use std::os::unix::ffi::OsStringExt;
+            cwd = Some(server_client_get_cwd(c, target_s).into_os_string().into_vec());
+        } else {
+            cwd = None;
+        }
 
-            // Replace the stored arguments if there are new ones. If not, the
-            // existing ones will be used (they will only exist for respawn).
-            if !argv.is_empty() {
-                (*new_wp).argv = argv;
+        // If we are respawning then get rid of the old process. Otherwise
+        // either create a new cell or assign to the one we are given.
+        let hlimit = options_get_number((*s).options, "history-limit") as u32;
+        if sc.flags.intersects(SPAWN_RESPAWN) {
+            if (*wp0).fd != -1 && !sc.flags.intersects(SPAWN_KILL) {
+                window_pane_index(wp0, &raw mut idx);
+                let msg = format!(
+                    "pane {}:{}.{} still active",
+                    (*s).name,
+                    winlink_of(sc.wl).idx,
+                    idx
+                );
+                return Err(msg);
             }
+            if (*wp0).fd != -1 {
+                (*wp0).event_read = None;
+                (*wp0).event_write = None;
+                close((*wp0).fd);
+            }
+            window_pane_clear_modes(wp0);
+            (*wp0).term.base.reinit();
+            input_free_pane(wp0);
+            new_wp = wp0;
+            (*new_wp).flags &=
+                !(WindowPaneFlags::PANE_STATUSREADY | WindowPaneFlags::PANE_STATUSDRAWN);
+        } else if let Some(lc) = sc.lc {
+            new_wp = window_add_pane(w, wp0, hlimit, sc.flags);
+            layout_assign_pane(lc, new_wp, sc.flags.intersects(SPAWN_ZOOM));
+        } else {
+            new_wp = window_add_pane(w, null_mut(), hlimit, sc.flags);
+            layout_init(w, new_wp);
+        }
+        if sc.flags.intersects(SPAWN_FLOATING)
+            && let Some(lc) = (*w).state.layout.pane_cell(PaneId((*new_wp).id))
+        {
+            (*w).state.layout.set_floating(lc, true);
+        }
+        if sc.flags.intersects(SPAWN_FLOATOVERZOOM) {
+            (*new_wp).flags |= WindowPaneFlags::PANE_FLOATOVERZOOM;
+        }
 
-            // Create an environment for this pane.
-            child = environ_for_session(s, false);
-            if let Some(extra) = &sc.environ {
-                child.copy_from(extra);
+        // Now we have a pane with nothing running in it ready for the new
+        // process. Work out the command and arguments and store the working
+        // directory.
+        let argv: Vec<CString> = if sc.argv.is_empty() && !sc.flags.intersects(SPAWN_RESPAWN) {
+            let cmd = options_get_string((*s).options, "default-command");
+            if !cmd.is_null() && *cmd != b'\0' {
+                vec![CStr::from_ptr(cmd.cast()).to_owned()]
+            } else {
+                Vec::new()
             }
+        } else {
+            sc.argv.clone()
+        };
+        if let Some(cwd) = cwd {
+            (*new_wp).cwd = Some(path_from_bytes(&cwd));
+        }
+
+        // Replace the stored arguments if there are new ones. If not, the
+        // existing ones will be used (they will only exist for respawn).
+        if !argv.is_empty() {
+            (*new_wp).argv = argv;
+        }
+
+        // Create an environment for this pane.
+        child = environ_for_session(s, false);
+        if let Some(extra) = &sc.environ {
+            child.copy_from(extra);
+        }
+        child.set(
+            b"TMUX_PANE",
+            format!("%{}", (*new_wp).id),
+            EnvironFlags::empty(),
+        );
+
+        // Then the PATH environment variable. The session one is replaced from
+        // the client if there is one because otherwise running "tmux new
+        // myprogram" wouldn't work if myprogram isn't in the session's path.
+        if !c.is_null() && client_get_session(c).is_null() {
+            // only unattached clients
+            if let Some(value) = (*c).environ.value(b"PATH") {
+                child.set(b"PATH", value, EnvironFlags::empty());
+            }
+        }
+        if child.find(b"PATH").is_none() {
             child.set(
-                b"TMUX_PANE",
-                format!("%{}", (*new_wp).id),
+                b"PATH",
+                std::ffi::CStr::from_ptr(_PATH_DEFPATH.cast()).to_bytes(),
                 EnvironFlags::empty(),
             );
+        }
 
-            // Then the PATH environment variable. The session one is replaced from
-            // the client if there is one because otherwise running "tmux new
-            // myprogram" wouldn't work if myprogram isn't in the session's path.
-            if !c.is_null() && client_get_session(c).is_null() {
-                // only unattached clients
-                if let Some(value) = (*c).environ.value(b"PATH") {
-                    child.set(b"PATH", value, EnvironFlags::empty());
-                }
+        // Then the shell. If respawning, use the old one.
+        if !sc.flags.intersects(SPAWN_RESPAWN) {
+            let mut tmp = options_get_string((*s).options, "default-shell");
+            if !checkshell(ptr_to_cstr(tmp)) {
+                tmp = _PATH_BSHELL;
             }
-            if child.find(b"PATH").is_none() {
-                child.set(
-                    b"PATH",
-                    std::ffi::CStr::from_ptr(_PATH_DEFPATH.cast()).to_bytes(),
-                    EnvironFlags::empty(),
-                );
-            }
+            (*new_wp).shell = Some(PathBuf::from(
+                std::ffi::CStr::from_ptr(tmp.cast())
+                    .to_string_lossy()
+                    .into_owned(),
+            ));
+        }
+        let shell_display = (*new_wp).shell.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
+        let shell_bytes = (*new_wp)
+            .shell
+            .as_deref()
+            .map(|p| p.as_os_str().as_bytes())
+            .unwrap_or_default();
+        child.set(b"SHELL", shell_bytes, EnvironFlags::empty());
 
-            // Then the shell. If respawning, use the old one.
-            if !sc.flags.intersects(SPAWN_RESPAWN) {
-                let mut tmp = options_get_string((*s).options, "default-shell");
-                if !checkshell(ptr_to_cstr(tmp)) {
-                    tmp = _PATH_BSHELL;
-                }
-                (*new_wp).shell = Some(PathBuf::from(
-                    std::ffi::CStr::from_ptr(tmp.cast())
-                        .to_string_lossy()
-                        .into_owned(),
-                ));
-            }
-            let shell_display = (*new_wp).shell.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
-            let shell_bytes = (*new_wp)
-                .shell
-                .as_deref()
-                .map(|p| p.as_os_str().as_bytes())
-                .unwrap_or_default();
-            child.set(b"SHELL", shell_bytes, EnvironFlags::empty());
+        // Log the arguments we are going to use.
+        log_debug!("spawn_pane: shell={}", shell_display);
+        if !(*new_wp).argv.is_empty() {
+            let cp = cmd_stringify_argv(&(*new_wp).argv);
+            log_debug!("spawn_pane: cmd={}", cp);
+        }
+        log_debug!("spawn_pane: cwd={}", (*new_wp).cwd.as_deref().map(|p| p.display().to_string()).unwrap_or_default());
+        cmd_log_argv!(&(*new_wp).argv, "spawn_pan");
+        environ_log!(&child, "spawn_pan: environment ");
 
-            // Log the arguments we are going to use.
-            log_debug!("spawn_pane: shell={}", shell_display);
-            if !(*new_wp).argv.is_empty() {
-                let cp = cmd_stringify_argv(&(*new_wp).argv);
-                log_debug!("spawn_pane: cmd={}", cp);
-            }
-            log_debug!("spawn_pane: cwd={}", (*new_wp).cwd.as_deref().map(|p| p.display().to_string()).unwrap_or_default());
-            cmd_log_argv!(&(*new_wp).argv, "spawn_pan");
-            environ_log!(&child, "spawn_pan: environment ");
+        // Initialize the window size.
+        memset0(&raw mut ws);
+        ws.ws_col = screen_size_x(&raw mut (*new_wp).term.base) as u16;
+        ws.ws_row = screen_size_y(&raw mut (*new_wp).term.base) as u16;
+        ws.ws_xpixel = ((*w).state.xpixel * ws.ws_col as u32) as u16;
+        ws.ws_ypixel = ((*w).state.ypixel * ws.ws_row as u32) as u16;
 
-            // Initialize the window size.
-            memset0(&raw mut ws);
-            ws.ws_col = screen_size_x(&raw mut (*new_wp).term.base) as u16;
-            ws.ws_row = screen_size_y(&raw mut (*new_wp).term.base) as u16;
-            ws.ws_xpixel = ((*w).state.xpixel * ws.ws_col as u32) as u16;
-            ws.ws_ypixel = ((*w).state.ypixel * ws.ws_row as u32) as u16;
+        // Block signals until fork has completed.
+        sigfillset(&raw mut set);
+        sigprocmask(SIG_BLOCK, &raw mut set, &raw mut oldset);
 
-            // Block signals until fork has completed.
-            sigfillset(&raw mut set);
-            sigprocmask(SIG_BLOCK, &raw mut set, &raw mut oldset);
-
-            // If the command is empty, don't fork a child process.
-            if sc.flags.intersects(SPAWN_EMPTY) {
-                (*new_wp).flags |= WindowPaneFlags::PANE_EMPTY;
-                (*new_wp).term.base.mode &= !ModeFlag::MODE_CURSOR;
-                (*new_wp).term.base.mode |= ModeFlag::MODE_CRLF;
-                break 'complete;
-            }
+        // If the command is empty, don't fork a child process.
+        if sc.flags.intersects(SPAWN_EMPTY) {
+            (*new_wp).flags |= WindowPaneFlags::PANE_EMPTY;
+            (*new_wp).term.base.mode &= !ModeFlag::MODE_CURSOR;
+            (*new_wp).term.base.mode |= ModeFlag::MODE_CRLF;
+        } else {
             // A pane respawned with a program is not empty any more.
             (*new_wp).flags &= !WindowPaneFlags::PANE_EMPTY;
 
@@ -513,95 +508,95 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
                 return Err(msg);
             }
 
+            if (*new_wp).pid == 0 {
+                let mut now: libc::termios = zeroed();
+
+                // Child process. Set PWD to the working directory.
+                if let Some(dir) = &actual_cwd {
+                    child.set(b"PWD", dir.as_os_str().as_bytes(), EnvironFlags::empty());
+                }
+
+                // Update terminal escape characters from the session if available and
+                // force VERASE to tmux's backspace.
+                if tcgetattr(STDIN_FILENO, &raw mut now) != 0 {
+                    _exit(1);
+                }
+                if let Some(ref tio) = (*s).tio {
+                    copy_control_chars(&mut now, tio);
+                }
+                let key: KeyCode = options_get_number(GLOBAL_OPTIONS, "backspace") as u64;
+                if key >= 0x7f {
+                    now.c_cc[VERASE] = b'\x7f';
+                } else {
+                    now.c_cc[VERASE] = key as u8;
+                }
+                // Set IUTF8 where the system has it, as tmux's #ifdef IUTF8 does.
+                #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+                {
+                    now.c_iflag |= crate::libc::IUTF8;
+                }
+                if tcsetattr(STDIN_FILENO, TCSANOW, &now) != 0 {
+                    _exit(1);
+                }
+
+                // Clean up file descriptors and signals and update the environment.
+                proc_clear_signals(true);
+                closefrom(STDERR_FILENO + 1);
+                sigprocmask(SIG_SETMASK, &raw mut oldset, null_mut());
+                proc_unblock_signals();
+                log_close();
+                environ_push(&child);
+
+                // If given multiple arguments, use execvp(), with the
+                // pointers made before the fork.
+                if (*new_wp).argv.len() > 1 {
+                    execvp(argvp[0].cast(), argvp.as_ptr().cast());
+                    _exit(1);
+                }
+
+                // If one argument, pass it to $SHELL -c. Otherwise create a login
+                // shell.
+                let shell = {
+                    use std::os::unix::ffi::OsStrExt;
+                    (*new_wp).shell.as_deref().unwrap().as_os_str().as_bytes()
+                };
+                let shell_c = CString::new(shell).unwrap();
+                if let [tmp] = (*new_wp).argv.as_slice() {
+                    let tmp = tmp.as_ptr();
+                    let argv0 = shell_argv0(shell, false);
+                    execl(
+                        shell_c.as_ptr().cast(),
+                        argv0.as_ptr().cast(),
+                        c!("-c"),
+                        tmp,
+                        null_mut::<u8>(),
+                    );
+                    _exit(1);
+                }
+                let argv0 = shell_argv0(shell, true);
+                execl(shell_c.as_ptr().cast(), argv0.as_ptr().cast(), null_mut::<u8>());
+                _exit(1);
+            }
+
             // In the parent process, everything is done now. Change the
             // working directory back.
-            if (*new_wp).pid != 0 {
-                restore_cwd();
-                #[cfg(all(feature = "systemd", feature = "cgroups"))]
-                {
-                    // Move the child process into a new cgroup for systemd-oomd
-                    // isolation.
-                    let mut cg_cause: *mut u8 = null_mut();
-                    if (systemd_move_pid_to_new_cgroup((*new_wp).pid, &raw mut cg_cause) < 0) {
-                        log_debug!(
-                            "{}: moving pane to new cgroup failed: {}",
-                            function_name!(),
-                            _s(cg_cause)
-                        );
-                        ::libc::free(cg_cause.cast());
-                    }
-                }
-                break 'complete;
-            }
-
-            // Child process. Set PWD to the working directory.
-            if let Some(dir) = &actual_cwd {
-                child.set(b"PWD", dir.as_os_str().as_bytes(), EnvironFlags::empty());
-            }
-
-            // Update terminal escape characters from the session if available and
-            // force VERASE to tmux's backspace.
-            if tcgetattr(STDIN_FILENO, &raw mut now) != 0 {
-                _exit(1);
-            }
-            if let Some(ref tio) = (*s).tio {
-                copy_control_chars(&mut now, tio);
-            }
-            key = options_get_number(GLOBAL_OPTIONS, "backspace") as u64;
-            if key >= 0x7f {
-                now.c_cc[VERASE] = b'\x7f';
-            } else {
-                now.c_cc[VERASE] = key as u8;
-            }
-            // Set IUTF8 where the system has it, as tmux's #ifdef IUTF8 does.
-            #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+            restore_cwd();
+            #[cfg(all(feature = "systemd", feature = "cgroups"))]
             {
-                now.c_iflag |= crate::libc::IUTF8;
+                // Move the child process into a new cgroup for systemd-oomd
+                // isolation.
+                let mut cg_cause: *mut u8 = null_mut();
+                if (systemd_move_pid_to_new_cgroup((*new_wp).pid, &raw mut cg_cause) < 0) {
+                    log_debug!(
+                        "{}: moving pane to new cgroup failed: {}",
+                        function_name!(),
+                        _s(cg_cause)
+                    );
+                    ::libc::free(cg_cause.cast());
+                }
             }
-            if tcsetattr(STDIN_FILENO, TCSANOW, &now) != 0 {
-                _exit(1);
-            }
-
-            // Clean up file descriptors and signals and update the environment.
-            proc_clear_signals(true);
-            closefrom(STDERR_FILENO + 1);
-            sigprocmask(SIG_SETMASK, &raw mut oldset, null_mut());
-            proc_unblock_signals();
-            log_close();
-            environ_push(&child);
-
-            // If given multiple arguments, use execvp(), with the
-            // pointers made before the fork.
-            if (*new_wp).argv.len() > 1 {
-                execvp(argvp[0].cast(), argvp.as_ptr().cast());
-                _exit(1);
-            }
-
-            // If one argument, pass it to $SHELL -c. Otherwise create a login
-            // shell.
-            let shell = {
-                use std::os::unix::ffi::OsStrExt;
-                (*new_wp).shell.as_deref().unwrap().as_os_str().as_bytes()
-            };
-            let shell_c = CString::new(shell).unwrap();
-            if let [tmp] = (*new_wp).argv.as_slice() {
-                let tmp = tmp.as_ptr();
-                let argv0 = shell_argv0(shell, false);
-                execl(
-                    shell_c.as_ptr().cast(),
-                    argv0.as_ptr().cast(),
-                    c!("-c"),
-                    tmp,
-                    null_mut::<u8>(),
-                );
-                _exit(1);
-            }
-            let argv0 = shell_argv0(shell, true);
-            execl(shell_c.as_ptr().cast(), argv0.as_ptr().cast(), null_mut::<u8>());
-            _exit(1);
         }
 
-        // complete:
         #[cfg(feature = "utempter")]
         {
             if !(*new_wp).flags.intersects(window_pane_flags::PANE_EMPTY) {

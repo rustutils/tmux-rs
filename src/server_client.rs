@@ -67,7 +67,6 @@ use crate::key_bindings::{
 use crate::key_bytes::KeyBytes;
 use crate::key_string::key_string_lookup_key;
 use crate::libc::{strlen};
-use crate::links::WinlinkId;
 use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
 use crate::names::check_window_name;
 use crate::options::{
@@ -1248,12 +1247,6 @@ pub unsafe fn server_client_update_latest(c: *mut Client) {
     }
 }
 
-/// Handles a key from a client when its queue item runs: the key
-/// tables, the bindings, or the pane. `bytes` are what the key was read
-/// from, written to the pane as they are for a paste.
-///
-/// # Safety
-/// `item` must be the running key item.
 pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, bytes: &KeyBytes) -> CmdRetval {
     unsafe {
         // The event changes on the way (a mouse key is worked out) and
@@ -1269,186 +1262,184 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
             None => null_mut(),
         };
         let c = if ec.is_null() { cmdq_get_client(item) } else { ec };
-        let mut key = (*event).key;
-        let m = &raw mut (*event).m;
         let s = client_get_session(c);
 
-        let wme: *mut WindowModeEntry;
-        let mut fs: CmdFindState;
-        let wl: Option<WinlinkId>;
-        let wp: *mut WindowPane;
-        let mut paste = false;
+        // Run on every way out, with the key as it ended up (a mouse key
+        // is worked out and a paste is none).
+        let finish = move |key: KeyCode| {
+            if !s.is_null() && key != Keyc::FocusOut as u64 {
+                server_client_update_latest(c);
+            }
+            CmdRetval::Normal
+        };
 
-        'out: {
-            'forward_key: {
-                // Check the client is good to accept input.
-                if s.is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
-                    break 'out;
-                }
-                wl = (*s).curw_id();
+        // Check the client is good to accept input.
+        if s.is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+            return finish((*event).key);
+        }
+        let mut key = (*event).key;
+        let m = &raw mut (*event).m;
+        let wl = (*s).curw_id();
 
-                // Update the activity timer.
-                (*c).last_activity_time = (*c).activity_time;
-                (*c).activity_time = Timestamp::now();
-                session_update_activity(s, Some((*c).activity_time));
+        // Update the activity timer.
+        (*c).last_activity_time = (*c).activity_time;
+        (*c).activity_time = Timestamp::now();
+        session_update_activity(s, Some((*c).activity_time));
 
-                // Check for mouse keys.
-                (*m).valid = false;
-                if key == Keyc::Mouse as u64 || key == Keyc::DoubleClick as u64 {
-                    if (*c).flags.intersects(ClientFlag::READONLY) {
-                        break 'out;
+        // Check for mouse keys.
+        (*m).valid = false;
+        if key == Keyc::Mouse as u64 || key == Keyc::DoubleClick as u64 {
+            if (*c).flags.intersects(ClientFlag::READONLY) {
+                return finish(key);
+            }
+            key = server_client_check_mouse(c, &mut *event);
+            if key == KEYC_UNKNOWN {
+                return finish(key);
+            }
+
+            (*m).valid = true;
+            (*m).key = key;
+
+            // Mouse drag is in progress, so fire the callback (now that
+            // the mouse event is valid).
+            if (key & KEYC_MASK_KEY) == Keyc::Dragging as u64 {
+                match (*c).mouse.drag_update {
+                    Some(MouseDrag::ResizePane) => {
+                        crate::pane_ops::resize_pane_mouse_update(c, &*m);
                     }
-                    key = server_client_check_mouse(c, &mut *event);
-                    if key == KEYC_UNKNOWN {
-                        break 'out;
+                    Some(MouseDrag::CopySelection) => window_copy_drag_update(c, &*m),
+                    Some(MouseDrag::ResizeFloating) => {
+                        crate::pane_ops::resize_floating_mouse_update(c, &*m);
                     }
-
-                    (*m).valid = true;
-                    (*m).key = key;
-
-                    // Mouse drag is in progress, so fire the callback (now that
-                    // the mouse event is valid).
-                    if (key & KEYC_MASK_KEY) == Keyc::Dragging as u64 {
-                        match (*c).mouse.drag_update {
-                            Some(MouseDrag::ResizePane) => {
-                                crate::pane_ops::resize_pane_mouse_update(c, &*m);
-                            }
-                            Some(MouseDrag::CopySelection) => window_copy_drag_update(c, &*m),
-                            Some(MouseDrag::ResizeFloating) => {
-                                crate::pane_ops::resize_floating_mouse_update(c, &*m);
-                            }
-                            Some(MouseDrag::MoveFloating) => crate::pane_ops::move_floating_mouse_update(c, &*m),
-                            Some(MouseDrag::NewPane) => crate::pane_ops::new_pane_mouse_update(c, &*m),
-                            None => unreachable!("a drag in progress has an update"),
-                        }
-                        break 'out;
-                    }
-                    (*event).key = key;
+                    Some(MouseDrag::MoveFloating) => crate::pane_ops::move_floating_mouse_update(c, &*m),
+                    Some(MouseDrag::NewPane) => crate::pane_ops::new_pane_mouse_update(c, &*m),
+                    None => unreachable!("a drag in progress has an update"),
                 }
+                return finish(key);
+            }
+            (*event).key = key;
+        }
 
-                // Find affected pane.
-                fs = if KEYC_IS_MOUSE(key)
-                    && let Some(found) = CmdFindState::from_mouse(Some(&*m), CmdFindFlags::empty())
-                {
-                    found
-                } else {
-                    CmdFindState::from_client(c, CmdFindFlags::empty())
-                        .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
-                };
-                wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+        // Find affected pane.
+        let mut fs = if KEYC_IS_MOUSE(key)
+            && let Some(found) = CmdFindState::from_mouse(Some(&*m), CmdFindFlags::empty())
+        {
+            found
+        } else {
+            CmdFindState::from_client(c, CmdFindFlags::empty())
+                .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
+        };
+        let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
-                // Forward mouse keys if disabled.
-                if KEYC_IS_MOUSE(key) && options_get_number_id((*s).options, option_id!("mouse")) == 0 {
-                    break 'forward_key;
-                }
-
-                // Write pasted text to the pane as it was received, without
-                // key processing, so it cannot be read as key sequences.
-                if server_client_is_bracket_paste(c, key) {
-                    paste = true;
-                    break 'forward_key;
-                }
-                if !KEYC_IS_MOUSE(key)
-                    && key != Keyc::FocusIn as u64
-                    && key != Keyc::FocusOut as u64
-                    && (!key & KEYC_SENT) != 0
-                    && server_client_is_assume_paste(c)
-                {
-                    paste = true;
-                    break 'forward_key;
-                }
-
-                // A pane that captures all keys gets them unbound.
-                if !wp.is_null()
-                    && (*wp).flags.intersects(WindowPaneFlags::PANE_CAPTUREALLKEYS)
-                    && !(*wp).flags.intersects(WindowPaneFlags::PANE_EXITED)
-                    && !KEYC_IS_MOUSE(key)
-                    && (*wp).modes.is_empty()
-                {
-                    break 'forward_key;
-                }
-
-                // Focus events are not keys and cannot be bound, so they
-                // go to the pane without ending a prefix or a repeat.
-                if key == Keyc::FocusIn as u64 || key == Keyc::FocusOut as u64 {
-                    break 'forward_key;
-                }
-
-                // The key tables. A pane in a mode with a key table uses
-                // that table while the client is in its default table.
-                let mode_table = if server_client_is_default_key_table(c, &(*c).keys.table)
-                    && !wp.is_null()
-                    && ({
-                        wme = (*wp).modes.first().copied().unwrap_or(null_mut());
-                        !wme.is_null()
-                    })
-                    && (*(*wme).mode).key_table.is_some()
-                {
-                    let name = (*(*wme).mode).key_table.unwrap()(wme);
-                    Some(KeyTableRef::get_or_create(CStr::from_ptr(name.cast()).to_bytes()))
-                } else {
-                    None
-                };
-                let so = (*s).options;
-                let options = KeyOptions {
-                    prefix: options_get_number_id(so, option_id!("prefix")) as KeyCode,
-                    prefix2: options_get_number_id(so, option_id!("prefix2")) as KeyCode,
-                    prefix_timeout: options_get_number_id(GLOBAL_OPTIONS, option_id!("prefix-timeout"))
-                        as u64,
-                    repeat_time: options_get_number_id(so, option_id!("repeat-time")) as u32,
-                    initial_repeat_time: options_get_number_id(so, option_id!("initial-repeat-time"))
-                        as u32,
-                };
-                let mut env = TablesEnv {
-                    default: server_client_with_default_key_table(c, <[u8]>::to_vec),
-                    activity: (*c).activity_time.as_duration(),
-                };
-                let outcome = (*c).keys.decide(&mut env, key, mode_table, options);
-                if outcome.status {
-                    server_status_client(c);
-                }
-                match outcome.action {
-                    KeyAction::Done => break 'out,
-                    KeyAction::Forward => (),
-                    KeyAction::Run { binding, repeat_ms } => {
-                        if let Some(ms) = repeat_ms {
-                            (*c).repeat_timer = None;
-                            let cid = (*c).id;
-                            (*c).repeat_timer = timer_add(
-                                Duration::from_millis(u64::from(ms)),
-                                Box::new(move || server_client_repeat_timer_fire(cid)),
-                            );
-                        }
-                        key_bindings_dispatch(&binding, item, c, Some(&*event), &raw mut fs);
-                        break 'out;
-                    }
-                }
-            } // forward_key:
+        // Send the key to the pane, pasted text as it was read.
+        let forward = move |paste: bool| {
             // A read-only client's key goes nowhere, not even to a dead
             // pane it would close (upstream 99e3c06d, after 3.8).
             if (*c).flags.intersects(ClientFlag::READONLY) {
-                break 'out;
+                return finish(key);
             }
             if !paste && server_client_handle_dead_key(wp, key) {
-                break 'out;
+                return finish(key);
             }
             if paste {
                 if !bytes.is_empty() && !wp.is_null() {
                     window_pane_paste(wp, key, bytes.as_slice());
                 }
-                key = KEYC_NONE;
-                break 'out;
+                return finish(KEYC_NONE);
             }
             if !wp.is_null() {
                 // Every key from a client comes with its event, a mouse
                 // one or not, as in C (a tree mode's t moves down then).
                 window_pane_key(wp, c, s, wl, key, Some(&*m));
             }
-        } // 'out:
-        if !s.is_null() && key != Keyc::FocusOut as u64 {
-            server_client_update_latest(c);
+            finish(key)
+        };
+
+        // Forward mouse keys if disabled.
+        if KEYC_IS_MOUSE(key) && options_get_number_id((*s).options, option_id!("mouse")) == 0 {
+            return forward(false);
         }
-        CmdRetval::Normal
+
+        // Write pasted text to the pane as it was received, without
+        // key processing, so it cannot be read as key sequences.
+        if server_client_is_bracket_paste(c, key) {
+            return forward(true);
+        }
+        if !KEYC_IS_MOUSE(key)
+            && key != Keyc::FocusIn as u64
+            && key != Keyc::FocusOut as u64
+            && (!key & KEYC_SENT) != 0
+            && server_client_is_assume_paste(c)
+        {
+            return forward(true);
+        }
+
+        // A pane that captures all keys gets them unbound.
+        if !wp.is_null()
+            && (*wp).flags.intersects(WindowPaneFlags::PANE_CAPTUREALLKEYS)
+            && !(*wp).flags.intersects(WindowPaneFlags::PANE_EXITED)
+            && !KEYC_IS_MOUSE(key)
+            && (*wp).modes.is_empty()
+        {
+            return forward(false);
+        }
+
+        // Focus events are not keys and cannot be bound, so they
+        // go to the pane without ending a prefix or a repeat.
+        if key == Keyc::FocusIn as u64 || key == Keyc::FocusOut as u64 {
+            return forward(false);
+        }
+
+        // The key tables. A pane in a mode with a key table uses
+        // that table while the client is in its default table.
+        let wme: *mut WindowModeEntry;
+        let mode_table = if server_client_is_default_key_table(c, &(*c).keys.table)
+            && !wp.is_null()
+            && ({
+                wme = (*wp).modes.first().copied().unwrap_or(null_mut());
+                !wme.is_null()
+            })
+            && (*(*wme).mode).key_table.is_some()
+        {
+            let name = (*(*wme).mode).key_table.unwrap()(wme);
+            Some(KeyTableRef::get_or_create(CStr::from_ptr(name.cast()).to_bytes()))
+        } else {
+            None
+        };
+        let so = (*s).options;
+        let options = KeyOptions {
+            prefix: options_get_number_id(so, option_id!("prefix")) as KeyCode,
+            prefix2: options_get_number_id(so, option_id!("prefix2")) as KeyCode,
+            prefix_timeout: options_get_number_id(GLOBAL_OPTIONS, option_id!("prefix-timeout"))
+                as u64,
+            repeat_time: options_get_number_id(so, option_id!("repeat-time")) as u32,
+            initial_repeat_time: options_get_number_id(so, option_id!("initial-repeat-time"))
+                as u32,
+        };
+        let mut env = TablesEnv {
+            default: server_client_with_default_key_table(c, <[u8]>::to_vec),
+            activity: (*c).activity_time.as_duration(),
+        };
+        let outcome = (*c).keys.decide(&mut env, key, mode_table, options);
+        if outcome.status {
+            server_status_client(c);
+        }
+        match outcome.action {
+            KeyAction::Done => finish(key),
+            KeyAction::Forward => forward(false),
+            KeyAction::Run { binding, repeat_ms } => {
+                if let Some(ms) = repeat_ms {
+                    (*c).repeat_timer = None;
+                    let cid = (*c).id;
+                    (*c).repeat_timer = timer_add(
+                        Duration::from_millis(u64::from(ms)),
+                        Box::new(move || server_client_repeat_timer_fire(cid)),
+                    );
+                }
+                key_bindings_dispatch(&binding, item, c, Some(&*event), &raw mut fs);
+                finish(key)
+            }
+        }
     }
 }
 
@@ -1846,44 +1837,40 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
         let mut off = 1;
         let mut attached_clients = 0;
 
-        'out: {
-            // Work out the minimum used size. This is the most that can be removed
-            // from the buffer.
-            minimum = (*wp).offset.used;
-            if (*wp).pipe_fd != -1 && (*wp).pipe_offset.used < minimum {
-                minimum = (*wp).pipe_offset.used;
+        // Work out the minimum used size. This is the most that can be removed
+        // from the buffer.
+        minimum = (*wp).offset.used;
+        if (*wp).pipe_fd != -1 && (*wp).pipe_offset.used < minimum {
+            minimum = (*wp).pipe_offset.used;
+        }
+        for c in clients_iter() {
+            if client_get_session(c).is_null() {
+                continue;
             }
-            for c in clients_iter() {
-                if client_get_session(c).is_null() {
-                    continue;
-                }
-                attached_clients += 1;
+            attached_clients += 1;
 
-                if !(*c).flags.intersects(ClientFlag::CONTROL) {
-                    off = 0;
-                    continue;
-                }
-                match control_pane_offset(c, wp) {
-                    ControlPaneOffset::None => off = 0,
-                    ControlPaneOffset::Off => {}
-                    ControlPaneOffset::Ready { offset, full } => {
-                        if !full {
-                            off = 0;
-                        }
-                        if offset.used < minimum {
-                            minimum = offset.used;
-                        }
+            if !(*c).flags.intersects(ClientFlag::CONTROL) {
+                off = 0;
+                continue;
+            }
+            match control_pane_offset(c, wp) {
+                ControlPaneOffset::None => off = 0,
+                ControlPaneOffset::Off => {}
+                ControlPaneOffset::Ready { offset, full } => {
+                    if !full {
+                        off = 0;
+                    }
+                    if offset.used < minimum {
+                        minimum = offset.used;
                     }
                 }
             }
-            if attached_clients == 0 {
-                off = 0;
-            }
-            minimum -= (*wp).base_offset;
-            if minimum == 0 {
-                break 'out;
-            }
-
+        }
+        if attached_clients == 0 {
+            off = 0;
+        }
+        minimum -= (*wp).base_offset;
+        if minimum != 0 {
             // Drain the buffer.
             log_debug!(
                 "{}: %%{} has {} minimum (of {}) bytes used",
@@ -1912,7 +1899,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
             } else {
                 (*wp).base_offset += minimum;
             }
-        } // 'out:
+        }
 
         // If there is data remaining, and there are no clients able to consume
         // it, do not read any more. This is true when there are attached
@@ -2618,74 +2605,67 @@ pub unsafe fn server_client_command_done(item: *mut CmdqItem, _data: *mut c_void
 /// Handle command message. Returns -1 if the message is malformed.
 pub unsafe fn server_client_dispatch_command(c: *mut Client, imsg: *mut Imsg) -> i32 {
     unsafe {
-        let data: MsgCommand;
-        let buf;
-        let len: usize;
-        let cause: CString;
-        let values;
-        let new_item;
+        // Queue the error for the client, which then exits.
+        let error = |cause: &[u8]| {
+            cmdq_append(c, cmdq_get_error(cause));
 
-        'error: {
-            if (*c).flags.intersects(ClientFlag::EXIT) {
-                return 0;
-            }
+            (*c).flags |= ClientFlag::EXIT;
+        };
 
-            if (*imsg).hdr.len as usize - IMSG_HEADER_SIZE < size_of::<MsgCommand>() {
-                return -1;
-            }
-            data = std::ptr::read_unaligned((*imsg).data.cast());
+        if (*c).flags.intersects(ClientFlag::EXIT) {
+            return 0;
+        }
 
-            buf = (*imsg).data.cast::<u8>().add(size_of::<MsgCommand>());
-            len = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE - size_of::<MsgCommand>();
-            if len > 0 && *buf.add(len - 1) != b'\0' {
-                return -1;
-            }
+        if (*imsg).hdr.len as usize - IMSG_HEADER_SIZE < size_of::<MsgCommand>() {
+            return -1;
+        }
+        let data: MsgCommand = std::ptr::read_unaligned((*imsg).data.cast());
 
-            let Some(argv) = cmd_unpack_argv(std::slice::from_raw_parts(buf, len), data.argc) else {
-                cause = c"command too long".to_owned();
-                break 'error;
-            };
+        let buf = (*imsg).data.cast::<u8>().add(size_of::<MsgCommand>());
+        let len = (*imsg).hdr.len as usize - IMSG_HEADER_SIZE - size_of::<MsgCommand>();
+        if len > 0 && *buf.add(len - 1) != b'\0' {
+            return -1;
+        }
 
-            if argv.is_empty() {
-                // default-client-command, read when the item runs.
-                cmdq_append(c, cmdq_get_callback!(server_client_default_command, null_mut()));
-                cmdq_append(
-                    c,
-                    cmdq_get_callback!(server_client_command_done, null_mut()),
-                );
-                return 0;
-            }
+        let Some(argv) = cmd_unpack_argv(std::slice::from_raw_parts(buf, len), data.argc) else {
+            error(b"command too long");
+            return 0;
+        };
 
-            values = args_from_vector(&argv);
-            let cmdlist = match cmd_parse_from_arguments(&values, None) {
-                Ok(cmdlist) => cmdlist,
-                Err(err) => {
-                    cause = err;
-                    break 'error;
-                }
-            };
-            drop(values);
-            drop(argv);
-
-            if (*c).flags.intersects(ClientFlag::READONLY)
-                && !cmdlist.all_have(CmdFlag::CMD_READONLY)
-            {
-                new_item = cmdq_get_callback!(server_client_read_only, null_mut());
-            } else {
-                new_item = cmdq_get_command(&cmdlist, None);
-            }
-            cmdq_append(c, new_item);
+        if argv.is_empty() {
+            // default-client-command, read when the item runs.
+            cmdq_append(c, cmdq_get_callback!(server_client_default_command, null_mut()));
             cmdq_append(
                 c,
                 cmdq_get_callback!(server_client_command_done, null_mut()),
             );
-
             return 0;
         }
-        // error:
-        cmdq_append(c, cmdq_get_error(cause.as_bytes()));
 
-        (*c).flags |= ClientFlag::EXIT;
+        let values = args_from_vector(&argv);
+        let cmdlist = match cmd_parse_from_arguments(&values, None) {
+            Ok(cmdlist) => cmdlist,
+            Err(err) => {
+                error(err.as_bytes());
+                return 0;
+            }
+        };
+        drop(values);
+        drop(argv);
+
+        let new_item = if (*c).flags.intersects(ClientFlag::READONLY)
+            && !cmdlist.all_have(CmdFlag::CMD_READONLY)
+        {
+            cmdq_get_callback!(server_client_read_only, null_mut())
+        } else {
+            cmdq_get_command(&cmdlist, None)
+        };
+        cmdq_append(c, new_item);
+        cmdq_append(
+            c,
+            cmdq_get_callback!(server_client_command_done, null_mut()),
+        );
+
         0
     }
 }
@@ -3061,66 +3041,63 @@ pub unsafe fn server_client_get_pane(c: *mut Client) -> *mut WindowPane {
 pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer) {
     unsafe {
         let size = evb.len();
-        let msg: *const u8;
         // The escaped copy msg points into when parse is 0.
         let escaped: CString;
 
-        'out: {
-            if parse == 0 {
-                let v = utf8_stravis(
-                    evb.as_slice(),
-                    VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_NOSLASH,
-                );
-                escaped = CString::new(v).unwrap_or_default();
-                msg = escaped.as_ptr().cast();
-            } else if size == 0 {
-                msg = c!("");
-            } else {
-                // Adding the NUL can move the data, so the pointer is
-                // taken after it.
-                if evb.as_slice()[size - 1] != b'\0' {
-                    evb.add(b"\0");
-                }
-                msg = evb.as_slice().as_ptr();
+        let msg: *const u8 = if parse == 0 {
+            let v = utf8_stravis(
+                evb.as_slice(),
+                VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_NOSLASH,
+            );
+            escaped = CString::new(v).unwrap_or_default();
+            escaped.as_ptr().cast()
+        } else if size == 0 {
+            c!("")
+        } else {
+            // Adding the NUL can move the data, so the pointer is
+            // taken after it.
+            if evb.as_slice()[size - 1] != b'\0' {
+                evb.add(b"\0");
             }
+            evb.as_slice().as_ptr()
+        };
 
-            if c.is_null() {
-                break 'out;
-            }
+        if c.is_null() {
+            return;
+        }
 
-            if client_get_session(c).is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
-                if !(*c).flags.intersects(ClientFlag::UTF8) {
-                    let sanitized = utf8_sanitize(CStr::from_ptr(msg.cast()).to_bytes());
-                    let cs = CString::new(sanitized).unwrap_or_default();
-                    if (*c).flags.intersects(ClientFlag::CONTROL) {
-                        control_write!(c, "{}", _s(cs.as_ptr().cast::<u8>()));
-                    } else {
-                        file_print!(c, "{}\n", _s(cs.as_ptr().cast::<u8>()));
-                    }
-                } else if (*c).flags.intersects(ClientFlag::CONTROL) {
-                    control_write!(c, "{}", _s(msg));
+        if client_get_session(c).is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
+            if !(*c).flags.intersects(ClientFlag::UTF8) {
+                let sanitized = utf8_sanitize(CStr::from_ptr(msg.cast()).to_bytes());
+                let cs = CString::new(sanitized).unwrap_or_default();
+                if (*c).flags.intersects(ClientFlag::CONTROL) {
+                    control_write!(c, "{}", _s(cs.as_ptr().cast::<u8>()));
                 } else {
-                    // The bytes as they are, which need not be UTF-8
-                    // (show-environment prints names and values as they are).
-                    let mut line = CStr::from_ptr(msg.cast()).to_bytes().to_vec();
-                    line.push(b'\n');
-                    file_print_buffer(c, &line);
+                    file_print!(c, "{}\n", _s(cs.as_ptr().cast::<u8>()));
                 }
-                break 'out;
-            }
-
-            let Some(wp) = window_copy_view_mode(server_client_get_pane(c)) else { break 'out };
-            if parse != 0 {
-                while let Some(line) = evb.readline() {
-                    window_copy_add(wp, true, &line);
-                }
-
-                if !evb.is_empty() {
-                    window_copy_add(wp, true, evb.as_slice());
-                }
+            } else if (*c).flags.intersects(ClientFlag::CONTROL) {
+                control_write!(c, "{}", _s(msg));
             } else {
-                window_copy_add(wp, false, CStr::from_ptr(msg.cast()).to_bytes());
+                // The bytes as they are, which need not be UTF-8
+                // (show-environment prints names and values as they are).
+                let mut line = CStr::from_ptr(msg.cast()).to_bytes().to_vec();
+                line.push(b'\n');
+                file_print_buffer(c, &line);
             }
-        } // out:
+            return;
+        }
+
+        let Some(wp) = window_copy_view_mode(server_client_get_pane(c)) else { return };
+        if parse != 0 {
+            while let Some(line) = evb.readline() {
+                window_copy_add(wp, true, &line);
+            }
+
+            if !evb.is_empty() {
+                window_copy_add(wp, true, evb.as_slice());
+            }
+        } else {
+            window_copy_add(wp, false, CStr::from_ptr(msg.cast()).to_bytes());
+        }
     }
 }

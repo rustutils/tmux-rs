@@ -301,102 +301,105 @@ pub unsafe fn key_string_lookup_string(mut string: *const u8) -> KeyCode {
     }
 }
 
+/// The name of `key` with its modifier prefixes, without its flags.
+fn key_string_name(mut key: KeyCode) -> String {
+    let saved = key;
+    let mut out = String::new();
+
+    // Literal keys are themselves.
+    if key & KEYC_LITERAL != 0 {
+        let byte = (key & 0xff) as u8;
+        if byte != 0 {
+            out.push_str(&String::from_utf8_lossy(&[byte]));
+        }
+        return out;
+    }
+
+    // Fill in the modifiers.
+    if key & KEYC_CTRL != 0 {
+        out.push_str("C-");
+    }
+    if key & KEYC_META != 0 {
+        out.push_str("M-");
+    }
+    if key & KEYC_SHIFT != 0 {
+        out.push_str("S-");
+    }
+    key &= KEYC_MASK_KEY;
+
+    // Special keys.
+    let special = match key {
+        KEYC_NONE => Some("None"),
+        KEYC_UNKNOWN => Some("Unknown"),
+        _ if key == Keyc::Any as u64 => Some("Any"),
+        _ if key == Keyc::FocusIn as u64 => Some("FocusIn"),
+        _ if key == Keyc::FocusOut as u64 => Some("FocusOut"),
+        _ if key == Keyc::PasteStart as u64 => Some("PasteStart"),
+        _ if key == Keyc::PasteEnd as u64 => Some("PasteEnd"),
+        _ if key == Keyc::ReportDarkTheme as u64 => Some("ReportDarkTheme"),
+        _ if key == Keyc::ReportLightTheme as u64 => Some("ReportLightTheme"),
+        _ if key == Keyc::Mouse as u64 => Some("Mouse"),
+        _ if key == Keyc::Dragging as u64 => Some("Dragging"),
+        _ => None,
+    };
+    if let Some(special) = special {
+        out.push_str(special);
+        return out;
+    }
+    if (KEYC_USER..KEYC_USER_END).contains(&key) {
+        // 3.8 writes the name into eight bytes with the NUL and
+        // lists User1000 as User100 (an upstream-report issue). The
+        // whole name is written here, so it reads back as the same key.
+        out.push_str(&format!("User{}", key - KEYC_USER));
+        return out;
+    }
+
+    // Mouse keys, from their type, button and location.
+    if let Some(name) = crate::key_codes::mouse_key_name(key) {
+        out.push_str(&name);
+        return out;
+    }
+
+    // Try the key against the string table.
+    if let Some(e) = KEY_STRING_TABLE.iter().find(|e| key == e.key & KEYC_MASK_KEY) {
+        out.push_str(e.string);
+        return out;
+    }
+
+    // Is this a Unicode key?
+    // Its value is the packed character (utf8_char) its bytes were
+    // read into, as in 3.8, not a code point.
+    if KEYC_IS_UNICODE(key) {
+        let ud = tmux_utf8::utf8_to_data(key as tmux_utf8::Utf8Char);
+        out.push_str(&String::from_utf8_lossy(ud.initialized_slice()));
+        return out;
+    }
+
+    // Invalid keys are errors.
+    if key > 255 {
+        return format!("Invalid#{saved:x}");
+    }
+
+    // Printable ASCII keys.
+    if key > 32 && key <= 126 {
+        out.push(key as u8 as char);
+    } else if key == 127 {
+        out.push_str("C-?");
+    } else if key >= 128 {
+        out.push_str(&format!("\\{key:o}"));
+    }
+    out
+}
+
 /// Convert a key code into its name, with modifier prefixes. With
 /// `with_flags`, the key flags are appended in brackets (for logs).
 ///
 /// A literal key (from send-keys -H) is its byte. C prints a byte above
 /// 0x7f as it is, here it becomes U+FFFD so the name is valid UTF-8.
-pub fn key_string_lookup_key(mut key: KeyCode, with_flags: i32) -> String {
-    let saved = key;
-    let mut out = String::new();
+pub fn key_string_lookup_key(key: KeyCode, with_flags: i32) -> String {
+    let mut out = key_string_name(key);
 
-    'out: {
-        // Literal keys are themselves.
-        if key & KEYC_LITERAL != 0 {
-            let byte = (key & 0xff) as u8;
-            if byte != 0 {
-                out.push_str(&String::from_utf8_lossy(&[byte]));
-            }
-            break 'out;
-        }
-
-        // Fill in the modifiers.
-        if key & KEYC_CTRL != 0 {
-            out.push_str("C-");
-        }
-        if key & KEYC_META != 0 {
-            out.push_str("M-");
-        }
-        if key & KEYC_SHIFT != 0 {
-            out.push_str("S-");
-        }
-        key &= KEYC_MASK_KEY;
-
-        // Special keys.
-        let special = match key {
-            KEYC_NONE => Some("None"),
-            KEYC_UNKNOWN => Some("Unknown"),
-            _ if key == Keyc::Any as u64 => Some("Any"),
-            _ if key == Keyc::FocusIn as u64 => Some("FocusIn"),
-            _ if key == Keyc::FocusOut as u64 => Some("FocusOut"),
-            _ if key == Keyc::PasteStart as u64 => Some("PasteStart"),
-            _ if key == Keyc::PasteEnd as u64 => Some("PasteEnd"),
-            _ if key == Keyc::ReportDarkTheme as u64 => Some("ReportDarkTheme"),
-            _ if key == Keyc::ReportLightTheme as u64 => Some("ReportLightTheme"),
-            _ if key == Keyc::Mouse as u64 => Some("Mouse"),
-            _ if key == Keyc::Dragging as u64 => Some("Dragging"),
-            _ => None,
-        };
-        if let Some(special) = special {
-            out.push_str(special);
-            break 'out;
-        }
-        if (KEYC_USER..KEYC_USER_END).contains(&key) {
-            // 3.8 writes the name into eight bytes with the NUL and
-            // lists User1000 as User100 (an upstream-report issue). The
-            // whole name is written here, so it reads back as the same key.
-            out.push_str(&format!("User{}", key - KEYC_USER));
-            break 'out;
-        }
-
-        // Mouse keys, from their type, button and location.
-        if let Some(name) = crate::key_codes::mouse_key_name(key) {
-            out.push_str(&name);
-            break 'out;
-        }
-
-        // Try the key against the string table.
-        if let Some(e) = KEY_STRING_TABLE.iter().find(|e| key == e.key & KEYC_MASK_KEY) {
-            out.push_str(e.string);
-            break 'out;
-        }
-
-        // Is this a Unicode key?
-        // Its value is the packed character (utf8_char) its bytes were
-        // read into, as in 3.8, not a code point.
-        if KEYC_IS_UNICODE(key) {
-            let ud = tmux_utf8::utf8_to_data(key as tmux_utf8::Utf8Char);
-            out.push_str(&String::from_utf8_lossy(ud.initialized_slice()));
-            break 'out;
-        }
-
-        // Invalid keys are errors.
-        if key > 255 {
-            out = format!("Invalid#{saved:x}");
-            break 'out;
-        }
-
-        // Printable ASCII keys.
-        if key > 32 && key <= 126 {
-            out.push(key as u8 as char);
-        } else if key == 127 {
-            out.push_str("C-?");
-        } else if key >= 128 {
-            out.push_str(&format!("\\{key:o}"));
-        }
-    }
-
-    if with_flags != 0 && (saved & KEYC_MASK_FLAGS) != 0 {
+    if with_flags != 0 && (key & KEYC_MASK_FLAGS) != 0 {
         out.push('[');
         for (flag, letter) in [
             (KEYC_LITERAL, 'L'),
@@ -406,7 +409,7 @@ pub fn key_string_lookup_key(mut key: KeyCode, with_flags: i32) -> String {
             (KEYC_BUILD_MODIFIERS, 'B'),
             (KEYC_SENT, 'S'),
         ] {
-            if saved & flag != 0 {
+            if key & flag != 0 {
                 out.push(letter);
             }
         }

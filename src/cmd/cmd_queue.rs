@@ -755,15 +755,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
         let name = cmdq_name(cmdq_get_client(item).as_ref());
         let state = (*item).state.clone();
         let cmd = (*item).cmd;
-        let args = cmd_get_args(cmd);
-        let entry = cmd_get_entry(cmd);
-        let tc;
         let saved = (*item).client;
-        let mut retval;
-        let mut fs: CmdFindState;
-        let mut fsp: *mut CmdFindState;
-        let mut quiet = 0;
-        let flags;
 
         // Commands of a client that has gone away do not run.
         if let Some(c) = (*item).client.and_then(|id| client_from_id(id))
@@ -772,116 +764,123 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
             return CmdRetval::Error;
         }
 
-        'out: {
-            if CFG_FINISHED.load(atomic::Ordering::Acquire) {
-                cmdq_add_message(item);
-            }
-            if log_get_level() > 1 {
-                let tmp = cmd_print(&*cmd);
-                log_debug!("{} {}: ({}) {}", function_name!(), name, (*item).group, tmp);
-            }
+        if CFG_FINISHED.load(atomic::Ordering::Acquire) {
+            cmdq_add_message(item);
+        }
+        if log_get_level() > 1 {
+            let tmp = cmd_print(&*cmd);
+            log_debug!("{} {}: ({}) {}", function_name!(), name, (*item).group, tmp);
+        }
 
-            flags = state
-                .borrow()
-                .flags
-                .intersects(CmdqStateFlags::CMDQ_STATE_CONTROL);
-            cmdq_guard(item, c!("begin"), flags);
+        let flags = state
+            .borrow()
+            .flags
+            .intersects(CmdqStateFlags::CMDQ_STATE_CONTROL);
+        cmdq_guard(item, c!("begin"), flags);
 
-            // A read-only control client runs only commands marked
-            // read-only (upstream 610bf013, after 3.8).
-            if flags
-                && let Some(c) = saved.and_then(|id| client_from_id(id))
-                && (*c).flags.intersects(ClientFlag::READONLY)
-                && !entry.flags.intersects(CmdFlag::CMD_READONLY)
-            {
-                cmdq_error!(item, "client is read-only");
-                retval = CmdRetval::Error;
-                break 'out;
-            }
+        // Run on every way out, with what the command returned.
+        let finish = move |retval: CmdRetval| {
+            let mut fs: CmdFindState;
+            let mut fsp: *mut CmdFindState;
 
-            if (*item).client.is_none() {
-                (*item).client = client_to_id(cmd_find_client(item, None, 1));
-            }
-
-            if entry.flags.intersects(CmdFlag::CMD_CLIENT_CANFAIL) {
-                quiet = 1;
-            }
-            if entry.flags.intersects(CmdFlag::CMD_CLIENT_CFLAG) {
-                tc = {
-                    let value = args_get(args, b'c').map(CStr::to_bytes);
-                    cmd_find_client(item, value, quiet)
-                };
-                if tc.is_null() && quiet == 0 {
-                    retval = CmdRetval::Error;
-                    break 'out;
-                }
-            } else if entry.flags.intersects(CmdFlag::CMD_CLIENT_TFLAG) {
-                tc = {
-                    let value = args_get(args, b't').map(CStr::to_bytes);
-                    cmd_find_client(item, value, quiet)
-                };
-                if tc.is_null() && quiet == 0 {
-                    retval = CmdRetval::Error;
-                    break 'out;
-                }
-            } else {
-                tc = cmd_find_client(item, None, 1);
-            }
-            (*item).target_client = client_to_id(tc);
-
-            retval = cmdq_find_flag(item, &raw mut (*item).source, &entry.source);
+            (*item).client = saved;
             if retval == CmdRetval::Error {
-                break 'out;
-            }
-            retval = cmdq_find_flag(item, &raw mut (*item).target, &entry.target);
-            if retval == CmdRetval::Error {
-                break 'out;
-            }
-
-            // log_debug_!("entry_name: {}", PercentS((*entry).name));
-
-            retval = crate::cmd::run::cmd_run(item, entry.exec);
-            if retval == CmdRetval::Error {
-                break 'out;
-            }
-
-            if entry.flags.intersects(CmdFlag::CMD_AFTERHOOK) {
-                fsp = if cmd_find_valid_state(&(*item).target) {
-                    &raw mut (*item).target
+                fsp = null_mut();
+                if cmd_find_valid_state(&(*item).target) {
+                    fsp = &raw mut (*item).target;
                 } else if cmd_find_valid_state(&(*(*item).state.as_ptr()).current) {
-                    &raw mut (*(*item).state.as_ptr()).current
+                    fsp = &raw mut (*(*item).state.as_ptr()).current;
                 } else if let Some(found) = CmdFindState::from_client(cmdq_get_client(item), CmdFindFlags::empty()) {
                     fs = found;
-                    &raw mut fs
-                } else {
-                    break 'out;
-                };
-                cmdq_insert_hook!((*fsp).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), item, fsp, "after-{}", entry.name);
+                    fsp = &raw mut fs;
+                }
+                cmdq_insert_hook!(
+                    if !fsp.is_null() { (*fsp).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()) } else { null_mut() },
+                    item,
+                    fsp,
+                    "command-error"
+                );
+                cmdq_guard(item, c!("error"), flags);
+            } else {
+                cmdq_guard(item, c!("end"), flags);
             }
+            retval
+        };
+
+        let args = cmd_get_args(cmd);
+        let entry = cmd_get_entry(cmd);
+        let tc: *mut Client;
+        let mut fs: CmdFindState;
+        let fsp: *mut CmdFindState;
+        let mut quiet = 0;
+
+        // A read-only control client runs only commands marked
+        // read-only (upstream 610bf013, after 3.8).
+        if flags
+            && let Some(c) = saved.and_then(|id| client_from_id(id))
+            && (*c).flags.intersects(ClientFlag::READONLY)
+            && !entry.flags.intersects(CmdFlag::CMD_READONLY)
+        {
+            cmdq_error!(item, "client is read-only");
+            return finish(CmdRetval::Error);
         }
 
-        (*item).client = saved;
+        if (*item).client.is_none() {
+            (*item).client = client_to_id(cmd_find_client(item, None, 1));
+        }
+
+        if entry.flags.intersects(CmdFlag::CMD_CLIENT_CANFAIL) {
+            quiet = 1;
+        }
+        if entry.flags.intersects(CmdFlag::CMD_CLIENT_CFLAG) {
+            tc = {
+                let value = args_get(args, b'c').map(CStr::to_bytes);
+                cmd_find_client(item, value, quiet)
+            };
+            if tc.is_null() && quiet == 0 {
+                return finish(CmdRetval::Error);
+            }
+        } else if entry.flags.intersects(CmdFlag::CMD_CLIENT_TFLAG) {
+            tc = {
+                let value = args_get(args, b't').map(CStr::to_bytes);
+                cmd_find_client(item, value, quiet)
+            };
+            if tc.is_null() && quiet == 0 {
+                return finish(CmdRetval::Error);
+            }
+        } else {
+            tc = cmd_find_client(item, None, 1);
+        }
+        (*item).target_client = client_to_id(tc);
+
+        if cmdq_find_flag(item, &raw mut (*item).source, &entry.source) == CmdRetval::Error {
+            return finish(CmdRetval::Error);
+        }
+        if cmdq_find_flag(item, &raw mut (*item).target, &entry.target) == CmdRetval::Error {
+            return finish(CmdRetval::Error);
+        }
+
+        // log_debug_!("entry_name: {}", PercentS((*entry).name));
+
+        let retval = crate::cmd::run::cmd_run(item, entry.exec);
         if retval == CmdRetval::Error {
-            fsp = null_mut();
-            if cmd_find_valid_state(&(*item).target) {
-                fsp = &raw mut (*item).target;
+            return finish(retval);
+        }
+
+        if entry.flags.intersects(CmdFlag::CMD_AFTERHOOK) {
+            fsp = if cmd_find_valid_state(&(*item).target) {
+                &raw mut (*item).target
             } else if cmd_find_valid_state(&(*(*item).state.as_ptr()).current) {
-                fsp = &raw mut (*(*item).state.as_ptr()).current;
+                &raw mut (*(*item).state.as_ptr()).current
             } else if let Some(found) = CmdFindState::from_client(cmdq_get_client(item), CmdFindFlags::empty()) {
                 fs = found;
-                fsp = &raw mut fs;
-            }
-            cmdq_insert_hook!(
-                if !fsp.is_null() { (*fsp).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()) } else { null_mut() },
-                item,
-                fsp,
-                "command-error"
-            );
-            cmdq_guard(item, c!("error"), flags);
-        } else {
-            cmdq_guard(item, c!("end"), flags);
+                &raw mut fs
+            } else {
+                return finish(retval);
+            };
+            cmdq_insert_hook!((*fsp).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), item, fsp, "after-{}", entry.name);
         }
-        retval
+        finish(retval)
     }
 }
 
@@ -965,71 +964,73 @@ pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
         let name = cmdq_name(c.as_ref());
         let front = || with_queue(queue, |q| q.list.front().copied());
 
-        'waiting: {
+        let Some(first) = front() else {
+            // log_debug!("{} {}: empty", function_name!(), name);
+            return 0;
+        };
+        if item_from_id(first).is_some_and(|i| (*i).flags & CMDQ_WAITING != 0) {
+            // Too noisy:
+            // log_debug!("{} {}: waiting", function_name!(), name);
+            return 0;
+        }
+
+        log_debug!("{} {}: enter", function_name!(), name);
+        let waiting = loop {
             let Some(first) = front() else {
-                // log_debug!("{} {}: empty", function_name!(), name);
-                return 0;
+                break false;
             };
-            if item_from_id(first).is_some_and(|i| (*i).flags & CMDQ_WAITING != 0) {
-                // Too noisy:
-                // log_debug!("{} {}: waiting", function_name!(), name);
-                return 0;
+            with_queue(queue, |q| q.item = Some(first));
+            let Some(item) = item_from_id(first) else {
+                // Not reached: an item leaves its queue before the
+                // registry.
+                with_queue(queue, |q| q.list.pop_front());
+                continue;
+            };
+            log_debug!(
+                "{} {}: {} ({}), flags {}",
+                function_name!(),
+                name,
+                (*item).name(),
+                (*item).type_ as i32,
+                (*item).flags
+            );
+
+            if (*item).flags & CMDQ_WAITING != 0 {
+                break true;
             }
 
-            log_debug!("{} {}: enter", function_name!(), name);
-            while let Some(first) = front() {
-                with_queue(queue, |q| q.item = Some(first));
-                let Some(item) = item_from_id(first) else {
-                    // Not reached: an item leaves its queue before the
-                    // registry.
-                    with_queue(queue, |q| q.list.pop_front());
-                    continue;
-                };
-                log_debug!(
-                    "{} {}: {} ({}), flags {}",
-                    function_name!(),
-                    name,
-                    (*item).name(),
-                    (*item).type_ as i32,
-                    (*item).flags
-                );
+            if !(*item).flags & CMDQ_FIRED != 0 {
+                (*item).time = libc::time(null_mut());
+                NUMBER.set(NUMBER.get() + 1);
+                (*item).number = NUMBER.get();
 
-                if (*item).flags & CMDQ_WAITING != 0 {
-                    break 'waiting;
-                }
+                match (*item).type_ {
+                    CmdqType::Command => {
+                        retval = cmdq_fire_command(item);
 
-                if !(*item).flags & CMDQ_FIRED != 0 {
-                    (*item).time = libc::time(null_mut());
-                    NUMBER.set(NUMBER.get() + 1);
-                    (*item).number = NUMBER.get();
-
-                    match (*item).type_ {
-                        CmdqType::Command => {
-                            retval = cmdq_fire_command(item);
-
-                            if retval == CmdRetval::Error {
-                                cmdq_remove_group(item);
-                            }
+                        if retval == CmdRetval::Error {
+                            cmdq_remove_group(item);
                         }
-                        CmdqType::Callback => retval = cmdq_fire_callback(item),
                     }
-                    (*item).flags |= CMDQ_FIRED;
-
-                    if retval == CmdRetval::Wait {
-                        (*item).flags |= CMDQ_WAITING;
-                        break 'waiting;
-                    }
-                    items += 1;
+                    CmdqType::Callback => retval = cmdq_fire_callback(item),
                 }
-                cmdq_remove(item);
+                (*item).flags |= CMDQ_FIRED;
+
+                if retval == CmdRetval::Wait {
+                    (*item).flags |= CMDQ_WAITING;
+                    break true;
+                }
+                items += 1;
             }
+            cmdq_remove(item);
+        };
+        if waiting {
+            log_debug!("{} {}: exit (wait)", function_name!(), name);
+        } else {
             with_queue(queue, |q| q.item = None);
 
             log_debug!("{} {}: exit (empty)", function_name!(), name);
-            return items;
-        } // 'waiting
-        // waiting:
-        log_debug!("{} {}: exit (wait)", function_name!(), name);
+        }
         items
     }
 }

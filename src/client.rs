@@ -110,7 +110,6 @@ pub unsafe fn client_get_lock(lockfile: &CStr) -> i32 {
 pub unsafe fn client_connect(path: *const u8, flags: ClientFlag) -> i32 {
     unsafe {
         let mut sa: sockaddr_un = zeroed();
-        let mut fd;
         let mut lockfd = -1;
         let mut locked: i32 = 0;
         let mut lockfile: Option<CString> = None;
@@ -123,76 +122,67 @@ pub unsafe fn client_connect(path: *const u8, flags: ClientFlag) -> i32 {
         }
         log_debug!("socket is {}", _s(path));
 
-        'failed: {
-            'retry: loop {
-                fd = socket(AF_UNIX, SOCK_STREAM, 0);
-                if fd == -1 {
-                    return -1;
-                }
-
-                log_debug!("trying connect");
-                if connect(
-                    fd,
-                    &raw const sa as *const sockaddr,
-                    size_of::<sockaddr_un>() as u32,
-                ) == -1
-                {
-                    log_debug!("connect failed: {}", strerror(errno!()));
-                    if errno!() != ECONNREFUSED && errno!() != ENOENT {
-                        break 'failed;
-                    }
-                    if flags.intersects(ClientFlag::NOSTARTSERVER) {
-                        break 'failed;
-                    }
-                    if !flags.intersects(ClientFlag::STARTSERVER) {
-                        break 'failed;
-                    }
-                    close(fd);
-
-                    if locked == 0 {
-                        let mut name = CStr::from_ptr(path.cast()).to_bytes().to_vec();
-                        name.extend_from_slice(b".lock");
-                        let name = CString::new(name).unwrap();
-                        lockfd = client_get_lock(&name);
-                        lockfile = Some(name);
-                        if lockfd < 0 {
-                            log_debug!("didn't get lock ({})", lockfd);
-
-                            lockfile = None;
-
-                            if lockfd == -2 {
-                                continue 'retry;
-                            }
-                        }
-                        log_debug!("got lock ({})", lockfd);
-
-                        locked = 1;
-                        continue 'retry;
-                    }
-
-                    if lockfd >= 0 && unlink(path) != 0 && errno!() != ENOENT {
-                        close(lockfd);
-                        return -1;
-                    }
-                    fd = server_start(flags, lockfd, lockfile.as_deref());
-                }
-
-                break 'retry;
+        let fd = loop {
+            let fd = socket(AF_UNIX, SOCK_STREAM, 0);
+            if fd == -1 {
+                return -1;
             }
 
-            if locked != 0 && lockfd >= 0 {
+            log_debug!("trying connect");
+            if connect(
+                fd,
+                &raw const sa as *const sockaddr,
+                size_of::<sockaddr_un>() as u32,
+            ) != -1
+            {
+                break fd;
+            }
+            log_debug!("connect failed: {}", strerror(errno!()));
+            if (errno!() != ECONNREFUSED && errno!() != ENOENT)
+                || flags.intersects(ClientFlag::NOSTARTSERVER)
+                || !flags.intersects(ClientFlag::STARTSERVER)
+            {
+                if locked != 0 {
+                    close(lockfd);
+                }
+                close(fd);
+                return -1;
+            }
+            close(fd);
+
+            if locked == 0 {
+                let mut name = CStr::from_ptr(path.cast()).to_bytes().to_vec();
+                name.extend_from_slice(b".lock");
+                let name = CString::new(name).unwrap();
+                lockfd = client_get_lock(&name);
+                lockfile = Some(name);
+                if lockfd < 0 {
+                    log_debug!("didn't get lock ({})", lockfd);
+
+                    lockfile = None;
+
+                    if lockfd == -2 {
+                        continue;
+                    }
+                }
+                log_debug!("got lock ({})", lockfd);
+
+                locked = 1;
+                continue;
+            }
+
+            if lockfd >= 0 && unlink(path) != 0 && errno!() != ENOENT {
                 close(lockfd);
+                return -1;
             }
-            setblocking(fd, 0);
-            return fd;
-        }
+            break server_start(flags, lockfd, lockfile.as_deref());
+        };
 
-        // failed:
-        if locked != 0 {
+        if locked != 0 && lockfd >= 0 {
             close(lockfd);
         }
-        close(fd);
-        -1
+        setblocking(fd, 0);
+        fd
     }
 }
 

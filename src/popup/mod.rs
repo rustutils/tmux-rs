@@ -277,6 +277,13 @@ impl PopupData {
         }
     }
 
+    /// Keeps where and with which buttons `m` was, for the next mouse event.
+    fn remember_mouse(&mut self, m: &MouseEvent) {
+        self.lx = m.report.x;
+        self.ly = m.report.y;
+        self.lb = m.report.b;
+    }
+
     /// Handles a key or a mouse event in the popup (`popup_key_cb`): 0
     /// when the popup stays, 1 when it is to close.
     ///
@@ -286,78 +293,75 @@ impl PopupData {
         unsafe {
             let m = &event.m;
 
-            'out: {
-                if KEYC_IS_MOUSE(event.key) {
-                    if self.geo.dragging != Dragging::Off {
-                        self.handle_drag(c, m);
-                        break 'out;
-                    }
-                    if !self.geo.contains(m.report.x, m.report.y) {
+            if KEYC_IS_MOUSE(event.key) {
+                if self.geo.dragging != Dragging::Off {
+                    self.handle_drag(c, m);
+                    self.remember_mouse(m);
+                    return 0;
+                }
+                if !self.geo.contains(m.report.x, m.report.y) {
+                    return 0;
+                }
+                let border = self.geo.border_at(m.report.x, m.report.y);
+                if (m.report.b & MOUSE_MASK_MODIFIERS) == 0
+                    && MOUSE_BUTTONS(m.report.b) == MOUSE_BUTTON_3
+                    && (border == Border::Left || border == Border::Top)
+                {
+                    self.remember_mouse(m);
+                    return 0;
+                }
+                // A drag on the border starts only with a button pressed
+                // there, not one held since before (3.8).
+                if ((m.report.b & MOUSE_MASK_MODIFIERS) == MOUSE_MASK_META)
+                    || (border != Border::None && !MOUSE_DRAG(m.report.lb))
+                {
+                    if !MOUSE_DRAG(m.report.b) {
+                        self.remember_mouse(m);
                         return 0;
                     }
-                    let border = self.geo.border_at(m.report.x, m.report.y);
-                    if (m.report.b & MOUSE_MASK_MODIFIERS) == 0
-                        && MOUSE_BUTTONS(m.report.b) == MOUSE_BUTTON_3
-                        && (border == Border::Left || border == Border::Top)
-                    {
-                        break 'out;
-                    }
-                    // A drag on the border starts only with a button pressed
-                    // there, not one held since before (3.8).
-                    if ((m.report.b & MOUSE_MASK_MODIFIERS) == MOUSE_MASK_META)
-                        || (border != Border::None && !MOUSE_DRAG(m.report.lb))
-                    {
-                        if !MOUSE_DRAG(m.report.b) {
-                            break 'out;
-                        }
-                        let kind = match MOUSE_BUTTONS(m.report.lb) {
-                            MOUSE_BUTTON_1 => Dragging::Move,
-                            MOUSE_BUTTON_3 => Dragging::Size,
-                            _ => self.geo.dragging,
-                        };
-                        self.geo.start_drag(kind, m.report.lx, m.report.ly);
-                        break 'out;
-                    }
+                    let kind = match MOUSE_BUTTONS(m.report.lb) {
+                        MOUSE_BUTTON_1 => Dragging::Move,
+                        MOUSE_BUTTON_3 => Dragging::Size,
+                        _ => self.geo.dragging,
+                    };
+                    self.geo.start_drag(kind, m.report.lx, m.report.ly);
+                    self.remember_mouse(m);
+                    return 0;
                 }
-                if ((!self
-                    .flags
-                    .intersects(PopupFlag::POPUP_CLOSEEXIT | PopupFlag::POPUP_CLOSEEXITZERO))
-                    || self.job.is_none())
-                    && (event.key == b'\x1b' as u64 || event.key == (b'c' as u64 | KEYC_CTRL))
-                {
-                    return 1;
-                }
-                if self.job.is_none()
-                    && self.flags.intersects(PopupFlag::POPUP_CLOSEANYKEY)
-                    && !KEYC_IS_MOUSE(event.key)
-                    && !KEYC_IS_PASTE(event.key)
-                {
-                    return 1;
-                }
-                if let Some(job) = self.job {
-                    if KEYC_IS_MOUSE(event.key) {
-                        // On the popup, checked already, but it may be on the
-                        // border: C subtracts unsigned and the place wraps,
-                        // which input_key_get_mouse then reports or drops as
-                        // it does any place off the screen.
-                        let (ox, oy) = self.geo.origin();
-                        let (px, py) = (m.report.x.wrapping_sub(ox), m.report.y.wrapping_sub(oy));
-                        let Some(buf) = input_key_get_mouse(&raw mut self.s, m, px, py) else {
-                            return 0;
-                        };
-                        job_write(job, buf.as_ptr().cast(), buf.len());
-                        return 0;
-                    }
-                    let s = &raw mut self.s;
-                    job_with_output(job, |out| input_key(s, out, event.key));
-                    job_arm_write(job);
-                }
-                return 0;
             }
-            // out:
-            self.lx = m.report.x;
-            self.ly = m.report.y;
-            self.lb = m.report.b;
+            if ((!self
+                .flags
+                .intersects(PopupFlag::POPUP_CLOSEEXIT | PopupFlag::POPUP_CLOSEEXITZERO))
+                || self.job.is_none())
+                && (event.key == b'\x1b' as u64 || event.key == (b'c' as u64 | KEYC_CTRL))
+            {
+                return 1;
+            }
+            if self.job.is_none()
+                && self.flags.intersects(PopupFlag::POPUP_CLOSEANYKEY)
+                && !KEYC_IS_MOUSE(event.key)
+                && !KEYC_IS_PASTE(event.key)
+            {
+                return 1;
+            }
+            if let Some(job) = self.job {
+                if KEYC_IS_MOUSE(event.key) {
+                    // On the popup, checked already, but it may be on the
+                    // border: C subtracts unsigned and the place wraps,
+                    // which input_key_get_mouse then reports or drops as
+                    // it does any place off the screen.
+                    let (ox, oy) = self.geo.origin();
+                    let (px, py) = (m.report.x.wrapping_sub(ox), m.report.y.wrapping_sub(oy));
+                    let Some(buf) = input_key_get_mouse(&raw mut self.s, m, px, py) else {
+                        return 0;
+                    };
+                    job_write(job, buf.as_ptr().cast(), buf.len());
+                    return 0;
+                }
+                let s = &raw mut self.s;
+                job_with_output(job, |out| input_key(s, out, event.key));
+                job_arm_write(job);
+            }
             0
         }
     }

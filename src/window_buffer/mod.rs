@@ -424,19 +424,12 @@ pub unsafe fn window_buffer_key(
         let Some(mode) = mode_tree_of::<Buffers, Line>(wme) else {
             return;
         };
-        let mut finished;
-
-        'out: {
-            if paste_is_empty() {
-                finished = true;
-                break 'out;
-            }
-            if mode.data().editor.is_some() {
-                finished = spawn::spawn_editor_leaves_mode(key);
-                break 'out;
-            }
-
-            finished = mode_tree_key(&mode, c, &mut key, m, None, None) != 0;
+        let finished = if paste_is_empty() {
+            true
+        } else if mode.data().editor.is_some() {
+            spawn::spawn_editor_leaves_mode(key)
+        } else {
+            let mut finished = mode_tree_key(&mode, c, &mut key, m, None, None) != 0;
             match state::key(key) {
                 KeyAction::None => (),
                 KeyAction::Edit => {
@@ -462,8 +455,8 @@ pub unsafe fn window_buffer_key(
                     finished = true;
                 }
             }
-        }
-        // out:
+            finished
+        };
         if finished || paste_is_empty() {
             window_pane_reset_mode(wp);
         } else {

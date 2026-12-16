@@ -287,57 +287,51 @@ unsafe fn window_tree_build_window(
     filter: *const u8,
 ) -> i32 {
     unsafe {
-        let mti: TreeItemId;
+        let item = Line {
+            kind: Kind::Window,
+            session: (*s).id as i32,
+            winlink: wl.idx,
+            pane: -1,
+        };
 
-        'empty: {
-            let item = Line {
-                kind: Kind::Window,
-                session: (*s).id as i32,
-                winlink: wl.idx,
-                pane: -1,
-            };
+        let text = window_tree_expand(
+            data.format.as_ptr().cast(),
+            window_tree_active_tag(&*winlink_window(wl)),
+            s,
+            Some(wl.id),
+            null_mut(),
+        );
+        let name = wl.idx.to_string();
 
-            let text = window_tree_expand(
-                data.format.as_ptr().cast(),
-                window_tree_active_tag(&*winlink_window(wl)),
-                s,
-                Some(wl.id),
-                null_mut(),
-            );
-            let name = wl.idx.to_string();
+        let expanded = data.expanded(Kind::Window);
 
-            let expanded = data.expanded(Kind::Window);
+        let mti = mode_tree_add(
+            tree,
+            Some(parent),
+            item,
+            winlink_tag(wl.id),
+            &name,
+            text.as_ptr().cast(),
+            Some(expanded),
+        );
+        tree.item_mut(mti).align = 1;
 
-            mti = mode_tree_add(
-                tree,
-                Some(parent),
-                item,
-                winlink_tag(wl.id),
-                &name,
-                text.as_ptr().cast(),
-                Some(expanded),
-            );
-            tree.item_mut(mti).align = 1;
-
-            let mut found = false;
-            for wp in sort_get_panes_window(winlink_window(wl), sort_crit) {
-                if !window_tree_filter_pane(s, wl, wp, ptr_to_str(filter)) {
-                    continue;
-                }
-                found = true;
-                if data.hides(PaneId((*wp).id)) {
-                    continue;
-                }
-                window_tree_build_pane(s, wl, wp, data, tree, mti);
+        let mut found = false;
+        for wp in sort_get_panes_window(winlink_window(wl), sort_crit) {
+            if !window_tree_filter_pane(s, wl, wp, ptr_to_str(filter)) {
+                continue;
             }
-            if !found {
-                break 'empty;
+            found = true;
+            if data.hides(PaneId((*wp).id)) {
+                continue;
             }
-            return 1;
+            window_tree_build_pane(s, wl, wp, data, tree, mti);
         }
-        // empty:
-        tree.remove(mti);
-        0
+        if !found {
+            tree.remove(mti);
+            return 0;
+        }
+        1
     }
 }
 

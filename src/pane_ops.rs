@@ -192,28 +192,24 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                     server_redraw_window(dst_w);
                 }
 
-                'out: {
-                    if with != SwapWith::Source {
-                        if window_pane_is_floating(&*dst_w, target_pane) {
-                            let way = if with == SwapWith::Next { "down" } else { "up" };
-                            if window_pop_zoom(dst_w) {
-                                server_redraw_window(dst_w);
-                            }
-                            return Err(format!("cannot swap {way} on floating pane").into());
+                if with != SwapWith::Source {
+                    if window_pane_is_floating(&*dst_w, target_pane) {
+                        let way = if with == SwapWith::Next { "down" } else { "up" };
+                        if window_pop_zoom(dst_w) {
+                            server_redraw_window(dst_w);
                         }
-                        src_w = dst_w;
-                        let forward = with == SwapWith::Next;
-                        src_wp = window_pane_ptr(Some((*dst_w).state.neighbour(target_pane, forward)));
+                        return Err(format!("cannot swap {way} on floating pane").into());
                     }
+                    src_w = dst_w;
+                    let forward = with == SwapWith::Next;
+                    src_wp = window_pane_ptr(Some((*dst_w).state.neighbour(target_pane, forward)));
+                }
 
-                    if src_w != dst_w && window_push_zoom(src_w, false, zoom) {
-                        server_redraw_window(src_w);
-                    }
+                if src_w != dst_w && window_push_zoom(src_w, false, zoom) {
+                    server_redraw_window(src_w);
+                }
 
-                    if src_wp == dst_wp {
-                        break 'out;
-                    }
-
+                if src_wp != dst_wp {
                     crate::server_client::server_client_remove_pane((*src_wp).id);
                     crate::server_client::server_client_remove_pane((*dst_wp).id);
 

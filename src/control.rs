@@ -492,84 +492,84 @@ pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
             return;
         };
         let pane = (*wp).id;
-
-        'ignore: {
-            if winlink_find_by_window(
-                (*client_get_session(c)).sid(),
-                WindowId((*window_pane_window(wp)).id),
-            )
-            .is_none()
-            {
-                return;
-            }
-
-            if (*c).flags.intersects(CONTROL_IGNORE_FLAGS) {
-                if control_get_pane(cs, pane).is_some() {
-                    break 'ignore;
-                }
-                return;
-            }
-            let cp = control_add_pane(cs, &*wp);
-            if cp.flags & (CONTROL_PANE_OFF | CONTROL_PANE_PAUSED) != 0 {
-                break 'ignore;
-            }
-            if control_check_age(c, wp, pane) != 0 {
-                return;
-            }
-
+        // Skip the output the client is not taking from the pane.
+        let ignore = || {
+            log_debug!(
+                "{}: {}: ignoring pane %%{}",
+                "control_write_output",
+                (*c).name,
+                (*wp).id
+            );
             let Some(cs) = control_state(c) else {
                 return;
             };
-            let Some(cp) = control_get_pane(cs, pane) else {
-                return;
-            };
-            let new_size = (*wp).new_data(cp.queued).len();
-            if new_size == 0 {
-                return;
+            if let Some(cp) = control_get_pane(cs, pane) {
+                cp.offset = (*wp).used_data(cp.offset, usize::MAX);
+                cp.queued = (*wp).used_data(cp.queued, usize::MAX);
             }
-            cp.queued = (*wp).used_data(cp.queued, new_size);
+        };
 
-            let cb = Rc::new(ControlBlock {
-                size: Cell::new(new_size),
-                line: Vec::new(),
-                t: get_timer(),
-            });
-            cp.blocks.push_back(Rc::clone(&cb));
-            cs.all_blocks.push_back(cb);
-            log_debug!(
-                "{}: {}: new output block of {} for %%{}",
-                function_name!(),
-                (*c).name,
-                new_size,
-                (*wp).id,
-            );
-
-            if !cs.pending_list.contains(&pane) {
-                log_debug!(
-                    "{}: {}: %%{} now pending",
-                    function_name!(),
-                    (*c).name,
-                    (*wp).id
-                );
-                cs.pending_list.push(pane);
-            }
-            control_arm_write(c);
+        if winlink_find_by_window(
+            (*client_get_session(c)).sid(),
+            WindowId((*window_pane_window(wp)).id),
+        )
+        .is_none()
+        {
             return;
         }
-        // ignore:
-        log_debug!(
-            "{}: {}: ignoring pane %%{}",
-            function_name!(),
-            (*c).name,
-            (*wp).id
-        );
+
+        if (*c).flags.intersects(CONTROL_IGNORE_FLAGS) {
+            if control_get_pane(cs, pane).is_some() {
+                ignore();
+            }
+            return;
+        }
+        let cp = control_add_pane(cs, &*wp);
+        if cp.flags & (CONTROL_PANE_OFF | CONTROL_PANE_PAUSED) != 0 {
+            ignore();
+            return;
+        }
+        if control_check_age(c, wp, pane) != 0 {
+            return;
+        }
+
         let Some(cs) = control_state(c) else {
             return;
         };
-        if let Some(cp) = control_get_pane(cs, pane) {
-            cp.offset = (*wp).used_data(cp.offset, usize::MAX);
-            cp.queued = (*wp).used_data(cp.queued, usize::MAX);
+        let Some(cp) = control_get_pane(cs, pane) else {
+            return;
+        };
+        let new_size = (*wp).new_data(cp.queued).len();
+        if new_size == 0 {
+            return;
         }
+        cp.queued = (*wp).used_data(cp.queued, new_size);
+
+        let cb = Rc::new(ControlBlock {
+            size: Cell::new(new_size),
+            line: Vec::new(),
+            t: get_timer(),
+        });
+        cp.blocks.push_back(Rc::clone(&cb));
+        cs.all_blocks.push_back(cb);
+        log_debug!(
+            "{}: {}: new output block of {} for %%{}",
+            function_name!(),
+            (*c).name,
+            new_size,
+            (*wp).id,
+        );
+
+        if !cs.pending_list.contains(&pane) {
+            log_debug!(
+                "{}: {}: %%{} now pending",
+                function_name!(),
+                (*c).name,
+                (*wp).id
+            );
+            cs.pending_list.push(pane);
+        }
+        control_arm_write(c);
     }
 }
 
