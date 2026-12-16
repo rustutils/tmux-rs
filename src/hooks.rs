@@ -60,7 +60,7 @@ use crate::session::session_from_id;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::window::{pane_from_id, winlink_window};
 use crate::{
-    ClientId, CmdFindFlags, CmdFindState, CmdParseResult, CmdqStateFlags, c,
+    ClientId, CmdFindFlags, CmdFindState, CmdParseResult, CmdqStateFlags,
 };
 
 /// What `hooks_insert` needs to queue a hook's commands.
@@ -229,7 +229,7 @@ pub(crate) unsafe fn hooks_insert_event(
             format_add!(&mut ft, &key, "{}", value);
         }
         format_add!(&mut ft, "hook", "{}", name);
-        format_log_debug(&ft, c!("hooks_insert_event"));
+        format_log_debug(&ft, "hooks_insert_event");
 
         let mut hd = HookData {
             name,
@@ -318,7 +318,7 @@ pub unsafe fn hooks_run(item: *mut CmdqItem, name: &str) {
         };
         cmd_find_copy_state(&mut hd.fs, &*cmdq_get_target(item));
         format_add!(&mut hd.formats, "hook", "{}", name);
-        format_log_debug(&hd.formats, c!("hooks_run"));
+        format_log_debug(&hd.formats, "hooks_run");
 
         hooks_insert(item, &mut hd);
     }

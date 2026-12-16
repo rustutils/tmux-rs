@@ -37,7 +37,7 @@ use crate::window::{
 };
 use crate::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, CmdRetval, CmdqStateFlags, Session,
-    WindowId, WindowPane, WindowPaneOffset, c, libc,
+    WindowId, WindowPane, WindowPaneOffset, libc,
 };
 
 /// A queued line or block of pane output. A block of pane output is in
@@ -578,9 +578,9 @@ unsafe fn control_error(item: *mut CmdqItem, error: &ByteText) -> CmdRetval {
     unsafe {
         let c = cmdq_get_client(item);
 
-        cmdq_guard(item, c!("begin"), true);
+        cmdq_guard(item, "begin", true);
         control_write!(c, "parse error: {}", error);
-        cmdq_guard(item, c!("error"), true);
+        cmdq_guard(item, "error", true);
     }
     CmdRetval::Normal
 }

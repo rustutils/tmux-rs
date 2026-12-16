@@ -31,7 +31,7 @@ use crate::window::{window_active_pane, winlink_window};
 use crate::window_copy::{window_copy_add, window_copy_view_mode};
 use crate::{
     Client, ClientFlag, ClientId, CmdFindState, CmdParseInput, CmdParseInputFlags, CmdRetval,
-    CmdqStateFlags, Session, c,
+    CmdqStateFlags, Session,
 };
 
 /// The client that started the server, whose commands wait until the
@@ -173,7 +173,7 @@ pub unsafe fn load_cfg(
         } else {
             cmdq_new_state(null_mut(), None, CmdqStateFlags::empty())
         };
-        cmdq_add_format!(&state, c!("current_file"), "{}", pi.file.as_ref().unwrap());
+        cmdq_add_format!(&state, "current_file", "{}", pi.file.as_ref().unwrap());
 
         let items = cmdq_get_command(&cmdlist, Some(&state));
         let new_item = if !item.is_null() {
@@ -238,7 +238,7 @@ pub unsafe fn cfg_queue(
         } else {
             cmdq_new_state(null_mut(), None, CmdqStateFlags::empty())
         };
-        cmdq_add_format!(&state, c!("current_file"), "{}", path);
+        cmdq_add_format!(&state, "current_file", "{}", path);
 
         let items = cmdq_get_command(list, Some(&state));
         if !item.is_null() {

@@ -966,7 +966,7 @@ unsafe fn window_tree_command_each(
         let (found, wl, wp) = window_tree_found(item);
         if let (Some(name), Some(wl)) = (item.target(found.as_ref()), wl) {
             let mut fs = CmdFindState::from_winlink_pane(wl, opt_as_ptr(wp), CmdFindFlags::empty());
-            mode_tree_run_command(c, &raw mut fs, entered.as_ptr().cast(), Some(&name));
+            mode_tree_run_command(c, &raw mut fs, entered.to_bytes(), Some(&name));
         }
     }
 }
@@ -1246,7 +1246,7 @@ unsafe fn window_tree_key(
             KeyAction::Choose(target) => {
                 if let Some(name) = target {
                     let command = mode.data().command.clone();
-                    mode_tree_run_command(c, null_mut(), command.as_ptr().cast(), Some(&name));
+                    mode_tree_run_command(c, null_mut(), command.to_bytes(), Some(&name));
                 }
                 finished = true;
             }

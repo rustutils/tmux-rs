@@ -339,7 +339,7 @@ unsafe fn window_buffer_do_paste(
     unsafe {
         if paste_get_name(&item.name).is_some() {
             let command = mode.data().command.clone();
-            mode_tree_run_command(c, null_mut(), command.as_ptr().cast(), Some(&item.name));
+            mode_tree_run_command(c, null_mut(), command.to_bytes(), Some(&item.name));
         }
     }
 }

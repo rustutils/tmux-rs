@@ -52,7 +52,7 @@ use crate::window::{
     window_linked_sessions, window_pane_window, winlink_get, winlink_window,
 };
 use crate::{
-    _s, Client, ClientFlag, ClientId, CmdFindState, MouseEvent, PaneId, Screen, Session, SessionId,
+    Client, ClientFlag, ClientId, CmdFindState, MouseEvent, PaneId, Screen, Session, SessionId,
     Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, format_vars, function_name, libc,
     opt_as_ptr, window_copy,
 };
@@ -201,12 +201,11 @@ pub unsafe fn format_create(
 
 /// Logs every variable of a format tree. Does nothing when logging is
 /// off, because walking the tree runs every format callback.
-pub unsafe fn format_log_debug(ft: &FormatTree, prefix: *const u8) {
+pub unsafe fn format_log_debug(ft: &FormatTree, prefix: &str) {
     if log_get_level() == 0 {
         return;
     }
     unsafe {
-        let prefix = _s(prefix);
         format_each(ft, |key, value| {
             log_debug!(
                 "{}: {}={}",

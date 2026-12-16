@@ -1216,7 +1216,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
 pub unsafe fn mode_tree_run_command(
     c: *mut Client,
     fs: *mut CmdFindState,
-    template: *const u8,
+    template: &[u8],
     name: Option<&str>,
 ) {
     unsafe {

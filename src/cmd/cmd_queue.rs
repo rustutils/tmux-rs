@@ -50,8 +50,7 @@ use crate::text_bytes::ByteText;
 use crate::utf8::utf8_sanitize;
 use crate::{
     ArgsValue, Client, ClientFlag, ClientId, CmdEntryFlag, CmdFindFlags, CmdFindState, CmdFlag,
-    CmdRetval, CmdqStateFlags, KEYC_NONE, KeyEvent, Session, c,
-    cstr_to_str, libc,
+    CmdRetval, CmdqStateFlags, KEYC_NONE, KeyEvent, Session, libc,
 };
 
 
@@ -416,11 +415,9 @@ fn cmdq_state_formats(state: &mut CmdqState) -> &mut FormatTree {
 }
 
 /// Adds a format to a state, for every item that shares it.
-pub unsafe fn cmdq_add_format_fmt(state: &SharedCmdqState, key: *const u8, args: std::fmt::Arguments) {
-    unsafe {
-        let value = args.to_string();
-        format_add!(cmdq_state_formats(&mut state.borrow_mut()), cstr_to_str(key), "{}", value);
-    }
+pub fn cmdq_add_format_fmt(state: &SharedCmdqState, key: &str, args: std::fmt::Arguments) {
+    let value = args.to_string();
+    format_add!(cmdq_state_formats(&mut state.borrow_mut()), key, "{}", value);
 }
 
 /// Merges a format tree into a state's formats.
@@ -767,7 +764,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
             .borrow()
             .flags
             .intersects(CmdqStateFlags::CMDQ_STATE_CONTROL);
-        cmdq_guard(item, c!("begin"), flags);
+        cmdq_guard(item, "begin", flags);
 
         // Run on every way out, with what the command returned.
         let finish = move |retval: CmdRetval| {
@@ -791,9 +788,9 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                     fsp,
                     "command-error"
                 );
-                cmdq_guard(item, c!("error"), flags);
+                cmdq_guard(item, "error", flags);
             } else {
-                cmdq_guard(item, c!("end"), flags);
+                cmdq_guard(item, "end", flags);
             }
             retval
         };
@@ -1026,14 +1023,14 @@ pub unsafe fn cmdq_running(c: *mut Client) -> *mut CmdqItem {
 }
 
 /// Writes a %begin, %end or %error guard to a control client.
-pub unsafe fn cmdq_guard(item: *mut CmdqItem, guard: *const u8, flags: bool) {
+pub unsafe fn cmdq_guard(item: *mut CmdqItem, guard: &str, flags: bool) {
     unsafe {
         let c = cmdq_get_client(item);
         let t = (*item).time;
         let number = (*item).number;
 
         if !c.is_null() && (*c).flags.intersects(ClientFlag::CONTROL) {
-            control_write_guard(c, cstr_to_str(guard), t, number, flags);
+            control_write_guard(c, guard, t, number, flags);
         }
     }
 }

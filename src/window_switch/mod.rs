@@ -380,7 +380,7 @@ unsafe fn switch_run_command(data: &SwitchData, c: *mut Client) -> bool {
                 (CmdFindState::from_winlink(wl, CmdFindFlags::empty()), format!("={}:{}.", (*s).name, wl.idx))
             }
         };
-        mode_tree_run_command(c, &raw mut fs, data.command.as_ptr().cast(), Some(&target));
+        mode_tree_run_command(c, &raw mut fs, data.command.to_bytes(), Some(&target));
         true
     }
 }

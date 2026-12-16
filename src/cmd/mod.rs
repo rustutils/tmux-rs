@@ -720,13 +720,10 @@ pub unsafe fn cmd_mouse_pane(m: &MouseEvent) -> Option<MousePane> {
     }
 }
 
-/// Replace the first `%%` and every `%idx` in `template` by `s`, returning
-/// a new string allocated with xmalloc. See `template_replace`.
-pub unsafe fn cmd_template_replace(template: *const u8, s: Option<&str>, idx: i32) -> CString {
-    unsafe {
-        let template = std::ffi::CStr::from_ptr(template.cast()).to_bytes();
-        template_replace_cstring(template, s.unwrap_or("").as_bytes(), idx)
-    }
+/// Replace the first `%%` and every `%idx` in `template` by `s`. See
+/// `template_replace`.
+pub fn cmd_template_replace(template: &[u8], s: Option<&str>, idx: i32) -> CString {
+    template_replace_cstring(template, s.unwrap_or("").as_bytes(), idx)
 }
 
 /// [`template_replace`] as a C string, without any NUL `s` brought in.
@@ -859,9 +856,7 @@ mod test {
     // <https://github.com/richardscollin/tmux-rs/issues/50>
     #[test]
     fn test_template_replace() {
-        unsafe {
-            let out = cmd_template_replace(c"%1".as_ptr().cast(), Some("resize-pane -D 3"), 1);
-            assert_eq!(out.as_bytes(), b"resize-pane -D 3");
-        }
+        let out = cmd_template_replace(b"%1", Some("resize-pane -D 3"), 1);
+        assert_eq!(out.as_bytes(), b"resize-pane -D 3");
     }
 }

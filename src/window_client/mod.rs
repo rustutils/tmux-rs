@@ -387,7 +387,7 @@ pub unsafe fn window_client_key(
             }
             KeyAction::Choose(ttyname) => {
                 let command = mode.data().command.clone();
-                mode_tree_run_command(c, null_mut(), command.as_ptr().cast(), ttyname.as_deref());
+                mode_tree_run_command(c, null_mut(), command.to_bytes(), ttyname.as_deref());
                 finished = true;
             }
         }
