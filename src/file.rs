@@ -238,7 +238,7 @@ pub unsafe fn file_vprint(c: *mut Client, args: std::fmt::Arguments) {
             msg.flags = 0;
             proc_send(
                 (*c).peer,
-                MsgType::MSG_WRITE_OPEN,
+                MsgType::WriteOpen,
                 -1,
                 &raw mut msg as _,
                 size_of::<MsgWriteOpen>(),
@@ -269,7 +269,7 @@ pub unsafe fn file_print_buffer(c: *mut Client, data: *mut c_void, size: usize) 
             msg.flags = 0;
             proc_send(
                 (*c).peer,
-                MsgType::MSG_WRITE_OPEN,
+                MsgType::WriteOpen,
                 -1,
                 &raw mut msg as _,
                 size_of::<MsgWriteOpen>(),
@@ -308,7 +308,7 @@ pub unsafe fn file_error_(c: *mut Client, args: std::fmt::Arguments) {
             msg.flags = 0;
             proc_send(
                 (*c).peer,
-                MsgType::MSG_WRITE_OPEN,
+                MsgType::WriteOpen,
                 -1,
                 &raw mut msg as _,
                 size_of::<MsgWriteOpen>(),
@@ -389,7 +389,7 @@ pub unsafe fn file_write(
                 msg.extend_from_slice(&field.to_ne_bytes());
             }
             msg.extend_from_slice((*cf).path.as_bytes_with_nul());
-            if proc_send((*cf).peer, MsgType::MSG_WRITE_OPEN, -1, msg.as_ptr().cast(), msglen) != 0 {
+            if proc_send((*cf).peer, MsgType::WriteOpen, -1, msg.as_ptr().cast(), msglen) != 0 {
                 (*cf).error = EINVAL;
                 break 'done;
             }
@@ -472,7 +472,7 @@ pub unsafe fn file_read(
                 msg.extend_from_slice(&field.to_ne_bytes());
             }
             msg.extend_from_slice((*cf).path.as_bytes_with_nul());
-            if proc_send((*cf).peer, MsgType::MSG_READ_OPEN, -1, msg.as_ptr().cast(), msglen) != 0 {
+            if proc_send((*cf).peer, MsgType::ReadOpen, -1, msg.as_ptr().cast(), msglen) != 0 {
                 (*cf).error = EINVAL;
                 break 'done;
             }
@@ -502,7 +502,7 @@ pub unsafe fn file_cancel(cf: *mut ClientFile) {
         };
         proc_send(
             (*cf).peer,
-            MsgType::MSG_READ_CANCEL,
+            MsgType::ReadCancel,
             -1,
             &raw const msg as *const c_void,
             size_of::<MsgReadCancel>(),
@@ -547,7 +547,7 @@ pub unsafe fn file_push(cf: *mut ClientFile) {
             ));
             if proc_send(
                 (*cf).peer,
-                MsgType::MSG_WRITE,
+                MsgType::Write,
                 -1,
                 msg.as_ptr().cast(),
                 msglen,
@@ -569,7 +569,7 @@ pub unsafe fn file_push(cf: *mut ClientFile) {
             };
             proc_send(
                 (*cf).peer,
-                MsgType::MSG_WRITE_CLOSE,
+                MsgType::WriteClose,
                 -1,
                 &raw const close as *const c_void,
                 size_of::<MsgWriteClose>(),
@@ -623,7 +623,7 @@ unsafe fn file_write_finished(cf: *mut ClientFile) {
         };
         proc_send(
             (*cf).peer,
-            MsgType::MSG_WRITE_DONE,
+            MsgType::WriteDone,
             -1,
             &raw const msg as *const c_void,
             size_of::<MsgWriteDone>(),
@@ -751,7 +751,7 @@ pub unsafe fn file_write_open(
 
         proc_send(
             peer,
-            MsgType::MSG_WRITE_READY,
+            MsgType::WriteReady,
             -1,
             &raw const reply as _,
             size_of::<MsgWriteReady>(),
@@ -829,7 +829,7 @@ unsafe fn file_read_error_fire(cf: *mut ClientFile, failed: bool) {
         };
         proc_send(
             (*cf).peer,
-            MsgType::MSG_READ_DONE,
+            MsgType::ReadDone,
             -1,
             &raw const msg as *const c_void,
             size_of::<MsgReadDone>(),
@@ -888,7 +888,7 @@ unsafe fn file_read_fire(cf: *mut ClientFile) {
             );
             proc_send(
                 (*cf).peer,
-                MsgType::MSG_READ,
+                MsgType::Read,
                 -1,
                 msg.as_ptr().cast(),
                 msglen,
@@ -972,7 +972,7 @@ pub unsafe fn file_read_open(
         };
         proc_send(
             peer,
-            MsgType::MSG_READ_DONE,
+            MsgType::ReadDone,
             -1,
             &raw const reply as _,
             size_of::<MsgReadDone>(),

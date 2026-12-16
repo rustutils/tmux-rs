@@ -183,7 +183,7 @@ pub unsafe fn server_lock_client(c: *mut Client) {
         (*c).flags |= ClientFlag::SUSPENDED;
         proc_send(
             (*c).peer,
-            MsgType::MSG_LOCK,
+            MsgType::Lock,
             -1,
             cmd.cast(),
             strlen(cmd) + 1,

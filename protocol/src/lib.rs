@@ -45,57 +45,53 @@ pub const PROTOCOL_VERSION: i32 = 8;
 /// behavior (Rust forbids out-of-range enum values).
 #[repr(i32)]
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
-#[expect(
-    non_camel_case_types,
-    reason = "the variants keep their C names until ENG-837"
-)]
 pub enum MsgType {
-    MSG_ZERO = 0, // TODO rust added so not ub on static init
-    MSG_VERSION = 12,
+    Zero = 0, // TODO rust added so not ub on static init
+    Version = 12,
 
-    MSG_IDENTIFY_FLAGS = 100,
-    MSG_IDENTIFY_TERM,
-    MSG_IDENTIFY_TTYNAME,
-    MSG_IDENTIFY_OLDCWD, // unused
-    MSG_IDENTIFY_STDIN,
-    MSG_IDENTIFY_ENVIRON,
-    MSG_IDENTIFY_DONE,
-    MSG_IDENTIFY_CLIENTPID,
-    MSG_IDENTIFY_CWD,
-    MSG_IDENTIFY_FEATURES,
-    MSG_IDENTIFY_STDOUT,
-    MSG_IDENTIFY_LONGFLAGS,
-    MSG_IDENTIFY_TERMINFO,
+    IdentifyFlags = 100,
+    IdentifyTerm,
+    IdentifyTtyName,
+    IdentifyOldCwd, // unused
+    IdentifyStdin,
+    IdentifyEnviron,
+    IdentifyDone,
+    IdentifyClientPid,
+    IdentifyCwd,
+    IdentifyFeatures,
+    IdentifyStdout,
+    IdentifyLongFlags,
+    IdentifyTerminfo,
 
-    MSG_COMMAND = 200,
-    MSG_DETACH,
-    MSG_DETACHKILL,
-    MSG_EXIT,
-    MSG_EXITED,
-    MSG_EXITING,
-    MSG_LOCK,
-    MSG_READY,
-    MSG_RESIZE,
-    MSG_SHELL,
-    MSG_SHUTDOWN,
-    MSG_OLDSTDERR, // unused
-    MSG_OLDSTDIN,  // unused
-    MSG_OLDSTDOUT, // unused
-    MSG_SUSPEND,
-    MSG_UNLOCK,
-    MSG_WAKEUP,
-    MSG_EXEC,
-    MSG_FLAGS,
+    Command = 200,
+    Detach,
+    DetachKill,
+    Exit,
+    Exited,
+    Exiting,
+    Lock,
+    Ready,
+    Resize,
+    Shell,
+    Shutdown,
+    OldStderr, // unused
+    OldStdin,  // unused
+    OldStdout, // unused
+    Suspend,
+    Unlock,
+    Wakeup,
+    Exec,
+    Flags,
 
-    MSG_READ_OPEN = 300,
-    MSG_READ,
-    MSG_READ_DONE,
-    MSG_WRITE_OPEN,
-    MSG_WRITE,
-    MSG_WRITE_READY,
-    MSG_WRITE_CLOSE,
-    MSG_READ_CANCEL,
-    MSG_WRITE_DONE,
+    ReadOpen = 300,
+    Read,
+    ReadDone,
+    WriteOpen,
+    Write,
+    WriteReady,
+    WriteClose,
+    ReadCancel,
+    WriteDone,
 }
 
 /// Error returned by [`MsgType::try_from`] when the numeric value on
@@ -111,62 +107,62 @@ impl TryFrom<u32> for MsgType {
 
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         Ok(match value {
-            0 => MsgType::MSG_ZERO,
-            12 => MsgType::MSG_VERSION,
-            100 => MsgType::MSG_IDENTIFY_FLAGS,
-            101 => MsgType::MSG_IDENTIFY_TERM,
-            102 => MsgType::MSG_IDENTIFY_TTYNAME,
-            103 => MsgType::MSG_IDENTIFY_OLDCWD,
-            104 => MsgType::MSG_IDENTIFY_STDIN,
-            105 => MsgType::MSG_IDENTIFY_ENVIRON,
-            106 => MsgType::MSG_IDENTIFY_DONE,
-            107 => MsgType::MSG_IDENTIFY_CLIENTPID,
-            108 => MsgType::MSG_IDENTIFY_CWD,
-            109 => MsgType::MSG_IDENTIFY_FEATURES,
-            110 => MsgType::MSG_IDENTIFY_STDOUT,
-            111 => MsgType::MSG_IDENTIFY_LONGFLAGS,
-            112 => MsgType::MSG_IDENTIFY_TERMINFO,
-            200 => MsgType::MSG_COMMAND,
-            201 => MsgType::MSG_DETACH,
-            202 => MsgType::MSG_DETACHKILL,
-            203 => MsgType::MSG_EXIT,
-            204 => MsgType::MSG_EXITED,
-            205 => MsgType::MSG_EXITING,
-            206 => MsgType::MSG_LOCK,
-            207 => MsgType::MSG_READY,
-            208 => MsgType::MSG_RESIZE,
-            209 => MsgType::MSG_SHELL,
-            210 => MsgType::MSG_SHUTDOWN,
-            211 => MsgType::MSG_OLDSTDERR,
-            212 => MsgType::MSG_OLDSTDIN,
-            213 => MsgType::MSG_OLDSTDOUT,
-            214 => MsgType::MSG_SUSPEND,
-            215 => MsgType::MSG_UNLOCK,
-            216 => MsgType::MSG_WAKEUP,
-            217 => MsgType::MSG_EXEC,
-            218 => MsgType::MSG_FLAGS,
-            300 => MsgType::MSG_READ_OPEN,
-            301 => MsgType::MSG_READ,
-            302 => MsgType::MSG_READ_DONE,
-            303 => MsgType::MSG_WRITE_OPEN,
-            304 => MsgType::MSG_WRITE,
-            305 => MsgType::MSG_WRITE_READY,
-            306 => MsgType::MSG_WRITE_CLOSE,
-            307 => MsgType::MSG_READ_CANCEL,
-            308 => MsgType::MSG_WRITE_DONE,
+            0 => MsgType::Zero,
+            12 => MsgType::Version,
+            100 => MsgType::IdentifyFlags,
+            101 => MsgType::IdentifyTerm,
+            102 => MsgType::IdentifyTtyName,
+            103 => MsgType::IdentifyOldCwd,
+            104 => MsgType::IdentifyStdin,
+            105 => MsgType::IdentifyEnviron,
+            106 => MsgType::IdentifyDone,
+            107 => MsgType::IdentifyClientPid,
+            108 => MsgType::IdentifyCwd,
+            109 => MsgType::IdentifyFeatures,
+            110 => MsgType::IdentifyStdout,
+            111 => MsgType::IdentifyLongFlags,
+            112 => MsgType::IdentifyTerminfo,
+            200 => MsgType::Command,
+            201 => MsgType::Detach,
+            202 => MsgType::DetachKill,
+            203 => MsgType::Exit,
+            204 => MsgType::Exited,
+            205 => MsgType::Exiting,
+            206 => MsgType::Lock,
+            207 => MsgType::Ready,
+            208 => MsgType::Resize,
+            209 => MsgType::Shell,
+            210 => MsgType::Shutdown,
+            211 => MsgType::OldStderr,
+            212 => MsgType::OldStdin,
+            213 => MsgType::OldStdout,
+            214 => MsgType::Suspend,
+            215 => MsgType::Unlock,
+            216 => MsgType::Wakeup,
+            217 => MsgType::Exec,
+            218 => MsgType::Flags,
+            300 => MsgType::ReadOpen,
+            301 => MsgType::Read,
+            302 => MsgType::ReadDone,
+            303 => MsgType::WriteOpen,
+            304 => MsgType::Write,
+            305 => MsgType::WriteReady,
+            306 => MsgType::WriteClose,
+            307 => MsgType::ReadCancel,
+            308 => MsgType::WriteDone,
             _ => return Err(InvalidEnumValue),
         })
     }
 }
 
-/// Payload of [`MsgType::MSG_COMMAND`]: argv length of the command.
+/// Payload of [`MsgType::Command`]: argv length of the command.
 /// The argv bytes themselves follow the struct in the imsg payload.
 #[repr(C)]
 pub struct MsgCommand {
     pub argc: i32,
 }
 
-/// Payload of [`MsgType::MSG_READ_OPEN`]: open a read stream whose
+/// Payload of [`MsgType::ReadOpen`]: open a read stream whose
 /// bytes the server will forward to the client via `MSG_READ` messages.
 /// `fd` carries the source descriptor via `SCM_RIGHTS`.
 #[repr(C)]
@@ -175,14 +171,14 @@ pub struct MsgReadOpen {
     pub fd: i32,
 }
 
-/// Payload of [`MsgType::MSG_READ`]: stream id. The actual bytes follow
+/// Payload of [`MsgType::Read`]: stream id. The actual bytes follow
 /// in the imsg payload after the struct.
 #[repr(C)]
 pub struct MsgReadData {
     pub stream: i32,
 }
 
-/// Payload of [`MsgType::MSG_READ_DONE`]: EOF (or terminal error) on a
+/// Payload of [`MsgType::ReadDone`]: EOF (or terminal error) on a
 /// read stream. `error` is 0 on clean EOF, or an errno otherwise.
 #[repr(C)]
 pub struct MsgReadDone {
@@ -190,14 +186,14 @@ pub struct MsgReadDone {
     pub error: i32,
 }
 
-/// Payload of [`MsgType::MSG_READ_CANCEL`]: abort an in-flight read
+/// Payload of [`MsgType::ReadCancel`]: abort an in-flight read
 /// stream (e.g. client lost interest in the bytes being forwarded).
 #[repr(C)]
 pub struct MsgReadCancel {
     pub stream: i32,
 }
 
-/// Payload of [`MsgType::MSG_WRITE_OPEN`]: open a write stream that the
+/// Payload of [`MsgType::WriteOpen`]: open a write stream that the
 /// client will use to forward bytes to `fd`. `flags` carries `open(2)`
 /// flags.
 #[repr(C)]
@@ -207,14 +203,14 @@ pub struct MsgWriteOpen {
     pub flags: i32,
 }
 
-/// Payload of [`MsgType::MSG_WRITE`]: stream id. The bytes to write
+/// Payload of [`MsgType::Write`]: stream id. The bytes to write
 /// follow in the imsg payload after the struct.
 #[repr(C)]
 pub struct MsgWriteData {
     pub stream: i32,
 }
 
-/// Payload of [`MsgType::MSG_WRITE_READY`]: the server is ready for
+/// Payload of [`MsgType::WriteReady`]: the server is ready for
 /// more bytes on a write stream (flow control ack). `error` is 0 or an
 /// errno on failure.
 #[repr(C)]
@@ -223,14 +219,14 @@ pub struct MsgWriteReady {
     pub error: i32,
 }
 
-/// Payload of [`MsgType::MSG_WRITE_CLOSE`]: flush-and-close a write
+/// Payload of [`MsgType::WriteClose`]: flush-and-close a write
 /// stream.
 #[repr(C)]
 pub struct MsgWriteClose {
     pub stream: i32,
 }
 
-/// Payload of [`MsgType::MSG_WRITE_DONE`], added in tmux 3.8. Sent by the
+/// Payload of [`MsgType::WriteDone`], added in tmux 3.8. Sent by the
 /// client once a write stream is fully written and closed. `error` is 0 or
 /// the errno of the failed write or close. The server only waits for it
 /// when the client set the `WRITE_ACK` flag.

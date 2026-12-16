@@ -181,10 +181,10 @@ pub unsafe fn proc_event_cb_fire(id: PeerId, events: i16) {
 unsafe fn peer_check_version(peer: *mut TmuxPeer, imsg: *mut Imsg) -> i32 {
     unsafe {
         let version = (*imsg).hdr.peerid & 0xff;
-        if (*imsg).hdr.type_ != MsgType::MSG_VERSION as u32 && version != PROTOCOL_VERSION as u32 {
+        if (*imsg).hdr.type_ != MsgType::Version as u32 && version != PROTOCOL_VERSION as u32 {
             log_debug!("peer {:p} bad version {}", peer, version);
 
-            proc_send((*peer).id, MsgType::MSG_VERSION, -1, null_mut(), 0);
+            proc_send((*peer).id, MsgType::Version, -1, null_mut(), 0);
             (*peer).flags |= PEER_BAD;
 
             return -1;

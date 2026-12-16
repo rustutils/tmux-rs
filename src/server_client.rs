@@ -368,7 +368,7 @@ impl Client {
             status_timer: None,
             flags: ClientFlag::FOCUSED,
             exit_type: ExitType::CLIENT_EXIT_RETURN,
-            exit_msgtype: MsgType::MSG_ZERO,
+            exit_msgtype: MsgType::Zero,
             exit_session: None,
             exit_message: None,
             keys: ClientKeys::new(KeyTableRef::get_or_create(b"root")),
@@ -878,7 +878,7 @@ pub unsafe fn server_client_suspend(c: *mut Client) {
 
         (*c).with_tty(tty_stop_tty);
         (*c).flags |= ClientFlag::SUSPENDED;
-        proc_send((*c).peer, MsgType::MSG_SUSPEND, -1, null_mut(), 0);
+        proc_send((*c).peer, MsgType::Suspend, -1, null_mut(), 0);
     }
 }
 
@@ -923,7 +923,7 @@ pub unsafe fn server_client_exec(c: *mut Client, cmd: *const u8) {
         msg.extend_from_slice(std::slice::from_raw_parts(cmd, cmdsize));
         msg.extend_from_slice(std::slice::from_raw_parts(shell, shellsize));
 
-        proc_send((*c).peer, MsgType::MSG_EXEC, -1, msg.as_ptr().cast(), msg.len());
+        proc_send((*c).peer, MsgType::Exec, -1, msg.as_ptr().cast(), msg.len());
     }
 }
 
@@ -2116,10 +2116,10 @@ pub unsafe fn server_client_check_exit(c: *mut Client, force: bool) {
                 if let Some(ref m) = msg_with_nul {
                     data.extend_from_slice(m.as_bytes_with_nul());
                 }
-                proc_send((*c).peer, MsgType::MSG_EXIT, -1, data.as_ptr().cast(), data.len());
+                proc_send((*c).peer, MsgType::Exit, -1, data.as_ptr().cast(), data.len());
             }
             ExitType::CLIENT_EXIT_SHUTDOWN => {
-                proc_send((*c).peer, MsgType::MSG_SHUTDOWN, -1, null(), 0);
+                proc_send((*c).peer, MsgType::Shutdown, -1, null(), 0);
             }
             ExitType::CLIENT_EXIT_DETACH => {
                 let name_c = std::ffi::CString::new((*c).exit_session.as_deref().unwrap_or(""))
@@ -2380,20 +2380,20 @@ unsafe fn server_client_dispatch_message(c: *mut Client, imsg: *mut Imsg) -> i32
             return 0;
         };
         match msg_type {
-            MsgType::MSG_IDENTIFY_CLIENTPID
-            | MsgType::MSG_IDENTIFY_CWD
-            | MsgType::MSG_IDENTIFY_ENVIRON
-            | MsgType::MSG_IDENTIFY_FEATURES
-            | MsgType::MSG_IDENTIFY_FLAGS
-            | MsgType::MSG_IDENTIFY_LONGFLAGS
-            | MsgType::MSG_IDENTIFY_STDIN
-            | MsgType::MSG_IDENTIFY_STDOUT
-            | MsgType::MSG_IDENTIFY_TERM
-            | MsgType::MSG_IDENTIFY_TERMINFO
-            | MsgType::MSG_IDENTIFY_TTYNAME
-            | MsgType::MSG_IDENTIFY_DONE => return server_client_dispatch_identify(c, imsg),
-            MsgType::MSG_COMMAND => return server_client_dispatch_command(c, imsg),
-            MsgType::MSG_RESIZE => {
+            MsgType::IdentifyClientPid
+            | MsgType::IdentifyCwd
+            | MsgType::IdentifyEnviron
+            | MsgType::IdentifyFeatures
+            | MsgType::IdentifyFlags
+            | MsgType::IdentifyLongFlags
+            | MsgType::IdentifyStdin
+            | MsgType::IdentifyStdout
+            | MsgType::IdentifyTerm
+            | MsgType::IdentifyTerminfo
+            | MsgType::IdentifyTtyName
+            | MsgType::IdentifyDone => return server_client_dispatch_identify(c, imsg),
+            MsgType::Command => return server_client_dispatch_command(c, imsg),
+            MsgType::Resize => {
                 if datalen != 0 {
                     return -1;
                 }
@@ -2413,16 +2413,16 @@ unsafe fn server_client_dispatch_message(c: *mut Client, imsg: *mut Imsg) -> i32
                     }
                 }
             }
-            MsgType::MSG_EXITING => {
+            MsgType::Exiting => {
                 if datalen != 0 {
                     return -1;
                 }
                 server_client_set_session(c, null_mut());
                 recalculate_sizes();
                 (*c).with_tty(tty_close);
-                proc_send((*c).peer, MsgType::MSG_EXITED, -1, null_mut(), 0);
+                proc_send((*c).peer, MsgType::Exited, -1, null_mut(), 0);
             }
-            MsgType::MSG_WAKEUP | MsgType::MSG_UNLOCK => {
+            MsgType::Wakeup | MsgType::Unlock => {
                 if datalen != 0 {
                     return -1;
                 }
@@ -2448,17 +2448,17 @@ unsafe fn server_client_dispatch_message(c: *mut Client, imsg: *mut Imsg) -> i32
                     session_update_activity(s, Some((*c).activity_time));
                 }
             }
-            MsgType::MSG_SHELL => {
+            MsgType::Shell => {
                 if datalen != 0 {
                     return -1;
                 }
 
                 server_client_dispatch_shell(c);
             }
-            MsgType::MSG_WRITE_READY => return file_write_ready(&raw mut (*c).files, imsg),
-            MsgType::MSG_WRITE_DONE => return file_write_done(&raw mut (*c).files, imsg),
-            MsgType::MSG_READ => return file_read_data(&raw mut (*c).files, imsg),
-            MsgType::MSG_READ_DONE => return file_read_done(&raw mut (*c).files, imsg),
+            MsgType::WriteReady => return file_write_ready(&raw mut (*c).files, imsg),
+            MsgType::WriteDone => return file_write_done(&raw mut (*c).files, imsg),
+            MsgType::Read => return file_read_data(&raw mut (*c).files, imsg),
+            MsgType::ReadDone => return file_read_done(&raw mut (*c).files, imsg),
             _ => (),
         }
         0
@@ -2605,7 +2605,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
             return 0;
         };
         match msg_type {
-            MsgType::MSG_IDENTIFY_FEATURES => {
+            MsgType::IdentifyFeatures => {
                 if datalen != size_of::<i32>() {
                     return -1;
                 }
@@ -2613,7 +2613,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 (*c).term_features |= tty_features::Features::from_bits(feat);
                 // log_debug("client %p IDENTIFY_FEATURES %s", c, tty_get_features(feat));
             }
-            MsgType::MSG_IDENTIFY_FLAGS => {
+            MsgType::IdentifyFlags => {
                 if datalen != size_of::<i32>() {
                     return -1;
                 }
@@ -2621,7 +2621,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 (*c).flags |= ClientFlag::from_bits_retain(flags as u64);
                 // log_debug("client %p IDENTIFY_FLAGS %#x", c, flags);
             }
-            MsgType::MSG_IDENTIFY_LONGFLAGS => {
+            MsgType::IdentifyLongFlags => {
                 if datalen != size_of::<u64>() {
                     return -1;
                 }
@@ -2629,7 +2629,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 (*c).flags |= ClientFlag::from_bits_retain(longflags);
                 // log_debug("client %p IDENTIFY_LONGFLAGS %#llx", c, (unsigned long long)longflags);
             }
-            MsgType::MSG_IDENTIFY_TERM => {
+            MsgType::IdentifyTerm => {
                 if datalen == 0 || *data.cast::<u8>().add(datalen - 1) != b'\0' {
                     return -1;
                 }
@@ -2642,7 +2642,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 (*c).term_name = Some(name);
                 // log_debug("client %p IDENTIFY_TERM %s", c, data);
             }
-            MsgType::MSG_IDENTIFY_TERMINFO => {
+            MsgType::IdentifyTerminfo => {
                 if datalen == 0 || *data.cast::<u8>().add(datalen - 1) != b'\0' {
                     return -1;
                 }
@@ -2652,7 +2652,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 (*c).term_caps.push(cap[..end].to_vec());
                 // log_debug("client %p IDENTIFY_TERMINFO %s", c, data);
             }
-            MsgType::MSG_IDENTIFY_TTYNAME => {
+            MsgType::IdentifyTtyName => {
                 if datalen == 0 || *data.cast::<u8>().add(datalen - 1) != b'\0' {
                     return -1;
                 }
@@ -2664,7 +2664,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 );
                 // log_debug("client %p IDENTIFY_TTYNAME %s", c, data);
             }
-            MsgType::MSG_IDENTIFY_CWD => {
+            MsgType::IdentifyCwd => {
                 if datalen == 0 || *data.cast::<u8>().add(datalen - 1) != b'\0' {
                     return -1;
                 }
@@ -2680,21 +2680,21 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 }
                 // log_debug("client %p IDENTIFY_CWD %s", c, data);
             }
-            MsgType::MSG_IDENTIFY_STDIN => {
+            MsgType::IdentifyStdin => {
                 if datalen != 0 {
                     return -1;
                 }
                 (*c).fd = imsg_get_fd(imsg);
                 // log_debug("client %p IDENTIFY_STDIN %d", c, (*c).fd);
             }
-            MsgType::MSG_IDENTIFY_STDOUT => {
+            MsgType::IdentifyStdout => {
                 if datalen != 0 {
                     return -1;
                 }
                 (*c).out_fd = imsg_get_fd(imsg);
                 // log_debug("client %p IDENTIFY_STDOUT %d", c, (*c).out_fd);
             }
-            MsgType::MSG_IDENTIFY_ENVIRON => {
+            MsgType::IdentifyEnviron => {
                 if datalen == 0 || *data.cast::<u8>().add(datalen - 1) != b'\0' {
                     return -1;
                 }
@@ -2706,7 +2706,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
                 }
                 // log_debug("client %p IDENTIFY_ENVIRON %s", c, data);
             }
-            MsgType::MSG_IDENTIFY_CLIENTPID => {
+            MsgType::IdentifyClientPid => {
                 if datalen != size_of::<i32>() {
                     return -1;
                 }
@@ -2716,7 +2716,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, imsg: *mut Imsg) -
             _ => (),
         }
 
-        if (*imsg).hdr.type_ != MsgType::MSG_IDENTIFY_DONE as u32 {
+        if (*imsg).hdr.type_ != MsgType::IdentifyDone as u32 {
             return 0;
         }
         (*c).flags |= ClientFlag::IDENTIFIED;
@@ -2773,7 +2773,7 @@ pub unsafe fn server_client_dispatch_shell(c: *mut Client) {
         }
         proc_send(
             (*c).peer,
-            MsgType::MSG_SHELL,
+            MsgType::Shell,
             -1,
             shell.cast(),
             strlen(shell) + 1,
@@ -2885,7 +2885,7 @@ pub unsafe fn server_client_set_flags(c: *mut Client, flags: *const u8) {
         }
         proc_send(
             (*c).peer,
-            MsgType::MSG_FLAGS,
+            MsgType::Flags,
             -1,
             (&raw mut (*c).flags).cast(),
             size_of::<ClientFlag>(),

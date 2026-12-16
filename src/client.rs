@@ -51,7 +51,7 @@ pub enum ClientExitReason {
 pub static mut CLIENT_EXITREASON: ClientExitReason = ClientExitReason::CLIENT_EXIT_NONE;
 pub static mut CLIENT_EXITFLAG: i32 = 0;
 pub static mut CLIENT_EXITVAL: i32 = 0;
-static mut CLIENT_EXITTYPE: MsgType = MsgType::MSG_ZERO; // TODO
+static mut CLIENT_EXITTYPE: MsgType = MsgType::Zero; // TODO
 static mut CLIENT_EXITSESSION: Option<String> = None;
 static mut CLIENT_EXITMESSAGE: Option<String> = None;
 static mut CLIENT_EXECSHELL: Option<CString> = None;
@@ -228,13 +228,13 @@ pub unsafe fn client_main(
         let values: Vec<ArgsValue>;
 
         if shell_command().is_some() {
-            msg = MsgType::MSG_SHELL;
+            msg = MsgType::Shell;
             flags |= ClientFlag::STARTSERVER;
         } else if argv.is_empty() {
-            msg = MsgType::MSG_COMMAND;
+            msg = MsgType::Command;
             flags |= ClientFlag::STARTSERVER;
         } else {
-            msg = MsgType::MSG_COMMAND;
+            msg = MsgType::Command;
 
             values = args_from_vector(argv);
             match cmd_parse_from_arguments(&values, None) {
@@ -352,7 +352,7 @@ pub unsafe fn client_main(
         client_send_identify(ttynam, &termname, &caps, cwd, feat);
         proc_flush_peer(CLIENT_PEER);
 
-        if msg == MsgType::MSG_COMMAND {
+        if msg == MsgType::Command {
             let packed = cmd_pack_argv(argv);
             if packed.len() > MAX_IMSGSIZE - size_of::<MsgCommand>() {
                 eprintln!("command too long");
@@ -367,13 +367,13 @@ pub unsafe fn client_main(
                 eprintln!("failed to send command");
                 return 1;
             }
-        } else if msg == MsgType::MSG_SHELL {
+        } else if msg == MsgType::Shell {
             proc_send(CLIENT_PEER, msg, -1, null_mut(), 0);
         }
 
         proc_loop(CLIENT_PROC, None);
 
-        if CLIENT_EXITTYPE == MsgType::MSG_EXEC {
+        if CLIENT_EXITTYPE == MsgType::Exec {
             if (*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROLCONTROL) {
                 tcsetattr(STDOUT_FILENO, TCSAFLUSH, &saved_tio);
             }
@@ -394,7 +394,7 @@ pub unsafe fn client_main(
             }
 
             let ppid = getppid();
-            if CLIENT_EXITTYPE == MsgType::MSG_DETACHKILL && ppid > 1 {
+            if CLIENT_EXITTYPE == MsgType::DetachKill && ppid > 1 {
                 kill(ppid, SIGHUP);
             }
         } else if (*&raw const CLIENT_FLAGS).intersects(ClientFlag::CONTROL) {
@@ -507,14 +507,14 @@ unsafe fn client_send_identify(
 
         proc_send(
             CLIENT_PEER,
-            MsgType::MSG_IDENTIFY_LONGFLAGS,
+            MsgType::IdentifyLongFlags,
             -1,
             &raw mut flags as _,
             size_of::<u64>(),
         );
         proc_send(
             CLIENT_PEER,
-            MsgType::MSG_IDENTIFY_LONGFLAGS,
+            MsgType::IdentifyLongFlags,
             -1,
             &raw mut CLIENT_FLAGS as _,
             size_of::<u64>(),
@@ -522,14 +522,14 @@ unsafe fn client_send_identify(
 
         proc_send(
             CLIENT_PEER,
-            MsgType::MSG_IDENTIFY_TERM,
+            MsgType::IdentifyTerm,
             -1,
             termname.as_ptr().cast(),
             termname.to_bytes_with_nul().len(),
         );
         proc_send(
             CLIENT_PEER,
-            MsgType::MSG_IDENTIFY_FEATURES,
+            MsgType::IdentifyFeatures,
             -1,
             &raw mut feat as _,
             size_of::<i32>(),
@@ -537,14 +537,14 @@ unsafe fn client_send_identify(
 
         proc_send(
             CLIENT_PEER,
-            MsgType::MSG_IDENTIFY_TTYNAME,
+            MsgType::IdentifyTtyName,
             -1,
             ttynam as _,
             strlen(ttynam) + 1,
         );
         proc_send(
             CLIENT_PEER,
-            MsgType::MSG_IDENTIFY_CWD,
+            MsgType::IdentifyCwd,
             -1,
             cwd.as_ptr().cast(),
             cwd.to_bytes_with_nul().len(),
@@ -552,25 +552,25 @@ unsafe fn client_send_identify(
 
         for cap in caps {
             let cap = cap.as_bytes_with_nul();
-            proc_send(CLIENT_PEER, MsgType::MSG_IDENTIFY_TERMINFO, -1, cap.as_ptr().cast(), cap.len());
+            proc_send(CLIENT_PEER, MsgType::IdentifyTerminfo, -1, cap.as_ptr().cast(), cap.len());
         }
 
         let fd = dup(STDIN_FILENO);
         if fd == -1 {
             fatal("dup failed");
         }
-        proc_send(CLIENT_PEER, MsgType::MSG_IDENTIFY_STDIN, fd, null_mut(), 0);
+        proc_send(CLIENT_PEER, MsgType::IdentifyStdin, fd, null_mut(), 0);
 
         let fd = dup(STDOUT_FILENO);
         if fd == -1 {
             fatal("dup failed");
         }
-        proc_send(CLIENT_PEER, MsgType::MSG_IDENTIFY_STDOUT, fd, null_mut(), 0);
+        proc_send(CLIENT_PEER, MsgType::IdentifyStdout, fd, null_mut(), 0);
 
         let mut pid = std::process::id() as i32;
         proc_send(
             CLIENT_PEER,
-            MsgType::MSG_IDENTIFY_CLIENTPID,
+            MsgType::IdentifyClientPid,
             -1,
             &raw mut pid as _,
             size_of::<i32>(),
@@ -585,7 +585,7 @@ unsafe fn client_send_identify(
             }
             proc_send(
                 CLIENT_PEER,
-                MsgType::MSG_IDENTIFY_ENVIRON,
+                MsgType::IdentifyEnviron,
                 -1,
                 *ss as _,
                 sslen,
@@ -593,7 +593,7 @@ unsafe fn client_send_identify(
             ss = ss.add(1);
         }
 
-        proc_send(CLIENT_PEER, MsgType::MSG_IDENTIFY_DONE, -1, null_mut(), 0);
+        proc_send(CLIENT_PEER, MsgType::IdentifyDone, -1, null_mut(), 0);
     }
 }
 
@@ -656,17 +656,17 @@ unsafe fn client_signal(sig: i32) {
                 SIGHUP => {
                     CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_LOST_TTY;
                     CLIENT_EXITVAL = 1;
-                    proc_send(CLIENT_PEER, MsgType::MSG_EXITING, -1, null_mut(), 0);
+                    proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
                 }
                 SIGTERM => {
                     if CLIENT_SUSPENDED == 0 {
                         CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_TERMINATED;
                     }
                     CLIENT_EXITVAL = 1;
-                    proc_send(CLIENT_PEER, MsgType::MSG_EXITING, -1, null_mut(), 0);
+                    proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
                 }
                 SIGWINCH => {
-                    proc_send(CLIENT_PEER, MsgType::MSG_RESIZE, -1, null_mut(), 0);
+                    proc_send(CLIENT_PEER, MsgType::Resize, -1, null_mut(), 0);
                 }
                 SIGCONT => {
                     memset(&raw mut sigact as _, 0, size_of::<sigaction>());
@@ -676,7 +676,7 @@ unsafe fn client_signal(sig: i32) {
                     if sigaction(SIGTSTP, &raw mut sigact, null_mut()) != 0 {
                         fatal("sigaction failed");
                     }
-                    proc_send(CLIENT_PEER, MsgType::MSG_WAKEUP, -1, null_mut(), 0);
+                    proc_send(CLIENT_PEER, MsgType::Wakeup, -1, null_mut(), 0);
                     CLIENT_SUSPENDED = 0;
                 }
                 _ => (),
@@ -776,20 +776,20 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
             return;
         };
         match msg_hdr_type {
-            MsgType::MSG_EXIT | MsgType::MSG_SHUTDOWN => {
+            MsgType::Exit | MsgType::Shutdown => {
                 client_dispatch_exit_message(data, datalen);
                 CLIENT_EXITFLAG = 1;
                 client_exit();
             }
-            MsgType::MSG_READY => {
+            MsgType::Ready => {
                 if datalen != 0 {
                     fatalx("bad MSG_READY size");
                 }
 
                 CLIENT_ATTACHED = 1;
-                proc_send(CLIENT_PEER, MsgType::MSG_RESIZE, -1, null_mut(), 0);
+                proc_send(CLIENT_PEER, MsgType::Resize, -1, null_mut(), 0);
             }
-            MsgType::MSG_VERSION => {
+            MsgType::Version => {
                 if datalen != 0 {
                     fatalx("bad MSG_VERSION size");
                 }
@@ -802,7 +802,7 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
                 CLIENT_EXITVAL = 1;
                 proc_exit(CLIENT_PROC);
             }
-            MsgType::MSG_FLAGS => {
+            MsgType::Flags => {
                 if datalen != size_of::<u64>() {
                     fatalx("bad MSG_FLAGS string");
                 }
@@ -817,18 +817,18 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
                     (*&raw const CLIENT_FLAGS).bits() as c_ulonglong
                 );
             }
-            MsgType::MSG_SHELL => {
+            MsgType::Shell => {
                 if datalen == 0 || *data.add(datalen - 1) != b'\0' {
                     fatalx("bad MSG_SHELL string");
                 }
 
                 client_exec(CStr::from_ptr(data.cast()), shell_command());
             }
-            MsgType::MSG_DETACH | MsgType::MSG_DETACHKILL => {
-                proc_send(CLIENT_PEER, MsgType::MSG_EXITING, -1, null_mut(), 0);
+            MsgType::Detach | MsgType::DetachKill => {
+                proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
             }
-            MsgType::MSG_EXITED => proc_exit(CLIENT_PROC),
-            MsgType::MSG_READ_OPEN => {
+            MsgType::Exited => proc_exit(CLIENT_PROC),
+            MsgType::ReadOpen => {
                 file_read_open(
                     &raw mut CLIENT_FILES,
                     CLIENT_PEER,
@@ -839,8 +839,8 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
                     null_mut(),
                 );
             }
-            MsgType::MSG_READ_CANCEL => file_read_cancel(&raw mut CLIENT_FILES, imsg),
-            MsgType::MSG_WRITE_OPEN => {
+            MsgType::ReadCancel => file_read_cancel(&raw mut CLIENT_FILES, imsg),
+            MsgType::WriteOpen => {
                 file_write_open(
                     &raw mut CLIENT_FILES,
                     CLIENT_PEER,
@@ -851,9 +851,9 @@ unsafe fn client_dispatch_wait(imsg: *mut Imsg) {
                     null_mut(),
                 );
             }
-            MsgType::MSG_WRITE => file_write_data(&raw mut CLIENT_FILES, imsg),
-            MsgType::MSG_WRITE_CLOSE => file_write_close(&raw mut CLIENT_FILES, imsg),
-            MsgType::MSG_OLDSTDERR | MsgType::MSG_OLDSTDIN | MsgType::MSG_OLDSTDOUT => {
+            MsgType::Write => file_write_data(&raw mut CLIENT_FILES, imsg),
+            MsgType::WriteClose => file_write_close(&raw mut CLIENT_FILES, imsg),
+            MsgType::OldStderr | MsgType::OldStdin | MsgType::OldStdout => {
                 eprintln!("server version is too old for client");
                 proc_exit(CLIENT_PROC);
             }
@@ -875,7 +875,7 @@ unsafe fn client_dispatch_attached(imsg: *mut Imsg) {
             return;
         };
         match mht {
-            MsgType::MSG_FLAGS => {
+            MsgType::Flags => {
                 if datalen != size_of::<u64>() {
                     // TODO use size_of_val_raw
                     fatalx("bad MSG_FLAGS string");
@@ -891,21 +891,21 @@ unsafe fn client_dispatch_attached(imsg: *mut Imsg) {
                     (*&raw const CLIENT_FLAGS).bits() as c_ulonglong
                 );
             }
-            MsgType::MSG_DETACH | MsgType::MSG_DETACHKILL => {
+            MsgType::Detach | MsgType::DetachKill => {
                 if datalen == 0 || *data.add(datalen - 1) != b'\0' {
                     fatalx("bad MSG_DETACH string");
                 }
 
                 CLIENT_EXITSESSION = Some(CStr::from_ptr(data.cast()).to_string_lossy().into_owned());
                 CLIENT_EXITTYPE = mht;
-                if (*imsg).hdr.type_ == MsgType::MSG_DETACHKILL as u32 {
+                if (*imsg).hdr.type_ == MsgType::DetachKill as u32 {
                     CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_DETACHED_HUP;
                 } else {
                     CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_DETACHED;
                 }
-                proc_send(CLIENT_PEER, MsgType::MSG_EXITING, -1, null_mut(), 0);
+                proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
             }
-            MsgType::MSG_EXEC => {
+            MsgType::Exec => {
                 if datalen == 0 || *data.add(datalen - 1) != b'\0' || strlen(data) + 1 == datalen {
                     fatalx("bad MSG_EXEC string");
                 }
@@ -913,32 +913,32 @@ unsafe fn client_dispatch_attached(imsg: *mut Imsg) {
                 CLIENT_EXECSHELL = Some(CStr::from_ptr(data.add(strlen(data) + 1).cast()).to_owned());
 
                 CLIENT_EXITTYPE = mht;
-                proc_send(CLIENT_PEER, MsgType::MSG_EXITING, -1, null_mut(), 0);
+                proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
             }
-            MsgType::MSG_EXIT => {
+            MsgType::Exit => {
                 client_dispatch_exit_message(data, datalen);
                 if CLIENT_EXITREASON == ClientExitReason::CLIENT_EXIT_NONE {
                     CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_EXITED;
                 }
-                proc_send(CLIENT_PEER, MsgType::MSG_EXITING, -1, null_mut(), 0);
+                proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
             }
-            MsgType::MSG_EXITED => {
+            MsgType::Exited => {
                 if datalen != 0 {
                     fatalx("bad MSG_EXITED size");
                 }
 
                 proc_exit(CLIENT_PROC);
             }
-            MsgType::MSG_SHUTDOWN => {
+            MsgType::Shutdown => {
                 if datalen != 0 {
                     fatalx("bad MSG_SHUTDOWN size");
                 }
 
-                proc_send(CLIENT_PEER, MsgType::MSG_EXITING, -1, null_mut(), 0);
+                proc_send(CLIENT_PEER, MsgType::Exiting, -1, null_mut(), 0);
                 CLIENT_EXITREASON = ClientExitReason::CLIENT_EXIT_SERVER_EXITED;
                 CLIENT_EXITVAL = 1;
             }
-            MsgType::MSG_SUSPEND => {
+            MsgType::Suspend => {
                 if datalen != 0 {
                     fatalx("bad MSG_SUSPEND size");
                 }
@@ -953,13 +953,13 @@ unsafe fn client_dispatch_attached(imsg: *mut Imsg) {
                 CLIENT_SUSPENDED = 1;
                 kill(std::process::id() as i32, SIGTSTP);
             }
-            MsgType::MSG_LOCK => {
+            MsgType::Lock => {
                 if datalen == 0 || *data.add(datalen - 1) != b'\0' {
                     fatalx("bad MSG_LOCK string");
                 }
 
                 system(data.cast());
-                proc_send(CLIENT_PEER, MsgType::MSG_UNLOCK, -1, null_mut(), 0);
+                proc_send(CLIENT_PEER, MsgType::Unlock, -1, null_mut(), 0);
             }
             _ => (),
         }

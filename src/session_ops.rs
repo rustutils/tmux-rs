@@ -236,7 +236,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
             }
             if !already_attached {
                 if !(*c).flags.intersects(ClientFlag::CONTROL) {
-                    proc_send((*c).peer, MsgType::MSG_READY, -1, null(), 0);
+                    proc_send((*c).peer, MsgType::Ready, -1, null(), 0);
                 }
             } else if !client_get_session(c).is_null() {
                 (*c).last_session = (*c).session;
@@ -329,8 +329,8 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
         }
         let msgtype = match op.detach {
             Others::Stay => None,
-            Others::Detach => Some(MsgType::MSG_DETACH),
-            Others::Kill => Some(MsgType::MSG_DETACHKILL),
+            Others::Detach => Some(MsgType::Detach),
+            Others::Kill => Some(MsgType::DetachKill),
         };
         if let Some(msgtype) = msgtype {
             for c_loop in clients_iter() {
@@ -353,7 +353,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
         } else {
             server_client_set_key_table(c, None);
             if !(*c).flags.intersects(ClientFlag::CONTROL) {
-                proc_send((*c).peer, MsgType::MSG_READY, -1, null_mut(), 0);
+                proc_send((*c).peer, MsgType::Ready, -1, null_mut(), 0);
             }
             events_fire_client("client-attached", c);
             (*c).flags |= ClientFlag::ATTACHED;
