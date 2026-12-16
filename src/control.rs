@@ -37,7 +37,7 @@ use crate::window::{
 };
 use crate::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, CmdRetval, CmdqStateFlags, Session,
-    WindowId, WindowPane, WindowPaneOffset, c, libc, transmute_ptr,
+    WindowId, WindowPane, WindowPaneOffset, c, libc, opt_as_ptr,
 };
 
 pub struct ControlBlock {
@@ -749,7 +749,7 @@ pub unsafe fn control_write_pending(c: *mut Client, cp: *mut ControlPane, limit:
         }
 
         while used != limit && !(*cp).blocks.is_empty() {
-            if control_check_age(c, transmute_ptr(wp), cp) != 0 {
+            if control_check_age(c, opt_as_ptr(wp), cp) != 0 {
                 if !message.is_null() {
                     evbuffer_free(message);
                 }
@@ -776,7 +776,7 @@ pub unsafe fn control_write_pending(c: *mut Client, cp: *mut ControlPane, limit:
             }
             used += size;
 
-            message = control_append_data(c, cp, age, message, transmute_ptr(wp), size);
+            message = control_append_data(c, cp, age, message, opt_as_ptr(wp), size);
 
             (*cb).size -= size;
             if (*cb).size == 0 {

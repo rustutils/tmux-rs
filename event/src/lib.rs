@@ -21,7 +21,6 @@
 //! Module `backend` is named to avoid the name clash with the external
 //! `::calloop` crate that it wraps.
 
-#![allow(clippy::transmute_ptr_to_ptr)]
 #![allow(non_upper_case_globals)]
 #![allow(unused)]
 

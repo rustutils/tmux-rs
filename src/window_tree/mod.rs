@@ -69,7 +69,7 @@ use crate::{
     BoxLines, Client, CmdFindFlags, CmdFindState, CmdRetval, KEYC_IS_MOUSE, KEYC_NONE, KeyCode,
     Keyc, ModeMenuItem, MouseEvent, PaneId, PromptFlags, Screen, ScreenWriteCtx, Session,
     SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
-    c, const_unwrap_result, cstr_to_str_, cstring_concat, transmute_ptr, tree_preview,
+    c, const_unwrap_result, cstr_to_str_, cstring_concat, opt_as_ptr, tree_preview,
 };
 
 mod state;
@@ -164,9 +164,7 @@ unsafe fn window_tree_pull_item(
 
         if item.kind == Kind::Session {
             *wlp = (*(*sp).unwrap().as_ptr()).curw();
-            *wp = std::mem::transmute::<*mut WindowPane, Option<NonNull<WindowPane>>>(
-                window_active_pane(winlink_window((*wlp).unwrap())),
-            );
+            *wp = NonNull::new(window_active_pane(winlink_window((*wlp).unwrap())));
             return;
         }
 
@@ -180,15 +178,11 @@ unsafe fn window_tree_pull_item(
         }
 
         if item.kind == Kind::Window {
-            *wp = std::mem::transmute::<*mut WindowPane, Option<NonNull<WindowPane>>>(
-                window_active_pane(winlink_window((*wlp).unwrap())),
-            );
+            *wp = NonNull::new(window_active_pane(winlink_window((*wlp).unwrap())));
             return;
         }
 
-        *wp = std::mem::transmute::<*mut WindowPane, Option<NonNull<WindowPane>>>(
-            window_pane_find_by_id(item.pane as u32),
-        );
+        *wp = NonNull::new(window_pane_find_by_id(item.pane as u32));
         if !window_has_pane(&*winlink_window((*wlp).unwrap()), (*wp).map(|p| PaneId((*p.as_ptr()).id))) {
             *wp = None;
         }
@@ -750,11 +744,11 @@ unsafe fn window_tree_draw(
         match item.kind {
             Kind::None => (),
             Kind::Session => {
-                window_tree_draw_session(data, transmute_ptr(sp), ctx, sx, sy);
+                window_tree_draw_session(data, opt_as_ptr(sp), ctx, sx, sy);
             }
             Kind::Window => window_tree_draw_window(
                 data,
-                transmute_ptr(sp),
+                opt_as_ptr(sp),
                 wlp.unwrap(),
                 ctx,
                 sx,
@@ -1039,7 +1033,7 @@ unsafe fn window_tree_command_each(
         };
         let (found, wl, wp) = window_tree_found(item);
         if let (Some(name), Some(wl)) = (item.target(found.as_ref()), wl) {
-            cmd_find_from_winlink_pane(&raw mut fs, wl, transmute_ptr(wp), CmdFindFlags::empty());
+            cmd_find_from_winlink_pane(&raw mut fs, wl, opt_as_ptr(wp), CmdFindFlags::empty());
             mode_tree_run_command(c, &raw mut fs, entered.as_ptr().cast(), Some(&name));
         }
     }
@@ -1299,7 +1293,7 @@ unsafe fn window_tree_key(
             KeyAction::Mark => {
                 let (mut ns, mut nwl, mut nwp) = (None, None, None);
                 window_tree_pull_item(item, &raw mut ns, &raw mut nwl, &raw mut nwp);
-                server_set_marked(transmute_ptr(ns), nwl.map(|wl: Winlink| wl.id), transmute_ptr(nwp));
+                server_set_marked(opt_as_ptr(ns), nwl.map(|wl: Winlink| wl.id), opt_as_ptr(nwp));
                 mode_tree_build(&mode);
             }
             KeyAction::ClearMarked => {

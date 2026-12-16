@@ -54,7 +54,7 @@ use crate::window::{
 use crate::{
     _s, Client, ClientFlag, ClientId, CmdFindState, MouseEvent, PaneId, Screen, Session, SessionId,
     Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, format_vars, function_name, libc,
-    transmute_ptr, window_copy,
+    opt_as_ptr, window_copy,
 };
 
 bitflags::bitflags! {
@@ -824,9 +824,9 @@ pub unsafe fn format_defaults(
     wp: Option<NonNull<WindowPane>>,
 ) {
     unsafe {
-        let mut s = transmute_ptr(s);
+        let mut s = opt_as_ptr(s);
         let mut wl = wl.and_then(winlink_get);
-        let mut wp = transmute_ptr(wp);
+        let mut wp = opt_as_ptr(wp);
 
         if let Some(c) = c.as_ref()
             && !c.name.is_empty()

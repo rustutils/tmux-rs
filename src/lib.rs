@@ -228,8 +228,9 @@ const _PATH_DEVNULL: *const u8 = c!("/dev/null");
 const _PATH_VI: &str = "/usr/bin/vi";
 const TTY_NAME_MAX: usize = 32;
 
+/// The pointer in `value`, or null for None.
 #[inline]
-const fn transmute_ptr<T>(value: Option<NonNull<T>>) -> *mut T {
+const fn opt_as_ptr<T>(value: Option<NonNull<T>>) -> *mut T {
     match value {
         Some(ptr) => ptr.as_ptr(),
         None => null_mut(),

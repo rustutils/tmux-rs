@@ -46,7 +46,7 @@ use crate::window::{
 };
 use crate::{
     _s, CmdFindFlags, CmdFindState, Session, SessionId, Sessions, WINDOW_ALERTFLAGS, Window,
-    WindowId, WindowPaneFlags, c, path_from_bytes, transmute_ptr,
+    WindowId, WindowPaneFlags, c, path_from_bytes, opt_as_ptr,
 };
 
 pub static mut SESSIONS: Sessions = BTreeMap::new();
@@ -107,7 +107,7 @@ pub unsafe fn session_find_by_id_str(s: &str) -> *mut Session {
         let Ok(id) = strtonum_(&s[1..], 0, u32::MAX) else {
             return null_mut();
         };
-        transmute_ptr(session_find_by_id(id))
+        opt_as_ptr(session_find_by_id(id))
     }
 }
 

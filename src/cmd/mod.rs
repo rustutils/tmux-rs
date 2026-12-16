@@ -26,7 +26,7 @@ use crate::window::{
 };
 use crate::{
     ArgsValue, CmdEntry, CmdFlag, CmdListInner, CmdParseInputFlags, MouseEvent, PaneId, Session,
-    WindowId, WindowPane, transmute_ptr,
+    WindowId, WindowPane, opt_as_ptr,
 };
 
 pub mod cmd_attach_session;
@@ -728,7 +728,7 @@ pub unsafe fn cmd_mouse_window(
         }
         if m.s == -1
             || ({
-                s = transmute_ptr(session_find_by_id(m.s as u32));
+                s = opt_as_ptr(session_find_by_id(m.s as u32));
                 s.is_null()
             })
         {
