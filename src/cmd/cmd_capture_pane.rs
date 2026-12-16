@@ -33,7 +33,7 @@ pub static CMD_CAPTURE_PANE_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("ab:CeE:FHIJLMNpPqRS:Tt:", 0, 0, None),
     usage: "[-aCeFHIJLMNpPqRT] [-b buffer-name] [-E end-line] [-S start-line] [-t target-pane]",
 
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
     target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK,
@@ -47,7 +47,7 @@ pub static CMD_CLEAR_HISTORY_ENTRY: CmdEntry = CmdEntry {
     args: ArgsParse::new("Ht:", 0, 0, None),
     usage: "[-H] [-t target-pane]",
 
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
     target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
 
     flags: CmdFlag::CMD_AFTERHOOK,

@@ -15,7 +15,6 @@
 //! the commands and the C-shaped window, layout and spawn code.
 
 use std::ffi::{CString, c_int};
-use std::mem::zeroed;
 use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::Grid;
@@ -1610,7 +1609,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             print_created(item, template.as_deref(), tc, s, wl, new_wp);
         }
 
-        let mut fs: CmdFindState = zeroed();
+        let mut fs = CmdFindState::default();
         cmd_find_from_winlink_pane(&raw mut fs, wl, new_wp, CmdFindFlags::empty());
         cmdq_insert_hook!(s, item, &raw mut fs, "after-split-window");
 

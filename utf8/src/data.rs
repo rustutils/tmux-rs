@@ -37,6 +37,9 @@ pub struct Utf8Data {
 }
 
 impl Utf8Data {
+    /// A character with every field zero: no character.
+    pub const ZERO: Utf8Data = Utf8Data::new([], 0, 0, 0);
+
     /// Const constructor: pad `data` to `UTF8_SIZE` bytes with zeros so
     /// `Utf8Data` can appear in `static` initializers (e.g. `GRID_DEFAULT_CELL`).
     /// Panics at compile time if `N >= UTF8_SIZE`.

@@ -33,7 +33,7 @@ pub static CMD_SELECT_WINDOW_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_select_window_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_NEXT_WINDOW_ENTRY: CmdEntry = CmdEntry {
@@ -47,7 +47,7 @@ pub static CMD_NEXT_WINDOW_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_next_window_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_PREVIOUS_WINDOW_ENTRY: CmdEntry = CmdEntry {
@@ -61,7 +61,7 @@ pub static CMD_PREVIOUS_WINDOW_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_previous_window_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_LAST_WINDOW_ENTRY: CmdEntry = CmdEntry {
@@ -75,7 +75,7 @@ pub static CMD_LAST_WINDOW_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_last_window_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// Records the move: `step` if one is given, otherwise select-window's

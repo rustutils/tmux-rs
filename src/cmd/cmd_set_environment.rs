@@ -34,7 +34,7 @@ pub static CMD_SET_ENVIRONMENT_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_set_environment_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// Errors of set-environment and show-environment, with C's messages.

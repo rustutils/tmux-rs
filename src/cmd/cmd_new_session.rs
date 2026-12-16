@@ -35,7 +35,7 @@ pub static CMD_NEW_SESSION_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_STARTSERVER,
     exec: cmd_new_session_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_HAS_SESSION_ENTRY: CmdEntry = CmdEntry {
@@ -50,7 +50,7 @@ pub static CMD_HAS_SESSION_ENTRY: CmdEntry = CmdEntry {
     flags: CmdFlag::empty(),
     exec: cmd_has_session_exec,
 
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// new-session's errors, with C's messages.

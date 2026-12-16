@@ -1323,7 +1323,7 @@ pub unsafe fn window_pane_create(
     hlimit: u32,
 ) -> *mut WindowPane {
     unsafe {
-        let mut host: [u8; HOST_NAME_MAX + 1] = zeroed();
+        let mut host = [0u8; HOST_NAME_MAX + 1];
         let options = options_create((*w).options);
         let mut palette = colour_palette_init();
         colour_palette_from_option(Some(&mut palette), options);
@@ -1971,7 +1971,7 @@ pub unsafe fn window_pane_get_bg(wp: *mut WindowPane) -> i32 {
     unsafe {
         let mut c = window_pane_get_bg_control_client(wp);
         if c == -1 {
-            let mut defaults: GridCell = zeroed();
+            let mut defaults = GridCell::ZERO;
             tty_default_colours(&raw mut defaults, wp);
             if defaults.bg.is_default() {
                 c = window_get_bg_client(wp);

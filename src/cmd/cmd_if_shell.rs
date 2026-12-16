@@ -41,7 +41,7 @@ pub static CMD_IF_SHELL_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_if_shell_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// The two commands may be command blocks.

@@ -36,7 +36,7 @@ pub static CMD_LIST_CLIENTS_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_READONLY.union(CmdFlag::CMD_AFTERHOOK),
     exec: cmd_list_clients_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// Prints a line for each client with a session (of the target session

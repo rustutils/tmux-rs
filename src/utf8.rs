@@ -221,7 +221,7 @@ pub fn utf8_cstrwidth_(s: &[u8]) -> u32 {
 #[cfg(fuzzing)]
 pub fn fuzz_utf8_decode(data: &[u8]) {
     unsafe {
-        let mut ud: Utf8Data = std::mem::zeroed();
+        let mut ud = Utf8Data::ZERO;
         let mut in_sequence = false;
 
         for &byte in data {

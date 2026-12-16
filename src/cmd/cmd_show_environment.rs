@@ -36,7 +36,7 @@ pub static CMD_SHOW_ENVIRONMENT_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_show_environment_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// Escapes a value for double quotes in a POSIX shell: `$`, `` ` ``, `"`

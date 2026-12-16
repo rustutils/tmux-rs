@@ -34,7 +34,7 @@ pub static CMD_DETACH_CLIENT_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_READONLY.union(CmdFlag::CMD_CLIENT_TFLAG),
     exec: cmd_detach_client_exec,
-    target: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::NONE,
 };
 
 pub static CMD_SUSPEND_CLIENT_ENTRY: CmdEntry = CmdEntry {
@@ -46,8 +46,8 @@ pub static CMD_SUSPEND_CLIENT_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_CLIENT_TFLAG,
     exec: cmd_suspend_client_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// What detach-client refuses.

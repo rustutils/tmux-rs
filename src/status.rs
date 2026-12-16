@@ -12,7 +12,6 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::CString;
-use std::mem::zeroed;
 use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
@@ -219,7 +218,7 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
     unsafe {
         let s = client_get_session(c);
         let mut ctx = ScreenWriteCtx::new();
-        let mut gc: GridCell = zeroed();
+        let mut gc = GridCell::ZERO;
 
         // u_int lines, i, n;
 
@@ -420,7 +419,7 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
     unsafe {
         let mut ctx = ScreenWriteCtx::new();
         let s = client_get_session(c);
-        let mut gc: GridCell = zeroed();
+        let mut gc = GridCell::ZERO;
 
         if (*c).tty_size().sx == 0 || (*c).tty_size().sy == 0 {
             return 0;

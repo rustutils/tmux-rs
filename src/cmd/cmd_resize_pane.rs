@@ -31,7 +31,7 @@ pub static CMD_RESIZE_PANE_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_resize_pane_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// resize-pane: drops the history below the cursor (-T), resizes with

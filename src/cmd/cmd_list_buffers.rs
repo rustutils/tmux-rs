@@ -28,8 +28,8 @@ pub static CMD_LIST_BUFFERS_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_list_buffers_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// The line printed for each buffer without -F.

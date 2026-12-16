@@ -49,7 +49,7 @@ pub static CMD_RUN_SHELL_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_run_shell_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// With -C the command may be a command block, otherwise it is a string.

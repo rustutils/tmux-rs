@@ -33,8 +33,8 @@ pub static CMD_SET_BUFFER_ENTRY: CmdEntry = CmdEntry {
         .union(CmdFlag::CMD_CLIENT_TFLAG)
         .union(CmdFlag::CMD_CLIENT_CANFAIL),
     exec: cmd_set_buffer_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 pub static CMD_DELETE_BUFFER_ENTRY: CmdEntry = CmdEntry {
@@ -46,8 +46,8 @@ pub static CMD_DELETE_BUFFER_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_delete_buffer_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// Errors of set-buffer and delete-buffer, with C's messages. Errors of

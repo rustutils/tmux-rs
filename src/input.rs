@@ -44,7 +44,6 @@
 //! screen. A pane's parser lives in its `PaneTerminal`. A popup or copy
 //! mode has an `InputCtx` of its own.
 use std::ffi::CString;
-use std::mem::zeroed;
 use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
@@ -573,7 +572,7 @@ unsafe fn input_fire_command_event(wp: *mut WindowPane, name: &str) {
     unsafe {
         let (tstart, tend) = ((*wp).cmd_start_time, (*wp).cmd_end_time);
 
-        let mut fs: CmdFindState = zeroed();
+        let mut fs = CmdFindState::default();
         cmd_find_from_pane(&raw mut fs, wp, CmdFindFlags::empty());
         let mut payload = crate::events::payload_for_pane(wp);
         if let Some(s) = fs.s.and_then(|id| session_from_id(id)) {
@@ -720,7 +719,7 @@ unsafe fn input_default_fg(wp: *mut WindowPane) -> i32 {
     unsafe {
         let mut c = window_pane_get_fg_control_client(wp);
         if c == -1 {
-            let mut defaults: GridCell = zeroed();
+            let mut defaults = GridCell::ZERO;
             tty_default_colours(&raw mut defaults, wp);
             if defaults.fg.is_default() {
                 c = window_pane_get_fg(wp);

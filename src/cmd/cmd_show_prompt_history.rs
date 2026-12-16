@@ -30,8 +30,8 @@ pub static CMD_SHOW_PROMPT_HISTORY_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_show_prompt_history_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 pub static CMD_CLEAR_PROMPT_HISTORY_ENTRY: CmdEntry = CmdEntry {
@@ -43,8 +43,8 @@ pub static CMD_CLEAR_PROMPT_HISTORY_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_clear_prompt_history_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// Errors of the prompt history commands, with C's messages.

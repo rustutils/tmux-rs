@@ -36,8 +36,8 @@ pub static CMD_CONFIRM_BEFORE_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_CLIENT_TFLAG,
     exec: cmd_confirm_before_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// The command may be a command block.

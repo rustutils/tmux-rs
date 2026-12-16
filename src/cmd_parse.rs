@@ -13,7 +13,6 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::{CStr, CString};
 use std::io::Read as _;
-use std::mem::zeroed;
 use std::ops::{BitAndAssign as _, BitOrAssign as _};
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::atomic;
@@ -503,7 +502,7 @@ pub unsafe fn cmd_parse_from_file<'a>(
     pi: Option<&'a CmdParseInput<'a>>,
 ) -> CmdParseResult {
     unsafe {
-        let input: CmdParseInput = zeroed();
+        let input = CmdParseInput::default();
         let pi = pi.unwrap_or(&input);
 
         let cmds = cmd_parse_do_file(f, pi)?;
@@ -544,7 +543,7 @@ pub unsafe fn cmd_parse_and_append(
 
 pub unsafe fn cmd_parse_from_buffer(buf: &[u8], pi: Option<&CmdParseInput>) -> CmdParseResult {
     unsafe {
-        let input: CmdParseInput = zeroed();
+        let input = CmdParseInput::default();
         let pi = pi.unwrap_or(&input);
 
         if buf.is_empty() {
@@ -563,7 +562,7 @@ pub unsafe fn cmd_parse_from_arguments(
     pi: Option<&mut CmdParseInput>,
 ) -> CmdParseResult {
     unsafe {
-        let mut input: CmdParseInput = zeroed();
+        let mut input = CmdParseInput::default();
         let pi = pi.unwrap_or(&mut input);
         let mut cmds: Vec<ParsedCommand> = Vec::new();
 

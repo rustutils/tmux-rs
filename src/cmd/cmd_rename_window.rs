@@ -29,7 +29,7 @@ pub static CMD_RENAME_WINDOW_ENTRY: CmdEntry = CmdEntry {
     usage: "[-t target-window] new-name",
 
     target: CmdEntryFlag::new(b't', CmdFindType::Window, CmdFindFlags::empty()),
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_rename_window_exec,

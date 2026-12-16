@@ -1739,6 +1739,20 @@ struct CmdFindState {
     idx: i32,
 }
 
+impl CmdFindState {
+    /// A state with nothing found, as [`Default`] makes but usable in
+    /// a constant.
+    const EMPTY: Self = Self {
+        flags: CmdFindFlags::empty(),
+        current: std::ptr::null_mut(),
+        s: None,
+        wl: None,
+        w: None,
+        wp: None,
+        idx: 0,
+    };
+}
+
 bitflags::bitflags! {
     // Command find flags.
     #[repr(transparent)]
@@ -1864,13 +1878,12 @@ impl CmdEntryFlag {
         Self { flag, type_, flags }
     }
 
-    const fn zeroed() -> Self {
-        Self {
-            flag: b'\0',
-            type_: CmdFindType::Pane,
-            flags: CmdFindFlags::empty(),
-        }
-    }
+    /// No flag: the command does not look this target up.
+    const NONE: Self = Self {
+        flag: b'\0',
+        type_: CmdFindType::Pane,
+        flags: CmdFindFlags::empty(),
+    };
 }
 
 bitflags::bitflags! {

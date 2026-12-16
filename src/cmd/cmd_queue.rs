@@ -14,7 +14,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::ffi::{CStr, c_void};
-use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::rc::Rc;
 use std::sync::atomic;
@@ -789,7 +788,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
         let tc;
         let saved = (*item).client;
         let mut retval;
-        let mut fs: CmdFindState = zeroed();
+        let mut fs = CmdFindState::default();
         let mut fsp: *mut CmdFindState;
         let mut quiet = 0;
         let flags;

@@ -30,7 +30,7 @@ pub static CMD_RENAME_SESSION_ENTRY: CmdEntry = CmdEntry {
     usage: "[-t target-session] new-name",
 
     target: CmdEntryFlag::new(b't', CmdFindType::Session, CmdFindFlags::empty()),
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_rename_session_exec,

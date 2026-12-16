@@ -29,8 +29,8 @@ pub static CMD_SAVE_BUFFER_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_save_buffer_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 pub static CMD_SHOW_BUFFER_ENTRY: CmdEntry = CmdEntry {
@@ -42,8 +42,8 @@ pub static CMD_SHOW_BUFFER_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_show_buffer_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// Errors of save-buffer and show-buffer, with C's messages.

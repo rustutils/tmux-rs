@@ -32,7 +32,7 @@ pub static CMD_KILL_WINDOW_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_kill_window_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_UNLINK_WINDOW_ENTRY: CmdEntry = CmdEntry {
@@ -46,7 +46,7 @@ pub static CMD_UNLINK_WINDOW_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_unlink_window_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// kill-window's errors, with C's messages.

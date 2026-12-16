@@ -35,7 +35,7 @@ pub static CMD_ROTATE_WINDOW_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_rotate_window_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// rotate-window: moves every pane of the target window one place up

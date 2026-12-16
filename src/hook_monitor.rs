@@ -29,7 +29,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::time::Duration;
 
@@ -180,7 +179,7 @@ unsafe fn hooks_monitor_report(id: u32, s: *mut Session, change: &MonitorChange)
             }
         }
 
-        let mut fs: CmdFindState = zeroed();
+        let mut fs = CmdFindState::default();
         cmd_find_clear_state(&raw mut fs, CmdFindFlags::empty());
         if let Some(wl) = wl
             && !wp.is_null()

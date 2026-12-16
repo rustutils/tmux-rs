@@ -35,7 +35,7 @@ pub static CMD_SPLIT_WINDOW_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_split_window_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_NEW_PANE_ENTRY: CmdEntry = CmdEntry {
@@ -50,7 +50,7 @@ pub static CMD_NEW_PANE_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_new_pane_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// new-pane: as split-window, but the new pane floats above the tiled

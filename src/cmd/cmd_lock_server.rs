@@ -29,8 +29,8 @@ pub static CMD_LOCK_SERVER_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_lock_server_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 pub static CMD_LOCK_SESSION_ENTRY: CmdEntry = CmdEntry {
@@ -48,7 +48,7 @@ pub static CMD_LOCK_SESSION_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_lock_session_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_LOCK_CLIENT_ENTRY: CmdEntry = CmdEntry {
@@ -60,8 +60,8 @@ pub static CMD_LOCK_CLIENT_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_CLIENT_TFLAG),
     exec: cmd_lock_client_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// lock-server: locks every attached client.

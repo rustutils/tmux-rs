@@ -42,7 +42,7 @@ pub static CMD_CLOCK_MODE_ENTRY: CmdEntry = CmdEntry {
     usage: "[-t target-pane]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_clock_mode_exec,

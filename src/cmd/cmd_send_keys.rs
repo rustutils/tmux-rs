@@ -46,7 +46,7 @@ pub static CMD_SEND_KEYS_ENTRY: CmdEntry = CmdEntry {
         .union(CmdFlag::CMD_READONLY),
     exec: cmd_send_keys_exec,
 
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_SEND_PREFIX_ENTRY: CmdEntry = CmdEntry {
@@ -60,7 +60,7 @@ pub static CMD_SEND_PREFIX_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_send_prefix_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// What send-keys refuses, with C's messages.

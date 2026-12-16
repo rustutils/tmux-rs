@@ -31,7 +31,7 @@ pub static CMD_RESPAWN_PANE_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_respawn_pane_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// respawn-pane: starts the command (or the pane's own command) in the

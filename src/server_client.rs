@@ -1278,7 +1278,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         let s = client_get_session(c);
 
         let wme: *mut WindowModeEntry;
-        let mut fs: CmdFindState = zeroed();
+        let mut fs = CmdFindState::default();
         let wl: Option<WinlinkId>;
         let wp: *mut WindowPane;
         let mut paste = false;

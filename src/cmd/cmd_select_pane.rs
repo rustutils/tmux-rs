@@ -31,7 +31,7 @@ pub static CMD_SELECT_PANE_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_select_pane_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_LAST_PANE_ENTRY: CmdEntry = CmdEntry {
@@ -49,7 +49,7 @@ pub static CMD_LAST_PANE_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_last_pane_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// -e (input on) or -d (input off), -e first as C checks it.

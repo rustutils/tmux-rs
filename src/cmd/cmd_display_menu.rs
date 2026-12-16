@@ -52,7 +52,7 @@ pub static CMD_DISPLAY_MENU_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_CLIENT_CFLAG),
     exec: cmd_display_menu_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_DISPLAY_POPUP_ENTRY: CmdEntry = CmdEntry {
@@ -65,7 +65,7 @@ pub static CMD_DISPLAY_POPUP_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_CLIENT_CFLAG),
     exec: cmd_display_popup_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// The arguments are items of three: a name, a key and a command, which

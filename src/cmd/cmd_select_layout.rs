@@ -31,7 +31,7 @@ pub static CMD_SELECT_LAYOUT_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_select_layout_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_NEXT_LAYOUT_ENTRY: CmdEntry = CmdEntry {
@@ -45,7 +45,7 @@ pub static CMD_NEXT_LAYOUT_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_next_layout_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_PREVIOUS_LAYOUT_ENTRY: CmdEntry = CmdEntry {
@@ -59,7 +59,7 @@ pub static CMD_PREVIOUS_LAYOUT_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_previous_layout_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// Records the layout change for the target window.

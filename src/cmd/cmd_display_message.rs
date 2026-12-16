@@ -42,7 +42,7 @@ pub static CMD_DISPLAY_MESSAGE_ENTRY: CmdEntry = CmdEntry {
         .union(CmdFlag::CMD_CLIENT_CFLAG)
         .union(CmdFlag::CMD_CLIENT_CANFAIL),
     exec: cmd_display_message_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// Prints one variable for -a as `name=value`, keeping the bytes.

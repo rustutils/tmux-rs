@@ -31,7 +31,7 @@ pub static CMD_KILL_PANE_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_kill_pane_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// kill-pane's errors, with C's messages.

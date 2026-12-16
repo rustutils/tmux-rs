@@ -12,7 +12,6 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::{CStr, CString};
-use std::mem::zeroed;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 
@@ -619,7 +618,7 @@ unsafe fn window_customize_draw_option(
     sy: u32,
 ) {
     unsafe {
-        let mut fs: CmdFindState = zeroed();
+        let mut fs = CmdFindState::default();
         if !window_customize_check_item(state, item, &raw mut fs) {
             return;
         }
@@ -749,7 +748,7 @@ unsafe fn window_customize_draw_environment(
     sy: u32,
 ) {
     unsafe {
-        let mut fs: CmdFindState = zeroed();
+        let mut fs = CmdFindState::default();
         if !window_customize_check_item(state, item, &raw mut fs) {
             return;
         }

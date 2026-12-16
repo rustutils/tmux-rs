@@ -41,7 +41,7 @@ pub static CMD_SHOW_OPTIONS_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_show_options_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_SHOW_WINDOW_OPTIONS_ENTRY: CmdEntry = CmdEntry {
@@ -60,7 +60,7 @@ pub static CMD_SHOW_WINDOW_OPTIONS_ENTRY: CmdEntry = CmdEntry {
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_show_window_options_exec,
 
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_SHOW_HOOKS_ENTRY: CmdEntry = CmdEntry {
@@ -79,7 +79,7 @@ pub static CMD_SHOW_HOOKS_ENTRY: CmdEntry = CmdEntry {
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_show_hooks_exec,
 
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// How show-options prints an option without -F: the value only with

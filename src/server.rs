@@ -112,8 +112,8 @@ pub static mut SERVER_EV_ACCEPT_IO: Option<IoHandle> = None;
 pub static mut SERVER_EV_ACCEPT_TIMER: Option<TimerHandle> = None;
 /// Hourly tidy timer.
 pub static mut SERVER_EV_TIDY: Option<TimerHandle> = None;
-pub static mut MARKED_PANE: CmdFindState = unsafe { zeroed() };
-pub static mut CURRENT_TIME: time_t = unsafe { zeroed() };
+pub static mut MARKED_PANE: CmdFindState = CmdFindState::EMPTY;
+pub static mut CURRENT_TIME: time_t = 0;
 
 pub unsafe fn server_set_marked(s: *mut Session, wl: Option<WinlinkId>, wp: *mut WindowPane) {
     unsafe {

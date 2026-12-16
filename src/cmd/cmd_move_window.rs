@@ -31,7 +31,7 @@ pub static CMD_MOVE_WINDOW_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_move_window_exec,
-    target: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::NONE,
 };
 
 pub static CMD_LINK_WINDOW_ENTRY: CmdEntry = CmdEntry {
@@ -45,7 +45,7 @@ pub static CMD_LINK_WINDOW_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_link_window_exec,
-    target: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::NONE,
 };
 
 /// Finds -t (as a window index) and records the link, a move when

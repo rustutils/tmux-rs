@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
-use std::mem::{MaybeUninit, zeroed};
+use std::mem::{MaybeUninit};
 
 use tmux_event::Evbuffer;
 use tmux_log::log_get_level;
@@ -327,7 +327,7 @@ static STANDARD_MAP: [SyncCharPtr; 2] = [
 pub unsafe fn input_key_vt10x(bev: *mut Evbuffer, mut key: KeyCode) -> i32 {
     let __func__ = c!("input_key_vt10x");
     unsafe {
-        let mut ud: Utf8Data = zeroed(); // TODO use uninit
+        let mut ud = Utf8Data::ZERO;
 
         log_debug!("{}: key in {}", _s(__func__), key);
 
@@ -437,7 +437,7 @@ pub unsafe fn input_key(s: *mut Screen, bev: *mut Evbuffer, mut key: KeyCode) ->
     let __func__ = c!("input_key");
     unsafe {
         let mut ike: Option<&CStr> = None;
-        let mut ud: Utf8Data = zeroed();
+        let mut ud = Utf8Data::ZERO;
 
         // Mouse keys need a pane.
         if KEYC_IS_MOUSE(key) {

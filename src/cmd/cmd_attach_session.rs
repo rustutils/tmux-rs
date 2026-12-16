@@ -31,9 +31,9 @@ pub static CMD_ATTACH_SESSION_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_STARTSERVER.union(CmdFlag::CMD_READONLY),
     exec: cmd_attach_session_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
     // -t is looked up by the command: what it names decides its type.
-    target: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::NONE,
 };
 
 /// attach-session's errors, with C's messages.

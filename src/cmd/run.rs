@@ -25,7 +25,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_void};
-use std::mem::zeroed;
 use std::os::unix::ffi::OsStrExt;
 use std::ptr::{NonNull, null, null_mut};
 use std::rc::Rc;
@@ -644,7 +643,7 @@ impl CmdHost for ItemHost {
         // SAFETY: the item is valid while the command runs (see ItemHost),
         // and cmd_find_target fills a state of its own.
         unsafe {
-            let mut fs: CmdFindState = zeroed();
+            let mut fs = CmdFindState::default();
             if cmd_find_target(&raw mut fs, self.item, target, kind, flags) != 0 {
                 return None;
             }
@@ -1280,7 +1279,7 @@ unsafe fn cmd_show_in_pane(item: *mut CmdqItem, client: Option<ClientId>, pane: 
             if !c.is_null() && !client_get_session(c).is_null() {
                 wp = window_active_pane(winlink_window((*client_get_session(c)).curw_id()));
             }
-            let mut fs: CmdFindState = zeroed();
+            let mut fs = CmdFindState::default();
             if wp.is_null() && cmd_find_from_nothing(&raw mut fs, CmdFindFlags::empty()) == 0 {
                 wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
             }

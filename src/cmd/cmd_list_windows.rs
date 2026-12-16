@@ -37,7 +37,7 @@ pub static CMD_LIST_WINDOWS_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_list_windows_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// Prints a line for each window, expanded for the command's client, the

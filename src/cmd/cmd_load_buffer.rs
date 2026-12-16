@@ -31,8 +31,8 @@ pub static CMD_LOAD_BUFFER_ENTRY: CmdEntry = CmdEntry {
         .union(CmdFlag::CMD_CLIENT_TFLAG)
         .union(CmdFlag::CMD_CLIENT_CANFAIL),
     exec: cmd_load_buffer_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// load-buffer: read a client file (the path expanded as a format) into

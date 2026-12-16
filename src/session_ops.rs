@@ -16,7 +16,6 @@
 //! spawn code.
 
 use std::ffi::{CStr, CString};
-use std::mem::zeroed;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::atomic;
@@ -306,7 +305,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
             cmd_find_from_session(current, s, CmdFindFlags::empty());
         }
 
-        let mut fs: CmdFindState = zeroed();
+        let mut fs = CmdFindState::default();
         cmd_find_from_session(&raw mut fs, s, CmdFindFlags::empty());
         cmdq_insert_hook!(s, item, &raw mut fs, "after-new-session");
 

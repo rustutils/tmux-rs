@@ -24,7 +24,6 @@
 //! pane they belong to, pane status lines come from the pane's status
 //! screen. The client's own status line, pane prompts and the overlay
 //! are drawn after the scene.
-use std::mem::zeroed;
 use std::ptr::null_mut;
 use std::rc::Rc;
 
@@ -321,7 +320,7 @@ unsafe fn redraw_draw_pane_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u32
             return;
         };
         let s = (*wp).screen;
-        let mut defaults: GridCell = zeroed();
+        let mut defaults = GridCell::ZERO;
         let dim = tty_default_colours(&raw mut defaults, wp);
         let style = tty_out::OutStyle {
             dim,

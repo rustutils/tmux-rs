@@ -16,7 +16,6 @@
 //! window, layout and spawn code.
 
 use std::ffi::CString;
-use std::mem::zeroed;
 use std::ptr::null_mut;
 
 use crate::cmd::cmd_find::{cmd_find_from_session, cmd_find_from_winlink};
@@ -509,7 +508,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
             );
         }
 
-        let mut fs: CmdFindState = zeroed();
+        let mut fs = CmdFindState::default();
         cmd_find_from_winlink(&raw mut fs, new_wl, CmdFindFlags::empty());
         cmdq_insert_hook!(s, item, &raw mut fs, "after-new-window");
         Ok(())

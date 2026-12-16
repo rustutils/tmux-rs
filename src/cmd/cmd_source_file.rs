@@ -50,7 +50,7 @@ pub static CMD_SOURCE_FILE_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_source_file_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// source-file's errors.

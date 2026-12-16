@@ -12,7 +12,6 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::CString;
-use std::mem::zeroed;
 use std::ptr::{null, null_mut};
 
 use tmux_log::fatalx;
@@ -1051,7 +1050,7 @@ pub unsafe fn cmd_find_target(
     }
 
     unsafe {
-        let mut current: CmdFindState = zeroed();
+        let mut current = CmdFindState::default();
 
         let sizeof_tmp = 256;
         let mut tmp: [u8; 256] = [0; 256];
@@ -1443,7 +1442,7 @@ pub unsafe fn cmd_find_current_client(item: *mut CmdqItem, quiet: i32) -> *mut C
     unsafe {
         let mut c: *mut Client = null_mut();
         let wp;
-        let mut fs: CmdFindState = zeroed();
+        let mut fs = CmdFindState::default();
 
         if !item.is_null() {
             c = cmdq_get_client(item);

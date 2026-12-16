@@ -29,7 +29,7 @@ pub static CMD_RESPAWN_WINDOW_ENTRY: CmdEntry = CmdEntry {
     usage: "[-Ek] [-c start-directory] [-e environment] [-t target-window] [shell-command [argument ...]]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::Window, CmdFindFlags::empty()),
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 
     flags: CmdFlag::empty(),
     exec: cmd_respawn_window_exec,

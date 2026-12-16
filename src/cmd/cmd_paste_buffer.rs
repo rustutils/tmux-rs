@@ -32,7 +32,7 @@ pub static CMD_PASTE_BUFFER_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_paste_buffer_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// Errors of paste-buffer, with C's messages.

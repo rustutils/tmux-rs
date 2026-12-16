@@ -27,8 +27,8 @@ pub static CMD_KILL_SERVER_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::empty(),
     exec: cmd_kill_server_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 pub static CMD_START_SERVER_ENTRY: CmdEntry = CmdEntry {
@@ -38,8 +38,8 @@ pub static CMD_START_SERVER_ENTRY: CmdEntry = CmdEntry {
     usage: "",
     flags: CmdFlag::CMD_STARTSERVER,
     exec: cmd_start_server_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// kill-server: the server exits, as on SIGTERM, once the command

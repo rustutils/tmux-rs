@@ -34,8 +34,8 @@ pub static CMD_SHOW_MESSAGES_ENTRY: CmdEntry = CmdEntry {
         .union(CmdFlag::CMD_CLIENT_TFLAG)
         .union(CmdFlag::CMD_CLIENT_CANFAIL),
     exec: cmd_show_messages_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// show-messages: the terminals in use (-T) and the jobs (-J), or else

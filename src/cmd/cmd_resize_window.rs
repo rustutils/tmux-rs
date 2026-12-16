@@ -35,7 +35,7 @@ pub static CMD_RESIZE_WINDOW_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_resize_window_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// resize-window's errors, with C's messages (strtonum's reason after

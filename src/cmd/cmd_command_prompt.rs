@@ -42,8 +42,8 @@ pub static CMD_COMMAND_PROMPT_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_CLIENT_TFLAG,
     exec: cmd_command_prompt_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// The template may be a command block.

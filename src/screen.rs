@@ -14,7 +14,6 @@
 use std::cell::RefCell;
 use std::cmp;
 use std::ffi::{CString, c_int};
-use std::mem::zeroed;
 use std::rc::Rc;
 
 use tmux_grid::{Grid, GridAttr, GridCell, GridFlags};
@@ -79,7 +78,7 @@ impl Screen {
             saved_grid: None,
             // SAFETY: GridCell is integers, bitflags and byte arrays, all zero
             // is a valid value.
-            saved_cell: unsafe { zeroed() },
+            saved_cell: GridCell::ZERO,
             saved_flags: GridFlags::empty(),
             tabs: None,
             sel: None,

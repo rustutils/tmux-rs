@@ -32,8 +32,8 @@ pub static CMD_REFRESH_CLIENT_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK.union(CmdFlag::CMD_CLIENT_TFLAG),
     exec: cmd_refresh_client_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// What refresh-client refuses, with C's messages.

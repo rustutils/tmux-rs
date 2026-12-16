@@ -30,7 +30,7 @@ pub static CMD_CHOOSE_TREE_ENTRY: CmdEntry = CmdEntry {
     usage: "[-GhkNrswZ] [-F format] [-f filter] [-K key-format] [-O sort-order] [-t target-pane] [template]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 
     flags: CmdFlag::empty(),
     exec: cmd_choose_tree_exec,
@@ -44,7 +44,7 @@ pub static CMD_CHOOSE_CLIENT_ENTRY: CmdEntry = CmdEntry {
     usage: "[-hikNrZ] [-F format] [-f filter] [-K key-format] [-O sort-order] [-t target-pane] [template]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 
     flags: CmdFlag::empty(),
     exec: cmd_choose_client_exec,
@@ -58,7 +58,7 @@ pub static CMD_CHOOSE_BUFFER_ENTRY: CmdEntry = CmdEntry {
     usage: "[-kNrZ] [-F format] [-f filter] [-K key-format] [-O sort-order] [-t target-pane] [template]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 
     flags: CmdFlag::empty(),
     exec: cmd_choose_buffer_exec,
@@ -72,7 +72,7 @@ pub static CMD_CUSTOMIZE_MODE_ENTRY: CmdEntry = CmdEntry {
     usage: "[-kNZ] [-F format] [-f filter] [-t target-pane]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 
     flags: CmdFlag::empty(),
     exec: cmd_customize_mode_exec,
@@ -86,7 +86,7 @@ pub static CMD_SWITCH_MODE_ENTRY: CmdEntry = CmdEntry {
     usage: "[-kswZ] [-F format] [-t target-pane] [command]",
 
     target: CmdEntryFlag::new(b't', CmdFindType::Pane, CmdFindFlags::empty()),
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 
     flags: CmdFlag::empty(),
     exec: cmd_switch_mode_exec,

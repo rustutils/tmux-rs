@@ -31,8 +31,8 @@ pub static CMD_SERVER_ACCESS_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_CLIENT_CANFAIL,
     exec: cmd_server_access_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// What server-access reports, with C's messages. `kind` is "user" or

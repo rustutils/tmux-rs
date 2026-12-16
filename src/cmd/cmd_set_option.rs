@@ -42,7 +42,7 @@ pub static CMD_SET_OPTION_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_set_option_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_SET_WINDOW_OPTION_ENTRY: CmdEntry = CmdEntry {
@@ -60,7 +60,7 @@ pub static CMD_SET_WINDOW_OPTION_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_set_window_option_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 pub static CMD_SET_HOOK_ENTRY: CmdEntry = CmdEntry {
@@ -78,7 +78,7 @@ pub static CMD_SET_HOOK_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_AFTERHOOK,
     exec: cmd_set_hook_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
 };
 
 /// The value of set-option and the command of set-hook may be a command

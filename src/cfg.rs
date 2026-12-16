@@ -12,7 +12,6 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::{CString, c_int, c_void};
-use std::mem::zeroed;
 use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
@@ -150,12 +149,14 @@ pub unsafe fn load_cfg(
             }
         };
 
-        let mut pi: CmdParseInput = zeroed();
-        pi.flags = flags.into();
-        pi.file = Some(path);
-        pi.line = AtomicU32::new(1);
-        pi.item = item;
-        pi.c = client_to_id(c);
+        let pi = CmdParseInput {
+            flags: flags.into(),
+            file: Some(path),
+            line: AtomicU32::new(1),
+            item,
+            c: client_to_id(c),
+            ..Default::default()
+        };
 
         let pr = cmd_parse_from_file(&mut f, Some(&pi));
         drop(f);
@@ -210,12 +211,14 @@ pub unsafe fn cfg_parse_buffer(
     unsafe {
         log_debug!("loading {}", path);
 
-        let mut pi: CmdParseInput = zeroed();
-        pi.flags = flags.into();
-        pi.file = Some(path);
-        pi.line = AtomicU32::new(1);
-        pi.item = item;
-        pi.c = client_to_id(c);
+        let pi = CmdParseInput {
+            flags: flags.into(),
+            file: Some(path),
+            line: AtomicU32::new(1),
+            item,
+            c: client_to_id(c),
+            ..Default::default()
+        };
 
         let cmdlist = cmd_parse_from_buffer(buf, Some(&pi)).map_err(|e| e.to_string_lossy().into_owned())?;
         let list = CmdList::from_raw(NonNull::new(cmdlist).expect("a parsed list"));

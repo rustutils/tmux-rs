@@ -29,9 +29,9 @@ pub static CMD_SWITCH_CLIENT_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_READONLY.union(CmdFlag::CMD_CLIENT_CFLAG),
     exec: cmd_switch_client_exec,
-    source: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
     // -t is looked up by the command: what it names decides its type.
-    target: CmdEntryFlag::zeroed(),
+    target: CmdEntryFlag::NONE,
 };
 
 /// switch-client's errors, with C's messages.

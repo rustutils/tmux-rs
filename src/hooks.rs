@@ -32,7 +32,6 @@
 //! conversion.
 
 use std::ffi::CString;
-use std::mem::zeroed;
 use std::ptr::null_mut;
 
 use tmux_log::log_get_level;
@@ -147,7 +146,7 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
     unsafe {
         log_debug!("{}: inserting hook {}", __func__, hd.name);
 
-        let mut fs: CmdFindState = zeroed();
+        let mut fs = CmdFindState::default();
         cmd_find_clear_state(&raw mut fs, CmdFindFlags::empty());
         if cmd_find_empty_state(&raw const hd.fs) != 0 || !cmd_find_valid_state(&raw const hd.fs) {
             cmd_find_from_nothing(&raw mut fs, CmdFindFlags::empty());
@@ -244,7 +243,7 @@ pub(crate) unsafe fn hooks_insert_event(
 
         let mut hd = HookData {
             name,
-            fs: zeroed(),
+            fs: CmdFindState::default(),
             formats: ft,
             oo,
             client: client_to_id(c),
@@ -323,7 +322,7 @@ pub unsafe fn hooks_run(item: *mut CmdqItem, name: &str) {
     unsafe {
         let mut hd = HookData {
             name,
-            fs: zeroed(),
+            fs: CmdFindState::default(),
             formats: format_create(null_mut(), null_mut(), 0, FormatFlags::FORMAT_NOJOBS),
             oo: null_mut(),
             client: client_to_id(cmdq_get_client(item)),

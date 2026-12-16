@@ -262,7 +262,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
 unsafe fn spawn_fire_pane_created(sc: &SpawnContext, wp: *mut WindowPane) {
     unsafe {
         let wl = winlink_of(sc.wl);
-        let mut fs: CmdFindState = zeroed();
+        let mut fs = CmdFindState::default();
         cmd_find_from_winlink_pane(&raw mut fs, wl, wp, CmdFindFlags::empty());
         let mut payload = crate::events::Payload::new();
         payload.set_target(crate::events::payload_target(&raw const fs));

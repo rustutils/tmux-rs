@@ -56,8 +56,8 @@ pub static CMD_LIST_KEYS_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_STARTSERVER.union(CmdFlag::CMD_AFTERHOOK),
     exec: cmd_list_keys_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 pub static CMD_LIST_COMMANDS_ENTRY: CmdEntry = CmdEntry {
@@ -69,8 +69,8 @@ pub static CMD_LIST_COMMANDS_ENTRY: CmdEntry = CmdEntry {
 
     flags: CmdFlag::CMD_STARTSERVER.union(CmdFlag::CMD_AFTERHOOK),
     exec: cmd_list_commands_exec,
-    source: CmdEntryFlag::zeroed(),
-    target: CmdEntryFlag::zeroed(),
+    source: CmdEntryFlag::NONE,
+    target: CmdEntryFlag::NONE,
 };
 
 /// What list-keys reports, with C's messages. Names that are not UTF-8
