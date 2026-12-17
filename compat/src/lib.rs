@@ -16,10 +16,9 @@
 //! (raw pointers, NUL-terminated strings) that the rest of the
 //! codebase already calls.
 //!
-//! - `b64`: base64 encoding and decoding (`b64_ntop` and `b64_pton`)
+//! - `b64`: base64 encoding and decoding
 //! - `closefrom`, `daemon`, `fdforkpty`, `getpeereid`, `getprogname`,
 //!   `setproctitle`, `systemd`: platform feature shims
-//! - `ntohll`: 64-bit network-to-host
 //! - `strlcpy`, `strtonum`: safer string and number helpers
 //! - `vis`, `unvis`: BSD `vis(3)` and `unvis(3)` escape format
 
@@ -29,7 +28,6 @@ pub mod daemon;
 pub mod fdforkpty;
 pub mod getpeereid;
 pub mod getprogname;
-pub mod ntohll;
 pub mod setproctitle;
 pub mod strlcpy;
 pub mod strtonum;

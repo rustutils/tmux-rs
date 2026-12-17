@@ -2,7 +2,7 @@
 //!
 //! Most BSD and libc compatibility helpers (b64, vis, unvis, strlcpy,
 //! strtonum, closefrom, getpeereid,
-//! setproctitle, getprogname, fdforkpty, ntohll, systemd) live in the
+//! setproctitle, getprogname, fdforkpty, systemd) live in the
 //! `tmux-compat` workspace crate. Re-exported here so callers can
 //! import them from `crate::compat`.
 //!
