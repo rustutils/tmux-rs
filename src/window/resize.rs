@@ -61,12 +61,8 @@ pub unsafe fn resize_window(w: *mut Window, mut sx: u32, mut sy: u32, xpixel: i3
             let root = (*w).state.layout.root().and_then(|id| (*w).state.layout.cell(id)).expect("a layout with a root");
             (root.sx, root.sy)
         };
-        if sx < lsx {
-            sx = lsx;
-        }
-        if sy < lsy {
-            sy = lsy;
-        }
+        sx = sx.max(lsx);
+        sy = sy.max(lsy);
         window_resize(w, sx, sy, xpixel, ypixel);
         log_debug!(
             "{}: @{} resized to {}x{}; layout {}x{}",
