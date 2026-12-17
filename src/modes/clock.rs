@@ -11,7 +11,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::mem::zeroed;
 use std::ptr::{NonNull, null_mut};
 use std::time::Duration;
 
@@ -202,12 +201,10 @@ unsafe fn window_clock_timer_fire(pane_id: PaneId, entry: usize) {
             return;
         }
 
-        let mut now: libc::tm = zeroed();
-        let mut then: libc::tm = zeroed();
-        let mut t: time_t = libc::time(null_mut());
-        libc::gmtime_r(&raw mut t, &raw mut now);
-        libc::gmtime_r(&raw mut (*data).tim, &raw mut then);
-        if now.tm_sec == then.tm_sec {
+        // Redraw only when the second changed. time_t counts no leap
+        // seconds, so its seconds are those gmtime gives.
+        let t: time_t = libc::time(null_mut());
+        if t.rem_euclid(60) == (*data).tim.rem_euclid(60) {
             return;
         }
         (*data).tim = t;
