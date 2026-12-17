@@ -297,17 +297,13 @@ pub unsafe fn layout_get_tiled_cell(
         };
         let curval = if flags.intersects(SPAWN_FULLSIZE) { whole } else { pane };
 
-        let parsed = match size {
-            None => Ok(-1),
+        let size = match size {
+            None => -1,
             Some(size) => {
-                let f = format_single_from_target(item, size.template());
-                let expanded = f.to_bytes().to_vec();
-                size.resolve(&expanded, curval)
+                let expanded = format_single_from_target(item, size.template());
+                size.resolve(expanded.to_bytes(), curval)
+                    .map_err(|error| format!("invalid tiled geometry {error}"))?
             }
-        };
-        let size = match parsed {
-            Ok(v) => v,
-            Err(error) => return Err(format!("invalid tiled geometry {error}")),
         };
 
         // A pane floating over the zoom keeps the window zoomed.
