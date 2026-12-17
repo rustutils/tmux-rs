@@ -581,7 +581,7 @@ pub unsafe fn cmd_parse_from_arguments(
 /// Initializes globals once, then parses without executing. Returns true
 /// on successful parse, false on parse error. Either outcome is fine:
 /// we're looking for crashes and panics.
-#[cfg(fuzzing)]
+#[cfg(any(fuzzing, test))]
 pub fn fuzz_cmd_parse(input: &[u8]) {
     use std::sync::Once;
     static INIT: Once = Once::new();
@@ -2017,6 +2017,32 @@ pub(crate) mod tests {
             init_globals();
             let error = cmd_parse_and_append("this-does-not-exist", None, null_mut(), None).unwrap_err();
             assert!(!error.is_empty());
+        }
+    }
+
+    /// Any bytes parse without a panic: bytes that are not UTF-8, NULs and
+    /// the parser's own syntax mixed (ENG-1092 was a NUL in `a=x\0y`).
+    /// The `cmd_parse` fuzz target covers the same ground once it builds
+    /// (ENG-184).
+    mod any_bytes {
+        use proptest::prelude::*;
+
+        use crate::cmd::parse::fuzz_cmd_parse;
+
+        fn byte() -> impl Strategy<Value = u8> {
+            prop_oneof![
+                4 => prop::sample::select(b"{}()[];\\'\"$~#%-=\n \t\0uUe0123456789abcdefABCDEF".to_vec()),
+                2 => 0x80u8..=0xff,
+                1 => any::<u8>(),
+            ]
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig { cases: 2000, ..ProptestConfig::default() })]
+            #[test]
+            fn parse_takes_any_bytes(input in prop::collection::vec(byte(), 0..64)) {
+                fuzz_cmd_parse(&input);
+            }
         }
     }
 }
