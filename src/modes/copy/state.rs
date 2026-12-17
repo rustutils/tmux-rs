@@ -801,11 +801,8 @@ pub(crate) mod testing {
                     .map_or(String::new(), |(_, v)| v.clone())
             };
             let time = value("top_line_time");
-            let mut text = String::new();
-            if time != "0" {
-                text += &format!("<{time}> ");
-            }
-            text += &format!("[{}/{}]", value("copy_position"), value("copy_position_limit"));
+            let prefix = if time == "0" { String::new() } else { format!("<{time}> ") };
+            let text = format!("{prefix}[{}/{}]", value("copy_position"), value("copy_position_limit"));
             let cells: Vec<GridCell> = text
                 .bytes()
                 .take(width as usize)
