@@ -2605,13 +2605,9 @@ pub unsafe fn server_client_set_title(c: *mut Client) {
             .to_string_lossy()
             .into_owned();
         if (*c).title.as_deref() != Some(new_title.as_str()) {
-            // Reuse the freshly-allocated C string for tty_set_title to avoid
-            // an extra allocation, then store the owned String in the field.
             (*c).with_tty(|tty| tty_set_title(tty, title_ptr.to_bytes()));
-            std::ptr::drop_in_place(&raw mut (*c).title);
-            std::ptr::write(&raw mut (*c).title, Some(new_title));
+            (*c).title = Some(new_title);
         }
-
     }
 }
 
@@ -2624,17 +2620,11 @@ pub unsafe fn server_client_set_path(c: *mut Client) {
             return;
         }
         let active = window_active_pane(winlink_window((*s).curw_id()));
-        let path_ptr = match (*active).term.base.path.as_ref() {
-            Some(p) => p.as_ptr().cast::<u8>(),
-            None => c!(""),
-        };
-        let new_path = CStr::from_ptr(path_ptr.cast())
-            .to_string_lossy()
-            .into_owned();
+        let path = (*active).term.base.path.as_deref().unwrap_or(c"");
+        let new_path = path.to_string_lossy().into_owned();
         if (*c).path.as_deref() != Some(new_path.as_str()) {
-            (*c).with_tty(|tty| tty_set_path(tty, CStr::from_ptr(path_ptr.cast()).to_bytes()));
-            std::ptr::drop_in_place(&raw mut (*c).path);
-            std::ptr::write(&raw mut (*c).path, Some(new_path));
+            (*c).with_tty(|tty| tty_set_path(tty, path.to_bytes()));
+            (*c).path = Some(new_path);
         }
     }
 }
