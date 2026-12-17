@@ -485,13 +485,10 @@ impl Host for Fake {
         let Ok(p) = std::str::from_utf8(pattern) else {
             return false;
         };
-        match regex::bytes::RegexBuilder::new(p)
+        regex::bytes::RegexBuilder::new(p)
             .case_insensitive(icase)
             .build()
-        {
-            Ok(re) => re.is_match(text),
-            Err(_) => false,
-        }
+            .is_ok_and(|re| re.is_match(text))
     }
 
     fn regex_sub(&self, pattern: &[u8], with: &[u8], text: &[u8], icase: bool) -> Option<Vec<u8>> {
