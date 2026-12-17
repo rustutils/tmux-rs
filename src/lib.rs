@@ -83,7 +83,6 @@ cfg_pub_mods! {
     mod overlay;
     mod pane;
     mod paste;
-    mod placement;
     mod popup;
     mod proc;
     mod prompt;

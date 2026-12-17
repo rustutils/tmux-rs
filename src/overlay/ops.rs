@@ -27,7 +27,7 @@ use crate::environ::{Environ, EnvironFlags};
 use crate::menu::menu_display;
 use crate::options::{options_get_number_as, options_get_string};
 use crate::overlay::ClientOverlay;
-use crate::placement::{MousePlace, PlaceView, StatusPlace};
+use crate::overlay::placement::{MousePlace, PlaceView, StatusPlace};
 use crate::popup::{PopupDone, popup_display, popup_modify};
 use crate::server::client::{
     Client, client_from_id, client_get_session, server_client_clear_overlay, server_client_get_cwd,

@@ -31,6 +31,7 @@ use crate::tty::cmd::Overlay;
 use crate::window::visible::VisibleRanges;
 
 pub mod ops;
+pub mod placement;
 
 /// What lies over a client's windows, held by the client until
 /// [`overlay_free`] closes it.

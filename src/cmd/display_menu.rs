@@ -14,7 +14,7 @@
 //! display-menu and display-popup, converted to run in a [`CmdCtx`]
 //! (run 51). Both build what they open as values: the menu with its
 //! items expanded, the popup's place, size and program. Placing reads a
-//! [`PlaceView`](crate::placement::PlaceView) the host answers.
+//! [`PlaceView`](crate::overlay::placement::PlaceView) the host answers.
 //! `src/overlay/ops.rs` opens them. display-popup waits until its popup
 //! closes (`WaitOn::Popup`).
 
@@ -34,7 +34,8 @@ use crate::format::draw::format_width;
 use crate::keys::string::key_string_lookup_name;
 use crate::menu::{Menu, MenuFlags};
 use crate::options::{OPTION_TABLE, OptionId, option_id};
-use crate::placement::{self, Placed};
+use crate::overlay::placement;
+use crate::overlay::placement::Placed;
 use crate::popup::PopupFlag;
 use crate::screen::write::BoxLines;
 
@@ -392,7 +393,7 @@ mod menu_tests {
     use crate::cmd::context::ClientInfo;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::overlay_op::testing::overlay_ops;
-    use crate::placement::{MousePlace, PlaceView};
+    use crate::overlay::placement::{MousePlace, PlaceView};
 
     fn view() -> PlaceView {
         PlaceView {
@@ -490,7 +491,7 @@ mod popup_tests {
     use super::*;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::context::{ClientInfo, CmdEffect, SessionInfo};
-    use crate::placement::PlaceView;
+    use crate::overlay::placement::PlaceView;
     use crate::server::client::ClientId;
     use crate::session::SessionId;
 

@@ -557,7 +557,7 @@ pub trait CmdHost {
     /// What placing a menu or popup on the target client reads, for the
     /// command's target and mouse event. None without a target client
     /// in a session.
-    fn place_view(&mut self) -> Option<crate::placement::PlaceView>;
+    fn place_view(&mut self) -> Option<crate::overlay::placement::PlaceView>;
 
     /// What `client` shows over its panes.
     fn client_overlay(&mut self, client: ClientId) -> super::overlay_op::OverlayState;
@@ -1564,7 +1564,7 @@ pub(crate) mod testing {
         pub mouse_pane: Option<PaneId>,
         pub mouse_session: Option<SessionId>,
         /// What `place_view` answers.
-        pub place_view: Option<crate::placement::PlaceView>,
+        pub place_view: Option<crate::overlay::placement::PlaceView>,
         /// What every client shows over its panes (None when unset).
         pub overlay: Option<crate::cmd::overlay_op::OverlayState>,
         /// What `capture` returns, whatever it is asked, and the
@@ -1665,7 +1665,7 @@ pub(crate) mod testing {
             self.mouse_session
         }
 
-        fn place_view(&mut self) -> Option<crate::placement::PlaceView> {
+        fn place_view(&mut self) -> Option<crate::overlay::placement::PlaceView> {
             self.place_view
         }
 

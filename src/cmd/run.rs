@@ -558,7 +558,7 @@ impl CmdHost for ItemHost {
         }
     }
 
-    fn place_view(&mut self) -> Option<crate::placement::PlaceView> {
+    fn place_view(&mut self) -> Option<crate::overlay::placement::PlaceView> {
         if self.item.is_null() {
             return None;
         }
