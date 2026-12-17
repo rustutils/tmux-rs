@@ -84,26 +84,15 @@ pub fn lookup(name: &[u8]) -> Option<usize> {
 /// the border) from the options (the shared part of the main layouts).
 /// `default` is the main size when the option is bad.
 fn main_sizes(size: u32, main: &[u8], other: &[u8], default: u32) -> (u32, u32) {
-    let mut mainsize = string_percentage(main, 0, size.into(), size.into()).map_or(default, |v| v as u32);
-    let othersize;
+    let mainsize = string_percentage(main, 0, size.into(), size.into()).map_or(default, |v| v as u32);
     if mainsize + PANE_MINIMUM >= size {
-        if size <= PANE_MINIMUM + PANE_MINIMUM {
-            mainsize = PANE_MINIMUM;
-        } else {
-            mainsize = size - PANE_MINIMUM;
-        }
-        othersize = PANE_MINIMUM;
-    } else {
-        let parsed = string_percentage(other, 0, size.into(), size.into()).ok();
-        let o = parsed.unwrap_or(0) as u32;
-        if parsed.is_none() || o == 0 || o > size || size - o < mainsize {
-            othersize = size - mainsize;
-        } else {
-            othersize = o;
-            mainsize = size - o;
-        }
+        let mainsize = if size <= PANE_MINIMUM + PANE_MINIMUM { PANE_MINIMUM } else { size - PANE_MINIMUM };
+        return (mainsize, PANE_MINIMUM);
     }
-    (mainsize, othersize)
+    match string_percentage(other, 0, size.into(), size.into()).map(|o| o as u32) {
+        Ok(o) if o != 0 && o <= size && size - o >= mainsize => (size - o, o),
+        _ => (mainsize, size - mainsize),
+    }
 }
 
 impl Layout {
