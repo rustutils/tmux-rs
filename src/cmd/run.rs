@@ -109,7 +109,7 @@ use crate::pane::capture::{CaptureRequest, capture, dump_grid};
 use crate::pane::ops::{Applied, pane_op_apply};
 use crate::pane::pipe::pane_pipe_open;
 use crate::pane::prompt;
-use crate::paste::{buffer_limit, now, paste_notify};
+use crate::paste::{buffer_limit, paste_notify};
 use crate::prompt::{CallbackResult, KeyResult};
 use crate::screen::ModeFlag;
 use crate::server::acl::{
@@ -136,6 +136,7 @@ use crate::sort::get::{
 };
 use crate::status::{status_message_set, status_prompt_set, status_prompt_update};
 use crate::text_bytes::ByteText;
+use crate::timestamp::Timestamp;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::tty::term::tty_term_print_summary;
 use crate::tty::{tty_clipboard_query, tty_set_selection, tty_set_size, tty_update_client_offset};
@@ -332,7 +333,7 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
             source_winlink: (*source).wl,
             // The window may have gone while the item waited.
             source_window: (*source).w.filter(|&id| window_from_id(id).is_some()),
-            now: now(),
+            now: Timestamp::now().sec,
             buffer_limit: buffer_limit(),
             parse_flags: (*(*item).cmd).parse_flags,
             event_key: cmdq_get_event(item).key,
@@ -365,7 +366,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
             source_pane: None,
             source_winlink: None,
             source_window: None,
-            now: now(),
+            now: Timestamp::now().sec,
             buffer_limit: buffer_limit(),
             parse_flags: CmdParseInputFlags::empty(),
             event_key: KEYC_NONE,

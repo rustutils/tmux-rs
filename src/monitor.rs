@@ -189,10 +189,3 @@ pub unsafe fn monitor_observe(
         out
     }
 }
-
-/// The current time in seconds, for fire times.
-pub fn monitor_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}

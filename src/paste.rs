@@ -35,6 +35,7 @@ pub use store::{PasteBuffer, PasteError, PasteEvent, PasteStore};
 use crate::events::{Payload, events_fire};
 use crate::global::with_paste;
 use crate::options::options_get_number;
+use crate::timestamp::Timestamp;
 use crate::tmux::GLOBAL_OPTIONS;
 
 /// Whether there are no paste buffers.
@@ -79,7 +80,7 @@ pub unsafe fn paste_add(prefix: Option<&str>, data: impl Into<Rc<[u8]>>) {
     let prefix = prefix.unwrap_or("buffer");
     // SAFETY: the caller guarantees the global options exist.
     let limit = unsafe { buffer_limit() };
-    let events = with_paste(|store| store.add(prefix, data, limit, now()));
+    let events = with_paste(|store| store.add(prefix, data, limit, Timestamp::now().sec));
     // SAFETY: the caller upholds events_fire's requirements.
     unsafe { paste_notify(events) };
 }
@@ -92,7 +93,7 @@ pub unsafe fn paste_add(prefix: Option<&str>, data: impl Into<Rc<[u8]>>) {
 pub unsafe fn paste_set(data: impl Into<Rc<[u8]>>, name: Option<&[u8]>) -> Result<(), PasteError> {
     // SAFETY: the caller guarantees the global options exist.
     let limit = unsafe { buffer_limit() };
-    let events = with_paste(|store| store.set(name, data, limit, now()))?;
+    let events = with_paste(|store| store.set(name, data, limit, Timestamp::now().sec))?;
     // SAFETY: the caller upholds events_fire's requirements.
     unsafe { paste_notify(events) };
     Ok(())
@@ -135,11 +136,4 @@ pub(crate) unsafe fn buffer_limit() -> u32 {
     // SAFETY: the caller guarantees GLOBAL_OPTIONS is valid.
     let limit = unsafe { options_get_number(GLOBAL_OPTIONS, "buffer-limit") };
     u32::try_from(limit.max(0)).unwrap_or(u32::MAX)
-}
-
-/// The current time in seconds since the epoch.
-pub(crate) fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
 }

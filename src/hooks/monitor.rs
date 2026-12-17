@@ -44,11 +44,12 @@ use crate::events::{
 use crate::hooks::hooks_insert_event;
 use crate::links::Winlink;
 use crate::monitor::{
-    MonitorChange, MonitorFlags, MonitorKey, MonitorSet, MonitorTarget, monitor_items, monitor_now,
+    MonitorChange, MonitorFlags, MonitorKey, MonitorSet, MonitorTarget, monitor_items,
     monitor_observe,
 };
 use crate::options::{Options, OptionsEntry};
 use crate::session::{Session, SessionId, session_from_id, sessions_iter};
+use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 use crate::window::{
     WindowPane, pane_from_id, window_from_id, window_pane_find_by_id, window_pane_window,
@@ -145,7 +146,7 @@ unsafe fn hooks_monitor_tick(id: u32) {
         let observed = monitor_observe(&items, null_mut(), s);
 
         // Expanding formats ran other code, look the monitor up again.
-        let changes = hooks_monitor_with(id, |hm| hm.set.check(observed, monitor_now()));
+        let changes = hooks_monitor_with(id, |hm| hm.set.check(observed, Timestamp::now().sec));
         let Some(changes) = changes else {
             return;
         };

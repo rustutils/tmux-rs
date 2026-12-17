@@ -43,6 +43,7 @@ use crate::server::clients_iter;
 use crate::server::fns::server_redraw_client;
 use crate::session::session_has;
 use crate::status::{status_at_line, status_line_size};
+use crate::timestamp::Timestamp;
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::tty::cmd::{Draw, Outcome, Overlay};
 use crate::tty::fd::TtyFd;
@@ -659,7 +660,7 @@ pub fn tty_send_requests(tty: &mut Tty) {
     } else {
         tty.queries.answer_all();
     }
-    tty.last_requests = now_secs();
+    tty.last_requests = Timestamp::now().sec;
 }
 
 /// (Re)starts the timer after which a terminal that has not answered
@@ -676,7 +677,7 @@ fn tty_start_start_timer(tty: &mut Tty) {
 /// Asks a started terminal for its colours again, at most once in
 /// `TTY_REQUEST_LIMIT` seconds unless `force`.
 pub fn tty_repeat_requests(tty: &mut Tty, force: bool) {
-    let t = now_secs();
+    let t = Timestamp::now().sec;
 
     if !tty.flags.intersects(TtyFlags::TTY_STARTED) {
         return;
@@ -694,13 +695,6 @@ pub fn tty_repeat_requests(tty: &mut Tty, force: bool) {
         tty.queries.wait_bg = true;
     }
     tty_start_start_timer(tty);
-}
-
-/// The time in seconds since the epoch, as `time(NULL)`.
-fn now_secs() -> time_t {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as time_t)
 }
 
 /// Puts a started terminal back as tmux found it: its modes off, its
