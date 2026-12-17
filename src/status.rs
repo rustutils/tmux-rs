@@ -220,19 +220,10 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
         let s = client_get_session(c);
         let mut gc = GridCell::ZERO;
 
-        // u_int lines, i, n;
-
         let width = (*c).tty_size().sx;
 
         let mut force = false;
         let mut changed = false;
-
-        // int flags, force = 0, changed = 0, fg, bg;
-
-        // struct options_entry *o;
-        // union options_value *ov;
-        // struct format_tree *ft;
-        // char *expanded;
 
         log_debug!("status_redraw enter");
 
@@ -326,7 +317,7 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
         pen.writer(&mut *base).finish();
 
         // Return if the status line has changed.
-        // log_debug("%s exit: force=%d, changed=%d", function_name!(), force, changed);
+        log_debug!("status_redraw exit: force={}, changed={}", force, changed);
         (force || changed) as i32
     }
 }
