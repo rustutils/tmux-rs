@@ -87,6 +87,7 @@ use crate::window::state::{Direction, PaneSpot, WindowEvent, WindowState};
 use crate::{clean_name, colour, libc};
 
 pub mod border;
+pub mod names;
 pub mod ops;
 pub mod size;
 pub mod state;

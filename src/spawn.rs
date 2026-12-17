@@ -53,7 +53,6 @@ use crate::libc::{
 ))]
 use crate::libc::{VDSUSP, VSTATUS};
 use crate::links::{WINLINK_ALERTFLAGS, WinlinkId};
-use crate::names::default_window_name;
 use crate::options::{options_get_number, options_get_string};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::resize::default_window_size;
@@ -70,6 +69,7 @@ use crate::tmux::{GLOBAL_OPTIONS, find_home, ptm_fd, shell_argv0, shell_or_defau
 #[cfg(feature = "utempter")]
 use crate::utempter::utempter_add_record;
 use crate::window::border::window_set_fill_cells;
+use crate::window::names::default_window_name;
 use crate::window::{
     PaneId, Window, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,
     window_add_pane, window_create, window_destroy_panes, window_from_id, window_pane_clear_modes,

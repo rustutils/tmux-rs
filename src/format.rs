@@ -37,7 +37,6 @@ use crate::libc;
 use crate::libc::{getpwuid, getuid, time_t, uid_t};
 use crate::links::{Winlink, WinlinkId};
 use crate::modes::copy;
-use crate::names::parse_window_name;
 use crate::options::{options_get_number_as, options_get_string};
 use crate::osdep::{osdep_get_cwd, osdep_get_name};
 use crate::paste::{PasteBuffer, paste_get_top};
@@ -55,6 +54,7 @@ use crate::status::status_get_range;
 use crate::style::style_add;
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_S_OPTIONS, START_TIME, getversion, socket_path};
+use crate::window::names::parse_window_name;
 use crate::window::{
     PaneId, Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, pane_from_id,
     window_active_pane, window_from_id, window_linked_anywhere, window_linked_sessions,

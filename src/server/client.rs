@@ -75,7 +75,6 @@ use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
 use crate::modes::copy::{
     window_copy_add, window_copy_drag_release, window_copy_drag_update, window_copy_view_mode,
 };
-use crate::names::check_window_name;
 use crate::options::{
     option_id, options_get_command, options_get_number, options_get_number_id, options_get_string,
     options_get_string_id,
@@ -120,6 +119,7 @@ use crate::tty::{
 };
 use crate::utf8::{utf8_sanitize, utf8_stravis};
 use crate::window::border::PaneLines;
+use crate::window::names::check_window_name;
 use crate::window::size::WindowSizeOption;
 use crate::window::{
     ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowModeEntry, WindowPane, WindowPaneFlags,

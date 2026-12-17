@@ -47,7 +47,6 @@ use crate::layout::{
     pane_layout_cell,
 };
 use crate::links::WinlinkId;
-use crate::names::default_window_name;
 use crate::options::{
     options_get_number_as, options_get_string, options_search, options_set_parent,
     options_set_string,
@@ -73,6 +72,7 @@ use crate::spawn::{
 };
 use crate::tty::tty_window_bigger;
 use crate::window::border::{PaneLines, PaneStatus, window_set_fill_cells};
+use crate::window::names::default_window_name;
 use crate::window::{
     PaneId, Window, WindowId, WindowPane, WindowPaneFlags, pane_from_id, window_active_pane,
     window_active_pane_is_over_zoom, window_apply, window_count_panes, window_create,

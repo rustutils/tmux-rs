@@ -76,7 +76,6 @@ cfg_pub_mods! {
     mod message_log;
     mod modes;
     mod monitor;
-    mod names;
     mod options;
     mod osdep;
     mod overlay;
