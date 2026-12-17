@@ -51,7 +51,7 @@
 8 src/keys/bindings.rs
 23 src/keys/string.rs
 40 src/layout.rs
-42 src/libc.rs
+38 src/libc.rs
 2 src/main.rs
 24 src/menu.rs
 2 src/message_log.rs
@@ -93,7 +93,7 @@
 10 src/spawn.rs
 48 src/status.rs
 4 src/style.rs
-13 src/tmux.rs
+12 src/tmux.rs
 4 src/tty/draw.rs
 6 src/tty/keys.rs
 4 src/tty/term.rs

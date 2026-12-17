@@ -63,10 +63,6 @@ pub unsafe fn strnlen(cs: *const u8, maxlen: usize) -> usize {
     unsafe { ::libc::strnlen(cs.cast(), maxlen) }
 }
 
-pub unsafe fn strrchr(cs: *const u8, c: c_int) -> *mut u8 {
-    unsafe { ::libc::strrchr(cs.cast(), c).cast() }
-}
-
 /// The time in seconds, as C's `time(NULL)`. glibc answers it from the
 /// vDSO's cached seconds, without reading a clock, so it costs almost
 /// nothing even where reading the clock is a system call (the hpet
@@ -159,10 +155,6 @@ pub unsafe fn regexec(
     eflags: i32,
 ) -> i32 {
     unsafe { ::libc::regexec(preg, input.cast(), nmatch, pmatch, eflags) }
-}
-
-pub unsafe fn strcmp(cs: *const u8, ct: *const u8) -> i32 {
-    unsafe { ::libc::strcmp(cs.cast(), ct.cast()) }
 }
 
 pub unsafe fn strncmp(cs: *const u8, ct: *const u8, n: usize) -> i32 {

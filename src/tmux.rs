@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::borrow::Cow;
-use std::ffi::{CStr, CString, c_int};
+use std::ffi::{CStr, CString};
 use std::mem::zeroed;
 use std::os::unix::ffi::{OsStrExt, OsStringExt as _};
 use std::path::PathBuf;
@@ -29,11 +29,10 @@ use crate::compat::getprogname::getprogname;
 use crate::environ::{EnvironFlags, global_environ_put, global_environ_set, global_environ_value};
 use crate::ffi::{_s, c, cstr_to_str};
 use crate::keys::bindings::ModeKey;
-use crate::libc;
 use crate::libc::{
     _PATH_BSHELL, CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE,
     LC_TIME, O_NONBLOCK, S_IRWXO, S_IRWXU, X_OK, access, clock_gettime, environ, errno, fcntl,
-    getpwuid, getuid, lstat, mkdir, nl_langinfo, setlocale, stat, strerror, strrchr, timespec,
+    getpwuid, getuid, lstat, mkdir, nl_langinfo, setlocale, stat, strerror, timespec,
     tzset,
 };
 use crate::options::store::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
@@ -128,7 +127,7 @@ pub fn checkshell(shell: Option<&CStr>) -> bool {
         return false;
     }
     // SAFETY: `shell` is a C string.
-    unsafe { !areshell(shell) && access(shell.as_ptr().cast(), X_OK) == 0 }
+    !areshell(shell) && unsafe { access(shell.as_ptr().cast(), X_OK) == 0 }
 }
 
 /// `shell` if [`checkshell`] accepts it, else /bin/sh.
@@ -136,20 +135,14 @@ pub fn shell_or_default(shell: &CStr) -> &CStr {
     if checkshell(Some(shell)) { shell } else { c"/bin/sh" }
 }
 
-unsafe fn areshell(shell: &CStr) -> bool {
-    unsafe {
-        let ptr = strrchr(shell.as_ptr().cast(), b'/' as c_int);
-        let ptr = if !ptr.is_null() {
-            ptr.wrapping_add(1)
-        } else {
-            shell.as_ptr().cast()
-        };
-        let mut progname = getprogname();
-        if *progname == b'-' {
-            progname = progname.wrapping_add(1);
-        }
-        libc::strcmp(ptr, progname) == 0
-    }
+/// Whether `shell`, after its last `/`, is this program's name (without a
+/// login shell's `-`): tmux as the shell would start tmux again.
+fn areshell(shell: &CStr) -> bool {
+    let name = shell.to_bytes().rsplit(|&b| b == b'/').next().unwrap_or_default();
+    // SAFETY: getprogname gives the program's name as a C string that
+    // lives as long as the process.
+    let progname = unsafe { CStr::from_ptr(getprogname().cast()) }.to_bytes();
+    name == progname.strip_prefix(b"-").unwrap_or(progname)
 }
 
 /// `path` with a leading `~/` made the home directory and a leading
@@ -575,6 +568,16 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn a_shell_named_as_this_program_is_refused() {
+        let argv0 = std::env::args().next().unwrap();
+        let me = argv0.rsplit('/').next().unwrap();
+        assert!(areshell(&CString::new(format!("/usr/bin/{me}")).unwrap()));
+        assert!(areshell(&CString::new(me).unwrap()));
+        assert!(!areshell(c"/bin/sh"));
+        assert!(!areshell(&CString::new(format!("/usr/bin/{me}/")).unwrap()));
+    }
 
     #[test]
     fn expand_path_replaces_a_leading_home() {
