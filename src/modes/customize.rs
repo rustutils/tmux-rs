@@ -24,8 +24,6 @@ use crate::cmd::cmd_list_print;
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::options_access::{OptionAccess, OptionTree};
 use crate::cmd::parse::cmd_parse_from_string;
-use crate::customize_input::{BindingLook, binding_is_changed};
-use crate::customize_preview::{self, EnvironFacts, KeyFacts, OptionFacts, OptionKind, Para};
 use crate::environ::Environ;
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add_bytes, format_add_time, format_create,
@@ -41,7 +39,9 @@ use crate::key_bindings::{
 use crate::key_codes::{KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc};
 use crate::key_string::{key_string_lookup_key, key_string_lookup_string};
 use crate::links::WinlinkId;
-use crate::mode_tree::{
+use crate::modes::customize::input::{BindingLook, binding_is_changed};
+use crate::modes::customize::preview::{EnvironFacts, KeyFacts, OptionFacts, OptionKind, Para};
+use crate::modes::mode_tree::{
     ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, mode_tree_build, mode_tree_count_tagged,
     mode_tree_current_line, mode_tree_draw, mode_tree_each_tagged, mode_tree_enter, mode_tree_free,
     mode_tree_key, mode_tree_leave, mode_tree_of, mode_tree_resize, mode_tree_set_prompt,
@@ -77,6 +77,8 @@ mod answer;
 mod ask;
 mod build;
 mod edit;
+pub mod input;
+pub mod preview;
 mod state;
 use self::answer::{BindingView, CustomizeHost};
 use self::ask::Asked;
@@ -560,7 +562,7 @@ fn window_customize_draw_key(item: &Item, w: &mut PenWriter<'_>, sx: u32, sy: u3
         command: print(&bd.cmds),
         default_command: key_bindings_get_default(&kt, bd.key).map(|d| print(&d.cmds)),
     };
-    window_customize_write(w, sx, sy, &customize_preview::key_paras(&facts));
+    window_customize_write(w, sx, sy, &preview::key_paras(&facts));
 }
 
 /// The preview of an option or hook (`window_customize_draw_option`):
@@ -692,7 +694,7 @@ unsafe fn window_customize_draw_option(
             facts.global_value = Some(lossy(&parent.to_bytes(None, false)));
         }
 
-        window_customize_write(w, sx, sy, &customize_preview::option_paras(&facts));
+        window_customize_write(w, sx, sy, &preview::option_paras(&facts));
     }
 }
 
@@ -735,7 +737,7 @@ unsafe fn window_customize_draw_environment(
             value: envent.value().map(lossy),
             global_entry: global.find(name).map(|parent| parent.value().map(lossy)),
         };
-        window_customize_write(w, sx, sy, &customize_preview::environ_paras(&facts));
+        window_customize_write(w, sx, sy, &preview::environ_paras(&facts));
     }
 }
 
@@ -808,7 +810,7 @@ pub unsafe fn window_customize_init(
                 height: Some(window_customize_height),
                 key: None,
                 swap: None,
-                help: Some(&crate::mode_tree::help::CUSTOMIZE),
+                help: Some(&crate::modes::mode_tree::help::CUSTOMIZE),
             },
             state,
             WINDOW_CUSTOMIZE_MENU_ITEMS.as_slice(),

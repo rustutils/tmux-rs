@@ -23,22 +23,22 @@ use crate::arguments::{Args, ArgsValue, args_set};
 use crate::cmd::cmd_get_args;
 use crate::cmd::mode_op::{CopyMode, Mode, ModeOp};
 use crate::cmd::queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
+use crate::modes::buffer::WINDOW_BUFFER_MODE;
+use crate::modes::client::WINDOW_CLIENT_MODE;
+use crate::modes::clock::WINDOW_CLOCK_MODE;
+use crate::modes::copy::{
+    WINDOW_COPY_MODE, window_copy_pagedown, window_copy_pageup, window_copy_set_line_numbers,
+    window_copy_start_drag,
+};
+use crate::modes::customize::WINDOW_CUSTOMIZE_MODE;
+use crate::modes::switch::WINDOW_SWITCH_MODE;
+use crate::modes::tree::WINDOW_TREE_MODE;
 use crate::server_client::{client_from_id, server_client_how_many};
 use crate::server_fn::server_redraw_window;
 use crate::window::{
     pane_from_id, window_pane_reset_mode_all, window_pane_set_mode, window_pane_set_mode_with,
     window_pane_window,
 };
-use crate::window_buffer::WINDOW_BUFFER_MODE;
-use crate::window_client::WINDOW_CLIENT_MODE;
-use crate::window_clock::WINDOW_CLOCK_MODE;
-use crate::window_copy::{
-    WINDOW_COPY_MODE, window_copy_pagedown, window_copy_pageup, window_copy_set_line_numbers,
-    window_copy_start_drag,
-};
-use crate::window_customize::WINDOW_CUSTOMIZE_MODE;
-use crate::window_switch::WINDOW_SWITCH_MODE;
-use crate::window_tree::WINDOW_TREE_MODE;
 
 /// Carries out `op` for the command of `item`, whose arguments the
 /// mode reads when it starts.
@@ -104,7 +104,7 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                 window_pane_set_mode_with(
                     wp,
                     null_mut(),
-                    &raw const crate::window_panes::WINDOW_PANES_MODE,
+                    &raw const crate::modes::panes::WINDOW_PANES_MODE,
                     cmdq_get_target(item),
                     Some(args),
                     Some(Box::new(start)),

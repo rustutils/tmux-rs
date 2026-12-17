@@ -58,7 +58,8 @@ use crate::options::{
     Options, option_id, options_create, options_free, options_get_number_as, options_get_number_id,
 };
 use crate::overlay::ClientOverlay;
-use crate::pane_terminal::{PaneTerminal, SyncDirty};
+use crate::pane::prompt;
+use crate::pane::terminal::{PaneTerminal, SyncDirty};
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::screen::write::screen_write_stop_sync;
 use crate::screen::{ModeFlag, Screen};
@@ -78,12 +79,18 @@ use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, setblocking};
 use crate::tty::{tty_default_colours, tty_update_window_offset};
 #[cfg(feature = "utempter")]
 use crate::utempter::utempter_remove_record;
-use crate::window_border::{
+use crate::window::border::{
     PANE_STATUS_BOTTOM_FLOATING, PANE_STATUS_TOP_FLOATING, PaneLines, PaneStatus,
     window_set_fill_cells,
 };
-use crate::window_state::{Direction, PaneSpot, WindowEvent, WindowState};
-use crate::{clean_name, colour, libc, pane_prompt, window_visible};
+use crate::window::state::{Direction, PaneSpot, WindowEvent, WindowState};
+use crate::{clean_name, colour, libc};
+
+pub mod border;
+pub mod ops;
+pub mod size;
+pub mod state;
+pub mod visible;
 
 bitflags::bitflags! {
     /// What a mode asks of the pane and window it is in (3.8's
@@ -308,8 +315,8 @@ pub struct WindowPane {
 
     pub screen: *mut Screen,
     /// What the pane's program changes: its screen and palette
-    /// (`pane_terminal.rs`).
-    pub term: crate::pane_terminal::PaneTerminal,
+    /// (`pane/terminal.rs`).
+    pub term: crate::pane::terminal::PaneTerminal,
 
     pub status_screen: Screen,
     pub status_size: usize,
@@ -333,7 +340,7 @@ pub struct WindowPane {
     pub control_fg: i32,
 
     /// The pane's prompt (command-prompt -P), drawn over its last line.
-    pub prompt: Option<Box<crate::pane_prompt::PanePrompt>>,
+    pub prompt: Option<Box<crate::pane::prompt::PanePrompt>>,
     /// The column of the pane prompt's cursor, set when it is drawn.
     pub prompt_cx: u32,
     /// The editor running in the pane (3.8's `wp->editor`).
@@ -374,7 +381,7 @@ pub struct Window {
     pub creation_time: Timestamp,
 
     /// What decides: sizes, panes, active pane, layout, zoom
-    /// (`src/window_state.rs`).
+    /// (`src/window/state.rs`).
     pub state: WindowState,
 
     /// Raised when the layout changes in a way a client's redraw scene
@@ -1772,7 +1779,7 @@ unsafe fn window_pane_destroy(wp: *mut WindowPane) {
         window_pane_wait_finish(&mut *wp);
         crate::spawn::spawn_editor_finish(&mut *wp);
         // Closed without pane-prompt-closed, the pane is going.
-        pane_prompt::window_pane_remove_prompt(wp, false);
+        prompt::window_pane_remove_prompt(wp, false);
         window_pane_clear_modes(wp);
         (*wp).term.sync_dirty.clear();
         // `searchstr` is `Option<String>`, dropped automatically by Box drop.
@@ -1852,7 +1859,7 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
                         (*wp).pipe_fd,
                         EV_WRITE,
                         Box::new(move |_fd, _events| {
-                            crate::pane_pipe::pane_pipe_write_fire(pipe_pid);
+                            crate::pane::pipe::pane_pipe_write_fire(pipe_pid);
                         }),
                     );
                 }
@@ -2454,8 +2461,8 @@ pub unsafe fn window_pane_send_theme_update(wp: *mut WindowPane) {
 
 /// A window's size and the rectangle of each of its panes in stacking
 /// order, the top one first, for the visible ranges and the pane at a
-/// place (`window_visible.rs`). tmux-rs has no scrollbars yet.
-pub unsafe fn window_geometry(w: *mut Window) -> window_visible::WindowGeometry {
+/// place (`window/visible.rs`). tmux-rs has no scrollbars yet.
+pub unsafe fn window_geometry(w: *mut Window) -> visible::WindowGeometry {
     unsafe {
         let panes = (*w)
             .state
@@ -2465,15 +2472,15 @@ pub unsafe fn window_geometry(w: *mut Window) -> window_visible::WindowGeometry 
             .map(|&id| {
                 let wp = window_pane_ptr(Some(id));
                 let floating = window_pane_is_floating(&*w, id);
-                window_visible::PaneRect {
+                visible::PaneRect {
                     visible: window_pane_visible(wp),
                     floating,
                     no_border: floating && window_pane_get_pane_lines(&*w, &*wp) == PaneLines::None,
-                    ..window_visible::PaneRect::tiled(id.0, (*wp).xoff, (*wp).yoff, (*wp).sx, (*wp).sy)
+                    ..visible::PaneRect::tiled(id.0, (*wp).xoff, (*wp).yoff, (*wp).sx, (*wp).sy)
                 }
             })
             .collect();
-        window_visible::WindowGeometry {
+        visible::WindowGeometry {
             sx: (*w).state.sx,
             sy: (*w).state.sy,
             scrollbars_left: false,

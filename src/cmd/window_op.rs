@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! What the window commands change, as values (run 48, F8 part 6). A
 //! command decides and records a [`WindowOp`] with `CmdCtx::window_op`.
-//! `src/window_ops.rs` carries it out once the command returns, in the
+//! `src/window/ops.rs` carries it out once the command returns, in the
 //! order C does the steps, and returns C's error when a step fails
 //! after others were done.
 

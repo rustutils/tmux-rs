@@ -55,13 +55,13 @@ use crate::server_fn::{
 };
 use crate::session::{Session, SessionId, session_from_id};
 use crate::style::style_apply;
+use crate::window::border::{CELL_BORDERS, PaneStatus};
 use crate::window::{
     PaneId, Window, WindowId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
     WindowPaneFlags, pane_from_id, pane_ptr_from_id, window_from_id, window_get_pane_status,
     window_pane_at_index, window_pane_index, window_pane_reset_mode, window_pane_visible,
     window_pane_window, window_panes, window_unzoom, window_zoom, winlink_find_by_window,
 };
-use crate::window_border::{CELL_BORDERS, PaneStatus};
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
     name: "panes-mode",

@@ -31,6 +31,7 @@ use crate::session::{
     session_from_id, session_has, session_lastw, session_windows, sessions_iter,
 };
 use crate::text_bytes::ByteText;
+use crate::window::state::Direction;
 use crate::window::{
     ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowPane, WinlinkRef, pane_from_id,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_find_by_id_str,
@@ -39,7 +40,6 @@ use crate::window::{
     window_pane_window, winlink_find_by_index, winlink_get, winlink_next_by_number, winlink_of,
     winlink_previous_by_number, winlink_window,
 };
-use crate::window_state::Direction;
 
 /// Command find structures.
 

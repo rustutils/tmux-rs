@@ -30,7 +30,7 @@ use crate::cmd::queue::{
 use crate::format::draw::format_width;
 use crate::format::{FormatTree, format_create_defaults, format_single, format_single_from_state};
 use crate::key_codes::{KEYC_NONE, KeyCode, KeyEvent};
-use crate::mode_tree::ModeMenuItem;
+use crate::modes::mode_tree::ModeMenuItem;
 use crate::options::{Options, options_get_number};
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
@@ -97,7 +97,7 @@ pub struct MenuData {
 /// without one (display-menu's) runs the chosen item's command.
 pub enum MenuOwner {
     /// A tree mode's menu (`mode_tree_display_menu`).
-    Tree(crate::mode_tree::TreeMenu),
+    Tree(crate::modes::mode_tree::TreeMenu),
 }
 
 
@@ -300,7 +300,7 @@ impl MenuData {
 unsafe fn menu_free_data(mut md: Box<MenuData>) {
     unsafe {
         if let Some(MenuOwner::Tree(menu)) = md.owner.take() {
-            crate::mode_tree::mode_tree_menu_done(menu, MenuOutcome::Closed);
+            crate::modes::mode_tree::mode_tree_menu_done(menu, MenuOutcome::Closed);
         }
     }
 }
@@ -362,7 +362,7 @@ pub unsafe fn menu_choose(c: *mut Client, mut md: Box<MenuData>, n: usize) {
     unsafe {
         let item = md.state.menu.items[n].clone();
         if let Some(MenuOwner::Tree(menu)) = md.owner.take() {
-            crate::mode_tree::mode_tree_menu_done(menu, MenuOutcome::Chosen { index: n, key: item.key });
+            crate::modes::mode_tree::mode_tree_menu_done(menu, MenuOutcome::Chosen { index: n, key: item.key });
             return;
         }
 
@@ -511,7 +511,7 @@ mod tests {
                 None,
                 None,
                 &raw mut fs,
-                Some(MenuOwner::Tree(crate::mode_tree::TreeMenu::detached())),
+                Some(MenuOwner::Tree(crate::modes::mode_tree::TreeMenu::detached())),
             )
         };
         assert!(matches!(opened, Err(Some(MenuOwner::Tree(_)))));

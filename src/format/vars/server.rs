@@ -69,15 +69,15 @@ pub fn sixel_support(_v: &Vars<'_>) -> VarValue {
 
 /// `buffer_mode_format`: the buffer mode's default line format.
 pub fn buffer_mode_format(_v: &Vars<'_>) -> VarValue {
-    crate::window_buffer::WINDOW_BUFFER_MODE.default_format.unwrap_or_default().into()
+    crate::modes::buffer::WINDOW_BUFFER_MODE.default_format.unwrap_or_default().into()
 }
 
 /// `client_mode_format`: the client mode's default line format.
 pub fn client_mode_format(_v: &Vars<'_>) -> VarValue {
-    crate::window_client::WINDOW_CLIENT_MODE.default_format.unwrap_or_default().into()
+    crate::modes::client::WINDOW_CLIENT_MODE.default_format.unwrap_or_default().into()
 }
 
 /// `tree_mode_format`: the tree mode's default line format.
 pub fn tree_mode_format(_v: &Vars<'_>) -> VarValue {
-    crate::window_tree::WINDOW_TREE_MODE.default_format.unwrap_or_default().into()
+    crate::modes::tree::WINDOW_TREE_MODE.default_format.unwrap_or_default().into()
 }

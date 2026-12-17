@@ -3,7 +3,7 @@
 //! (window-tree.c's decisions).
 //!
 //! The adapter (`mod.rs`) builds the tree from the sessions, draws the
-//! previews (placed by [`crate::tree_preview`]), finds the entities of
+//! previews (placed by [`crate::modes::tree::preview`]), finds the entities of
 //! a line, and carries out the [`KeyAction`] that [`Tree::key`] returns
 //! for a key.
 
@@ -13,9 +13,9 @@ use std::ffi::CString;
 
 use crate::key_codes::KeyCode;
 use crate::links::WinlinkId;
+use crate::modes::tree::preview::Strip;
 use crate::prompt::PromptFlags;
 use crate::session::SessionId;
-use crate::tree_preview::Strip;
 use crate::window::PaneId;
 
 /// What a line of the tree is.

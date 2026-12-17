@@ -23,8 +23,8 @@ use crate::options::store::{
 };
 use crate::screen::write::BoxLines;
 use crate::tmux::{TMUX_LOCK_CMD, TMUX_TERM};
-use crate::window_border::{PaneBorderIndicator, PaneLines, PaneStatus};
-use crate::window_size::WindowSizeOption;
+use crate::window::border::{PaneBorderIndicator, PaneLines, PaneStatus};
+use crate::window::size::WindowSizeOption;
 
 // This file has a tables with all the server, session and window
 // options. These tables are the master copy of the options with their real

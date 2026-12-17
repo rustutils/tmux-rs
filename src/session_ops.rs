@@ -43,7 +43,7 @@ use crate::links::WINLINK_ALERTFLAGS;
 use crate::options::{
     options_create, options_get_number_as, options_get_string, options_set_string,
 };
-use crate::pane_ops::{filter_true, print_created, spawn_context_for};
+use crate::pane::ops::{filter_true, print_created, spawn_context_for};
 use crate::proc::{proc_get_peer_uid, proc_send};
 use crate::server::clients_iter;
 use crate::server_client::{

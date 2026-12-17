@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! select-pane and last-pane, converted to run in a [`CmdCtx`]. The
-//! panes are changed by `src/pane_ops.rs`.
+//! panes are changed by `src/pane/ops.rs`.
 
 #![forbid(unsafe_code)]
 

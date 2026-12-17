@@ -33,7 +33,7 @@ use crate::layout::{
 };
 use crate::links::WinlinkId;
 use crate::options::options_get_number_as;
-use crate::pane_ops::{filter_true, print_created, spawn_context_for};
+use crate::pane::ops::{filter_true, print_created, spawn_context_for};
 use crate::resize::{default_window_size, recalculate_size, recalculate_sizes};
 use crate::server::MARKED_PANE;
 use crate::server_client::{ClientId, client_from_id, client_get_session, client_to_id};
@@ -49,13 +49,13 @@ use crate::session::{
 use crate::spawn::{
     SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_KILL, SPAWN_RESPAWN, SpawnFlags, spawn_window,
 };
+use crate::window::size::WindowSizeOption;
+use crate::window::state::LayoutPick;
 use crate::window::{
     PaneId, Window, WindowId, pane_from_id, window_active_pane, window_from_id, window_set_name,
     winlink_count, winlink_find_by_index, winlink_of, winlink_shuffle_up, winlink_swap_windows,
     winlink_window,
 };
-use crate::window_size::WindowSizeOption;
-use crate::window_state::LayoutPick;
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a

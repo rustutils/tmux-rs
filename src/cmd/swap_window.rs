@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 //! swap-window, converted to run in a [`CmdCtx`]. The windows are
-//! swapped by `src/window_ops.rs`.
+//! swapped by `src/window/ops.rs`.
 
 #![forbid(unsafe_code)]
 

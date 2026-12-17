@@ -21,7 +21,7 @@
 //! the wanted place and size.
 #![forbid(unsafe_code)]
 
-use crate::window_visible::VisibleRanges;
+use crate::window::visible::VisibleRanges;
 
 /// What the mouse is doing to a popup.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

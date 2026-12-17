@@ -72,6 +72,7 @@ use crate::spawn::{
     spawn_pane,
 };
 use crate::tty::tty_window_bigger;
+use crate::window::border::{PaneLines, PaneStatus, window_set_fill_cells};
 use crate::window::{
     PaneId, Window, WindowId, WindowPane, WindowPaneFlags, pane_from_id, window_active_pane,
     window_active_pane_is_over_zoom, window_apply, window_count_panes, window_create,
@@ -83,7 +84,6 @@ use crate::window::{
     window_take_pane, window_unzoom, window_zoom, winlink_find_by_index, winlink_find_by_window,
     winlink_of, winlink_shuffle_up, winlink_window,
 };
-use crate::window_border::{PaneLines, PaneStatus, window_set_fill_cells};
 
 /// The spawn context for `req` from the command of `item`, with
 /// `flags`.

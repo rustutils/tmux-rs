@@ -104,8 +104,8 @@ mod tests {
     use crate::cmd::options_access::{OptionTree, TestOptions};
     use crate::environ::{EnvironEntry, EnvironFlags};
     use crate::key_codes::KeyCode;
-    use crate::window_customize::answer::tests::{Host, array, option, plain};
-    use crate::window_customize::state::Scope;
+    use crate::modes::customize::answer::tests::{Host, array, option, plain};
+    use crate::modes::customize::state::Scope;
 
     fn host() -> Host {
         Host {

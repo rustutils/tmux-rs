@@ -25,7 +25,7 @@ use crate::tty::ClientView;
 use crate::tty::acs::{acs_get, acs_needed};
 use crate::tty::term::desc::Term;
 use crate::tty::term::{TermFlags, TtyCodeCode};
-use crate::window_visible::VisibleRanges;
+use crate::window::visible::VisibleRanges;
 
 /// What tmux believes about a terminal. A value of `u32::MAX` for a
 /// position means that tmux does not know it and will set it outright.

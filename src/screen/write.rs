@@ -21,7 +21,7 @@ use crate::format::draw::format_drawer;
 use crate::image_sixel::SixelImage;
 use crate::menu::Menu;
 use crate::options::options_get_number;
-use crate::pane_terminal::PaneGeometry;
+use crate::pane::terminal::PaneGeometry;
 use crate::screen::Screen;
 use crate::screen::writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
@@ -29,11 +29,11 @@ use crate::screen::writer::{
 use crate::server::CURRENT_TIME;
 use crate::server_client::ClientId;
 use crate::tty::{tty_target_redraw, tty_update_window_offset, tty_write, tty_write_sync};
+use crate::window::visible::{PaneFrame, VisibleRanges, WindowGeometry};
 use crate::window::{
     PaneId, WindowId, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,
     window_active_pane, window_from_id, window_geometry, window_pane_window,
 };
-use crate::window_visible::{PaneFrame, VisibleRanges, WindowGeometry};
 
 /// What a screen writer draws on: whose terminals show the screen as
 /// it is written, and where. This is what tmux's `tty_ctx` had as two

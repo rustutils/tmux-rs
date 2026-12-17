@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! capture-pane and clear-history, converted to run in a [`CmdCtx`].
 //! The host lends the pane's grid to `src/capture.rs`. clear-history
-//! is carried out by `src/mode_ops.rs`.
+//! is carried out by `src/modes/ops.rs`.
 
 #![forbid(unsafe_code)]
 

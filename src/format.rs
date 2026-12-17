@@ -33,8 +33,10 @@ use crate::compat::HOST_NAME_MAX;
 use crate::ffi::{function_name, opt_as_ptr};
 use crate::format::env::{format_engine_expand, format_to_cstring};
 use crate::global::with_links;
+use crate::libc;
 use crate::libc::{getpwuid, getuid, time_t, uid_t};
 use crate::links::{Winlink, WinlinkId};
+use crate::modes::copy;
 use crate::names::parse_window_name;
 use crate::options::{options_get_number_as, options_get_string};
 use crate::osdep::{osdep_get_cwd, osdep_get_name};
@@ -58,7 +60,6 @@ use crate::window::{
     window_active_pane, window_from_id, window_linked_anywhere, window_linked_sessions,
     window_pane_window, winlink_get, winlink_window,
 };
-use crate::{libc, window_copy};
 
 pub mod draw;
 pub mod env;
@@ -537,10 +538,10 @@ impl vars::VarsHost for ServerVars {
         unsafe { cmd_mouse_pane(m).map(|mp| &*mp.wp.as_ptr()) }
     }
 
-    fn copy_mode<'a>(&self, wp: &'a WindowPane) -> Option<&'a window_copy::CopyMode> {
+    fn copy_mode<'a>(&self, wp: &'a WindowPane) -> Option<&'a copy::CopyMode> {
         // SAFETY: a pane's mode entries and their data are valid while it
         // is in the modes, and nothing changes them while a variable runs.
-        unsafe { window_copy::window_copy_mode_of(wp) }
+        unsafe { copy::window_copy_mode_of(wp) }
     }
 
     fn word_separators(&self) -> CString {
@@ -970,7 +971,7 @@ pub fn fuzz_format_expand(input: &[u8]) {
 }
 
 /// Whether window `w` is there and its state has `what`.
-fn window_state_has(w: WindowId, what: impl FnOnce(&crate::window_state::WindowState) -> bool) -> bool {
+fn window_state_has(w: WindowId, what: impl FnOnce(&crate::window::state::WindowState) -> bool) -> bool {
     // SAFETY: the registry holds valid windows.
     unsafe { window_from_id(w).is_some_and(|w| what(&(*w).state)) }
 }

@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! select-layout, next-layout and previous-layout, converted to run in a
-//! [`CmdCtx`]. The layout is set by `src/window_ops.rs`.
+//! [`CmdCtx`]. The layout is set by `src/window/ops.rs`.
 
 #![forbid(unsafe_code)]
 

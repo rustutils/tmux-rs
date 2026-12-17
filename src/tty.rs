@@ -31,7 +31,7 @@ use crate::libc;
 use crate::libc::time_t;
 use crate::options::{global_option_number, options_get_string};
 use crate::overlay::overlay_cut;
-use crate::pane_terminal::PaneGeometry;
+use crate::pane::terminal::PaneGeometry;
 use crate::screen::write::WriteTarget;
 use crate::screen::writer::{TtyCmd, TtyPos};
 use crate::screen::{ModeFlag, ProgressBar, Screen, ScreenCursorStyle};
@@ -53,11 +53,11 @@ use crate::tty::term::{
     TermFlags, TtyCodeCode, tty_term_apply_client_features, tty_term_has, tty_term_string,
     tty_term_string_i, tty_term_string_ii,
 };
+use crate::window::visible::VisibleRanges;
 use crate::window::{
     Window, WindowId, WindowPane, WindowPaneFlags, pane_ptr_from_id, window_active_pane,
     window_pane_window, winlink_window,
 };
-use crate::window_visible::VisibleRanges;
 
 pub mod acs;
 pub mod cmd;

@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! pipe-pane, converted to run in a [`CmdCtx`]. The pipe itself is
-//! `src/pane_pipe.rs`.
+//! `src/pane/pipe.rs`.
 
 #![forbid(unsafe_code)]
 

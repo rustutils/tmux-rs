@@ -14,7 +14,7 @@
 
 //! What lies over a client's windows: a popup. A menu belongs to its
 //! window since 3.8 (`src/menu.rs`) and display-panes is a pane mode
-//! (`src/window_panes.rs`).
+//! (`src/modes/panes.rs`).
 //!
 //! C keeps six callbacks and a void pointer in the client for this
 //! (`overlay_check`, `_mode`, `_draw`, `_key`, `_free` and `_resize`). Here the
@@ -28,7 +28,7 @@ use crate::popup::{PopupData, popup_free_cb};
 use crate::screen::Screen;
 use crate::server_client::{Client, ClientId, client_from_id};
 use crate::tty::cmd::Overlay;
-use crate::window_visible::VisibleRanges;
+use crate::window::visible::VisibleRanges;
 
 /// What lies over a client's windows, held by the client until
 /// [`overlay_free`] closes it.

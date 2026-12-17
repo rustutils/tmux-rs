@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! What the mode commands change, as values (run 50, F8 part 8). A
 //! command decides and records a [`ModeOp`] with `CmdCtx::mode_op`.
-//! `src/mode_ops.rs` carries it out once the command returns, in the
+//! `src/modes/ops.rs` carries it out once the command returns, in the
 //! order C does the steps. A mode reads its own arguments (-F, -f, -O
 //! and so on) from the command when it starts, as in C.
 
@@ -64,7 +64,7 @@ pub struct CopyMode {
 }
 
 /// display-panes: panes-mode in `pane`, with what 3.8's init reads
-/// from the queue item (`src/window_panes.rs`).
+/// from the queue item (`src/modes/panes.rs`).
 #[derive(Debug, PartialEq, Eq)]
 pub struct PanesStart {
     pub pane: PaneId,

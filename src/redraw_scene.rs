@@ -22,8 +22,8 @@
 #![forbid(unsafe_code)]
 
 use crate::layout::LayoutType;
-use crate::window_border::{CellType, PaneBorderIndicator, PaneLines, PaneStatus};
-use crate::window_visible::PaneRect;
+use crate::window::border::{CellType, PaneBorderIndicator, PaneLines, PaneStatus};
+use crate::window::visible::PaneRect;
 
 /// Border connections of a cell to its neighbours.
 pub const BORDER_L: u8 = 0x1;

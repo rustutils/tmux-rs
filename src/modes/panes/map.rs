@@ -25,7 +25,7 @@
 
 use crate::key_codes::KeyCode;
 use crate::window::PaneId;
-use crate::window_border::CellType;
+use crate::window::border::CellType;
 
 /// A cell of the window's layout, as the map reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -416,7 +416,7 @@ pub fn number_look(pane: u32, area: Area, has_format: bool) -> NumberLook {
     let py = (sy - 5) / 2;
     let mut cells = Vec::new();
     for digit in digits.bytes() {
-        let shape = &crate::window_clock::WINDOW_CLOCK_TABLE[usize::from(digit - b'0')];
+        let shape = &crate::modes::clock::WINDOW_CLOCK_TABLE[usize::from(digit - b'0')];
         for (j, row) in shape.iter().enumerate() {
             for (i, on) in row.iter().enumerate() {
                 if *on != 0 {
@@ -529,7 +529,7 @@ mod tests {
     fn picture(map: &BorderMap) -> Vec<String> {
         let mut rows = vec![vec![b'.'; map.sx as usize]; map.sy as usize];
         for (x, y, kind) in map.cells() {
-            rows[y as usize][x as usize] = crate::window_border::CELL_BORDERS[kind as usize];
+            rows[y as usize][x as usize] = crate::window::border::CELL_BORDERS[kind as usize];
         }
         rows.into_iter().map(|r| String::from_utf8(r).unwrap()).collect()
     }

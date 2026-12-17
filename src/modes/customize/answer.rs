@@ -12,9 +12,10 @@
 
 use super::state::{Change, Item, Listed, Scope};
 use crate::cmd::options_access::OptionAccess;
-use crate::customize_input::{self, EnvironInput};
 use crate::environ::{Environ, EnvironEntry, EnvironFlags};
 use crate::key_codes::KeyCode;
+use crate::modes::customize::input;
+use crate::modes::customize::input::EnvironInput;
 use crate::options::options_match;
 use crate::options::store::ArrayKey;
 
@@ -209,7 +210,7 @@ pub fn add_option(host: &mut dyn CustomizeHost, item: &Item, text: Option<&[u8]>
         return false;
     }
     let hooks = item.option_type == Listed::Hooks;
-    let Some((name, value)) = customize_input::first_word_and_rest(s) else {
+    let Some((name, value)) = input::first_word_and_rest(s) else {
         return fail(host, "User option must be @name value");
     };
     let name = match std::str::from_utf8(name).ok().map(options_match) {
@@ -240,7 +241,7 @@ pub fn add_environment(host: &mut dyn CustomizeHost, item: &Item, text: Option<&
     if !host.item_live(item) {
         return false;
     }
-    match customize_input::parse_environ(s) {
+    match input::parse_environ(s) {
         Err(err) => fail(host, &err.to_string()),
         Ok(EnvironInput::Clear(name)) => {
             host.change_environ(item, &mut |env| env.clear(name));
@@ -258,7 +259,7 @@ pub fn add_key(host: &mut dyn CustomizeHost, item: &Item, text: Option<&[u8]>) -
     let Some(s) = given(text) else {
         return false;
     };
-    let Some((name, command)) = customize_input::first_word_and_rest(s) else {
+    let Some((name, command)) = input::first_word_and_rest(s) else {
         return fail(host, "Key binding must be key command");
     };
     let Some(key) = host.lookup_key(name) else {
@@ -389,23 +390,23 @@ pub(super) mod tests {
     use crate::cmd::options_access::{OptionTree, OptionView, TestOptions};
 
     /// A binding: table, key, command and note.
-    pub(in crate::window_customize) type Binding = (Vec<u8>, KeyCode, Vec<u8>, Vec<u8>);
+    pub(in crate::modes::customize) type Binding = (Vec<u8>, KeyCode, Vec<u8>, Vec<u8>);
 
     /// A host over maps: options in `TestOptions`, bindings as (table,
     /// key, command, note), one environment, and logs of what was asked.
     #[derive(Default)]
-    pub(in crate::window_customize) struct Host {
-        pub(in crate::window_customize) options: TestOptions,
-        pub(in crate::window_customize) gone: bool,
-        pub(in crate::window_customize) keys: Vec<Binding>,
-        pub(in crate::window_customize) environ: Environ,
-        pub(in crate::window_customize) errors: Vec<String>,
-        pub(in crate::window_customize) pushed: Vec<String>,
-        pub(in crate::window_customize) hooks: Vec<String>,
+    pub(in crate::modes::customize) struct Host {
+        pub(in crate::modes::customize) options: TestOptions,
+        pub(in crate::modes::customize) gone: bool,
+        pub(in crate::modes::customize) keys: Vec<Binding>,
+        pub(in crate::modes::customize) environ: Environ,
+        pub(in crate::modes::customize) errors: Vec<String>,
+        pub(in crate::modes::customize) pushed: Vec<String>,
+        pub(in crate::modes::customize) hooks: Vec<String>,
         /// Default bindings: table, key and whether the binding is it.
-        pub(in crate::window_customize) defaults: Vec<(Vec<u8>, KeyCode, bool)>,
-        pub(in crate::window_customize) reset: Vec<KeyCode>,
-        pub(in crate::window_customize) repeating: Vec<KeyCode>,
+        pub(in crate::modes::customize) defaults: Vec<(Vec<u8>, KeyCode, bool)>,
+        pub(in crate::modes::customize) reset: Vec<KeyCode>,
+        pub(in crate::modes::customize) repeating: Vec<KeyCode>,
     }
 
     impl CustomizeHost for Host {
@@ -484,7 +485,7 @@ pub(super) mod tests {
         }
     }
 
-    pub(in crate::window_customize) fn array(name: &str, items: &[(u32, &str)]) -> OptionView {
+    pub(in crate::modes::customize) fn array(name: &str, items: &[(u32, &str)]) -> OptionView {
         OptionView {
             name: name.to_string(),
             array: true,
@@ -493,7 +494,7 @@ pub(super) mod tests {
         }
     }
 
-    pub(in crate::window_customize) fn plain(name: &str, value: &str) -> OptionView {
+    pub(in crate::modes::customize) fn plain(name: &str, value: &str) -> OptionView {
         OptionView {
             name: name.to_string(),
             value: value.as_bytes().to_vec(),
@@ -501,7 +502,7 @@ pub(super) mod tests {
         }
     }
 
-    pub(in crate::window_customize) fn option(name: &str, key: Option<u32>) -> Item {
+    pub(in crate::modes::customize) fn option(name: &str, key: Option<u32>) -> Item {
         Item::option(Scope::Server, Listed::Options, Some(OptionTree::Server), name, key.map(ArrayKey::Number))
     }
 

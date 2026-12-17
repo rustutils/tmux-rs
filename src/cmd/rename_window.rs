@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! rename-window, converted to run in a [`CmdCtx`]. The window is
-//! renamed by `src/window_ops.rs`.
+//! renamed by `src/window/ops.rs`.
 
 #![forbid(unsafe_code)]
 

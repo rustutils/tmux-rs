@@ -13,7 +13,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! join-pane and move-pane, converted to run in a [`CmdCtx`]. The pane
-//! is moved by `src/pane_ops.rs`.
+//! is moved by `src/pane/ops.rs`.
 
 #![forbid(unsafe_code)]
 

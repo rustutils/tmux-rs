@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! rotate-window, converted to run in a [`CmdCtx`]. The panes are
-//! moved by `src/pane_ops.rs`.
+//! moved by `src/pane/ops.rs`.
 
 #![forbid(unsafe_code)]
 

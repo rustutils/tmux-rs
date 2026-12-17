@@ -16,10 +16,10 @@ use std::hash::{Hash, Hasher};
 
 use super::state::{Customize, Item, Listed, Scope, Target};
 use crate::cmd::options_access::OptionTree;
-use crate::customize_preview::OptionKind;
 use crate::environ::Environ;
 use crate::key_codes::KeyCode;
-use crate::mode_tree::{ModeTree, TreeItemId};
+use crate::modes::customize::preview::OptionKind;
+use crate::modes::mode_tree::{ModeTree, TreeItemId};
 use crate::options::store::{
     ArrayKey, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
 };
@@ -458,7 +458,7 @@ mod tests {
     use super::*;
     use crate::environ::EnvironFlags;
     use crate::links::WinlinkId;
-    use crate::mode_tree::Preview;
+    use crate::modes::mode_tree::Preview;
     use crate::sort::SortCriteria;
     use crate::window::{PaneId, WindowId};
     use crate::session::SessionId;

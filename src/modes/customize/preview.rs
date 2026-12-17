@@ -17,7 +17,7 @@
 //! decide it: the paragraphs in order, from facts the adapter collected
 //! about a key binding, an option or hook, or an environment variable.
 //!
-//! The adapter in `src/window_customize.rs` writes the paragraphs one after
+//! The adapter in `src/modes/customize.rs` writes the paragraphs one after
 //! the other and stops at the first that does not fit, as 3.8 returns at
 //! the first `screen_write_text` that fails.
 #![forbid(unsafe_code)]

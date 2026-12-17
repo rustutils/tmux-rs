@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! What the pane commands change, as values (run 47, F8 part 5). A
 //! command decides and records a [`PaneOp`] with `CmdCtx::pane_op`.
-//! `src/pane_ops.rs` carries it out once the command returns, in the
+//! `src/pane/ops.rs` carries it out once the command returns, in the
 //! order C does the steps, and returns C's error when a step fails
 //! after others were done.
 
@@ -58,7 +58,7 @@ pub enum SwapWith {
 }
 
 /// A direction to look for a pane in (select-pane -L, -R, -U, -D).
-pub use crate::window_state::Direction;
+pub use crate::window::state::Direction;
 
 /// What select-pane does to a pane, in C's order: set the deprecated
 /// style (-P) and print it (-g), find the pane in `direction`, turn its
@@ -440,7 +440,7 @@ pub enum PaneOp {
     /// move-pane with -P, -z, -X, -Y, -U, -D, -L or -R.
     MoveFloating(MoveFloating),
     /// split-window. The command's item may wait after it (see
-    /// `src/pane_ops.rs`).
+    /// `src/pane/ops.rs`).
     Split(Box<SplitWindow>),
     /// Start `spawn` in a pane again (respawn-pane), or with `empty`
     /// nothing (-E), killing what runs there first with `kill`, otherwise

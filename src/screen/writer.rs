@@ -46,7 +46,7 @@ use tmux_utf8::Utf8Data;
 use tmux_utf8::combined::{Combine, utf8_combine};
 
 use crate::screen::{ModeFlag, Screen, screen_selected, screen_selected_cell};
-use crate::window_visible::{PaneFrame, VisibleRanges};
+use crate::window::visible::{PaneFrame, VisibleRanges};
 
 
 /// Whether a cell is one plain ASCII character
@@ -1859,7 +1859,7 @@ pub(crate) mod testing {
 
     use super::*;
     use crate::screen::screen_placeholder;
-    use crate::window_visible::WindowGeometry;
+    use crate::window::visible::WindowGeometry;
 
     /// A command as the recording sink keeps it.
     #[derive(Debug, PartialEq, Eq)]
@@ -1909,7 +1909,7 @@ pub(crate) mod testing {
         /// Whether drawing is off (a pane waiting for a redraw).
         pub(crate) stopped: bool,
         /// The rows marked during synchronized output.
-        pub(crate) dirty: crate::pane_terminal::SyncDirty,
+        pub(crate) dirty: crate::pane::terminal::SyncDirty,
     }
 
     impl WriterSink for Recorder {
@@ -2082,7 +2082,7 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::*;
     use super::*;
-    use crate::window_visible::{PaneRect, WindowGeometry};
+    use crate::window::visible::{PaneRect, WindowGeometry};
 
     /// Writes `text` as `input_parse` does: ASCII collected, line feeds
     /// and carriage returns ending the run.

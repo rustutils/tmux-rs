@@ -62,7 +62,7 @@ use crate::input::parser::{
     ShellMark, ThemeRequest, osc_colour_reply,
 };
 use crate::options::{options_get_number, options_remove_or_default};
-use crate::pane_terminal::PaneView;
+use crate::pane::terminal::PaneView;
 use crate::paste::{paste_add, paste_get_top};
 use crate::screen::Screen;
 use crate::screen::write::{
@@ -643,7 +643,7 @@ pub unsafe fn input_parse_buffer(wp: *mut WindowPane, buf: *mut u8, len: usize) 
         window_update_activity(NonNull::new(window_pane_window(wp)).unwrap());
         let in_mode = !(*wp).modes.is_empty();
 
-        // The pane is reached through views (pane_terminal.rs), each used
+        // The pane is reached through views (pane/terminal.rs), each used
         // only until the next call into code that may reach the pane.
         let first_activity = {
             let view = PaneView::of(&mut *wp);

@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! find-window, converted to run in a [`CmdCtx`]. It starts the tree
-//! mode with a filter made of its arguments (`src/mode_ops.rs`).
+//! mode with a filter made of its arguments (`src/modes/ops.rs`).
 
 #![forbid(unsafe_code)]
 

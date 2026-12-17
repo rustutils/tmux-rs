@@ -37,13 +37,13 @@ use crate::spawn::{
     SPAWN_BEFORE, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_SPLIT, SPAWN_ZOOM,
     SpawnFlags,
 };
+use crate::window::border::PaneLines;
 use crate::window::{
     ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowPane, pane_ptr_from_id,
     window_active_pane_is_over_zoom, window_apply, window_get_pane_status,
     window_pane_get_pane_status, window_pane_has_border, window_pane_is_floating, window_pane_ptr,
     window_pane_resize, window_pane_window, window_panes, window_push_zoom, window_resize,
 };
-use crate::window_border::PaneLines;
 
 pub mod custom;
 pub mod set;

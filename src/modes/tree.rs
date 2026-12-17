@@ -31,7 +31,7 @@ use crate::format::{
 use crate::key_codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode, Keyc};
 use crate::key_string::key_string_lookup_string;
 use crate::links::{Winlink, WinlinkId};
-use crate::mode_tree::{
+use crate::modes::mode_tree::{
     ChooseMode, ModeMenuItem, ModePromptCallback, ModeTree, ModeTreeCallbacks, TreeItemId,
     mode_tree_add, mode_tree_arg, mode_tree_build, mode_tree_count_tagged, mode_tree_draw,
     mode_tree_each_tagged, mode_tree_enter, mode_tree_expand, mode_tree_expand_current,
@@ -63,7 +63,6 @@ use crate::sort_get::{
     sort_would_window_tree_swap,
 };
 use crate::style::style_apply;
-use crate::tree_preview;
 use crate::window::{
     PaneId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_count_panes, window_has_pane,
@@ -72,6 +71,7 @@ use crate::window::{
     winlink_window,
 };
 
+pub mod preview;
 mod state;
 use self::state::{
     Click, Found, KeyAction, Kind, Line, Target, Tree, pane_tag, session_tag, winlink_tag,
@@ -436,7 +436,7 @@ fn window_tree_draw_label(
         label = tmux_format::trim_left(&label, sx - 4).into();
         width = tmux_format::format_width(&label);
     }
-    let Some((ox, oy)) = tree_preview::label_at(sx, sy, width) else {
+    let Some((ox, oy)) = preview::label_at(sx, sy, width) else {
         return;
     };
 
@@ -471,7 +471,7 @@ unsafe fn window_tree_border_cell(oo: *mut Options, ft: Option<&FormatTree>) -> 
 unsafe fn window_tree_draw_arrows(
     data: &mut Tree,
     w: &mut PenWriter<'_>,
-    strip: &tree_preview::Strip,
+    strip: &preview::Strip,
     sx: u32,
     sy: u32,
 ) -> GridCell {
@@ -507,7 +507,7 @@ unsafe fn window_tree_draw_arrows(
 #[expect(clippy::too_many_arguments)]
 unsafe fn window_tree_draw_picture(
     w: &mut PenWriter<'_>,
-    strip: &tree_preview::Strip,
+    strip: &preview::Strip,
     at: u32,
     (cx, cy): (u32, u32),
     sy: u32,
@@ -559,7 +559,7 @@ unsafe fn window_tree_draw_session(
         let windows = (*s).windows();
         let curw = (*s).curw_id();
         let current = windows.iter().position(|wl| Some(wl.id) == curw).unwrap_or(windows.len()) as u32;
-        let Some(strip) = tree_preview::Strip::new(windows.len() as u32, current, sx, &mut data.offset)
+        let Some(strip) = preview::Strip::new(windows.len() as u32, current, sx, &mut data.offset)
         else {
             return;
         };
@@ -605,7 +605,7 @@ unsafe fn window_tree_draw_window(
             .collect();
         let active = window_active_pane(win);
         let current = panes.iter().position(|&wp| wp == active).unwrap_or(panes.len()) as u32;
-        let Some(strip) = tree_preview::Strip::new(panes.len() as u32, current, sx, &mut data.offset) else {
+        let Some(strip) = preview::Strip::new(panes.len() as u32, current, sx, &mut data.offset) else {
             return;
         };
         window_tree_draw_arrows(data, w, &strip, sx, sy);
@@ -645,20 +645,20 @@ unsafe fn window_tree_draw_info(
             return;
         }
         let kind = match item.kind {
-            Kind::Pane => tree_preview::InfoKind::Pane,
-            Kind::Window => tree_preview::InfoKind::Window,
-            _ => tree_preview::InfoKind::Session,
+            Kind::Pane => preview::InfoKind::Pane,
+            Kind::Window => preview::InfoKind::Window,
+            _ => preview::InfoKind::Session,
         };
         let (cx, cy) = (w.screen().cx, w.screen().cy);
         let mode_options = (*window_pane_window(window_pane_ptr(data.pane))).options;
 
         let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(&mut ft, null_mut(), sp, wl.map(|wl| wl.id), wp);
-        let rows = tree_preview::info_rows(kind, sy);
+        let rows = preview::info_rows(kind, sy);
         for (i, row) in rows.iter().enumerate() {
             let y = cy + i as u32;
             match *row {
-                tree_preview::InfoRow::Rule => {
+                preview::InfoRow::Rule => {
                     let mut gc = window_tree_border_cell(mode_options, None);
                     w.cursor_to(cx, y);
                     w.hline(sx, false, false, BoxLines::Default, Some(&gc));
@@ -668,7 +668,7 @@ unsafe fn window_tree_draw_info(
                         w.putc(&gc, b'n');
                     }
                 }
-                tree_preview::InfoRow::Line(line) => {
+                preview::InfoRow::Line(line) => {
                     let expanded = crate::format::env::format_engine_expand(&ft, line.as_bytes(), false);
                     w.cursor_to(cx, y);
                     format_draw(w, &GRID_DEFAULT_CELL, sx, &expanded, None, false);
@@ -893,7 +893,7 @@ unsafe fn window_tree_init(
                 height: None,
                 key: Some(window_tree_get_key),
                 swap: Some(window_tree_swap),
-                help: Some(&crate::mode_tree::help::TREE),
+                help: Some(&crate::modes::mode_tree::help::TREE),
             },
             data,
             WINDOW_TREE_MENU_ITEMS.as_slice(),

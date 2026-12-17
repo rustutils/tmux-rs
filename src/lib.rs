@@ -63,8 +63,6 @@ cfg_pub_mods! {
     mod compat;
     mod control;
     mod control_notify;
-    mod customize_input;
-    mod customize_preview;
     mod environ;
     mod events;
     mod ffi;
@@ -86,8 +84,7 @@ cfg_pub_mods! {
     mod links;
     mod menu;
     mod message_log;
-    mod mode_ops;
-    mod mode_tree;
+    mod modes;
     mod monitor;
     mod names;
     mod options;
@@ -95,11 +92,7 @@ cfg_pub_mods! {
     mod osdep;
     mod overlay;
     mod overlay_ops;
-    mod pane_list;
-    mod pane_ops;
-    mod pane_pipe;
-    mod pane_prompt;
-    mod pane_terminal;
+    mod pane;
     mod paste;
     mod placement;
     mod popup;
@@ -125,22 +118,8 @@ cfg_pub_mods! {
     mod text_bytes;
     mod timestamp;
     mod tmux;
-    mod tree_preview;
     mod tty;
     mod utf8;
     mod wait_channel;
     mod window;
-    mod window_border;
-    mod window_buffer;
-    mod window_client;
-    mod window_clock;
-    mod window_copy;
-    mod window_customize;
-    mod window_ops;
-    mod window_panes;
-    mod window_size;
-    mod window_state;
-    mod window_switch;
-    mod window_tree;
-    mod window_visible;
 }

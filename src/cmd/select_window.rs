@@ -14,7 +14,7 @@
 
 //! select-window, next-window, previous-window and last-window,
 //! converted to run in a [`CmdCtx`]. The session moves in
-//! `src/window_ops.rs`.
+//! `src/window/ops.rs`.
 
 #![forbid(unsafe_code)]
 

@@ -17,7 +17,7 @@ use crate::screen::Screen;
 use crate::screen::writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
 };
-use crate::window_visible::{PaneFrame, VisibleRanges, WindowGeometry};
+use crate::window::visible::{PaneFrame, VisibleRanges, WindowGeometry};
 
 /// A sink for drawing on the mode's screen without a terminal, over the
 /// pane's sink (where 3.8 calls `screen_write_start` without a pane and

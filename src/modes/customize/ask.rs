@@ -230,7 +230,7 @@ mod tests {
     use crate::environ::EnvironFlags;
     use crate::links::WinlinkId;
     use crate::options::store::ArrayKey;
-    use crate::window_customize::answer::tests::{Host, array, option, plain};
+    use crate::modes::customize::answer::tests::{Host, array, option, plain};
     use crate::window::{PaneId, WindowId};
     use crate::session::SessionId;
     use crate::key_codes::KeyCode;

@@ -3,7 +3,7 @@
 //! value`), a new key binding (`key command`) and a new environment
 //! variable (`NAME=value`, or `-NAME` to mark one removed).
 //!
-//! The adapter in `src/window_customize.rs` carries the result out and
+//! The adapter in `src/modes/customize.rs` carries the result out and
 //! shows the error as a status message.
 #![forbid(unsafe_code)]
 

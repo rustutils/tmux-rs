@@ -31,7 +31,7 @@ use tmux_utf8::Utf8Data;
 
 use crate::tty::term::TtyCodeCode;
 use crate::tty::term::desc::Term;
-use crate::window_border::CellType;
+use crate::window::border::CellType;
 
 /// Forward ACS table entry: maps an ACS key byte to a NUL-terminated UTF-8 sequence.
 pub struct TtyAcsEntry {

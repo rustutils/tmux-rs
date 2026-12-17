@@ -25,7 +25,7 @@ use crate::tty::draw::line;
 use crate::tty::draw::line::{LineSink, Span};
 use crate::tty::out::{CursorLook, OutStyle, TtyCtx, TtyOut, TtySink};
 use crate::tty::term::{TermFlags, TtyCodeCode};
-use crate::window_visible::VisibleRanges;
+use crate::window::visible::VisibleRanges;
 
 /// What lies over a client's terminal (a popup, a menu).
 pub trait Overlay {

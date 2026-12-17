@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! copy-mode and clock-mode, converted to run in a [`CmdCtx`]. The
-//! modes are started by `src/mode_ops.rs`.
+//! modes are started by `src/modes/ops.rs`.
 
 #![forbid(unsafe_code)]
 

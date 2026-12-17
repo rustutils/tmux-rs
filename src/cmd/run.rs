@@ -89,13 +89,16 @@ use crate::key_bindings::{
 };
 use crate::key_bytes::KeyBytes;
 use crate::key_codes::{KEYC_NONE, KEYC_SENT, KeyCode, KeyEvent};
+use crate::libc;
 use crate::libc::{
     EINVAL, ENOENT, ENOMEM, GLOB_NOMATCH, GLOB_NOSPACE, O_APPEND, O_TRUNC, getgrgid, getgrnam,
     getpwnam, getpwuid, getuid, glob_paths, strerror,
 };
 use crate::links::{Winlink, WinlinkId};
+use crate::modes::copy::{window_copy_add, window_copy_view_mode};
 use crate::options::{option_id, options_get_number_id, options_push_changes};
 use crate::overlay::ClientOverlay;
+use crate::pane::prompt;
 use crate::paste::{buffer_limit, now, paste_notify};
 use crate::prompt::{CallbackResult, KeyResult};
 use crate::resize::{recalculate_sizes, recalculate_sizes_now};
@@ -132,8 +135,6 @@ use crate::window::{
     window_pane_exited, window_pane_find_by_id, window_pane_key, window_pane_start_input,
     window_pane_write_to_pty, window_panes, winlink_get, winlink_window,
 };
-use crate::window_copy::{window_copy_add, window_copy_view_mode};
-use crate::{libc, pane_prompt};
 
 /// Where a command or its continuation runs: for a queue item, or
 /// detached for a client (a command run in the background).
@@ -588,7 +589,7 @@ impl CmdHost for ItemHost {
                 CaptureScreen::Mode => (*wp)
                     .modes
                     .first()
-                    .and_then(|&wme| crate::window_copy::window_copy_get_screen(wme))
+                    .and_then(|&wme| crate::modes::copy::window_copy_get_screen(wme))
                     .unwrap_or(base),
                 CaptureScreen::Base | CaptureScreen::Alternate => base,
             };
@@ -789,7 +790,7 @@ impl CmdHost for ItemHost {
         // command runs.
         unsafe {
             match pane {
-                Some(id) => pane_from_id(id).is_some_and(|wp| pane_prompt::window_pane_has_prompt(wp)),
+                Some(id) => pane_from_id(id).is_some_and(|wp| prompt::window_pane_has_prompt(wp)),
                 None => client_from_id(client).is_some_and(|c| (*c).prompt.is_some()),
             }
         }
@@ -1169,27 +1170,27 @@ unsafe fn cmd_apply_effects(
                 }
                 CmdEffect::PipePane { pane, start } => {
                     if let Some(wp) = pane_from_id(pane)
-                        && let Err(error) = crate::pane_pipe::pane_pipe_open(wp, start)
+                        && let Err(error) = crate::pane::pipe::pane_pipe_open(wp, start)
                     {
                         debug_assert!(failed.is_ok(), "two effects failed");
                         failed = Err(error.into());
                     }
                 }
-                CmdEffect::Pane(op) => match crate::pane_ops::pane_op_apply(item, op) {
-                    Ok(crate::pane_ops::Applied::Done) => (),
-                    Ok(crate::pane_ops::Applied::Wait) => place.waits = true,
+                CmdEffect::Pane(op) => match crate::pane::ops::pane_op_apply(item, op) {
+                    Ok(crate::pane::ops::Applied::Done) => (),
+                    Ok(crate::pane::ops::Applied::Wait) => place.waits = true,
                     Err(error) => {
                         debug_assert!(failed.is_ok(), "two effects failed");
                         failed = Err(error);
                     }
                 },
                 CmdEffect::Window(op) => {
-                    if let Err(error) = crate::window_ops::window_op_apply(item, op) {
+                    if let Err(error) = crate::window::ops::window_op_apply(item, op) {
                         debug_assert!(failed.is_ok(), "two effects failed");
                         failed = Err(error);
                     }
                 }
-                CmdEffect::Mode(op) => crate::mode_ops::mode_op_apply(item, op),
+                CmdEffect::Mode(op) => crate::modes::ops::mode_op_apply(item, op),
                 CmdEffect::Overlay(op) => crate::overlay_ops::overlay_op_apply(item, op),
                 CmdEffect::ClientOutput { client, data } => {
                     if let Some(c) = client_from_id(client) {
@@ -1636,7 +1637,7 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut CmdFindState, prompt: Prom
             then,
         });
         match prompt.pane.and_then(|id| pane_from_id(id)) {
-            Some(wp) => pane_prompt::window_pane_set_prompt(
+            Some(wp) => prompt::window_pane_set_prompt(
                 wp,
                 c,
                 target,
@@ -1711,7 +1712,7 @@ pub unsafe fn cmd_prompt_answer(
                 match (*wait).pane {
                     Some(id) => {
                         if let Some(wp) = pane_from_id(id) {
-                            pane_prompt::window_pane_update_prompt(wp, &message, &input);
+                            prompt::window_pane_update_prompt(wp, &message, &input);
                         }
                     }
                     None => status_prompt_update(c, &message, &input),

@@ -5,7 +5,7 @@ use super::set::{LAYOUT_SETS, SetInput};
 use super::tree::{Geometry, Layout, LayoutCellId, LayoutEvent};
 use crate::layout::LayoutType;
 use crate::window::PaneId;
-use crate::window_border::PaneStatus;
+use crate::window::border::PaneStatus;
 
 const OFF: PaneStatus = PaneStatus::Off;
 const LR: LayoutType = LayoutType::LeftRight;
@@ -576,7 +576,7 @@ fn replay(case: &super::cases38::Case) -> Option<(String, String, String)> {
                     let _ = l.resize_pane_to(pane(), LR, n, status);
                 } else {
                     // resize-pane -y counts the pane status line on an
-                    // edge of the window (src/pane_ops.rs).
+                    // edge of the window (src/pane/ops.rs).
                     let (_, yoff, _, sy) = l.pane_place(pane(), status).unwrap();
                     if (status == PaneStatus::Top && yoff == 1)
                         || (status == PaneStatus::Bottom && yoff + sy as i32 == size.1 as i32 - 1)

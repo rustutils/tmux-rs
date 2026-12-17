@@ -29,7 +29,7 @@ use crate::session::SessionId;
 use crate::sort::{SortCriteria, SortError};
 use crate::text_bytes::ByteText;
 use crate::window::PaneId;
-use crate::window_size::parse_size;
+use crate::window::size::parse_size;
 
 /// Which session switch-client moves its client to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

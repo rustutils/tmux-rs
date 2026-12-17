@@ -34,7 +34,7 @@ use crate::format::format_create_defaults;
 use crate::layout::{LayoutType, pane_layout_cell};
 use crate::menu::{client_menu, window_menu};
 use crate::options::options_get_number;
-use crate::pane_prompt;
+use crate::pane::prompt;
 use crate::redraw_scene::{Border, Scene, SceneInput, ScenePane, Span, SpanData, SpanType};
 use crate::screen::write::screen_write_stop_sync;
 use crate::screen::{CURSOR_MODES, Screen};
@@ -48,17 +48,17 @@ use crate::tty::{
     ClientView, out, tty_check_overlay_range, tty_default_colours, tty_reset, tty_sync_start,
     tty_update_mode,
 };
+use crate::window::border::{
+    CellType, PaneBorderIndicator, PaneLines, PaneStatus, window_get_border_cell,
+    window_get_fill_cell, window_make_pane_status, window_pane_get_border_cell,
+    window_pane_get_border_style,
+};
+use crate::window::visible::VisibleRanges;
 use crate::window::{
     PaneId, Window, WindowPane, WindowPaneFlags, pane_from_id, window_active_pane, window_geometry,
     window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_is_floating,
     window_pane_ptr, window_pane_visible, window_panes, windows_iter, winlink_window,
 };
-use crate::window_border::{
-    CellType, PaneBorderIndicator, PaneLines, PaneStatus, window_get_border_cell,
-    window_get_fill_cell, window_make_pane_status, window_pane_get_border_cell,
-    window_pane_get_border_style,
-};
-use crate::window_visible::VisibleRanges;
 
 /// Set before a border character that could be taken for part of
 /// right to left text.
@@ -698,7 +698,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
             };
             for &loop_ in &panes {
                 if (wp.is_null() && window_pane_visible(loop_)) || loop_ == wp {
-                    pane_prompt::redraw_draw_pane_prompt(c, &view, loop_);
+                    prompt::redraw_draw_pane_prompt(c, &view, loop_);
                 }
             }
         }

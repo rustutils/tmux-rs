@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! resize-window, converted to run in a [`CmdCtx`]. The window is
-//! resized by `src/window_ops.rs`.
+//! resized by `src/window/ops.rs`.
 
 #![forbid(unsafe_code)]
 

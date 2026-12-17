@@ -17,10 +17,10 @@ use crate::layout::custom::{PaneFacts, PaneOrder};
 use crate::layout::set::LAYOUT_SETS;
 use crate::layout::tree::Geometry;
 use crate::layout::{Layout, LayoutCellId, LayoutEvent};
-use crate::pane_list::PaneList;
+use crate::pane::list::PaneList;
 use crate::window::PaneId;
-use crate::window_border::PaneStatus;
-use crate::window_size::Size;
+use crate::window::border::PaneStatus;
+use crate::window::size::Size;
 
 /// A direction to look for a pane in (select-pane -L, -R, -U, -D and
 /// the targets {left-of} and the rest).
@@ -127,7 +127,7 @@ pub struct WindowState {
     /// The active pane, one of `panes`.
     pub active: Option<PaneId>,
     /// The panes in order and the stack of panes active before
-    /// (`src/pane_list.rs`). Read them through `window_panes`.
+    /// (`src/pane/list.rs`). Read them through `window_panes`.
     pub panes: PaneList,
 
     /// The preset layout chosen last (next-layout goes on from it), -1

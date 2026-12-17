@@ -69,6 +69,7 @@ use crate::session::{
 use crate::tmux::{GLOBAL_OPTIONS, find_home, ptm_fd, shell_argv0, shell_or_default};
 #[cfg(feature = "utempter")]
 use crate::utempter::utempter_add_record;
+use crate::window::border::window_set_fill_cells;
 use crate::window::{
     PaneId, Window, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,
     window_add_pane, window_create, window_destroy_panes, window_from_id, window_pane_clear_modes,
@@ -77,7 +78,6 @@ use crate::window::{
     window_set_active_pane, winlink_add, winlink_find_by_index, winlink_free_index, winlink_get,
     winlink_of, winlink_remove, winlink_remove_flags, winlink_window,
 };
-use crate::window_border::window_set_fill_cells;
 use crate::{layout, libc};
 
 bitflags::bitflags! {

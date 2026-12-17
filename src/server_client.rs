@@ -75,12 +75,16 @@ use crate::key_string::key_string_lookup_key;
 use crate::libc::{_PATH_TTY, pid_t};
 use crate::links::WINLINK_ALERTFLAGS;
 use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
+use crate::modes::copy::{
+    window_copy_add, window_copy_drag_release, window_copy_drag_update, window_copy_view_mode,
+};
 use crate::names::check_window_name;
 use crate::options::{
     option_id, options_get_command, options_get_number, options_get_number_id, options_get_string,
     options_get_string_id,
 };
 use crate::overlay::ClientOverlay;
+use crate::pane::prompt;
 use crate::proc::{
     PeerHandler, PeerId, proc_add_peer, proc_kill_peer, proc_remove_peer, proc_send,
 };
@@ -114,6 +118,8 @@ use crate::tty::{
     tty_start_tty, tty_stop_tty, tty_sync_end, tty_update_client_offset, tty_update_mode,
 };
 use crate::utf8::{utf8_sanitize, utf8_stravis};
+use crate::window::border::PaneLines;
+use crate::window::size::WindowSizeOption;
 use crate::window::{
     ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowModeEntry, WindowPane, WindowPaneFlags,
     pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
@@ -123,12 +129,7 @@ use crate::window::{
     window_pane_window, window_panes, window_redraw_active_switch, window_set_active_pane,
     window_update_focus, windows_iter, winlink_find_by_index, winlink_remove_flags, winlink_window,
 };
-use crate::window_border::PaneLines;
-use crate::window_copy::{
-    window_copy_add, window_copy_drag_release, window_copy_drag_update, window_copy_view_mode,
-};
-use crate::window_size::WindowSizeOption;
-use crate::{colour, libc, pane_prompt, status_line, tty};
+use crate::{colour, libc, status_line, tty};
 
 // Client window.
 pub struct ClientWindow {
@@ -1524,14 +1525,14 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
             if (key & KEYC_MASK_KEY) == Keyc::Dragging as u64 {
                 match (*c).mouse.drag_update {
                     Some(MouseDrag::ResizePane) => {
-                        crate::pane_ops::resize_pane_mouse_update(c, &*m);
+                        crate::pane::ops::resize_pane_mouse_update(c, &*m);
                     }
                     Some(MouseDrag::CopySelection) => window_copy_drag_update(c, &*m),
                     Some(MouseDrag::ResizeFloating) => {
-                        crate::pane_ops::resize_floating_mouse_update(c, &*m);
+                        crate::pane::ops::resize_floating_mouse_update(c, &*m);
                     }
-                    Some(MouseDrag::MoveFloating) => crate::pane_ops::move_floating_mouse_update(c, &*m),
-                    Some(MouseDrag::NewPane) => crate::pane_ops::new_pane_mouse_update(c, &*m),
+                    Some(MouseDrag::MoveFloating) => crate::pane::ops::move_floating_mouse_update(c, &*m),
+                    Some(MouseDrag::NewPane) => crate::pane::ops::new_pane_mouse_update(c, &*m),
                     None => unreachable!("a drag in progress has an update"),
                 }
                 return finish(key);
@@ -1854,13 +1855,13 @@ unsafe fn server_client_handle_key0(
             // keys it does not use go nowhere.
             let w = winlink_window((*s).curw_id());
             let mut wp = (*w).state.active.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-            if wp.is_null() || !pane_prompt::window_pane_has_prompt(wp) {
+            if wp.is_null() || !prompt::window_pane_has_prompt(wp) {
                 wp = window_panes(w)
-                    .find(|&p| pane_prompt::window_pane_has_prompt(p) && window_pane_visible(p))
+                    .find(|&p| prompt::window_pane_has_prompt(p) && window_pane_visible(p))
                     .unwrap_or(null_mut());
             }
-            if !wp.is_null() && pane_prompt::window_pane_has_prompt(wp) && window_pane_visible(wp) {
-                match pane_prompt::window_pane_prompt_key(wp, c, event.key, Some(&event.m)) {
+            if !wp.is_null() && prompt::window_pane_has_prompt(wp) && window_pane_visible(wp) {
+                match prompt::window_pane_prompt_key(wp, c, event.key, Some(&event.m)) {
                     KeyResult::Handled | KeyResult::Close | KeyResult::Move => return None,
                     KeyResult::NotHandled if KEYC_IS_MOUSE(event.key) => return None,
                     KeyResult::NotHandled => {}
@@ -2201,7 +2202,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
                 }
             }
         } else if (*c).overlay.is_none()
-            && let Some((px, py, shown)) = pane_prompt::server_client_prompt_cursor(c, wp)
+            && let Some((px, py, shown)) = prompt::server_client_prompt_cursor(c, wp)
         {
             // The cursor of a pane prompt, in its style.
             cx = px;

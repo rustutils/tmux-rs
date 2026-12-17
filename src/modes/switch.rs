@@ -41,7 +41,7 @@ use crate::key_codes::{
     KEYC_WHEELUP_PANE, KeyCode,
 };
 use crate::links::WinlinkId;
-use crate::mode_tree::{mode_tree_arg, mode_tree_run_command, mode_tree_template};
+use crate::modes::mode_tree::{mode_tree_arg, mode_tree_run_command, mode_tree_template};
 use crate::prompt::{CallbackResult, Fire, KeyOutcome, KeyResult, Prompt, PromptFlags};
 use crate::prompt_draw::{answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};

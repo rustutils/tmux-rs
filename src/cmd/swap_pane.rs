@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! swap-pane, converted to run in a [`CmdCtx`]. The panes are swapped
-//! by `src/pane_ops.rs`.
+//! by `src/pane/ops.rs`.
 
 #![forbid(unsafe_code)]
 

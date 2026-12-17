@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! Window sizes: `resize_window`, and the adapter that describes the
-//! clients for `src/window_size.rs`, which decides the sizes.
+//! clients for `src/window/size.rs`, which decides the sizes.
 
 use std::ptr::null_mut;
 
@@ -29,14 +29,14 @@ use crate::session::{Session, session_has, sessions_iter};
 use crate::status::{status_line_size, status_update_cache};
 use crate::tmux::GLOBAL_W_OPTIONS;
 use crate::tty::tty_update_window_offset;
+use crate::window::size::{
+    Size, SizeClient, WindowSizeOption, calculate_size, default_size, ignores_size,
+};
+use crate::window::state::SizeChange;
 use crate::window::{
     WINDOW_MAXIMUM, WINDOW_MINIMUM, Window, window_pane_ptr, window_resize, window_unzoom,
     window_zoom, windows_iter, winlink_window,
 };
-use crate::window_size::{
-    Size, SizeClient, WindowSizeOption, calculate_size, default_size, ignores_size,
-};
-use crate::window_state::SizeChange;
 
 pub unsafe fn resize_window(w: *mut Window, mut sx: u32, mut sy: u32, xpixel: i32, ypixel: i32) {
     unsafe {

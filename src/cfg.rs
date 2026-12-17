@@ -27,6 +27,7 @@ use crate::cmd::queue::{
     cmdq_insert_after, cmdq_new_state, cmdq_print,
 };
 use crate::control::control_notify_write;
+use crate::modes::copy::{window_copy_add, window_copy_view_mode};
 use crate::options::CmdList;
 use crate::server::clients_iter;
 use crate::server_client::{
@@ -34,7 +35,6 @@ use crate::server_client::{
 };
 use crate::session::{Session, sessions_iter};
 use crate::window::{window_active_pane, winlink_window};
-use crate::window_copy::{window_copy_add, window_copy_view_mode};
 
 /// The client that started the server, whose commands wait until the
 /// configuration is loaded. New sessions take its directory meanwhile.

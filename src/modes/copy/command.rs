@@ -522,7 +522,7 @@ impl CopyMode {
             Action::Move
         };
 
-        use super::copy::{After, CopyKind};
+        use super::copying::{After, CopyKind};
         let copy = |mode: &mut Self, sink: &mut S, kind, after| {
             mode.copy_command(sink, look, host, input, kind, after)
         };

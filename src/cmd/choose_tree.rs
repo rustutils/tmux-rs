@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! choose-tree, choose-client, choose-buffer and customize-mode,
 //! converted to run in a [`CmdCtx`]. The modes are started by
-//! `src/mode_ops.rs` and read the command's arguments.
+//! `src/modes/ops.rs` and read the command's arguments.
 
 #![forbid(unsafe_code)]
 

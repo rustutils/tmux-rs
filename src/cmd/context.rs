@@ -287,17 +287,17 @@ pub enum CmdEffect {
     /// Close a pane's pipe and start a new one if `start` says
     /// (pipe-pane). This effect may fail (see [`CmdEffect`]).
     PipePane { pane: PaneId, start: Option<PipeStart> },
-    /// Change panes as a pane command decided (`src/pane_ops.rs`).
+    /// Change panes as a pane command decided (`src/pane/ops.rs`).
     /// This effect may fail (see [`CmdEffect`]).
     Pane(super::pane_op::PaneOp),
     /// Change windows as a window command decided
-    /// (`src/window_ops.rs`). This effect may fail (see [`CmdEffect`]).
+    /// (`src/window/ops.rs`). This effect may fail (see [`CmdEffect`]).
     Window(super::window_op::WindowOp),
     /// Change sessions or attach a client as a session command decided
     /// (`src/session_ops.rs`). This effect may fail (see [`CmdEffect`]).
     Session(super::session_op::SessionOp),
     /// Start or leave a pane's modes as a mode command decided
-    /// (`src/mode_ops.rs`).
+    /// (`src/modes/ops.rs`).
     Mode(super::mode_op::ModeOp),
     /// Write `data` to the client as capture-pane -p does: a control
     /// client gets it as one block, any other in its output followed by

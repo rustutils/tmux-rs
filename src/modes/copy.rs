@@ -43,7 +43,7 @@ use crate::window::{
 };
 
 mod command;
-mod copy;
+mod copying;
 mod draw;
 pub(crate) mod formats;
 mod motion;

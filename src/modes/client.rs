@@ -27,13 +27,14 @@ use crate::format::{
 use crate::key_codes::{KEYC_NONE, KeyCode};
 use crate::key_string::key_string_lookup_string;
 use crate::links::WinlinkId;
-use crate::mode_tree::{
+use crate::modes::mode_tree::{
     ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, mode_tree_add, mode_tree_arg,
     mode_tree_build, mode_tree_current_line, mode_tree_down, mode_tree_draw, mode_tree_each_tagged,
     mode_tree_enter, mode_tree_free, mode_tree_is_current, mode_tree_key, mode_tree_leave,
     mode_tree_of, mode_tree_resize, mode_tree_run_command, mode_tree_start, mode_tree_template,
     mode_tree_view_name, mode_tree_zoom,
 };
+use crate::modes::tree::preview;
 use crate::screen::Screen;
 use crate::screen::write::{BoxLines, PenWriter};
 use crate::server_client::{
@@ -45,7 +46,6 @@ use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::sort_get_clients;
 use crate::status::{status_at_line, status_line_size};
 use crate::style::style_apply;
-use crate::tree_preview;
 use crate::tty::term::TermFlags;
 use crate::window::{
     PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
@@ -172,7 +172,7 @@ unsafe fn window_client_draw_info(c: *mut Client, w: &mut PenWriter<'_>, sx: u32
         format_add!(&mut ft, "clipboard_invalid", "{}", invalid as i32);
 
         let mut i = 0;
-        for line in tree_preview::info::CLIENT.iter().take(sy as usize) {
+        for line in preview::info::CLIENT.iter().take(sy as usize) {
             let expanded = crate::format::env::format_engine_expand(&ft, line.as_bytes(), false);
             w.cursor_to(cx, cy + i);
             format_draw(w, &GRID_DEFAULT_CELL, sx, &expanded, None, false);
@@ -287,7 +287,7 @@ pub unsafe fn window_client_init(
                 height: None,
                 key: Some(window_client_get_key),
                 swap: None,
-                help: Some(&crate::mode_tree::help::CLIENT),
+                help: Some(&crate::modes::mode_tree::help::CLIENT),
             },
             data,
             WINDOW_CLIENT_MENU_ITEMS.as_slice(),

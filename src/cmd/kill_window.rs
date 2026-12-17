@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 //! kill-window and unlink-window, converted to run in a [`CmdCtx`]. The
-//! windows are killed or unlinked by `src/window_ops.rs`.
+//! windows are killed or unlinked by `src/window/ops.rs`.
 
 #![forbid(unsafe_code)]
 
