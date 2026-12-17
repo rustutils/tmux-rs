@@ -119,10 +119,8 @@ fn cmd_source_file_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let mut files = Vec::new();
     let mut failed = false;
     for i in 0..args.count() {
-        let mut path = args.string(i).unwrap_or_default().to_vec();
-        if args.has('F') {
-            path = ctx.expand_target(&path);
-        }
+        let path = args.string(i).unwrap_or_default();
+        let path = if args.has('F') { ctx.expand_target(path) } else { path.to_vec() };
         if path == b"-" {
             files.push(path);
             continue;
