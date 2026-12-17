@@ -122,11 +122,13 @@ fn yyparse(ps: &mut CmdParseState) -> Result<Option<Vec<ParsedCommand>>, ()> {
 
 // --- New clean types for parser output ---
 
+#[derive(Clone)]
 pub struct ParsedCommand {
     pub line: u32,
     pub arguments: Vec<ParsedArgument>,
 }
 
+#[derive(Clone)]
 pub enum ParsedArgument {
     /// NUL-terminated C string (owned Vec<u8>).
     String(Vec<u8>),
@@ -335,7 +337,7 @@ pub unsafe fn cmd_parse_log_commands(cmds: &[ParsedCommand], prefix: &str) {
 /// Expands `cmd` when its name is an alias: None when it is not, else
 /// the commands of the alias or the error parsing them.
 pub unsafe fn cmd_parse_expand_alias<'a>(
-    cmd: &mut ParsedCommand,
+    cmd: &ParsedCommand,
     pi: &'a CmdParseInput<'a>,
 ) -> Option<Result<CmdListInner, CString>> {
     unsafe {
@@ -375,9 +377,8 @@ pub unsafe fn cmd_parse_expand_alias<'a>(
 
         // Remove the alias name (first argument) and append remaining
         // arguments to the last expanded command.
-        let remaining: Vec<ParsedArgument> = cmd.arguments.drain(1..).collect();
         if let Some(last) = cmds.last_mut() {
-            last.arguments.extend(remaining);
+            last.arguments.extend_from_slice(&cmd.arguments[1..]);
         }
         cmd_parse_log_commands(&cmds, function_name!());
 
@@ -393,21 +394,7 @@ pub unsafe fn cmd_parse_build_command(
     pi: &CmdParseInput,
 ) -> Result<CmdListInner, CString> {
     unsafe {
-        // Check alias first. This needs a mutable copy of arguments
-        let mut alias_cmd = ParsedCommand {
-            line: cmd.line,
-            arguments: cmd.arguments.iter().map(|arg| match arg {
-                ParsedArgument::String(s) => ParsedArgument::String(s.clone()),
-                ParsedArgument::CommandBlock(_) => {
-                    // Can't cheaply clone command blocks for alias check.
-                    // Aliases only match on first string arg, so this path
-                    // won't be reached during alias lookup.
-                    ParsedArgument::CommandBlock(Vec::new())
-                }
-                ParsedArgument::ParsedCommands(cmdlist) => ParsedArgument::ParsedCommands(cmdlist.clone()),
-            }).collect(),
-        };
-        if let Some(result) = cmd_parse_expand_alias(&mut alias_cmd, pi) {
+        if let Some(result) = cmd_parse_expand_alias(cmd, pi) {
             return result;
         }
 
@@ -1974,6 +1961,13 @@ pub(crate) mod tests {
                 assert!(result.is_ok(), "expected Ok, got: {result:?}");
                 let s = result.unwrap();
                 assert!(s.contains("set-option"), "expected set-option in: {s}");
+
+                // The block after an alias goes to the expanded command,
+                // as it does in tmux 3.8: an alias used to drop it.
+                let alias = b"blockalias=if-shell true";
+                let _ = o.array_set(&ArrayKey::Number(1), Some(alias), false);
+                let s = parse("blockalias { set -g @x yes }").unwrap();
+                assert!(s.contains("@x yes"), "expected the block in: {s}");
             }
         }
     }
