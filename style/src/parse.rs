@@ -162,6 +162,14 @@ impl Style {
         links: &mut StyleLinks,
     ) -> Result<(), StyleError> {
         let is = |name: &[u8]| word.eq_ignore_ascii_case(name);
+        // A colour of "default" takes the base cell's.
+        let or_base = |value: Colour, base: Colour| {
+            if value == Colour::DEFAULT {
+                base
+            } else {
+                value
+            }
+        };
         let end = word.len();
 
         if is(b"default") {
@@ -215,29 +223,13 @@ impl Style {
         } else if end > 3 && word[1..3].eq_ignore_ascii_case(b"g=") {
             let value = colour(&word[3..]).ok_or(StyleError)?;
             match word[0] {
-                b'f' | b'F' => {
-                    self.cell.fg = if value != Colour::DEFAULT {
-                        value
-                    } else {
-                        base.fg
-                    }
-                }
-                b'b' | b'B' => {
-                    self.cell.bg = if value != Colour::DEFAULT {
-                        value
-                    } else {
-                        base.bg
-                    }
-                }
+                b'f' | b'F' => self.cell.fg = or_base(value, base.fg),
+                b'b' | b'B' => self.cell.bg = or_base(value, base.bg),
                 _ => return Err(StyleError),
             }
         } else if end > 3 && starts_with_nocase(word, b"us=") {
             let value = colour(&word[3..]).ok_or(StyleError)?;
-            self.cell.us = if value != Colour::DEFAULT {
-                value
-            } else {
-                base.us
-            };
+            self.cell.us = or_base(value, base.us);
         } else if is(b"none") {
             self.cell.attr = GridAttr::empty();
         } else if end > 2 && starts_with_nocase(word, b"no") {
