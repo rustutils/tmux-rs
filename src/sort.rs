@@ -168,10 +168,7 @@ impl SortCriteria {
     /// Compares two keys: by the order, then by the key's fallback, then
     /// reversed if asked.
     pub fn compare<K: SortKey>(&self, a: &K, b: &K) -> Ordering {
-        let primary = match self.order {
-            Some(order) => a.compare_by(b, order),
-            None => Ordering::Equal,
-        };
+        let primary = self.order.map_or(Ordering::Equal, |order| a.compare_by(b, order));
         let result = primary.then_with(|| a.compare_fallback(b));
         if self.reversed {
             result.reverse()
