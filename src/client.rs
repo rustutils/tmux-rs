@@ -26,7 +26,7 @@ use crate::cmd::parse::cmd_parse_from_arguments;
 use crate::cmd::{CmdFlag, cmd_pack_argv};
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE, Message};
 use crate::compat::{WAIT_ANY, closefrom, strlcpy};
-use crate::ffi::{_s, c};
+use crate::ffi::_s;
 use crate::file::{
     file_read_cancel, file_read_open, file_write_close, file_write_data, file_write_left,
     file_write_open,
@@ -39,7 +39,7 @@ use crate::libc::{
     STDOUT_FILENO, TCSAFLUSH, TCSANOW, VMIN, VTIME, WNOHANG, cfgetispeed, cfgetospeed, cfmakeraw,
     cfsetispeed, cfsetospeed, close, connect, dup, environ, errno, execl, flock, getppid, isatty,
     kill, memset, open, pid_t, sigaction, sigemptyset, sockaddr, sockaddr_un, socket, strerror,
-    strlen, strsignal, system, tcgetattr, tcsetattr, termios, ttyname, unlink, waitpid,
+    strsignal, system, tcgetattr, tcsetattr, termios, ttyname, unlink, waitpid,
 };
 use crate::options::options_free;
 use crate::proc::{
@@ -233,7 +233,6 @@ pub unsafe fn client_main(
 ) -> i32 {
     unsafe {
         let fd;
-        let mut ttynam: *const u8;
         let msg: MsgType;
         let mut tio: termios = zeroed();
         let mut saved_tio: termios = zeroed();
@@ -306,10 +305,8 @@ pub unsafe fn client_main(
             find_cwd().map(|e| CString::new(e.into_os_string().into_string().unwrap()).unwrap());
         let cwd = cwd.as_deref().or_else(|| find_home()).unwrap_or(c"/");
 
-        ttynam = ttyname(STDIN_FILENO);
-        if ttynam.is_null() {
-            ttynam = c!("");
-        }
+        let ttynam = ttyname(STDIN_FILENO);
+        let ttynam = if ttynam.is_null() { c"" } else { CStr::from_ptr(ttynam.cast()) };
 
         let termname = std::env::var("TERM")
             .map(|s| CString::new(s).unwrap())
@@ -508,7 +505,7 @@ fn client_wait_exit(fd: i32) {
 }
 
 unsafe fn client_send_identify(
-    ttynam: *const u8,
+    ttynam: &CStr,
     termname: &CStr,
     caps: &[CString],
     cwd: &CStr,
@@ -551,8 +548,8 @@ unsafe fn client_send_identify(
             CLIENT_PEER,
             MsgType::IdentifyTtyName,
             -1,
-            ttynam as _,
-            strlen(ttynam) + 1,
+            ttynam.as_ptr().cast(),
+            ttynam.to_bytes_with_nul().len(),
         );
         proc_send(
             CLIENT_PEER,
@@ -590,18 +587,10 @@ unsafe fn client_send_identify(
 
         let mut ss = environ;
         while !(*ss).is_null() {
-            let sslen = strlen(*ss) + 1;
-            if sslen > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
-                ss = ss.add(1);
-                continue;
+            let var = CStr::from_ptr((*ss).cast()).to_bytes_with_nul();
+            if var.len() <= MAX_IMSGSIZE - IMSG_HEADER_SIZE {
+                proc_send(CLIENT_PEER, MsgType::IdentifyEnviron, -1, var.as_ptr().cast(), var.len());
             }
-            proc_send(
-                CLIENT_PEER,
-                MsgType::IdentifyEnviron,
-                -1,
-                *ss as _,
-                sslen,
-            );
             ss = ss.add(1);
         }
 
