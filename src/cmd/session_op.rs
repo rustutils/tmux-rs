@@ -112,7 +112,7 @@ impl NewSession {
         let dsx = given(&self.width, "width", client.map(|c| c.0), 80)?;
         let dsy = given(&self.height, "height", client.map(|c| c.1), 24)?;
 
-        let (mut sx, mut sy) = match client {
+        let (sx, sy) = match client {
             Some((cx, cy)) if attaches => (cx, if cy > 0 && status { cy - 1 } else { cy }),
             _ => match parse_size(default_size) {
                 Some((x, y)) => (
@@ -122,8 +122,7 @@ impl NewSession {
                 None => (dsx, dsy),
             },
         };
-        sx = sx.max(1);
-        sy = sy.max(1);
+        let (sx, sy) = (sx.max(1), sy.max(1));
 
         let default_size = (self.width.is_some() || self.height.is_some()).then(|| {
             (
