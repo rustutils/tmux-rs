@@ -355,10 +355,7 @@ impl Build<'_> {
                 ("Repeat", 2, Some((if bd.repeat { "on" } else { "off" }).into())),
             ];
             for (name, n, value) in lines {
-                let text = match value {
-                    Some(value) => format!("#[fg=themelightgrey]#[ignore]{value}"),
-                    None => String::new(),
-                };
+                let text = value.map(|value| format!("#[fg=themelightgrey]#[ignore]{value}")).unwrap_or_default();
                 let tag = tag | (bd.key << 3) | (n << 1) | 1;
                 let line = self.tree.add(Some(child), Some(item.clone()), tag, name, Some(text.as_bytes()), None);
                 let line = self.tree.item_mut(line);
