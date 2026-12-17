@@ -58,12 +58,8 @@ impl GridLine {
     /// reflow can skip over it cheaply.
     pub fn new_dead() -> Self {
         Self {
-            celldata: Vec::new(),
-            cellused: 0,
-            extddata: Vec::new(),
             flags: GridLineFlag::DEAD,
-            time: 0,
-            osc133: Osc133Data::default(),
+            ..Self::new()
         }
     }
 }
