@@ -132,14 +132,14 @@ fn cmd_wait_for_event(ctx: &mut CmdCtx<'_>, name: &str) -> CmdResult {
         return Ok(CmdFlow::Done);
     }
     if let Some(waiter) = args.get('w') {
-        let waiter = String::from_utf8_lossy(waiter).into_owned();
+        // Names are compared as bytes, as 3.8's strcmp does.
         for (id, client) in ctx.channels().event_waiters(name) {
-            if String::from_utf8_lossy(&client_name(ctx, client)) == waiter {
+            if client_name(ctx, client) == waiter {
                 ctx.channels().end_event_wait(id);
                 return Ok(CmdFlow::Done);
             }
         }
-        return Err(WaitForError::WaiterNotFound(waiter).into());
+        return Err(WaitForError::WaiterNotFound(String::from_utf8_lossy(waiter).into_owned()).into());
     }
     if ctx.client().is_none() {
         return Err(WaitForError::NotAbleToWait.into());
