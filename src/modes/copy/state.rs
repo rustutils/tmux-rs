@@ -411,10 +411,10 @@ pub(crate) fn clone_screen(
 
     let mut position = cursor.then(|| (dst.cx, dst.grid.hsize + dst.cy));
     let reflow = position.is_some() && sx != dst.grid.sx;
-    let mut wrapped = (0, 0);
-    if reflow && let Some((cx, cy)) = position {
-        wrapped = dst.grid.wrap_position(cx, cy);
-    }
+    let wrapped = match position {
+        Some((cx, cy)) if reflow => dst.grid.wrap_position(cx, cy),
+        _ => (0, 0),
+    };
     dst.resize_cursor(sx, sy, true, false, false);
     if reflow {
         position = Some(dst.grid.unwrap_position(wrapped.0, wrapped.1));
