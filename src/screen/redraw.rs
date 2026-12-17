@@ -16,7 +16,7 @@
 //! screen-redraw.c).
 //!
 //! What a client shows of a window is kept as a scene of spans
-//! (`redraw_scene.rs`, safe). This file collects the scene's input from
+//! (`screen/redraw/scene.rs`, safe). This file collects the scene's input from
 //! the window, keeps the scene in the client until it is out of date,
 //! and draws from it: every span is cut to what an overlay leaves
 //! visible and drawn by its kind. A pane's cells go through
@@ -35,7 +35,9 @@ use crate::layout::{LayoutType, pane_layout_cell};
 use crate::menu::{client_menu, window_menu};
 use crate::options::options_get_number;
 use crate::pane::prompt;
-use crate::redraw_scene::{Border, Scene, SceneInput, ScenePane, Span, SpanData, SpanType};
+use crate::screen::redraw::scene::{
+    Border, Scene, SceneInput, ScenePane, Span, SpanData, SpanType,
+};
 use crate::screen::write::screen_write_stop_sync;
 use crate::screen::{CURSOR_MODES, Screen};
 use crate::server::client::{Client, ClientFlag, client_get_session};
@@ -59,6 +61,8 @@ use crate::window::{
     window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_is_floating,
     window_pane_ptr, window_pane_visible, window_panes, windows_iter, winlink_window,
 };
+
+pub mod scene;
 
 /// Set before a border character that could be taken for part of
 /// right to left text.

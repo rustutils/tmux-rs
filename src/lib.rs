@@ -87,7 +87,6 @@ cfg_pub_mods! {
     mod popup;
     mod proc;
     mod prompt;
-    mod redraw_scene;
     mod resize;
     mod screen;
     mod server;
