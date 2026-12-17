@@ -1,6 +1,6 @@
 //! Re-export shim for the `tmux-compat` crate.
 //!
-//! Most BSD and libc compatibility helpers (b64, vis, unvis, strlcat, strlcpy,
+//! Most BSD and libc compatibility helpers (b64, vis, unvis, strlcpy,
 //! strtonum, closefrom, getpeereid,
 //! setproctitle, getprogname, fdforkpty, ntohll, systemd) live in the
 //! `tmux-compat` workspace crate. Re-exported here so callers can
@@ -21,7 +21,6 @@ pub use tmux_compat::{
     closefrom::closefrom,
     getpeereid::getpeereid,
     setproctitle::setproctitle_,
-    strlcat::strlcat,
     strlcpy::strlcpy,
     strtonum::strtonum_,
     unvis::strunvis_bytes,

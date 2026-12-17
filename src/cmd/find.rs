@@ -18,11 +18,10 @@ use tmux_log::fatalx;
 
 use crate::cmd::queue::{CmdqItem, cmdq_error, cmdq_get_client, cmdq_get_current, cmdq_get_event};
 use crate::cmd::{cmd_mouse_pane, cmd_mouse_window};
-use crate::compat::{strlcat, strtonum_};
-use crate::ffi::{_s, c, function_name};
+use crate::compat::strtonum_;
+use crate::ffi::{_s, function_name};
 use crate::keys::mouse::MouseEvent;
 use crate::libc;
-use crate::libc::strlen;
 use crate::links::WinlinkId;
 use crate::server::client::{Client, client_get_session, server_client_get_pane};
 use crate::server::{MARKED_PANE, clients_iter, server_check_marked};
@@ -1139,8 +1138,6 @@ pub unsafe fn cmd_find_target(
     }
 
     unsafe {
-        let sizeof_tmp = 256;
-        let mut tmp: [u8; 256] = [0; 256];
 
         let mut window_only = false;
         let mut pane_only = false;
@@ -1155,40 +1152,28 @@ pub unsafe fn cmd_find_target(
             CmdFindType::Session => "session",
         };
 
-        tmp[0] = b'\0';
-        if flags.intersects(CmdFindFlags::CMD_FIND_PREFER_UNATTACHED) {
-            strlcat(tmp.as_mut_ptr(), c!("PREFER_UNATTACHED,"), sizeof_tmp);
-        }
-        if flags.intersects(CmdFindFlags::CMD_FIND_QUIET) {
-            strlcat(tmp.as_mut_ptr(), c!("QUIET,"), sizeof_tmp);
-        }
-        if flags.intersects(CmdFindFlags::CMD_FIND_WINDOW_INDEX) {
-            strlcat(tmp.as_mut_ptr(), c!("WINDOW_INDEX,"), sizeof_tmp);
-        }
-        if flags.intersects(CmdFindFlags::CMD_FIND_DEFAULT_MARKED) {
-            strlcat(tmp.as_mut_ptr(), c!("DEFAULT_MARKED,"), sizeof_tmp);
-        }
-        if flags.intersects(CmdFindFlags::CMD_FIND_EXACT_SESSION) {
-            strlcat(tmp.as_mut_ptr(), c!("EXACT_SESSION,"), sizeof_tmp);
-        }
-        if flags.intersects(CmdFindFlags::CMD_FIND_EXACT_WINDOW) {
-            strlcat(tmp.as_mut_ptr(), c!("EXACT_WINDOW,"), sizeof_tmp);
-        }
-        if flags.intersects(CmdFindFlags::CMD_FIND_CANFAIL) {
-            strlcat(tmp.as_mut_ptr(), c!("CANFAIL,"), sizeof_tmp);
-        }
-        if tmp[0] != b'\0' {
-            tmp[strlen(tmp.as_mut_ptr()) - 1] = b'\0';
-        } else {
-            strlcat(tmp.as_mut_ptr(), c!("NONE"), sizeof_tmp);
-        }
+        let names = [
+            (CmdFindFlags::CMD_FIND_PREFER_UNATTACHED, "PREFER_UNATTACHED"),
+            (CmdFindFlags::CMD_FIND_QUIET, "QUIET"),
+            (CmdFindFlags::CMD_FIND_WINDOW_INDEX, "WINDOW_INDEX"),
+            (CmdFindFlags::CMD_FIND_DEFAULT_MARKED, "DEFAULT_MARKED"),
+            (CmdFindFlags::CMD_FIND_EXACT_SESSION, "EXACT_SESSION"),
+            (CmdFindFlags::CMD_FIND_EXACT_WINDOW, "EXACT_WINDOW"),
+            (CmdFindFlags::CMD_FIND_CANFAIL, "CANFAIL"),
+        ];
+        let set: Vec<&str> = names
+            .iter()
+            .filter(|(flag, _)| flags.intersects(*flag))
+            .map(|&(_, name)| name)
+            .collect();
+        let flag_names = if set.is_empty() { "NONE".to_string() } else { set.join(",") };
         log_debug!(
             "{}: target {}, type {}, item {:p}, flags {}",
             function_name!(),
             target.map_or(std::borrow::Cow::Borrowed("none"), String::from_utf8_lossy),
             s,
             item,
-            _s(tmp.as_ptr()),
+            flag_names,
         );
 
         let mut fs = CmdFindState::cleared(flags);
