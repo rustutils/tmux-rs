@@ -892,18 +892,13 @@ pub unsafe fn control_start(c: *mut Client) {
 
 pub unsafe fn control_ready(c: *mut Client) {
     unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
+        let (fd, cid) = ((*c).fd, (*c).id);
+        let Some(cs) = control_state(c) else {
             return;
         };
-        let cs = &raw mut **cs_box;
         // Re-arm the read IoHandle if it was dropped by control_discard.
-        if (*cs).read_io.is_none() {
-            let cid = (*c).id;
-            (*cs).read_io = io_register(
-                (*c).fd,
-                EV_READ,
-                Box::new(move |_fd, _events| control_read_fire(cid)),
-            );
+        if cs.read_io.is_none() {
+            cs.read_io = io_register(fd, EV_READ, Box::new(move |_fd, _events| control_read_fire(cid)));
         }
     }
 }
@@ -941,20 +936,21 @@ pub unsafe fn control_discard(c: *mut Client) {
 
 pub unsafe fn control_stop(c: *mut Client) {
     unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
+        let Some(cs) = control_state(c) else {
             return;
         };
-        let cs: *mut ControlState = &mut **cs_box;
         // Drop IoHandles (deregisters from calloop).
-        (*cs).read_io = None;
-        (*cs).write_io = None;
+        cs.read_io = None;
+        cs.write_io = None;
 
-        (*cs).subs = crate::monitor::MonitorSet::new();
-        (*cs).subs_timer = None;
+        cs.subs = crate::monitor::MonitorSet::new();
+        cs.subs_timer = None;
 
         // As C: the panes first, then the lines left in all_blocks.
         control_reset_offsets(c);
-        (*cs).all_blocks.clear();
+        if let Some(cs) = control_state(c) {
+            cs.all_blocks.clear();
+        }
 
         // Box drop handles all field cleanup (Vec, BTreeMap, Evbuffer, IoHandle, TimerHandle)
         (*c).control_state = None;
@@ -1026,13 +1022,12 @@ unsafe fn control_sub_change(
 unsafe fn control_check_subs_timer_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
-        let Some(cs_box) = (*c).control_state.as_mut() else {
+        let Some(cs) = control_state(c) else {
             return;
         };
-        let cs = &raw mut **cs_box;
 
         log_debug!("{}: timer fired", "control_check_subs_timer");
-        (*cs).subs_timer = timer_add(
+        cs.subs_timer = timer_add(
             Duration::from_secs(1),
             Box::new(move || control_check_subs_timer_fire(cid)),
         );
@@ -1044,9 +1039,15 @@ unsafe fn control_check_subs_timer_fire(cid: ClientId) {
             return;
         }
 
-        let items = crate::monitor::monitor_items(&(*cs).subs);
+        // The state is borrowed again after observing, which reaches
+        // the client too.
+        let Some(items) = control_state(c).map(|cs| crate::monitor::monitor_items(&cs.subs)) else {
+            return;
+        };
         let observed = crate::monitor::monitor_observe(&items, c, s);
-        let changes = (*cs).subs.check(observed, crate::monitor::monitor_now());
+        let Some(changes) = control_state(c).map(|cs| cs.subs.check(observed, crate::monitor::monitor_now())) else {
+            return;
+        };
         for change in &changes {
             control_sub_change(c, s, change);
         }
