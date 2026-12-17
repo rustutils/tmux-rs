@@ -183,8 +183,7 @@ unsafe fn window_tree_pull_item(item: Line) -> (Option<NonNull<Session>>, Option
 }
 
 /// Expands the mode's line format for an item in a format tree with
-/// `tag`, so a `#()` job in it belongs to the item's pane (3.8). The
-/// result is freed by the caller.
+/// `tag`, so a `#()` job in it belongs to the item's pane (3.8).
 ///
 /// # Safety
 /// `s` must be a live session, `wl` one of its winlinks or None and `wp`
