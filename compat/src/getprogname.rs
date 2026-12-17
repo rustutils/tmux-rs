@@ -7,12 +7,7 @@ pub unsafe fn getprogname() -> *const u8 {
     unsafe { program_invocation_short_name }
 }
 
-#[cfg(target_os = "macos")]
-pub unsafe fn getprogname() -> *const u8 {
-    c"tmux".as_ptr().cast()
-}
-
-#[cfg(target_os = "freebsd")]
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub unsafe fn getprogname() -> *const u8 {
     unsafe { libc::getprogname().cast() }
 }

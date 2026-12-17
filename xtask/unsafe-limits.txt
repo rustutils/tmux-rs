@@ -7,7 +7,7 @@
 2 compat/src/daemon.rs
 2 compat/src/fdforkpty.rs
 8 compat/src/getpeereid.rs
-6 compat/src/getprogname.rs
+5 compat/src/getprogname.rs
 5 compat/src/setproctitle.rs
 2 compat/src/strlcpy.rs
 3 compat/src/systemd.rs
