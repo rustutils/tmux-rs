@@ -41,7 +41,7 @@ use crate::libc::{
     _PATH_DEFPATH, _exit, SIG_BLOCK, SIG_SETMASK, SIGHUP, STDERR_FILENO, STDIN_FILENO, TCSANOW,
     VDISCARD, VEOF, VEOL, VEOL2, VERASE, VINTR, VKILL, VLNEXT, VMIN, VQUIT, VREPRINT, VSTART,
     VSTOP, VSUSP, VTIME, VWERASE, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, close, errno,
-    execl, execvp, memset0, pid_t, sigfillset, sigprocmask, strerror, tcgetattr, tcsetattr,
+    execl, execvp, pid_t, sigfillset, sigprocmask, strerror, tcgetattr, tcsetattr,
     termios,
 };
 #[cfg(any(
@@ -364,7 +364,6 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         let new_wp: *mut WindowPane;
         let mut child: Environ;
         let cwd: Option<Vec<u8>>;
-        let mut ws: libc::winsize = zeroed();
         let mut set: libc::sigset_t = zeroed();
         let mut oldset: libc::sigset_t = zeroed();
 
@@ -520,11 +519,14 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         environ_log!(&child, "spawn_pan: environment ");
 
         // Initialize the window size.
-        memset0(&raw mut ws);
-        ws.ws_col = (*new_wp).term.base.size_x() as u16;
-        ws.ws_row = (*new_wp).term.base.size_y() as u16;
-        ws.ws_xpixel = ((*w).state.xpixel * ws.ws_col as u32) as u16;
-        ws.ws_ypixel = ((*w).state.ypixel * ws.ws_row as u32) as u16;
+        let ws_col = (*new_wp).term.base.size_x() as u16;
+        let ws_row = (*new_wp).term.base.size_y() as u16;
+        let mut ws = libc::winsize {
+            ws_col,
+            ws_row,
+            ws_xpixel: ((*w).state.xpixel * u32::from(ws_col)) as u16,
+            ws_ypixel: ((*w).state.ypixel * u32::from(ws_row)) as u16,
+        };
 
         // Block signals until fork has completed.
         sigfillset(&raw mut set);
