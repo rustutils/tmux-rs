@@ -35,10 +35,6 @@ pub unsafe fn open(path: *const u8, oflag: i32, mode: mode_t) -> i32 {
     unsafe { ::libc::open(path.cast(), oflag, mode as u32) }
 }
 
-pub unsafe fn fopen(filename: *const u8, mode: *const u8) -> *mut FILE {
-    unsafe { ::libc::fopen(filename.cast(), mode.cast()) }
-}
-
 pub unsafe fn fnmatch(pattern: *const u8, name: *const u8, flags: c_int) -> c_int {
     unsafe { ::libc::fnmatch(pattern.cast(), name.cast(), flags) }
 }

@@ -13,9 +13,10 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString, c_void};
-use std::mem::{MaybeUninit, size_of};
-use std::os::unix::ffi::OsStringExt;
+use std::ffi::{CStr, CString, OsStr, c_void};
+use std::io::{Read as _, Write as _};
+use std::mem::size_of;
+use std::os::unix::ffi::{OsStrExt as _, OsStringExt};
 use std::ptr::null_mut;
 use std::sync::atomic;
 
@@ -27,11 +28,9 @@ use tmux_protocol::{
 };
 
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE, Message};
-use crate::ffi::c;
 use crate::libc::{
-    BUFSIZ, E2BIG, EBADF, EINTR, EINVAL, EIO, FILE, O_APPEND, O_CREAT, O_NONBLOCK, O_RDONLY,
-    O_WRONLY, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, close, dup, errno, fclose, ferror, fopen,
-    fread, fwrite, open,
+    E2BIG, EBADF, EINTR, EINVAL, EIO, O_APPEND, O_CREAT, O_NONBLOCK, O_RDONLY,
+    O_WRONLY, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, close, dup, errno, open,
 };
 use crate::proc::{PeerId, proc_send};
 use crate::server::client::{
@@ -371,15 +370,20 @@ pub unsafe fn file_write(
             fd = -1;
             if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {
                 // No client to write it, so write the file here.
-                let mode = if flags & O_APPEND != 0 { c!("ab") } else { c!("wb") };
-                let f: *mut FILE = fopen((*cf).path.as_ptr().cast(), mode);
-                if f.is_null() {
-                    (*cf).error = errno!();
-                } else {
-                    if fwrite(data.as_ptr().cast(), 1, data.len(), f) != data.len() {
-                        (*cf).error = EIO;
+                let append = flags & O_APPEND != 0;
+                let file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .append(append)
+                    .truncate(!append)
+                    .open(OsStr::from_bytes((*cf).path.to_bytes()));
+                match file {
+                    Err(e) => (*cf).error = e.raw_os_error().unwrap_or(EIO),
+                    Ok(mut file) => {
+                        if file.write_all(data).is_err() {
+                            (*cf).error = EIO;
+                        }
                     }
-                    fclose(f);
                 }
                 file_fire_done(key);
                 return;
@@ -429,24 +433,17 @@ pub unsafe fn file_read(c: *mut Client, path: &CStr, cb: Option<FileCb>) -> Opti
             fd = -1;
             if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {
                 // No client to read it, so read the file here.
-                let f: *mut FILE = fopen((*cf).path.as_ptr().cast(), c!("rb"));
-                if f.is_null() {
-                    (*cf).error = errno!();
-                } else {
-                    let mut buffer = MaybeUninit::<[u8; BUFSIZ as usize]>::uninit();
-                    loop {
-                        let size = fread(buffer.as_mut_ptr().cast(), 1, BUFSIZ as usize, f);
-                        (*cf).buffer.add(std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), size));
-                        if size != BUFSIZ as usize {
-                            break;
+                match std::fs::File::open(OsStr::from_bytes((*cf).path.to_bytes())) {
+                    Err(e) => (*cf).error = e.raw_os_error().unwrap_or(EIO),
+                    Ok(mut file) => {
+                        // What was read before an error is kept, as C's
+                        // fread loop keeps it.
+                        let mut data = Vec::new();
+                        if file.read_to_end(&mut data).is_err() {
+                            (*cf).error = EIO;
                         }
+                        (*cf).buffer.add(&data);
                     }
-                    if ferror(f) != 0 {
-                        (*cf).error = EIO;
-                    }
-                    // Closed on every path so errors do not leak it
-                    // (upstream 4ce893eb).
-                    fclose(f);
                 }
                 file_fire_done(key);
                 return None;
