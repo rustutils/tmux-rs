@@ -108,11 +108,10 @@ pub const CONTROL_WRITE_MINIMUM: i32 = 32;
 /// Write data to a control client's output buffer and arm the write `IoHandle`.
 unsafe fn control_write_bytes(c: *mut Client, data: &[u8]) {
     unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
+        let Some(cs) = control_state(c) else {
             return;
         };
-        let cs = &raw mut **cs_box;
-        (*cs).write_output.add(data);
+        cs.write_output.add(data);
         control_arm_write(c);
     }
 }
@@ -120,24 +119,21 @@ unsafe fn control_write_bytes(c: *mut Client, data: &[u8]) {
 /// Arm the write `IoHandle` if it's not already registered.
 unsafe fn control_arm_write(c: *mut Client) {
     unsafe {
-        let Some(cs_box) = (*c).control_state.as_mut() else {
+        let write_fd = if (*c).flags.intersects(ClientFlag::CONTROLCONTROL) {
+            (*c).fd
+        } else {
+            (*c).out_fd
+        };
+        let cid = (*c).id;
+        let Some(cs) = control_state(c) else {
             return;
         };
-        let cs = &raw mut **cs_box;
-        if (*cs).write_io.is_none() {
-            let write_fd = if (*c).flags.intersects(ClientFlag::CONTROLCONTROL) {
-                (*c).fd
-            } else {
-                (*c).out_fd
-            };
-            if write_fd >= 0 {
-                let cid = (*c).id;
-                (*cs).write_io = io_register(
-                    write_fd,
-                    EV_WRITE,
-                    Box::new(move |_fd, _events| control_write_fire(cid)),
-                );
-            }
+        if cs.write_io.is_none() && write_fd >= 0 {
+            cs.write_io = io_register(
+                write_fd,
+                EV_WRITE,
+                Box::new(move |_fd, _events| control_write_fire(cid)),
+            );
         }
     }
 }
