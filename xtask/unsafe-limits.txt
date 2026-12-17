@@ -3,7 +3,6 @@
 # limits with `cargo xtask limits`. Raising one needs a reason in the
 # commit message and `cargo xtask limits --allow-raise`.
 # Files not listed have a limit of 0.
-12 compat/src/b64.rs
 2 compat/src/closefrom.rs
 2 compat/src/daemon.rs
 2 compat/src/fdforkpty.rs

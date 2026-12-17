@@ -16,7 +16,7 @@
 //! (raw pointers, NUL-terminated strings) that the rest of the
 //! codebase already calls.
 //!
-//! - `b64`: `b64_ntop` and `b64_pton` base64 (en|de)coding
+//! - `b64`: base64 encoding and decoding (`b64_ntop` and `b64_pton`)
 //! - `closefrom`, `daemon`, `fdforkpty`, `getpeereid`, `getprogname`,
 //!   `setproctitle`, `systemd`: platform feature shims
 //! - `ntohll`: 64-bit network-to-host

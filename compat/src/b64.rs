@@ -1,47 +1,14 @@
-use core::mem::MaybeUninit;
-
 // https://www.rfc-editor.org/rfc/rfc4648
 
-pub unsafe fn b64_ntop(src: *const u8, srclength: usize, target: *mut u8, targsize: usize) -> i32 {
-    let src = unsafe { std::slice::from_raw_parts(src, srclength) };
-    let dst = unsafe { std::slice::from_raw_parts_mut(target.cast::<MaybeUninit<u8>>(), targsize) };
-
-    // Like C, the length returned does not include the terminating NUL.
-    match ntop(src, dst) {
-        Ok(out) => out.len() as i32,
-        Err(()) => -1,
-    }
-}
-
-/// Decode base64 from the NUL-terminated `src` into `target`, which has
-/// room for `targsize` bytes. Whitespace anywhere is skipped and `=`
-/// padding is accepted. Returns the number of bytes stored, or -1 if the
-/// input is not valid base64 or does not fit. Same behaviour as the BSD
-/// `b64_pton` that C tmux uses. No terminating NUL is written.
-///
-/// # Safety
-///
-/// `src` must be NUL terminated and `target` valid for `targsize` bytes.
-pub unsafe fn b64_pton(src: *const u8, target: *mut u8, targsize: usize) -> i32 {
-    let srclength: usize = unsafe { libc::strlen(src.cast()) };
-    let src = unsafe { std::slice::from_raw_parts(src.cast::<u8>(), srclength) };
-    let dst = unsafe { std::slice::from_raw_parts_mut(target, targsize) };
-
-    match pton(src, dst) {
-        Ok(n) => n as i32,
-        Err(()) => -1,
-    }
-}
-
-/// Decodes base64 from `src` into `dst` as [`b64_pton`] does, without the
-/// pointers. Returns the number of bytes stored, None when the input is
+/// Decodes base64 from `src` into `dst` as the BSD `b64_pton` that C tmux
+/// uses does: white space anywhere is skipped and `=` padding is
+/// accepted. Returns the number of bytes stored, None when the input is
 /// not valid base64 or does not fit.
 pub fn b64_decode(src: &[u8], dst: &mut [u8]) -> Option<usize> {
     pton(src, dst).ok()
 }
 
-/// Encodes `src` as base64 with padding, as [`b64_ntop`] does, without
-/// the pointers.
+/// Encodes `src` as base64 with padding, as the BSD `b64_ntop` does.
 pub fn b64_encode(src: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(4 * src.len().div_ceil(3));
     for chunk in src.chunks(3) {
@@ -161,54 +128,6 @@ fn pton(src: &[u8], dst: &mut [u8]) -> Result<usize, ()> {
     Ok(tarindex)
 }
 
-/// encode
-fn ntop<'out>(src: &'_ [u8], dst: &'out mut [MaybeUninit<u8>]) -> Result<&'out mut [u8], ()> {
-    if dst.len() < src.len().div_ceil(3) * 4 + 1 {
-        return Err(());
-    }
-
-    let mut i = 0;
-    let (chunks, remainder) = src.as_chunks::<3>();
-
-    macro_rules! enc {
-        ($e:expr) => {
-            MaybeUninit::new(ALPHABET[($e & 0b00111111) as usize])
-        }
-    }
-
-    for chunk in chunks {
-        dst[i] = enc!(chunk[0] >> 2);
-        dst[i + 1] = enc!(chunk[0] << 4 | chunk[1] >> 4);
-        dst[i + 2] = enc!(chunk[1] << 2 | chunk[2] >> 6);
-        dst[i + 3] = enc!(chunk[2]);
-        i += 4;
-    }
-
-    let chunk = remainder;
-    match chunk.len() {
-        0 => (),
-        1 => {
-            dst[i] = enc!(chunk[0] >> 2);
-            dst[i + 1] = enc!(chunk[0] << 4);
-            dst[i + 2] = MaybeUninit::new(b'=');
-            dst[i + 3] = MaybeUninit::new(b'=');
-            i += 4;
-        }
-        2 => {
-            dst[i] = enc!(chunk[0] >> 2);
-            dst[i + 1] = enc!(chunk[0] << 4 | chunk[1] >> 4);
-            dst[i + 2] = enc!(chunk[1] << 2);
-            dst[i + 3] = MaybeUninit::new(b'=');
-            i += 4;
-        }
-        _ => unreachable!(),
-    }
-
-    dst[i] = MaybeUninit::new(b'\0');
-    // SAFETY: dst[..i] were all written above.
-    Ok(unsafe { std::slice::from_raw_parts_mut(dst.as_mut_ptr().cast::<u8>(), i) })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,28 +135,19 @@ mod tests {
     /// Decode with a target of `size` bytes, None on error.
     fn decode(input: &std::ffi::CStr, size: usize) -> Option<Vec<u8>> {
         let mut out = vec![0u8; size];
-        let n = unsafe { b64_pton(input.as_ptr().cast(), out.as_mut_ptr(), size) };
-        (n >= 0).then(|| {
-            out.truncate(n as usize);
-            out
-        })
+        let n = b64_decode(input.to_bytes(), &mut out)?;
+        out.truncate(n);
+        Some(out)
     }
 
     #[test]
     fn encode_pads_as_ntop_does() {
-        for input in [
-            &b""[..],
-            b"M",
-            b"Ma",
-            b"Man",
-            b"hello world!",
-            &[0xfb, 0xff, 0xbf, 0x00],
-        ] {
-            let mut out = vec![0u8; 4 * input.len().div_ceil(3) + 1];
-            let n = unsafe { b64_ntop(input.as_ptr(), input.len(), out.as_mut_ptr(), out.len()) };
-            assert_eq!(b64_encode(input), &out[..n as usize]);
-        }
+        assert_eq!(b64_encode(b""), b"");
+        assert_eq!(b64_encode(b"M"), b"TQ==");
         assert_eq!(b64_encode(b"Ma"), b"TWE=");
+        assert_eq!(b64_encode(b"Man"), b"TWFu");
+        assert_eq!(b64_encode(b"hello world!"), b"aGVsbG8gd29ybGQh");
+        assert_eq!(b64_encode(&[0xfb, 0xff, 0xbf, 0x00]), b"+/+/AA==");
     }
 
     #[test]
@@ -292,16 +202,13 @@ mod tests {
     }
 
     #[test]
-    fn ntop_round_trip_and_length() {
+    fn round_trip() {
         for data in [&b""[..], b"M", b"Ma", b"Man", b"hello world!"] {
-            let size = data.len().div_ceil(3) * 4 + 1;
-            let mut enc = vec![0u8; size];
-            let n = unsafe { b64_ntop(data.as_ptr(), data.len(), enc.as_mut_ptr(), size) };
-            assert_eq!(n as usize, size - 1, "length without the NUL for {data:?}");
-            assert_eq!(enc[n as usize], 0);
+            let enc = b64_encode(data);
+            assert_eq!(enc.len(), data.len().div_ceil(3) * 4);
             let mut dec = vec![0u8; data.len().max(1) + 2];
-            let m = unsafe { b64_pton(enc.as_ptr(), dec.as_mut_ptr(), dec.len()) };
-            assert_eq!(&dec[..m as usize], data);
+            let m = b64_decode(&enc, &mut dec).unwrap();
+            assert_eq!(&dec[..m], data);
         }
     }
 }

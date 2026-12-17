@@ -10,7 +10,7 @@
 //! re-exports of the `tmux-protocol` crate (see `protocol/`).
 
 // Public submodules for callers that reach in via
-// `crate::compat::b64::b64_ntop`, etc.
+// `crate::compat::b64::b64_encode`, etc.
 pub use tmux_compat::{
     b64, fdforkpty, getprogname, systemd,
 };
