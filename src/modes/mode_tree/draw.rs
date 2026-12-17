@@ -195,15 +195,8 @@ impl<T> ModeTree<T> {
             }
         }
 
-        let last_shown = (self.offset + h).wrapping_sub(1);
-        for (i, line) in self.lines.iter().enumerate() {
-            let i = i as u32;
-            if i < self.offset {
-                continue;
-            }
-            if i > last_shown {
-                break;
-            }
+        let shown = (0u32..).zip(&self.lines).skip(self.offset as usize).take(h as usize);
+        for (i, line) in shown {
             let item = self.item(line.item);
             let y = i - self.offset;
             w.cursor_move(Some(0), Some(y), false);
