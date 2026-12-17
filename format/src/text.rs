@@ -385,10 +385,12 @@ pub(crate) fn basename(s: &[u8]) -> Vec<u8> {
     if trimmed == b"/" {
         return b"/".to_vec();
     }
-    match trimmed.iter().rposition(|&c| c == b'/') {
-        Some(p) => trimmed[p + 1..].to_vec(),
-        None => trimmed.to_vec(),
-    }
+    // The part after the last slash, or all of it without one.
+    trimmed
+        .rsplit(|&c| c == b'/')
+        .next()
+        .unwrap_or(trimmed)
+        .to_vec()
 }
 
 /// dirname as glibc does it, which keeps exactly two leading slashes
