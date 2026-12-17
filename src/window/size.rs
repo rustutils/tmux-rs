@@ -1,7 +1,7 @@
 //! Which size a window takes from the clients that show it (run 56,
 //! ENG-441): resize.c's decisions over plain values.
 //!
-//! The adapter (`src/resize.rs`) describes every client as a
+//! The adapter (`src/window/resize.rs`) describes every client as a
 //! [`SizeClient`], in the order of the client list, and these functions
 //! work out the size: [`ignores_size`] (a client that does not count),
 //! [`calculate_size`] (`clients_calculate_size`, for window-size largest,

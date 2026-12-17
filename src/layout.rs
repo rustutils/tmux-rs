@@ -29,7 +29,6 @@ use crate::events::events_fire_window;
 use crate::format::format_single_from_target;
 use crate::layout;
 use crate::options::{options_get_number_as, options_get_string};
-use crate::resize::recalculate_sizes;
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::server::client::{Client, ClientFlag};
 use crate::server::fns::server_redraw_window;
@@ -38,6 +37,7 @@ use crate::spawn::{
     SpawnFlags,
 };
 use crate::window::border::PaneLines;
+use crate::window::resize::recalculate_sizes;
 use crate::window::{
     ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowPane, pane_ptr_from_id,
     window_active_pane_is_over_zoom, window_apply, window_get_pane_status,

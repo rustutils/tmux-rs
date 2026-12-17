@@ -24,7 +24,6 @@ use crate::libc::{WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, close};
 use crate::links::{WINLINK_ALERTFLAGS, Winlink, WinlinkId};
 use crate::options::{options_get_number, options_get_string};
 use crate::proc::proc_send;
-use crate::resize::recalculate_sizes;
 use crate::screen::ModeFlag;
 use crate::screen::write::ScreenPen;
 use crate::server::client::{
@@ -41,6 +40,7 @@ use crate::sort::{SortCriteria, SortOrder};
 use crate::timestamp::Timestamp;
 use crate::tty::term::{TtyCodeCode, tty_term_string};
 use crate::tty::{tty_raw, tty_stop_tty};
+use crate::window::resize::recalculate_sizes;
 use crate::window::{
     Window, WindowId, WindowPane, WindowPaneFlags, window_add_ref, window_count_panes,
     window_pane_window, window_pop_zoom, window_push_zoom, window_remove_pane, window_remove_ref,

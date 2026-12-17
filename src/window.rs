@@ -89,6 +89,7 @@ use crate::{clean_name, colour, libc};
 pub mod border;
 pub mod names;
 pub mod ops;
+pub mod resize;
 pub mod size;
 pub mod state;
 pub mod visible;

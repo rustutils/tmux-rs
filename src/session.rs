@@ -34,7 +34,6 @@ use crate::options::{
     Options, option_id, options_free, options_get_number, options_get_number_as,
     options_get_number_id,
 };
-use crate::resize::recalculate_sizes;
 use crate::server::fns::{server_lock_session, server_status_session};
 use crate::sort::SortCriteria;
 use crate::sort::get::sort_get_sessions;
@@ -42,6 +41,7 @@ use crate::status::status_update_cache;
 use crate::timestamp::Timestamp;
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::tty::tty_update_window_offset;
+use crate::window::resize::recalculate_sizes;
 use crate::window::{
     WINDOW_ALERTFLAGS, Window, WindowId, WindowPaneFlags, window_add_ref, window_panes,
     window_remove_ref, window_update_activity, window_update_focus, winlink_add,

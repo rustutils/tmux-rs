@@ -43,7 +43,6 @@ use crate::options::{Options, options_get_string};
 use crate::osdep::osdep_get_name;
 use crate::prompt::history::PromptType;
 use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
-use crate::resize::recalculate_sizes;
 use crate::screen::Screen;
 use crate::screen::write::{BoxLines, PenWriter};
 use crate::server::client::Client;
@@ -63,6 +62,7 @@ use crate::sort::get::{
 };
 use crate::sort::{SortCriteria, SortOrder};
 use crate::style::style_apply;
+use crate::window::resize::recalculate_sizes;
 use crate::window::{
     PaneId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_count_panes, window_has_pane,

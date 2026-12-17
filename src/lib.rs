@@ -84,7 +84,6 @@ cfg_pub_mods! {
     mod popup;
     mod proc;
     mod prompt;
-    mod resize;
     mod screen;
     mod server;
     mod session;

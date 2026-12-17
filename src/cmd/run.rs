@@ -101,7 +101,6 @@ use crate::overlay::ClientOverlay;
 use crate::pane::prompt;
 use crate::paste::{buffer_limit, now, paste_notify};
 use crate::prompt::{CallbackResult, KeyResult};
-use crate::resize::{recalculate_sizes, recalculate_sizes_now};
 use crate::screen::ModeFlag;
 use crate::server::acl::{
     server_acl_allow, server_acl_allow_write, server_acl_deny, server_acl_deny_write,
@@ -130,6 +129,7 @@ use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::tty::term::tty_term_print_summary;
 use crate::tty::{tty_clipboard_query, tty_set_selection, tty_set_size, tty_update_client_offset};
 use crate::wait_channel::{EventWaiter, WaitOutcome, Waiter, wait_channel_start, wait_event_start};
+use crate::window::resize::{recalculate_sizes, recalculate_sizes_now};
 use crate::window::{
     PaneId, WindowId, WindowPaneFlags, pane_from_id, window_active_pane, window_from_id,
     window_pane_exited, window_pane_find_by_id, window_pane_key, window_pane_start_input,

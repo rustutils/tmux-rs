@@ -85,7 +85,6 @@ use crate::proc::{
     PeerHandler, PeerId, proc_add_peer, proc_kill_peer, proc_remove_peer, proc_send,
 };
 use crate::prompt::KeyResult;
-use crate::resize::{recalculate_size, recalculate_sizes, resize_window};
 use crate::screen::redraw::{redraw_pane, redraw_screen};
 use crate::screen::{ALL_MOUSE_MODES, CURSOR_MODES, ModeFlag, ProgressBar, Screen};
 use crate::server::client::keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
@@ -120,6 +119,7 @@ use crate::tty::{
 use crate::utf8::{utf8_sanitize, utf8_stravis};
 use crate::window::border::PaneLines;
 use crate::window::names::check_window_name;
+use crate::window::resize::{recalculate_size, recalculate_sizes, resize_window};
 use crate::window::size::WindowSizeOption;
 use crate::window::{
     ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowModeEntry, WindowPane, WindowPaneFlags,

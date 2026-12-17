@@ -34,7 +34,6 @@ use crate::layout::{
 use crate::links::WinlinkId;
 use crate::options::options_get_number_as;
 use crate::pane::ops::{filter_true, print_created, spawn_context_for};
-use crate::resize::{default_window_size, recalculate_size, recalculate_sizes};
 use crate::server::MARKED_PANE;
 use crate::server::client::{ClientId, client_from_id, client_get_session, client_to_id};
 use crate::server::fns::{
@@ -49,6 +48,7 @@ use crate::session::{
 use crate::spawn::{
     SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_KILL, SPAWN_RESPAWN, SpawnFlags, spawn_window,
 };
+use crate::window::resize::{default_window_size, recalculate_size, recalculate_sizes};
 use crate::window::size::WindowSizeOption;
 use crate::window::state::LayoutPick;
 use crate::window::{
