@@ -108,12 +108,10 @@ unsafe fn panes_source(data: &PanesData) -> Option<(*mut Session, Option<Winlink
     unsafe {
         let w = window_from_id(data.source_window)?;
         let find = |s: Option<SessionId>| s.and_then(|s| winlink_find_by_window(s, data.source_window)).map(|wl| wl.id);
-        let mut s = data.source_session;
-        let mut wl = find(s);
-        if wl.is_none() {
-            s = data.session;
-            wl = find(s);
-        }
+        let (s, wl) = match find(data.source_session) {
+            Some(wl) => (data.source_session, Some(wl)),
+            None => (data.session, find(data.session)),
+        };
         let s = s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         Some((s, wl, w))
     }
