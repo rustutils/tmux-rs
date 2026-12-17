@@ -68,6 +68,24 @@ enum NewSessionError {
     Duplicate(String),
 }
 
+/// Expands the name template of -n or -s, if given, and cleans it, or
+/// gives the `invalid` error with the expansion.
+fn expand_name(
+    ctx: &mut CmdCtx<'_>,
+    scope: &FormatScope,
+    template: Option<&[u8]>,
+    invalid: fn(ByteText) -> NewSessionError,
+) -> Result<Option<String>, NewSessionError> {
+    let Some(template) = template else {
+        return Ok(None);
+    };
+    let expanded = ctx.host().expand(scope, &[], None, template).unwrap_or_default();
+    match clean_name(&expanded, false) {
+        Some(cleaned) => Ok(Some(cleaned)),
+        None => Err(invalid(expanded.into())),
+    }
+}
+
 /// has-session: the queue looked the target session up before the
 /// command runs and failed it with "can't find session" when there is
 /// none, so there is nothing left to do.
@@ -96,26 +114,8 @@ fn cmd_new_session_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         winlink: None,
         pane: None,
     });
-    let window_name = match args.get('n') {
-        None => None,
-        Some(template) => {
-            let expanded = ctx.host().expand(&scope, &[], None, template).unwrap_or_default();
-            let Some(cleaned) = clean_name(&expanded, false) else {
-                return Err(NewSessionError::InvalidWindowName(expanded.into()).into());
-            };
-            Some(cleaned)
-        }
-    };
-    let session_name = match args.get('s') {
-        None => None,
-        Some(template) => {
-            let expanded = ctx.host().expand(&scope, &[], None, template).unwrap_or_default();
-            let Some(cleaned) = clean_name(&expanded, false) else {
-                return Err(NewSessionError::InvalidSessionName(expanded.into()).into());
-            };
-            Some(cleaned)
-        }
-    };
+    let window_name = expand_name(ctx, &scope, args.get('n'), NewSessionError::InvalidWindowName)?;
+    let session_name = expand_name(ctx, &scope, args.get('s'), NewSessionError::InvalidSessionName)?;
 
     if args.has('A') {
         let existing = match &session_name {
