@@ -217,8 +217,7 @@ pub struct ServerHost;
 
 impl Host for ServerHost {
     fn now(&self) -> i64 {
-        // SAFETY: time(3) accepts a null pointer and only returns the time.
-        unsafe { ::libc::time(null_mut()) }
+        crate::libc::time(null_mut())
     }
 
     fn timer_ms(&self) -> u64 {
@@ -1087,7 +1086,7 @@ unsafe fn format_job_get(ft: &FormatTree, cmd: &[u8], expanded: &[u8]) -> Option
             _ => JobOwner::Global,
         };
         let tag = ft.tag;
-        let now = ::libc::time(null_mut());
+        let now = crate::libc::time(null_mut());
         let force = ft.flags.intersects(FormatFlags::FORMAT_FORCE);
         let decision = owner.with(|jobs| jobs.get(tag, cmd, expanded, now, force));
         if let Some(job) = decision.stop {
@@ -1166,7 +1165,7 @@ pub unsafe fn format_job_update(job: JobId) {
         let Some(owner) = job_owner(job) else {
             return;
         };
-        let now = ::libc::time(null_mut());
+        let now = crate::libc::time(null_mut());
         if owner.with(|jobs| jobs.update(job, line, now)) {
             job_redraw(&owner);
         }
@@ -1197,7 +1196,7 @@ pub unsafe fn format_job_complete(job: JobId) {
 /// The clients must be valid.
 pub unsafe fn format_tidy_jobs() {
     unsafe {
-        let now = ::libc::time(null_mut());
+        let now = crate::libc::time(null_mut());
         for job in with_format_jobs(|jobs| jobs.tidy(now, false)) {
             job_free(job);
         }
