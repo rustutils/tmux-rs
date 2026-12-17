@@ -100,10 +100,7 @@ fn parse_delay(text: &[u8]) -> Option<f64> {
 /// A hexadecimal number as strtod reads it after "0x": digits, a
 /// fraction and a binary exponent (p).
 fn parse_hex(text: &str) -> Option<f64> {
-    let (mantissa, exponent) = match text.find(['p', 'P']) {
-        Some(at) => (&text[..at], Some(&text[at + 1..])),
-        None => (text, None),
-    };
+    let (mantissa, exponent) = text.split_once(['p', 'P']).map_or((text, None), |(m, e)| (m, Some(e)));
     let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     if whole.is_empty() && fraction.is_empty() {
         return None;
