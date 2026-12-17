@@ -13,7 +13,6 @@
 4 compat/src/strlcat.rs
 2 compat/src/strlcpy.rs
 3 compat/src/systemd.rs
-5 compat/src/unvis.rs
 8 event/src/backend/event_impl.rs
 6 event/src/buf.rs
 1 event/src/lib.rs

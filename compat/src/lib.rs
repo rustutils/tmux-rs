@@ -45,5 +45,5 @@ pub use setproctitle::setproctitle_;
 pub use strlcat::{strlcat, strlcat_};
 pub use strlcpy::strlcpy;
 pub use strtonum::strtonum_;
-pub use unvis::{strunvis, strunvis_bytes};
+pub use unvis::strunvis_bytes;
 pub use vis::*;
