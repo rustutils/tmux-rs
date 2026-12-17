@@ -700,21 +700,19 @@ pub unsafe fn key_bindings_dispatch(
             bd.cmds.all_have(CmdFlag::CMD_READONLY)
         };
 
-        let new_items;
-        if !readonly {
-            new_items = cmdq_get_closure("key_bindings_read_only", |item| key_bindings_read_only(item));
-        } else {
+        let new_items = if readonly {
             if bd.repeat {
                 flags |= CmdqStateFlags::CMDQ_STATE_REPEAT;
             }
             let new_state = cmdq_new_state(fs, event, flags);
-            new_items = cmdq_get_command(&bd.cmds, Some(&new_state));
-            drop(new_state);
-        }
-        if !item.is_null() {
-            cmdq_insert_after(item, new_items)
+            cmdq_get_command(&bd.cmds, Some(&new_state))
         } else {
+            cmdq_get_closure("key_bindings_read_only", |item| key_bindings_read_only(item))
+        };
+        if item.is_null() {
             cmdq_append(c, new_items)
+        } else {
+            cmdq_insert_after(item, new_items)
         }
     }
 }
