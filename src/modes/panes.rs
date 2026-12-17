@@ -161,20 +161,18 @@ unsafe fn map_panes(w: *mut Window, root: LayoutCellId, status: PaneStatus) -> V
 
 /// Copies the pane's screen before the zoom changes it
 /// (`window_panes_set_preview`).
-unsafe fn panes_set_preview(data: &mut PanesData, wp: *mut WindowPane) {
-    unsafe {
-        let src = &(*wp).term.base;
-        let (sx, sy) = (src.grid.sx, src.grid.sy);
-        let mut dst = Box::new(Screen::new(sx, sy, 0));
-        let mut pen = ScreenPen::new(WriteTarget::None);
-        let mut w = pen.writer(&mut dst);
-        w.fast_copy(src, 0, src.grid.hsize, sx, sy);
-        w.finish();
-        dst.mode = src.mode;
-        dst.cx = src.cx;
-        dst.cy = src.cy;
-        data.preview = Some(dst);
-    }
+fn panes_set_preview(data: &mut PanesData, wp: &WindowPane) {
+    let src = &wp.term.base;
+    let (sx, sy) = (src.grid.sx, src.grid.sy);
+    let mut dst = Box::new(Screen::new(sx, sy, 0));
+    let mut pen = ScreenPen::new(WriteTarget::None);
+    let mut w = pen.writer(&mut dst);
+    w.fast_copy(src, 0, src.grid.hsize, sx, sy);
+    w.finish();
+    dst.mode = src.mode;
+    dst.cx = src.cx;
+    dst.cy = src.cy;
+    data.preview = Some(dst);
 }
 
 /// What drawing the map reads from the mode while a writer holds its
@@ -410,7 +408,7 @@ unsafe fn window_panes_init(wme: NonNull<WindowModeEntry>, _fs: *mut CmdFindStat
         if start.zoom {
             (*data).zoomed = i32::from((*w).state.zoomed);
             if (*data).zoomed == 0 {
-                panes_set_preview(&mut *data, wp);
+                panes_set_preview(&mut *data, &*wp);
                 if window_zoom(wp) == 0 {
                     server_redraw_window(w);
                 }
