@@ -40,7 +40,7 @@
 59 src/file.rs
 1 src/format/draw.rs
 49 src/format/env.rs
-73 src/format.rs
+72 src/format.rs
 16 src/hooks/monitor.rs
 12 src/hooks.rs
 8 src/input/keys.rs
@@ -91,7 +91,7 @@
 10 src/spawn.rs
 48 src/status.rs
 4 src/style.rs
-12 src/tmux.rs
+13 src/tmux.rs
 4 src/tty/draw.rs
 6 src/tty/keys.rs
 4 src/tty/term.rs

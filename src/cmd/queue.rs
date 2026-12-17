@@ -44,7 +44,7 @@ use crate::keys::bytes::KeyBytes;
 use crate::keys::codes::{KEYC_NONE, KeyEvent};
 use crate::keys::string::key_string_lookup_key;
 use crate::libc;
-use crate::libc::{getpwuid, getuid, time_t, uid_t};
+use crate::libc::{getuid, time_t, uid_t};
 use crate::message_log::server_add_message;
 use crate::proc::proc_get_peer_uid;
 use crate::server::client::{
@@ -54,6 +54,7 @@ use crate::server::client::{
 use crate::session::{Session, session_from_id};
 use crate::status::status_message_set;
 use crate::text_bytes::ByteText;
+use crate::tmux::user_name;
 use crate::utf8::utf8_sanitize;
 
 bitflags::bitflags! {
@@ -723,13 +724,10 @@ pub unsafe fn cmdq_add_message(item: *mut CmdqItem) {
         if !c.is_null() {
             let uid = proc_get_peer_uid((*c).peer);
             if uid != -1i32 as uid_t && uid != getuid() {
-                let pw = getpwuid(uid);
-                if !pw.is_null() {
-                    let name = CStr::from_ptr((*pw).pw_name.cast()).to_bytes();
-                    user = ByteText([b"[", name, b"]"].concat());
-                } else {
-                    user = ByteText::from("[unknown]");
-                }
+                user = match user_name(uid) {
+                    Some(name) => ByteText([&b"["[..], &name, b"]"].concat()),
+                    None => ByteText::from("[unknown]"),
+                };
             } else {
                 user = ByteText::default();
             }

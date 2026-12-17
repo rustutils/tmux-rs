@@ -34,7 +34,7 @@ use crate::format::env::{format_engine_expand, format_to_cstring};
 use crate::global::with_links;
 use crate::keys::mouse::MouseEvent;
 use crate::libc;
-use crate::libc::{getpwuid, getuid, time_t, uid_t};
+use crate::libc::{getuid, time_t, uid_t};
 use crate::links::{Winlink, WinlinkId};
 use crate::modes::copy;
 use crate::options::{options_get_number_as, options_get_string};
@@ -53,7 +53,7 @@ use crate::session::{
 use crate::status::status_get_range;
 use crate::style::style_add;
 use crate::timestamp::Timestamp;
-use crate::tmux::{GLOBAL_S_OPTIONS, START_TIME, getversion, socket_path};
+use crate::tmux::{GLOBAL_S_OPTIONS, START_TIME, getversion, socket_path, user_name};
 use crate::window::names::parse_window_name;
 use crate::window::state::WindowState;
 use crate::window::{
@@ -582,17 +582,6 @@ impl vars::VarsHost for ServerVars {
         let uid = self.client_uid(c)?;
         let user = user_name(uid)?;
         Some(c.user.get_or_init(|| user).clone())
-    }
-}
-
-/// The login name of `uid` from the password database, or `None` when
-/// it has no entry.
-fn user_name(uid: uid_t) -> Option<Vec<u8>> {
-    // SAFETY: getpwuid returns null or an entry whose name stays valid
-    // until the next getpwuid call, and the name is copied at once.
-    unsafe {
-        let pw = NonNull::new(getpwuid(uid))?;
-        Some(CStr::from_ptr((*pw.as_ptr()).pw_name.cast()).to_bytes().to_vec())
     }
 }
 

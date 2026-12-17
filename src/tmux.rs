@@ -32,7 +32,7 @@ use crate::keys::bindings::ModeKey;
 use crate::libc::{
     CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE,
     LC_TIME, O_NONBLOCK, S_IRWXO, S_IRWXU, X_OK, access, clock_gettime, environ, errno, fcntl,
-    getpwuid, getuid, lstat, mkdir, nl_langinfo, setlocale, stat, strerror, timespec,
+    getpwuid, getuid, lstat, mkdir, nl_langinfo, setlocale, stat, strerror, timespec, uid_t,
     tzset,
 };
 use crate::options::store::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
@@ -325,6 +325,17 @@ pub fn find_home() -> Option<&'static CStr> {
                 .map(|dir| CStr::from_ptr(dir).to_owned()),
         })
         .as_deref()
+    }
+}
+
+/// The login name of `uid` from the password database, or `None` when
+/// it has no entry.
+pub fn user_name(uid: uid_t) -> Option<Vec<u8>> {
+    // SAFETY: getpwuid returns null or an entry whose name stays valid
+    // until the next getpwuid call, and the name is copied at once.
+    unsafe {
+        let pw = NonNull::new(getpwuid(uid))?;
+        Some(CStr::from_ptr((*pw.as_ptr()).pw_name.cast()).to_bytes().to_vec())
     }
 }
 
