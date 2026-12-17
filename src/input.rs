@@ -33,7 +33,7 @@
 //! - Special handling for ESC inside a DCS to allow arbitrary byte sequences to
 //!   be passed to the underlying terminals.
 //!
-//! The parser itself is `input_parser.rs`, safe code that never sees a
+//! The parser itself is `input/parser.rs`, safe code that never sees a
 //! pane. This file is its adapter with input.c's names: it starts the
 //! writer, answers the parser's questions (options, the time, the
 //! palette) as its `InputHost`, runs the parser, and carries out what
@@ -57,7 +57,7 @@ use crate::colour::{
 };
 use crate::compat::b64::b64_encode;
 use crate::events::events_fire_pane;
-use crate::input_parser::{
+use crate::input::parser::{
     InputConfig, InputEffect, InputEnd, InputHost, InputOption, InputParser, Released, RequestKind,
     ShellMark, ThemeRequest, osc_colour_reply,
 };
@@ -65,7 +65,7 @@ use crate::options::{options_get_number, options_remove_or_default};
 use crate::pane_terminal::PaneView;
 use crate::paste::{paste_add, paste_get_top};
 use crate::screen::Screen;
-use crate::screen_write::{
+use crate::screen::write::{
     ScreenPen, WriteTarget, screen_write_start_sync, screen_write_stop_sync,
 };
 use crate::server::clients_iter;
@@ -76,8 +76,8 @@ use crate::server_client::{
 use crate::server_fn::{server_redraw_window_borders, server_status_window};
 use crate::session::{session_from_id, session_has};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
+use crate::tty::term::TtyCodeCode;
 use crate::tty::{TtyFlags, tty_default_colours, tty_putcode_ss, tty_puts, tty_set_selection};
-use crate::tty_term::TtyCodeCode;
 use crate::window::{
     PaneId, WindowFlag, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,
     window_pane_arm_write, window_pane_get_bg, window_pane_get_fg,
@@ -85,6 +85,9 @@ use crate::window::{
     window_update_activity, winlink_get,
 };
 use crate::{colour, libc};
+
+pub mod keys;
+pub mod parser;
 
 /// The parser of a screen that is not a pane's: a popup's, or the one
 /// copy mode keeps a pane's output in.
@@ -1033,7 +1036,7 @@ mod tests {
             use crate::options::options_create;
             use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
-            crate::screen_write::test_utf8_locale();
+            crate::screen::write::test_utf8_locale();
             GLOBAL_OPTIONS = options_create(null_mut());
             GLOBAL_S_OPTIONS = options_create(null_mut());
             GLOBAL_W_OPTIONS = options_create(null_mut());

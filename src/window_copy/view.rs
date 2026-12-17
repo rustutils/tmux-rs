@@ -15,7 +15,7 @@ use tmux_grid::GRID_DEFAULT_CELL;
 
 use super::draw::Offline;
 use super::state::{CopyHost, CopyLook, CopyMode};
-use crate::screen_writer::{ScreenWriter, WriterSink, WriterState, make_collect_list};
+use crate::screen::writer::{ScreenWriter, WriterSink, WriterState, make_collect_list};
 
 /// Where the backing screen stood when a line of view mode output
 /// started, for `view_end_line`.
@@ -95,7 +95,7 @@ mod tests {
 
     use super::super::state::testing::{TestHost, look, rows};
     use super::*;
-    use crate::screen_writer::testing::Recorder;
+    use crate::screen::writer::testing::Recorder;
     use crate::screen::Screen;
     use crate::key_bindings::ModeKey;
 

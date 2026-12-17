@@ -14,7 +14,7 @@
 #![forbid(unsafe_code)]
 
 use crate::colour::ColourPalette;
-use crate::input_parser::InputParser;
+use crate::input::parser::InputParser;
 use crate::screen::{ModeFlag, Screen};
 use crate::window::{WindowPane, WindowPaneFlags};
 

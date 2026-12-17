@@ -11,7 +11,7 @@
 
 use super::state::{CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag};
 use crate::screen::screen_selected;
-use crate::screen_writer::WriterSink;
+use crate::screen::writer::WriterSink;
 
 /// Where a place of the shown screen is in the selection, for a drag
 /// that starts there (`window_copy_mouse_in_selection`).
@@ -198,7 +198,7 @@ mod tests {
     use super::super::state::testing::{TestHost, look, mode};
     use super::*;
     use crate::key_bindings::ModeKey;
-    use crate::screen_writer::testing::Recorder;
+    use crate::screen::writer::testing::Recorder;
 
     const VI: ModeKey = ModeKey::Vi;
 

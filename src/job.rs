@@ -30,20 +30,6 @@ use crate::compat::fdforkpty::fdforkpty;
 use crate::compat::{closefrom, strlcpy};
 use crate::environ::{Environ, EnvironFlags, environ_for_session, environ_push};
 use crate::ffi::{_s, c, function_name};
-
-bitflags::bitflags! {
-    #[repr(transparent)]
-    #[derive(Copy, Clone, Default, Eq, PartialEq)]
-    pub struct JobFlag: i32 {
-        const JOB_NOWAIT = 1;
-        const JOB_KEEPWRITE = 2;
-        const JOB_PTY = 4;
-        const JOB_DEFAULTSHELL = 8;
-        /// The command's standard error goes to the job too (run-shell -E).
-        const JOB_SHOWSTDERR = 0x10;
-    }
-}
-
 use crate::libc;
 use crate::libc::{
     _PATH_DEVNULL, AF_UNIX, O_RDWR, PF_UNSPEC, SHUT_WR, SIG_BLOCK, SIG_SETMASK, SIGCONT, SIGTERM,
@@ -60,6 +46,19 @@ use crate::tmux::{
 
 mod info;
 pub use self::info::{JobId, JobInfo, JobStep};
+
+bitflags::bitflags! {
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Default, Eq, PartialEq)]
+    pub struct JobFlag: i32 {
+        const JOB_NOWAIT = 1;
+        const JOB_KEEPWRITE = 2;
+        const JOB_PTY = 4;
+        const JOB_DEFAULTSHELL = 8;
+        /// The command's standard error goes to the job too (run-shell -E).
+        const JOB_SHOWSTDERR = 0x10;
+    }
+}
 
 /// Runs each time a job has new output. What it captures drops with the
 /// job.

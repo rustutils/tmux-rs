@@ -27,13 +27,14 @@ use crate::hyperlinks::HyperlinksRef;
 #[cfg(feature = "sixel")]
 use crate::image::Image;
 use crate::layout::pane_layout_cell;
+use crate::libc;
 use crate::libc::time_t;
 use crate::options::{global_option_number, options_get_string};
 use crate::overlay::overlay_cut;
 use crate::pane_terminal::PaneGeometry;
+use crate::screen::write::WriteTarget;
+use crate::screen::writer::{TtyCmd, TtyPos};
 use crate::screen::{ModeFlag, ProgressBar, Screen, ScreenCursorStyle};
-use crate::screen_write::WriteTarget;
-use crate::screen_writer::{TtyCmd, TtyPos};
 use crate::server::clients_iter;
 use crate::server_client::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
@@ -43,14 +44,12 @@ use crate::server_fn::server_redraw_client;
 use crate::session::session_has;
 use crate::status::{status_at_line, status_line_size};
 use crate::tmux::GLOBAL_OPTIONS;
-use crate::tty_cmd::{Draw, Outcome, Overlay};
-use crate::tty_fd::TtyFd;
-use crate::tty_keys::{tty_keys_build, tty_keys_free, tty_keys_next};
-use crate::tty_out::{
-    CursorLook, DrawPlace, OutStyle, TtyCtx, TtyEnv, TtyOut, TtySink, {self},
-};
-use crate::tty_shown::{ShownClients, ShownKey};
-use crate::tty_term::{
+use crate::tty::cmd::{Draw, Outcome, Overlay};
+use crate::tty::fd::TtyFd;
+use crate::tty::keys::{tty_keys_build, tty_keys_free, tty_keys_next};
+use crate::tty::out::{CursorLook, DrawPlace, OutStyle, TtyCtx, TtyEnv, TtyOut, TtySink};
+use crate::tty::shown::{ShownClients, ShownKey};
+use crate::tty::term::{
     TermFlags, TtyCodeCode, tty_term_apply_client_features, tty_term_has, tty_term_string,
     tty_term_string_i, tty_term_string_ii,
 };
@@ -59,7 +58,17 @@ use crate::window::{
     window_pane_window, winlink_window,
 };
 use crate::window_visible::VisibleRanges;
-use crate::{libc, tty_keys, tty_term};
+
+pub mod acs;
+pub mod cmd;
+pub mod draw;
+pub mod fd;
+pub mod features;
+pub mod keys;
+pub mod out;
+pub mod shown;
+pub mod store;
+pub mod term;
 
 bitflags::bitflags! {
     #[repr(transparent)]
@@ -105,7 +114,7 @@ pub struct Tty {
     pub client: ClientId,
     /// The terminal, which the tty owns from `tty_init` until the
     /// client is lost. None before and after.
-    pub fd: Option<crate::tty_fd::TtyFd>,
+    pub fd: Option<crate::tty::fd::TtyFd>,
     /// Whether the client has UTF-8 (`ClientFlag::UTF8`), copied when
     /// the tty opens and set with the flag when the utf8 feature comes
     /// on later (`tty_term_apply_client_features`).
@@ -121,7 +130,7 @@ pub struct Tty {
 
     /// What tmux believes about the terminal: its size, where the
     /// cursor is, the style and modes that are on, the scroll region.
-    pub state: crate::tty_out::TtyState,
+    pub state: crate::tty::out::TtyState,
     /// The colours theme colours are drawn in on this terminal
     /// (`client.theme_colours` in 3.8), worked out by
     /// `server_client_update_theme_colours`. The tty keeps them because
@@ -156,15 +165,15 @@ pub struct Tty {
     pub flags: TtyFlags,
 
     /// The terminal's description, while the tty is open.
-    pub term: Option<Box<crate::tty_term::Term>>,
+    pub term: Option<Box<crate::tty::term::Term>>,
 
     pub key_timer: Option<TimerHandle>,
     /// The parser of what the terminal sends. It has the keys the
     /// terminal can send while the tty is open.
-    pub key_parser: crate::tty_keys::parser::KeyParser,
+    pub key_parser: crate::tty::keys::parser::KeyParser,
     /// Which answers of the terminal have arrived and which are waited
     /// for. These were bits of the flags.
-    pub queries: crate::tty_keys::parser::Queries,
+    pub queries: crate::tty::keys::parser::Queries,
 }
 
 thread_local! {
@@ -176,7 +185,6 @@ thread_local! {
 fn tty_use_margin(tty: &Tty) -> bool {
     tty.term().flags.intersects(TermFlags::TERM_DECSLRM)
 }
-
 
 /// How long output to a blocked terminal waits before it is tried again.
 const TTY_BLOCK_INTERVAL: Duration = Duration::from_millis(100);
@@ -227,7 +235,7 @@ impl Tty {
             size_timer: None,
             clipboard_timer: None,
             last_requests: 0,
-            state: tty_out::TtyState { sx: 80, sy: 24, ..Default::default() },
+            state: out::TtyState { sx: 80, sy: 24, ..Default::default() },
             // The default colour, not black, until they are worked out.
             theme_colours: ThemeColours::default(),
             theme: crate::colour::ClientTheme::Unknown,
@@ -245,8 +253,8 @@ impl Tty {
             flags: TtyFlags::empty(),
             term: None,
             key_timer: None,
-            key_parser: tty_keys::parser::KeyParser::default(),
-            queries: tty_keys::parser::Queries::default(),
+            key_parser: keys::parser::KeyParser::default(),
+            queries: keys::parser::Queries::default(),
         }
     }
 }
@@ -262,7 +270,7 @@ pub fn tty_init(tty: &mut Tty, fd: std::os::fd::OwnedFd) -> std::io::Result<()> 
     // 3.8 starts from a zeroed tty, so the size is 0 by 0 until it is
     // read.
     *tty = Tty {
-        state: tty_out::TtyState {
+        state: out::TtyState {
             cstyle: ScreenCursorStyle::Default,
             ccolour: -1,
             fg: -1,
@@ -466,7 +474,7 @@ fn tty_arm_write(event_out: &mut Option<IoHandle>, fd: i32, cid: ClientId) {
 /// Opens `tty` over its description `term`: registers its input,
 /// starts it and builds its key table. `utf8` is whether the client
 /// has UTF-8.
-pub fn tty_open(tty: &mut Tty, term: Box<tty_term::Term>, utf8: bool) {
+pub fn tty_open(tty: &mut Tty, term: Box<term::Term>, utf8: bool) {
     tty.utf8 = utf8;
     tty.term = Some(term);
     tty.flags |= TtyFlags::TTY_OPENED;
@@ -534,7 +542,7 @@ fn tty_start_timer_fire(cid: ClientId) {
 fn tty_acs_needed(tty: &Tty) -> bool {
     tty.term
         .as_deref()
-        .is_some_and(|term| crate::tty_acs::acs_needed(term, tty.utf8))
+        .is_some_and(|term| crate::tty::acs::acs_needed(term, tty.utf8))
 }
 
 /// Puts `tty` into the mode tmux draws in and asks it its questions.
@@ -1157,7 +1165,7 @@ pub unsafe fn tty_client_ready(c: *mut Client, invisible: bool) -> bool {
 }
 
 thread_local! {
-    /// The clients that show each window, see `src/tty_shown.rs`.
+    /// The clients that show each window, see `src/tty/shown.rs`.
     static SHOWN: std::cell::RefCell<ShownClients> = std::cell::RefCell::new(ShownClients::default());
 }
 
@@ -1446,7 +1454,6 @@ pub fn tty_set_selection(tty: &mut Tty, flags: &[u8], data: &[u8]) {
     }
 }
 
-
 /// Queues `bytes` for the terminal, or counts them while it is blocked.
 pub fn tty_add(tty: &mut Tty, bytes: &[u8]) {
     tty_buffer!(tty).add(bytes);
@@ -1634,7 +1641,6 @@ pub unsafe fn tty_check_overlay_range(c: *mut Client, px: u32, py: u32, nx: u32,
     unsafe { crate::overlay::overlay_visible(c, px, py, nx, r) }
 }
 
-
 /// Starts synchronized output, when the terminal has it and it has not
 /// started yet.
 pub fn tty_sync_start(tty: &mut Tty) {
@@ -1710,12 +1716,11 @@ pub(crate) unsafe fn tty_out_style<'a>(
         OutStyle {
             defaults: &*defaults,
             palette: ptr_to_ref(palette),
-            links: hl.map(|hl| hl as &dyn tty_out::TtyLinks),
+            links: hl.map(|hl| hl as &dyn out::TtyLinks),
             dim: 0,
         }
     }
 }
-
 
 /// The default cell with the colours of pane `wp`'s palette
 /// (`tty_window_default_style`).
@@ -1771,7 +1776,6 @@ pub unsafe fn tty_default_colours(wp: *mut WindowPane) -> (GridCell, u32) {
         (gc, dim)
     }
 }
-
 
 /// Clipboard query timeout callback: clears OSC 52 query state.
 fn tty_clipboard_query_fire(cid: ClientId) {

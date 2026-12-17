@@ -19,11 +19,11 @@ use tmux_protocol::MsgType;
 use crate::arguments::{Args, args_has};
 use crate::client_mouse::MouseEvent;
 use crate::cmd::find::CmdFindState;
+use crate::format::draw::format_draw;
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,
     format_expand, format_single, format_true,
 };
-use crate::format_draw::format_draw;
 use crate::key_codes::{KEYC_NONE, KeyCode};
 use crate::key_string::key_string_lookup_string;
 use crate::links::WinlinkId;
@@ -35,7 +35,7 @@ use crate::mode_tree::{
     mode_tree_view_name, mode_tree_zoom,
 };
 use crate::screen::Screen;
-use crate::screen_write::{BoxLines, PenWriter};
+use crate::screen::write::{BoxLines, PenWriter};
 use crate::server_client::{
     CLIENT_UNATTACHEDFLAGS, Client, client_from_id, client_get_session, server_client_detach,
     server_client_how_many, server_client_suspend,
@@ -46,7 +46,7 @@ use crate::sort_get::sort_get_clients;
 use crate::status::{status_at_line, status_line_size};
 use crate::style::style_apply;
 use crate::tree_preview;
-use crate::tty_term::TermFlags;
+use crate::tty::term::TermFlags;
 use crate::window::{
     PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_pane_ptr,
@@ -173,7 +173,7 @@ unsafe fn window_client_draw_info(c: *mut Client, w: &mut PenWriter<'_>, sx: u32
 
         let mut i = 0;
         for line in tree_preview::info::CLIENT.iter().take(sy as usize) {
-            let expanded = crate::format_env::format_engine_expand(&ft, line.as_bytes(), false);
+            let expanded = crate::format::env::format_engine_expand(&ft, line.as_bytes(), false);
             w.cursor_to(cx, cy + i);
             format_draw(w, &GRID_DEFAULT_CELL, sx, &expanded, None, false);
             i += 1;

@@ -760,8 +760,8 @@ pub(crate) mod testing {
     use tmux_utf8::Utf8Data;
 
     use super::*;
-    use crate::screen_writer::testing::{Recorder, cell};
-    use crate::screen_writer::{ScreenWriter, WriterState, make_collect_list};
+    use crate::screen::writer::testing::{Recorder, cell};
+    use crate::screen::writer::{ScreenWriter, WriterState, make_collect_list};
 
     /// A host whose pretty time is the number in angle brackets, whose
     /// clock moves on by `tick` milliseconds each time it is read, and

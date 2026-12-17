@@ -36,7 +36,7 @@ use crate::mode_tree::{
 };
 use crate::paste::{paste_free, paste_get_name, paste_is_empty, paste_list, paste_replace};
 use crate::screen::Screen;
-use crate::screen_write::PenWriter;
+use crate::screen::write::PenWriter;
 use crate::server_client::Client;
 use crate::session::{Session, session_from_id};
 use crate::sort::{SortCriteria, SortOrder};

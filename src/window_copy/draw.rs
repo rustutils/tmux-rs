@@ -14,7 +14,7 @@ use tmux_types::Colour;
 use super::state::{CopyHost, CopyLook, CopyMode, LineNumbers, LineSel, SelFlag, window_copy_mark};
 use crate::key_bindings::ModeKey;
 use crate::screen::Screen;
-use crate::screen_writer::{
+use crate::screen::writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
 };
 use crate::window_visible::{PaneFrame, VisibleRanges, WindowGeometry};
@@ -738,7 +738,7 @@ mod tests {
     use super::super::state::testing::{TestHost, look, marks_made, mode, row, rows, unmade_marks};
     use super::*;
     use crate::screen::screen_selected;
-    use crate::screen_writer::testing::{Rec, Recorder};
+    use crate::screen::writer::testing::{Rec, Recorder};
 
     /// Eight lines, of which a screen of four rows shows the last four.
     const LINES: [&str; 8] = ["zero", "one", "two", "three", "four", "five", "six", "seven"];

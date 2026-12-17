@@ -51,7 +51,7 @@ use crate::tmux::{
     GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, find_cwd, find_home, ptm_fd, setblocking,
     shell_argv0, shell_command, socket_path,
 };
-use crate::tty_term::tty_term_read_list;
+use crate::tty::term::tty_term_read_list;
 
 pub static mut CLIENT_PEER: PeerId = PeerId(0);
 pub static mut CLIENT_FLAGS: ClientFlag = ClientFlag::empty();

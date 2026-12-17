@@ -28,7 +28,7 @@ use super::state::{
     CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, Recentre, SelFlag, WindowCopy,
 };
 use crate::key_bindings::ModeKey;
-use crate::screen_writer::WriterSink;
+use crate::screen::writer::WriterSink;
 
 /// The opening brackets the bracket motions know, with C's terminator: a
 /// cell that holds a NUL byte counts as found, as with `strchr`.
@@ -1551,8 +1551,8 @@ mod tests {
     use super::super::state::testing::{TestHost, look, marks_made, rows, unmade_marks};
     use super::*;
     use crate::screen::Screen;
-    use crate::screen_writer::testing::{Recorder, cell};
-    use crate::screen_writer::{ScreenWriter, WriterState, make_collect_list};
+    use crate::screen::writer::testing::{Recorder, cell};
+    use crate::screen::writer::{ScreenWriter, WriterState, make_collect_list};
 
     /// A mode of `sx` by `sy` over `text`, written as a program writes
     /// it: a line feed starts a new line, a line longer than the screen

@@ -27,19 +27,19 @@ use tmux_types::Colour;
 
 use crate::cmd::CMD_TABLE;
 use crate::cmd::find::{CmdFindState, cmd_find_valid_state};
+use crate::format::draw::{format_draw, format_width};
 use crate::format::{
     FormatTree, format_add, format_add_bytes, format_create_defaults, format_create_from_state,
     format_expand_time,
 };
-use crate::format_draw::{format_draw, format_width};
 use crate::key_bindings::ModeKey;
 use crate::key_codes::{KEYC_MASK_KEY, KeyCode};
 use crate::options::{options_get_number, options_get_string};
 use crate::paste::paste_get_top;
 use crate::prompt::{Align, Fire, Layout, Prompt, PromptEnv, PromptFlags, PromptLook, PromptSetup};
 use crate::prompt_history::{HistoryPositions, PromptType, prompt_history_down, prompt_history_up};
+use crate::screen::writer::{ScreenWriter, WriterSink};
 use crate::screen::{ModeFlag, ScreenCursorStyle};
-use crate::screen_writer::{ScreenWriter, WriterSink};
 use crate::server_client::ClientId;
 use crate::session::Session;
 use crate::style::{style_apply, style_parse};

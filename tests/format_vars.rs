@@ -769,7 +769,7 @@ fn mask(name: &str, value: &str) -> String {
 /// the source, it is the one list of variables this build has.
 #[test]
 fn table_names_are_all_in_the_net() {
-    let source = include_str!("../src/format_vars/table.rs");
+    let source = include_str!("../src/format/vars/table.rs");
     let mut missing = Vec::new();
     let mut count = 0;
     for line in source.lines() {

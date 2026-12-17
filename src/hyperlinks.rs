@@ -35,7 +35,7 @@ use tmux_grid::{Hyperlink, HyperlinkLookup};
 use self::store::{Link, SetId};
 use crate::compat::VisFlags;
 use crate::global::{try_with_hyperlinks, with_hyperlinks};
-use crate::tty_out::{TtyLink, TtyLinks};
+use crate::tty::out::{TtyLink, TtyLinks};
 use crate::utf8::utf8_stravis;
 
 /// The set of a screen, removed from the store when the last handle on

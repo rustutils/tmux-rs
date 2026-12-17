@@ -15,7 +15,7 @@
 //! does in the key tables (the middle of 3.8's
 //! `server_client_key_callback`).
 //!
-//! The path of a key: `src/tty_keys.rs` reads it from the terminal and
+//! The path of a key: `src/tty/keys.rs` reads it from the terminal and
 //! `server_client_handle_key` gives it to an overlay, a menu or a
 //! prompt, or queues it as an item with its event and bytes
 //! (`src/key_bytes.rs`). When the item runs, `server_client_key_callback`

@@ -30,7 +30,7 @@ use crate::format::format_single_from_target;
 use crate::layout;
 use crate::options::{options_get_number_as, options_get_string};
 use crate::resize::recalculate_sizes;
-use crate::screen_redraw::redraw_invalidate_scene;
+use crate::screen::redraw::redraw_invalidate_scene;
 use crate::server_client::{Client, ClientFlag};
 use crate::server_fn::server_redraw_window;
 use crate::spawn::{

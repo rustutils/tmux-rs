@@ -17,7 +17,29 @@ use std::ptr::{null, null_mut};
 use tmux_log::fatalx;
 
 use crate::client_mouse::MouseEvent;
+use crate::cmd::queue::{CmdqItem, cmdq_error, cmdq_get_client, cmdq_get_current, cmdq_get_event};
+use crate::cmd::{cmd_mouse_pane, cmd_mouse_window};
+use crate::compat::{strlcat, strtonum_};
+use crate::ffi::{_s, c, function_name};
+use crate::libc;
+use crate::libc::strlen;
 use crate::links::WinlinkId;
+use crate::server::{MARKED_PANE, clients_iter, server_check_marked};
+use crate::server_client::{Client, client_get_session, server_client_get_pane};
+use crate::session::{
+    Session, SessionId, session_alive, session_curw_id, session_find, session_find_by_id_str,
+    session_from_id, session_has, session_lastw, session_windows, sessions_iter,
+};
+use crate::text_bytes::ByteText;
+use crate::window::{
+    ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowPane, WinlinkRef, pane_from_id,
+    pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_find_by_id_str,
+    window_find_string, window_from_id, window_has_pane, window_pane_at_index, window_pane_find,
+    window_pane_find_by_id_str, window_pane_next_by_number, window_pane_previous_by_number,
+    window_pane_window, winlink_find_by_index, winlink_get, winlink_next_by_number, winlink_of,
+    winlink_previous_by_number, winlink_window,
+};
+use crate::window_state::Direction;
 
 /// Command find structures.
 
@@ -67,29 +89,6 @@ bitflags::bitflags! {
         const CMD_FIND_CANFAIL = 0x40;
     }
 }
-
-use crate::cmd::queue::{CmdqItem, cmdq_error, cmdq_get_client, cmdq_get_current, cmdq_get_event};
-use crate::cmd::{cmd_mouse_pane, cmd_mouse_window};
-use crate::compat::{strlcat, strtonum_};
-use crate::ffi::{_s, c, function_name};
-use crate::libc;
-use crate::libc::strlen;
-use crate::server::{MARKED_PANE, clients_iter, server_check_marked};
-use crate::server_client::{Client, client_get_session, server_client_get_pane};
-use crate::session::{
-    Session, SessionId, session_alive, session_curw_id, session_find, session_find_by_id_str,
-    session_from_id, session_has, session_lastw, session_windows, sessions_iter,
-};
-use crate::text_bytes::ByteText;
-use crate::window::{
-    ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowPane, WinlinkRef, pane_from_id,
-    pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_find_by_id_str,
-    window_find_string, window_from_id, window_has_pane, window_pane_at_index, window_pane_find,
-    window_pane_find_by_id_str, window_pane_next_by_number, window_pane_previous_by_number,
-    window_pane_window, winlink_find_by_index, winlink_get, winlink_next_by_number, winlink_of,
-    winlink_previous_by_number, winlink_window,
-};
-use crate::window_state::Direction;
 
 static CMD_FIND_SESSION_TABLE: [[&str; 2]; 0] = [];
 

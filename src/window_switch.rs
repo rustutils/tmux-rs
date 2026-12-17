@@ -33,8 +33,8 @@ use crate::arguments::{Args, args_has};
 use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::cmd::cmd_mouse_at;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
+use crate::format::draw::format_draw;
 use crate::format::{FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand};
-use crate::format_draw::format_draw;
 use crate::fuzzy::FuzzyMatch;
 use crate::key_codes::{
     KEYC_DOUBLECLICK1_PANE, KEYC_IS_MOUSE, KEYC_MOUSEDOWN1_PANE, KEYC_WHEELDOWN_PANE,
@@ -45,8 +45,8 @@ use crate::mode_tree::{mode_tree_arg, mode_tree_run_command, mode_tree_template}
 use crate::prompt::{CallbackResult, Fire, KeyOutcome, KeyResult, Prompt, PromptFlags};
 use crate::prompt_draw::{answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};
+use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::screen_write::{ScreenPen, WriteTarget};
 use crate::server_client::Client;
 use crate::server_fn::{server_redraw_window, server_unzoom_window};
 use crate::session::{Session, SessionId, session_from_id};

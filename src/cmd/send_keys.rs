@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn literal_keys_split_characters_as_utf8_fromcstr() {
-        crate::screen_write::test_utf8_locale();
+        crate::screen::write::test_utf8_locale();
         let one = |bytes: &[u8]| {
             let ud = utf8_decode(bytes);
             assert_eq!(ud.len(), 1, "{bytes:?}");

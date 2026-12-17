@@ -41,7 +41,7 @@ use tmux_style::StyleLinks;
 use crate::cmd::CmdList;
 use crate::environ::Environ;
 use crate::events::EventBus;
-use crate::format_jobs::FormatJobs;
+use crate::format::jobs::FormatJobs;
 use crate::hyperlinks::store::Hyperlinks;
 use crate::job::JobId;
 use crate::key_bindings::KeyTables;
@@ -53,7 +53,7 @@ use crate::server_acl::ServerAcl;
 use crate::server_client::ClientId;
 use crate::session::SessionId;
 use crate::sort::LoopLists;
-use crate::tty_store::TtyStore;
+use crate::tty::store::TtyStore;
 use crate::wait_channel::{EventWaiters, WaitChannels, Waiter};
 use crate::window::PaneId;
 

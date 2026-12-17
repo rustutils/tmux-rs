@@ -27,14 +27,14 @@ use crate::cmd::parse::cmd_parse_and_append;
 use crate::cmd::queue::{
     CmdqItem, CmdqStateFlags, cmdq_append, cmdq_get_error, cmdq_get_event, cmdq_new_state,
 };
+use crate::format::draw::format_width;
 use crate::format::{FormatTree, format_create_defaults, format_single, format_single_from_state};
-use crate::format_draw::format_width;
 use crate::key_codes::{KEYC_NONE, KeyCode, KeyEvent};
 use crate::mode_tree::ModeMenuItem;
 use crate::options::{Options, options_get_number};
+use crate::screen::redraw::redraw_invalidate_scene;
+use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::screen_redraw::redraw_invalidate_scene;
-use crate::screen_write::{BoxLines, ScreenPen, WriteTarget};
 use crate::server_client::{Client, client_get_session};
 use crate::server_fn::server_redraw_window;
 use crate::session::session_from_id;

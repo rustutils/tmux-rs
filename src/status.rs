@@ -24,11 +24,11 @@ use tmux_types::Colour;
 use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::cmd::find::CmdFindState;
 use crate::cmd::run::{PromptWait, cmd_prompt_answer};
+use crate::format::draw::format_draw;
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,
     format_expand_time,
 };
-use crate::format_draw::format_draw;
 use crate::key_codes::{KEYC_IS_MOUSE, KeyCode};
 use crate::message_log::server_add_message;
 use crate::options::{
@@ -38,7 +38,7 @@ use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt, PromptFlags};
 use crate::prompt_draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};
 use crate::screen::Screen;
-use crate::screen_write::{ScreenPen, WriteTarget};
+use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::server::clients_iter;
 use crate::server_client::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,

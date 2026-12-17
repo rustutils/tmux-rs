@@ -15,7 +15,7 @@
 //! What a client remembers about the mouse, and how a mouse report
 //! becomes a key (`server_client_check_mouse`).
 //!
-//! The path of a mouse report: `tty_keys.rs` reads it from the terminal
+//! The path of a mouse report: `tty/keys.rs` reads it from the terminal
 //! (the parser's `MouseReport`) and queues it as a `KEYC_MOUSE` key
 //! whose event holds the report. When the key runs, the adapter in
 //! `server_client.rs` collects a [`MouseView`] (the status line and its
@@ -102,7 +102,7 @@ pub struct MouseEvent {
     pub key: KeyCode,
 
     /// The report: where and which buttons, and the report before it.
-    pub report: crate::tty_keys::parser::MouseReport,
+    pub report: crate::tty::keys::parser::MouseReport,
 
     /// Where the status line was: its first row (-1 for none) and how
     /// many rows it has.
@@ -838,7 +838,7 @@ mod tests {
         };
     }
     use crate::key_codes::mouse_key_name;
-    use crate::tty_keys::parser::MouseReport;
+    use crate::tty::keys::parser::MouseReport;
 
     /// Two panes side by side (%0 in columns 0 to 39, %1 in 41 to 79,
     /// the border at 40) above a status line of two rows (22 and 23).

@@ -60,7 +60,7 @@ use crate::options_table::OPTIONS_TABLE;
 use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
 use crate::prompt_history::PromptType;
 use crate::screen::Screen;
-use crate::screen_write::PenWriter;
+use crate::screen::write::PenWriter;
 use crate::server_client::Client;
 use crate::session::{Session, session_from_id};
 use crate::sort::SortCriteria;

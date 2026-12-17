@@ -21,7 +21,7 @@ use crate::options::store::{
     OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
     OptionType,
 };
-use crate::screen_write::BoxLines;
+use crate::screen::write::BoxLines;
 use crate::tmux::{TMUX_LOCK_CMD, TMUX_TERM};
 use crate::window_border::{PaneBorderIndicator, PaneLines, PaneStatus};
 use crate::window_size::WindowSizeOption;
@@ -444,9 +444,9 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         name: "input-buffer-size",
         type_: OptionType::Number,
         scope: OPTIONS_TABLE_SERVER,
-        minimum: crate::input_parser::INPUT_BUF_DEFAULT_SIZE as u32,
+        minimum: crate::input::parser::INPUT_BUF_DEFAULT_SIZE as u32,
         maximum: u32::MAX,
-        default_num: crate::input_parser::INPUT_BUF_DEFAULT_SIZE as i64,
+        default_num: crate::input::parser::INPUT_BUF_DEFAULT_SIZE as i64,
         text: Some("Number of bytes accepted in a single input before dropping."),
         ..OptionsTableEntry::const_default()
     },

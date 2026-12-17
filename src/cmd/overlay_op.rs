@@ -19,7 +19,7 @@
 
 use crate::menu::{Menu, MenuFlags};
 use crate::popup::PopupFlag;
-use crate::screen_write::BoxLines;
+use crate::screen::write::BoxLines;
 use crate::server_client::ClientId;
 use crate::session::SessionId;
 

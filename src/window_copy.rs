@@ -19,18 +19,18 @@ use crate::arguments::{Args, args_count, args_has, args_parse, args_string, args
 use crate::client_mouse::{MOUSE_WHEEL, MouseDrag, MouseEvent};
 use crate::cmd::find::CmdFindState;
 use crate::cmd::{MousePane, cmd_mouse_at, cmd_mouse_pane};
+use crate::format::draw::format_drawer;
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add, format_add_cb, format_create,
     format_defaults, format_single, format_word_separators,
 };
-use crate::format_draw::format_drawer;
 use crate::hyperlinks::HyperlinksRef;
 use crate::input::InputCtx;
 use crate::job::{JobFlag, job_run, job_write};
 use crate::key_bindings::ModeKey;
 use crate::paste::{paste_add, paste_get_top, paste_set};
 use crate::screen::Screen;
-use crate::screen_write::{TargetSink, WriteTarget};
+use crate::screen::write::{TargetSink, WriteTarget};
 use crate::server_client::{Client, ClientFlag};
 use crate::session::Session;
 use crate::status::status_message_set;
@@ -67,7 +67,7 @@ pub(crate) use self::state::CopyMode;
 use self::state::{CopyEffect, CopyHost, CopyLook, LineNumbers, WindowCopy, clone_screen};
 use crate::events::events_fire_pane;
 use crate::ffi::c;
-use crate::format_env::format_engine_expand;
+use crate::format::env::format_engine_expand;
 use crate::links::WinlinkId;
 use crate::options::{Options, options_get_number, options_get_string};
 

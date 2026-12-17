@@ -29,19 +29,19 @@ use crate::cmd::cmd_mouse_at;
 use crate::cmd::find::CmdFindState;
 use crate::events::{events_fire, payload_for_pane};
 use crate::key_codes::{KEYC_IS_MOUSE, KeyCode};
+use crate::prompt;
 use crate::prompt::{CallbackResult, KeyResult, PromptFlags};
 use crate::prompt_draw::{
     OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
 };
 use crate::prompt_history::{PromptType, prompt_history_add};
-use crate::screen::Screen;
-use crate::screen_write::{ScreenPen, WriteTarget};
+use crate::screen::write::{ScreenPen, WriteTarget};
+use crate::screen::{Screen, redraw};
 use crate::server_client::{Client, ClientId, client_get_session};
 use crate::status::{status_at_line, status_line_size};
 use crate::tty::ClientView;
-use crate::tty_draw::{tty_draw_line_visible, tty_style_plain};
+use crate::tty::draw::{tty_draw_line_visible, tty_style_plain};
 use crate::window::{PaneId, WindowPane, WindowPaneFlags, pane_from_id};
-use crate::{prompt, screen_redraw};
 
 /// The callback of a pane's prompt: gets the ID of the client that
 /// answered (none after the key), the answer (`None` when the prompt was
@@ -309,7 +309,7 @@ unsafe fn window_pane_prompt_state(wp: *mut WindowPane) -> *mut CmdFindState {
 ///
 /// # Safety
 /// `c` must be a valid client and `wp` a visible pane of its window.
-pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &screen_redraw::RedrawView, wp: *mut WindowPane) {
+pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &redraw::RedrawView, wp: *mut WindowPane) {
     unsafe {
         let Some(pr) = (*wp).prompt.as_ref().map(|pp| &raw const pp.prompt) else {
             return;

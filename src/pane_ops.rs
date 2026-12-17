@@ -53,7 +53,7 @@ use crate::options::{
     options_set_string,
 };
 use crate::resize::recalculate_sizes;
-use crate::screen_redraw::redraw_invalidate_scene;
+use crate::screen::redraw::redraw_invalidate_scene;
 use crate::server::{
     MARKED_PANE, clients_iter, server_check_marked, server_clear_marked, server_is_marked,
     server_set_marked,

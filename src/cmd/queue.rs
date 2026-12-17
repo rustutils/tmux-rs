@@ -21,17 +21,6 @@ use std::sync::atomic;
 use tmux_event::Evbuffer;
 use tmux_log::{fatalx, log_get_level};
 
-bitflags::bitflags! {
-    /// Command queue flags.
-    #[repr(transparent)]
-    #[derive(Copy, Clone, Eq, PartialEq)]
-    pub struct CmdqStateFlags: i32 {
-        const CMDQ_STATE_REPEAT = 0x1;
-        const CMDQ_STATE_CONTROL = 0x2;
-        const CMDQ_STATE_NOHOOKS = 0x4;
-    }
-}
-
 use crate::arguments::{
     ArgsValue, args_count, args_entry_list, args_flag_values, args_get, args_print, args_string,
 };
@@ -66,7 +55,16 @@ use crate::status::status_message_set;
 use crate::text_bytes::ByteText;
 use crate::utf8::utf8_sanitize;
 
-
+bitflags::bitflags! {
+    /// Command queue flags.
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Eq, PartialEq)]
+    pub struct CmdqStateFlags: i32 {
+        const CMDQ_STATE_REPEAT = 0x1;
+        const CMDQ_STATE_CONTROL = 0x2;
+        const CMDQ_STATE_NOHOOKS = 0x4;
+    }
+}
 
 // Command queue flags.
 pub const CMDQ_FIRED: i32 = 0x1;
@@ -305,7 +303,6 @@ pub fn cmdq_name(c: Option<&Client>) -> String {
         format!("<{}>", c.name)
     }
 }
-
 
 /// The item's name for the log, "[name/id]".
 ///

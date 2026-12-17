@@ -27,7 +27,7 @@ use crate::colour::colour_palette_from_option;
 use crate::layout::layout_fix_panes;
 use crate::options::options_get_number;
 use crate::resize::recalculate_sizes;
-use crate::screen_redraw::redraw_invalidate_all_scenes;
+use crate::screen::redraw::redraw_invalidate_all_scenes;
 use crate::server::clients_iter;
 use crate::server_client::{
     client_get_session, server_client_set_key_table, server_client_update_theme_colours,
@@ -35,8 +35,8 @@ use crate::server_client::{
 use crate::server_fn::server_redraw_client;
 use crate::session::{session_update_history, sessions_iter};
 use crate::status::{status_timer_start_all, status_update_cache};
+use crate::tty::keys::tty_keys_build;
 use crate::tty::{TtyFlags, tty_invalidate};
-use crate::tty_keys::tty_keys_build;
 use crate::window::{
     ALL_WINDOW_PANES, WindowPane, WindowPaneFlags, window_active_pane, window_pane_default_cursor,
     windows_iter,

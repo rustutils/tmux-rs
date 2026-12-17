@@ -30,13 +30,13 @@ use crate::cmd::overlay_op::{
 };
 use crate::cmd::wait::WaitOn;
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
-use crate::format_draw::format_width;
+use crate::format::draw::format_width;
 use crate::key_string::key_string_lookup_name;
 use crate::menu::{Menu, MenuFlags};
 use crate::options::{OPTION_TABLE, OptionId, option_id};
 use crate::placement::{self, Placed};
 use crate::popup::PopupFlag;
-use crate::screen_write::BoxLines;
+use crate::screen::write::BoxLines;
 
 pub static CMD_DISPLAY_MENU_ENTRY: CmdEntry = CmdEntry {
     name: "display-menu",

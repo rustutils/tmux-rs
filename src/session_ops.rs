@@ -63,7 +63,7 @@ use crate::session::{
 use crate::spawn::{SpawnFlags, spawn_window};
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_S_OPTIONS;
-use crate::tty_fd::TtyFd;
+use crate::tty::fd::TtyFd;
 use crate::window::{
     PaneId, WINDOW_ALERTFLAGS, pane_from_id, window_active_pane, window_pane_window,
     window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_set_active_pane,

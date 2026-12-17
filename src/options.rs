@@ -31,10 +31,6 @@ pub mod changes;
 pub mod store;
 
 pub use self::changes::options_push_changes;
-
-// Option table entries, defined in options/store.rs.
-pub type OptionsTableEntry = OptionTableEntry;
-
 pub use self::store::{
     ArrayKey, MatchError, OptionEntry, OptionId, OptionKey, OptionStore, OptionTable,
     OptionTableEntry, OptionsError, OptionsExt, Value,
@@ -46,6 +42,9 @@ use crate::key_string::{key_string_lookup_key, key_string_lookup_string};
 use crate::options_table::OPTIONS_TABLE;
 use crate::style::{style_parse, style_parse_colour};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, checkshell};
+
+// Option table entries, defined in options/store.rs.
+pub type OptionsTableEntry = OptionTableEntry;
 
 /// The option table with its map from names to IDs, shared by every tree.
 pub static OPTION_TABLE: std::sync::LazyLock<OptionTable> =
@@ -306,7 +305,6 @@ pub fn options_search(name: &str) -> Option<&'static OptionTableEntry> {
 pub fn options_match(s: &str) -> Result<(String, Option<ArrayKey>), MatchError> {
     store::match_option_name(&OPTIONS_TABLE, s)
 }
-
 
 /// A string option, from the tree or the nearest parent. Its value may
 /// hold any bytes but NUL, as the store keeps it. Fatal if the option is

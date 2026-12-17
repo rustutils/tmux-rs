@@ -31,7 +31,7 @@ use crate::cmd::queue::{
 use crate::cmd::{cmd_mouse_pane, cmd_stringify_argv};
 use crate::compat::HOST_NAME_MAX;
 use crate::ffi::{function_name, opt_as_ptr};
-use crate::format_env::{format_engine_expand, format_to_cstring};
+use crate::format::env::{format_engine_expand, format_to_cstring};
 use crate::global::with_links;
 use crate::libc::{getpwuid, getuid, time_t, uid_t};
 use crate::links::{Winlink, WinlinkId};
@@ -58,7 +58,12 @@ use crate::window::{
     window_active_pane, window_from_id, window_linked_anywhere, window_linked_sessions,
     window_pane_window, winlink_get, winlink_window,
 };
-use crate::{format_vars, libc, window_copy};
+use crate::{libc, window_copy};
+
+pub mod draw;
+pub mod env;
+pub mod jobs;
+pub mod vars;
 
 bitflags::bitflags! {
     #[repr(transparent)]
@@ -80,10 +85,10 @@ pub const FORMAT_PANE: u32 = 0x80000000u32;
 pub const FORMAT_WINDOW: u32 = 0x40000000u32;
 
 /// A variable a mode adds to a tree with [`format_add_cb`].
-pub type FormatCb = format_vars::VarFn;
+pub type FormatCb = vars::VarFn;
 
 /// The value of a variable, by its old name.
-pub use crate::format_vars::VarValue as format_table_type;
+pub use crate::format::vars::VarValue as format_table_type;
 
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -226,11 +231,11 @@ pub unsafe fn format_log_debug(ft: &FormatTree, prefix: &str) {
 /// # Safety
 /// The registries must hold valid entities, and nothing may change
 /// them while the variable runs.
-pub unsafe fn format_var_value(ft: &FormatTree, get: format_vars::VarFn) -> format_table_type {
+pub unsafe fn format_var_value(ft: &FormatTree, get: vars::VarFn) -> format_table_type {
     // SAFETY: the entities live in their registries for this call, and
     // no variable changes them.
     let vars = unsafe {
-        format_vars::Vars {
+        vars::Vars {
             kind: ft.type_,
             session: ft.s.and_then(|id| session_from_id(id)).map(|s| &*s),
             winlink: ft.wl,
@@ -274,7 +279,7 @@ pub unsafe fn format_pane_styles(wp: *mut WindowPane) -> ((GridCell, u32), (Grid
 /// The server's answers to the questions of the format variables.
 struct ServerVars;
 
-impl format_vars::VarsHost for ServerVars {
+impl vars::VarsHost for ServerVars {
     fn host_name(&self) -> Option<Vec<u8>> {
         let mut host = [0u8; HOST_NAME_MAX + 1];
         // SAFETY: the buffer is as long as the length passed.
@@ -349,7 +354,7 @@ impl format_vars::VarsHost for ServerVars {
         with_links(|l| l.last_stack(s))
     }
 
-    fn session_group(&self, s: SessionId) -> Option<format_vars::SessionGroup> {
+    fn session_group(&self, s: SessionId) -> Option<vars::SessionGroup> {
         let (name, ids) = with_links(|l| {
             let name = l.group_of(s)?.to_string();
             let ids = l.group_sessions(&name);
@@ -360,13 +365,13 @@ impl format_vars::VarsHost for ServerVars {
             .into_iter()
             // SAFETY: the registry holds valid sessions.
             .filter_map(|id| unsafe { session_from_id(id) }.map(|s| unsafe { &*s }))
-            .map(|s| format_vars::GroupMember {
+            .map(|s| vars::GroupMember {
                 id: s.sid(),
                 name: s.name.to_string(),
                 attached: s.attached,
             })
             .collect();
-        Some(format_vars::SessionGroup {
+        Some(vars::SessionGroup {
             name,
             size,
             sessions,
@@ -425,11 +430,11 @@ impl format_vars::VarsHost for ServerVars {
         }
     }
 
-    fn clients(&self) -> Vec<format_vars::ClientSummary> {
+    fn clients(&self) -> Vec<vars::ClientSummary> {
         // SAFETY: the registry holds valid clients.
         unsafe {
             clients_iter()
-                .map(|c| format_vars::ClientSummary {
+                .map(|c| vars::ClientSummary {
                     name: (*c).name.as_bytes().to_vec(),
                     session: (*c).session.filter(|&id| session_from_id(id).is_some()),
                 })
@@ -594,7 +599,7 @@ impl format_vars::VarsHost for ServerVars {
 /// entries. Values are bytes.
 pub unsafe fn format_each(ft: &FormatTree, mut cb: impl FnMut(&[u8], &[u8])) {
     unsafe {
-        for var in format_vars::TABLE {
+        for var in vars::TABLE {
             let value = format_var_value(ft, var.get);
             match value {
                 format_table_type::None => continue,
@@ -649,8 +654,6 @@ pub fn format_add_time(ft: &mut FormatTree, key: &[u8], secs: i64) {
 pub fn format_add_cb(ft: &mut FormatTree, key: &[u8], cb: FormatCb) {
     ft.tree.insert(key.to_vec(), FormatEntry::Callback(cb, std::cell::OnceCell::new()));
 }
-
-
 
 /// Whether an expanded format is true: not empty and not "0".
 pub fn format_true(s: &[u8]) -> bool {

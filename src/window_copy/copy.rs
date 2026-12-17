@@ -17,8 +17,8 @@ use tmux_utf8::Utf8Data;
 use super::command::{Action, CommandInput};
 use super::state::{CopyEffect, CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag};
 use crate::key_bindings::ModeKey;
-use crate::screen_writer::WriterSink;
-use crate::tty_acs;
+use crate::screen::writer::WriterSink;
+use crate::tty::acs;
 
 /// Which copy command runs, for `CopyMode::copy_command`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -91,7 +91,7 @@ impl CopyMode {
             };
             if ud.size == 1 && gc.attr.intersects(GridAttr::GRID_ATTR_CHARSET) {
                 // The line drawing character as UTF-8.
-                if let Some(s) = tty_acs::acs_utf8(ud.data[0]) {
+                if let Some(s) = acs::acs_utf8(ud.data[0]) {
                     ud.size = s.len() as u8;
                     ud.data[..s.len()].copy_from_slice(s);
                 }
@@ -406,7 +406,7 @@ mod tests {
     use super::super::state::LineNumbers;
     use super::super::state::testing::{TestHost, look, mode};
     use super::*;
-    use crate::screen_writer::testing::Recorder;
+    use crate::screen::writer::testing::Recorder;
 
     const VI: ModeKey = ModeKey::Vi;
     const EMACS: ModeKey = ModeKey::Emacs;

@@ -23,11 +23,11 @@ use crate::cmd::CmdRetval;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
 use crate::ffi::{cstring_concat, opt_as_ptr};
+use crate::format::draw::format_draw;
 use crate::format::{
     FORMAT_NONE, FORMAT_PANE, FORMAT_WINDOW, FormatFlags, FormatTree, format_add, format_create,
     format_defaults, format_expand, format_single, format_true,
 };
-use crate::format_draw::format_draw;
 use crate::key_codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode, Keyc};
 use crate::key_string::key_string_lookup_string;
 use crate::links::{Winlink, WinlinkId};
@@ -45,7 +45,7 @@ use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
 use crate::prompt_history::PromptType;
 use crate::resize::recalculate_sizes;
 use crate::screen::Screen;
-use crate::screen_write::{BoxLines, PenWriter};
+use crate::screen::write::{BoxLines, PenWriter};
 use crate::server::{server_clear_marked, server_set_marked};
 use crate::server_client::Client;
 use crate::server_fn::{
@@ -669,7 +669,7 @@ unsafe fn window_tree_draw_info(
                     }
                 }
                 tree_preview::InfoRow::Line(line) => {
-                    let expanded = crate::format_env::format_engine_expand(&ft, line.as_bytes(), false);
+                    let expanded = crate::format::env::format_engine_expand(&ft, line.as_bytes(), false);
                     w.cursor_to(cx, y);
                     format_draw(w, &GRID_DEFAULT_CELL, sx, &expanded, None, false);
                 }

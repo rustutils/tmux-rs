@@ -34,8 +34,8 @@ use crate::prompt_draw::{
     OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
 };
 use crate::prompt_history::{PromptType, prompt_history_add};
+use crate::screen::write::{BoxLines, PenWriter, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::screen_write::{BoxLines, PenWriter, ScreenPen, WriteTarget};
 use crate::server_client::{Client, ClientId, client_from_id, client_get_session, client_to_id};
 use crate::server_fn::{server_redraw_window, server_unzoom_window};
 use crate::sort::{SortCriteria, SortOrder};
@@ -61,8 +61,8 @@ use tmux_format::draw::Drawn;
 pub use self::draw::{ModeHelp, help};
 use self::draw::{TreeHost, TreeLook, draw_help};
 pub use self::tree::{ModeTree, Preview, TreeItemId, TreeKey, contains as search_contains};
-use crate::format_draw::format_layout;
-use crate::format_env::format_engine_expand;
+use crate::format::draw::format_layout;
+use crate::format::env::format_engine_expand;
 
 /// An item of a choose mode's menu: a name, or empty for a separator,
 /// and the key it sends to the mode.

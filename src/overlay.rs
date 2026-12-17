@@ -27,7 +27,7 @@ use crate::popup::geometry::PopupGeometry;
 use crate::popup::{PopupData, popup_free_cb};
 use crate::screen::Screen;
 use crate::server_client::{Client, ClientId, client_from_id};
-use crate::tty_cmd::Overlay;
+use crate::tty::cmd::Overlay;
 use crate::window_visible::VisibleRanges;
 
 /// What lies over a client's windows, held by the client until

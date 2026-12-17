@@ -73,12 +73,12 @@ use crate::control::{
 use crate::environ::{Environ, EnvironFlags, global_environ_change};
 use crate::events::{Payload, events_remove_sink};
 use crate::file::{FileCb, file_can_print, file_print, file_print_buffer, file_read, file_write};
+use crate::format::env::format_engine_expand;
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add_bytes, format_add_time, format_create,
     format_create_from_target, format_defaults, format_defaults_paste_buffer, format_each,
     format_expand,
 };
-use crate::format_env::format_engine_expand;
 use crate::hook_monitor::{hooks_monitor_add, hooks_monitor_remove, option_tree_ptr};
 use crate::hooks::{hooks_add_event, hooks_run};
 use crate::input::{input_pending, input_reset_pane};
@@ -124,8 +124,8 @@ use crate::sort_get::{
 use crate::status::{status_message_set, status_prompt_set, status_prompt_update};
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_S_OPTIONS;
+use crate::tty::term::tty_term_print_summary;
 use crate::tty::{tty_clipboard_query, tty_set_selection, tty_set_size, tty_update_client_offset};
-use crate::tty_term::tty_term_print_summary;
 use crate::wait_channel::{EventWaiter, WaitOutcome, Waiter, wait_channel_start, wait_event_start};
 use crate::window::{
     PaneId, WindowId, WindowPaneFlags, pane_from_id, window_active_pane, window_from_id,

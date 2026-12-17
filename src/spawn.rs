@@ -37,6 +37,28 @@ use crate::layout::{LayoutCellId, layout_assign_pane, layout_free, layout_init};
 use crate::libc::VERASE2;
 #[cfg(target_os = "linux")]
 use crate::libc::VSWTC;
+use crate::libc::{
+    _PATH_DEFPATH, _exit, SIG_BLOCK, SIG_SETMASK, SIGHUP, STDERR_FILENO, STDIN_FILENO, TCSANOW,
+    VDISCARD, VEOF, VEOL, VEOL2, VERASE, VINTR, VKILL, VLNEXT, VMIN, VQUIT, VREPRINT, VSTART,
+    VSTOP, VSUSP, VTIME, VWERASE, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, close, errno,
+    execl, execvp, memset0, pid_t, sigfillset, sigprocmask, strerror, tcgetattr, tcsetattr,
+    termios,
+};
+#[cfg(any(
+    target_os = "macos",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd",
+    target_os = "dragonfly"
+))]
+use crate::libc::{VDSUSP, VSTATUS};
+use crate::links::{WINLINK_ALERTFLAGS, WinlinkId};
+use crate::names::default_window_name;
+use crate::options::{options_get_number, options_get_string};
+use crate::proc::{proc_clear_signals, proc_unblock_signals};
+use crate::resize::default_window_size;
+use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
+use crate::screen::{ModeFlag, Screen};
 use crate::server_client::{
     Client, ClientId, client_from_id, client_get_session, server_client_get_cwd,
 };
@@ -44,6 +66,19 @@ use crate::session::{
     SessionId, session_from_id, session_group_synchronize_from, session_select,
     session_set_curw_only,
 };
+use crate::tmux::{GLOBAL_OPTIONS, find_home, ptm_fd, shell_argv0, shell_or_default};
+#[cfg(feature = "utempter")]
+use crate::utempter::utempter_add_record;
+use crate::window::{
+    PaneId, Window, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,
+    window_add_pane, window_create, window_destroy_panes, window_from_id, window_pane_clear_modes,
+    window_pane_index, window_pane_ptr, window_pane_resize, window_pane_set_event, window_panes,
+    window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_remove_pane,
+    window_set_active_pane, winlink_add, winlink_find_by_index, winlink_free_index, winlink_get,
+    winlink_of, winlink_remove, winlink_remove_flags, winlink_window,
+};
+use crate::window_border::window_set_fill_cells;
+use crate::{layout, libc};
 
 bitflags::bitflags! {
     #[repr(transparent)]
@@ -127,42 +162,6 @@ impl SpawnContext {
         }
     }
 }
-
-use crate::libc::{
-    _PATH_DEFPATH, _exit, SIG_BLOCK, SIG_SETMASK, SIGHUP, STDERR_FILENO, STDIN_FILENO, TCSANOW,
-    VDISCARD, VEOF, VEOL, VEOL2, VERASE, VINTR, VKILL, VLNEXT, VMIN, VQUIT, VREPRINT, VSTART,
-    VSTOP, VSUSP, VTIME, VWERASE, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG, close, errno,
-    execl, execvp, memset0, pid_t, sigfillset, sigprocmask, strerror, tcgetattr, tcsetattr,
-    termios,
-};
-#[cfg(any(
-    target_os = "macos",
-    target_os = "freebsd",
-    target_os = "openbsd",
-    target_os = "netbsd",
-    target_os = "dragonfly"
-))]
-use crate::libc::{VDSUSP, VSTATUS};
-use crate::links::{WINLINK_ALERTFLAGS, WinlinkId};
-use crate::names::default_window_name;
-use crate::options::{options_get_number, options_get_string};
-use crate::proc::{proc_clear_signals, proc_unblock_signals};
-use crate::resize::default_window_size;
-use crate::screen::{ModeFlag, Screen};
-use crate::screen_write::{BoxLines, ScreenPen, WriteTarget};
-use crate::tmux::{GLOBAL_OPTIONS, find_home, ptm_fd, shell_argv0, shell_or_default};
-#[cfg(feature = "utempter")]
-use crate::utempter::utempter_add_record;
-use crate::window::{
-    PaneId, Window, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,
-    window_add_pane, window_create, window_destroy_panes, window_from_id, window_pane_clear_modes,
-    window_pane_index, window_pane_ptr, window_pane_resize, window_pane_set_event, window_panes,
-    window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_remove_pane,
-    window_set_active_pane, winlink_add, winlink_find_by_index, winlink_free_index, winlink_get,
-    winlink_of, winlink_remove, winlink_remove_flags, winlink_window,
-};
-use crate::window_border::window_set_fill_cells;
-use crate::{layout, libc};
 
 pub unsafe fn spawn_log(from: &str, sc: &SpawnContext) {
     unsafe {

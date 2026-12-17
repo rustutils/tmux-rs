@@ -18,7 +18,7 @@ use super::state::{CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag, W
 use crate::arguments::ArgsParse;
 use crate::key_bindings::ModeKey;
 use crate::screen::Screen;
-use crate::screen_writer::WriterSink;
+use crate::screen::writer::WriterSink;
 
 /// What the adapter does once a command ran (C's
 /// `window_copy_cmd_action`).
@@ -807,7 +807,7 @@ impl CopyMode {
 mod tests {
     use super::super::state::testing::{TestHost, look, mode};
     use super::*;
-    use crate::screen_writer::testing::Recorder;
+    use crate::screen::writer::testing::Recorder;
 
     /// Runs `cmd` on `m` with `keys` as mode-keys, `prefix` and `arg`, and
     /// spaces and commas as word separators.
@@ -864,7 +864,7 @@ mod tests {
     #[test]
     fn the_first_character_is_a_whole_utf8_one_or_a_byte() {
         // A character's width comes from the locale.
-        crate::screen_write::test_utf8_locale();
+        crate::screen::write::test_utf8_locale();
         let first = |b: &[u8]| {
             let ud = first_character(b);
             (ud.data[..ud.size as usize].to_vec(), ud.width)

@@ -6,7 +6,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_types::Colour;
 use tmux_utf8::Utf8Data;
 
-use crate::tty_acs::{tty_acs_double_borders, tty_acs_heavy_borders};
+use crate::tty::acs::{tty_acs_double_borders, tty_acs_heavy_borders};
 use crate::window_border::{CELL_BORDERS, CellType, PaneLines, SIMPLE_BORDERS};
 
 /// Sets in `gc` the character for a border cell of type `cell_type`

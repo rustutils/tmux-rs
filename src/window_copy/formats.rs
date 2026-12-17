@@ -7,7 +7,7 @@
 use tmux_grid::GridFlag;
 
 use super::CopyMode;
-use crate::format_vars::{VarValue, Vars};
+use crate::format::vars::{VarValue, Vars};
 
 /// A value of the copy mode the lookup's pane is in.
 fn of_mode(v: &Vars<'_>, f: impl FnOnce(&CopyMode) -> VarValue) -> VarValue {

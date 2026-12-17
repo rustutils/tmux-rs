@@ -14,7 +14,7 @@ use tmux_grid::{GridReader, WHITESPACE};
 
 use super::state::{CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag, WindowCopyRelPos};
 use crate::key_bindings::ModeKey;
-use crate::screen_writer::WriterSink;
+use crate::screen::writer::WriterSink;
 
 impl CopyMode {
     /// The place where the word before the cursor begins
@@ -473,7 +473,7 @@ mod tests {
     use super::super::state::testing::{TestHost, look, mode, rows};
     use super::*;
     use crate::screen::screen_selected;
-    use crate::screen_writer::testing::Recorder;
+    use crate::screen::writer::testing::Recorder;
 
     /// Five lines, of which a screen of three rows shows the last three.
     const LINES: [&str; 5] = [

@@ -42,9 +42,9 @@ use crate::ffi::{_s, ptr_to_ref};
 use crate::file::{FileCb, FileEvent, FileKey, file_cancel, file_read};
 use crate::format::FormatTree;
 use crate::global::with_links;
+use crate::input::keys::input_key_pane;
+use crate::input::parser::InputParser;
 use crate::input::{input_free_pane, input_init_pane, input_parse_buffer, input_parse_pane};
-use crate::input_keys::input_key_pane;
-use crate::input_parser::InputParser;
 use crate::key_codes::{KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KeyCode, Keyc};
 use crate::layout::{Layout, PANE_MINIMUM, layout_apply};
 use crate::libc::{
@@ -59,9 +59,9 @@ use crate::options::{
 };
 use crate::overlay::ClientOverlay;
 use crate::pane_terminal::{PaneTerminal, SyncDirty};
+use crate::screen::redraw::redraw_invalidate_scene;
+use crate::screen::write::screen_write_stop_sync;
 use crate::screen::{ModeFlag, Screen};
-use crate::screen_redraw::redraw_invalidate_scene;
-use crate::screen_write::screen_write_stop_sync;
 use crate::server::{MARKED_PANE, clients_iter, server_clear_marked};
 use crate::server_client::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_get_session,

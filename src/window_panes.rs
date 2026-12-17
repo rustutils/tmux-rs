@@ -41,14 +41,14 @@ use crate::cmd::find::CmdFindState;
 use crate::cmd::mode_op::PanesStart;
 use crate::cmd::queue::{cmdq_append, cmdq_get_command, cmdq_get_error};
 use crate::cmd::wait::PreparedCommands;
+use crate::format::draw::format_draw;
 use crate::format::{format_create_defaults, format_single};
-use crate::format_draw::format_draw;
 use crate::key_codes::{KEYC_IS_MOUSE, KeyCode};
 use crate::layout::{Layout, LayoutCellId, LayoutType, pane_layout_cell, pane_saved_layout_cell};
 use crate::links::WinlinkId;
 use crate::options::options_get_string;
+use crate::screen::write::{PenWriter, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::screen_write::{PenWriter, ScreenPen, WriteTarget};
 use crate::server_client::Client;
 use crate::server_fn::{
     server_redraw_window, server_redraw_window_borders, server_status_window, server_unzoom_window,

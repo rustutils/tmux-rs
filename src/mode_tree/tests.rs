@@ -757,9 +757,9 @@ mod drawing {
     use super::super::draw::{ModeHelp, PreviewArea, TreeHost, TreeLook, draw_help, help};
     use super::*;
     use crate::screen::Screen;
-    use crate::format_env::ServerHost;
-    use crate::screen_writer::testing::Recorder;
-    use crate::screen_writer::{ScreenWriter, WriterState};
+    use crate::format::env::ServerHost;
+    use crate::screen::writer::testing::Recorder;
+    use crate::screen::writer::{ScreenWriter, WriterState};
     use crate::style::style_parse;
 
 
@@ -811,7 +811,7 @@ mod drawing {
     /// Draws `tree` on a screen of `sx` by `sy` and returns the screen
     /// and the preview's place.
     fn draw(tree: &ModeTree<&'static str>, look: &TreeLook, sx: u32, sy: u32) -> (Screen, Option<PreviewArea>) {
-        let mut s = crate::screen_writer::testing::screen(sx, sy);
+        let mut s = crate::screen::writer::testing::screen(sx, sy);
         let mut st = WriterState::new();
         let mut sink = Recorder::default();
         let preview = {
@@ -1004,7 +1004,7 @@ mod drawing {
         let mut tree = tree();
         tree.width = sx;
         tree.help = true;
-        let mut s = crate::screen_writer::testing::screen(sx, sy);
+        let mut s = crate::screen::writer::testing::screen(sx, sy);
         let mut st = WriterState::new();
         let mut sink = Recorder::default();
         let mut host = host();

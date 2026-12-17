@@ -31,13 +31,104 @@ use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
 use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
+use crate::client_mouse::{
+    ClickTimer, ClientMouse, MouseDrag, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
+};
+use crate::cmd::find::{CmdFindFlags, CmdFindState};
+use crate::cmd::parse::cmd_parse_from_arguments;
+use crate::cmd::queue::{
+    CmdqItem, CmdqList, cmdq_append, cmdq_error, cmdq_get_client, cmdq_get_closure,
+    cmdq_get_command, cmdq_get_error, cmdq_get_key, cmdq_insert_after, cmdq_next,
+};
+use crate::cmd::{CmdFlag, CmdRetval, cmd_unpack_argv};
+use crate::compat::VisFlags;
+use crate::compat::imsg::Message;
 use crate::control::{
     ControlPaneOffset, ControlState, control_all_done, control_discard, control_discard_all,
     control_pane_offset, control_ready, control_rebase_pane_offset, control_reset_offsets,
     control_start, control_stop, control_write,
 };
+use crate::environ::{Environ, EnvironFlags};
+use crate::events::events_fire_client;
+use crate::ffi::{_s, c};
+use crate::file::{
+    file_client_buffered, file_client_has_files, file_client_lost, file_print, file_print_buffer,
+    file_read_data, file_read_done, file_write_done, file_write_ready,
+};
+use crate::format::env::format_lost_client;
+use crate::format::{
+    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_expand_time,
+};
+use crate::global::with_ttys;
+use crate::input::input_cancel_requests;
 use crate::job::JobId;
+use crate::key_bindings::{
+    KeyBinding, KeyTableRef, key_bindings_dispatch, key_bindings_get, key_table_activity,
+    key_table_touch,
+};
+use crate::key_bytes::KeyBytes;
+use crate::key_codes::{
+    KEYC_CLICK_TIMEOUT, KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE,
+    KEYC_SENT, KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc,
+};
+use crate::key_string::key_string_lookup_key;
 use crate::libc::{_PATH_TTY, pid_t};
+use crate::links::WINLINK_ALERTFLAGS;
+use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
+use crate::names::check_window_name;
+use crate::options::{
+    option_id, options_get_command, options_get_number, options_get_number_id, options_get_string,
+    options_get_string_id,
+};
+use crate::overlay::ClientOverlay;
+use crate::proc::{
+    PeerHandler, PeerId, proc_add_peer, proc_kill_peer, proc_remove_peer, proc_send,
+};
+use crate::prompt::KeyResult;
+use crate::resize::{recalculate_size, recalculate_sizes, resize_window};
+use crate::screen::redraw::{redraw_pane, redraw_screen};
+use crate::screen::{ALL_MOUSE_MODES, CURSOR_MODES, ModeFlag, ProgressBar, Screen};
+use crate::server::{
+    CLIENT_REGISTRY, NEXT_CLIENT_ID, clients_iter, server_add_accept, server_update_socket,
+};
+use crate::server_fn::{
+    server_check_unattached, server_destroy_pane, server_kill_pane, server_redraw_client,
+    server_redraw_window_borders, server_redraw_window_menu, server_status_client,
+    server_status_window,
+};
+use crate::session::{
+    Session, SessionId, session_find_by_id, session_from_id, session_theme_changed,
+    session_update_activity,
+};
+use crate::status::{
+    status_at_line, status_free, status_line_size, status_message_clear, status_prompt_clear,
+    status_prompt_key, status_prompt_screen_line, status_timer_start,
+};
+use crate::timestamp::Timestamp;
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, find_home, setblocking, shell_or_default};
+use crate::tty::term::{TtyCodeCode, tty_term_create, tty_term_has};
+use crate::tty::{
+    ClientView, Tty, TtyFlags, TtySize, features, out, term, tty_close, tty_cursor, tty_free,
+    tty_init, tty_invalidate, tty_margin_off, tty_open, tty_region_off, tty_repeat_requests,
+    tty_reset, tty_resize, tty_send_requests, tty_set_path, tty_set_progress_bar, tty_set_title,
+    tty_start_tty, tty_stop_tty, tty_sync_end, tty_update_client_offset, tty_update_mode,
+};
+use crate::utf8::{utf8_sanitize, utf8_stravis};
+use crate::window::{
+    ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowModeEntry, WindowPane, WindowPaneFlags,
+    pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
+    window_pane_arm_read, window_pane_find_by_id, window_pane_get_pane_lines,
+    window_pane_get_pane_status, window_pane_is_floating, window_pane_key, window_pane_paste,
+    window_pane_ptr, window_pane_send_resize, window_pane_send_theme_update, window_pane_visible,
+    window_pane_window, window_panes, window_redraw_active_switch, window_set_active_pane,
+    window_update_focus, windows_iter, winlink_find_by_index, winlink_remove_flags, winlink_window,
+};
+use crate::window_border::PaneLines;
+use crate::window_copy::{
+    window_copy_add, window_copy_drag_release, window_copy_drag_update, window_copy_view_mode,
+};
+use crate::window_size::WindowSizeOption;
+use crate::{colour, libc, pane_prompt, status_line, tty};
 
 // Client window.
 pub struct ClientWindow {
@@ -131,7 +222,7 @@ pub struct ClientInputRequest {
     /// The request's number in the pane's parser.
     pub id: u64,
     /// What was asked for.
-    pub kind: crate::input_parser::RequestKind,
+    pub kind: crate::input::parser::RequestKind,
     /// The palette entry.
     pub idx: i32,
 }
@@ -146,7 +237,7 @@ pub struct Client {
     pub source_file_depth: u32,
     /// The redraw scene of what this client shows, kept until the
     /// window, its layout or the visible part changes.
-    pub redraw_scene: Option<std::rc::Rc<crate::screen_redraw::ClientScene>>,
+    pub redraw_scene: Option<std::rc::Rc<crate::screen::redraw::ClientScene>>,
     /// The client's name: its terminal's path, or client-PID when it has
     /// none (control clients and clients without a terminal). Empty until
     /// the client is identified.
@@ -175,7 +266,7 @@ pub struct Client {
     pub last_activity_time: Timestamp,
 
     pub environ: Box<Environ>,
-    pub jobs: Option<Box<crate::format_jobs::FormatJobs<JobId>>>,
+    pub jobs: Option<Box<crate::format::jobs::FormatJobs<JobId>>>,
     /// Redraws the status line while an animation of the A format modifier
     /// runs.
     pub cycle_timer: Option<TimerHandle>,
@@ -187,10 +278,10 @@ pub struct Client {
     pub cwd: Option<PathBuf>,
 
     pub term_name: Option<String>,
-    pub term_features: crate::tty_features::Features,
+    pub term_features: crate::tty::features::Features,
     /// The features that a name with `@` in terminal-features took out
     /// for this client (3.8).
-    pub term_nofeatures: crate::tty_features::Features,
+    pub term_nofeatures: crate::tty::features::Features,
     pub term_type: Option<String>,
     /// The terminfo capabilities the client sent, one
     /// `MSG_IDENTIFY_TERMINFO` each, as name=value bytes without the NUL.
@@ -264,98 +355,6 @@ pub enum ExitType {
     Shutdown,
     Detach,
 }
-
-use crate::client_mouse::{
-    ClickTimer, ClientMouse, MouseDrag, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
-};
-use crate::cmd::find::{CmdFindFlags, CmdFindState};
-use crate::cmd::parse::cmd_parse_from_arguments;
-use crate::cmd::queue::{
-    CmdqItem, CmdqList, cmdq_append, cmdq_error, cmdq_get_client, cmdq_get_closure,
-    cmdq_get_command, cmdq_get_error, cmdq_get_key, cmdq_insert_after, cmdq_next,
-};
-use crate::cmd::{CmdFlag, CmdRetval, cmd_unpack_argv};
-use crate::compat::VisFlags;
-use crate::compat::imsg::Message;
-use crate::environ::{Environ, EnvironFlags};
-use crate::events::events_fire_client;
-use crate::ffi::{_s, c};
-use crate::file::{
-    file_client_buffered, file_client_has_files, file_client_lost, file_print, file_print_buffer,
-    file_read_data, file_read_done, file_write_done, file_write_ready,
-};
-use crate::format::{
-    FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_expand_time,
-};
-use crate::format_env::format_lost_client;
-use crate::global::with_ttys;
-use crate::input::input_cancel_requests;
-use crate::key_bindings::{
-    KeyBinding, KeyTableRef, key_bindings_dispatch, key_bindings_get, key_table_activity,
-    key_table_touch,
-};
-use crate::key_bytes::KeyBytes;
-use crate::key_codes::{
-    KEYC_CLICK_TIMEOUT, KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE,
-    KEYC_SENT, KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc,
-};
-use crate::key_string::key_string_lookup_key;
-use crate::links::WINLINK_ALERTFLAGS;
-use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
-use crate::names::check_window_name;
-use crate::options::{
-    option_id, options_get_command, options_get_number, options_get_number_id, options_get_string,
-    options_get_string_id,
-};
-use crate::overlay::ClientOverlay;
-use crate::proc::{
-    PeerHandler, PeerId, proc_add_peer, proc_kill_peer, proc_remove_peer, proc_send,
-};
-use crate::prompt::KeyResult;
-use crate::resize::{recalculate_size, recalculate_sizes, resize_window};
-use crate::screen::{ALL_MOUSE_MODES, CURSOR_MODES, ModeFlag, ProgressBar, Screen};
-use crate::screen_redraw::{redraw_pane, redraw_screen};
-use crate::server::{
-    CLIENT_REGISTRY, NEXT_CLIENT_ID, clients_iter, server_add_accept, server_update_socket,
-};
-use crate::server_fn::{
-    server_check_unattached, server_destroy_pane, server_kill_pane, server_redraw_client,
-    server_redraw_window_borders, server_redraw_window_menu, server_status_client,
-    server_status_window,
-};
-use crate::session::{
-    Session, SessionId, session_find_by_id, session_from_id, session_theme_changed,
-    session_update_activity,
-};
-use crate::status::{
-    status_at_line, status_free, status_line_size, status_message_clear, status_prompt_clear,
-    status_prompt_key, status_prompt_screen_line, status_timer_start,
-};
-use crate::timestamp::Timestamp;
-use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, find_home, setblocking, shell_or_default};
-use crate::tty::{
-    ClientView, Tty, TtyFlags, TtySize, tty_close, tty_cursor, tty_free, tty_init, tty_invalidate,
-    tty_margin_off, tty_open, tty_region_off, tty_repeat_requests, tty_reset, tty_resize,
-    tty_send_requests, tty_set_path, tty_set_progress_bar, tty_set_title, tty_start_tty,
-    tty_stop_tty, tty_sync_end, tty_update_client_offset, tty_update_mode,
-};
-use crate::tty_term::{TtyCodeCode, tty_term_create, tty_term_has};
-use crate::utf8::{utf8_sanitize, utf8_stravis};
-use crate::window::{
-    ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowModeEntry, WindowPane, WindowPaneFlags,
-    pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
-    window_pane_arm_read, window_pane_find_by_id, window_pane_get_pane_lines,
-    window_pane_get_pane_status, window_pane_is_floating, window_pane_key, window_pane_paste,
-    window_pane_ptr, window_pane_send_resize, window_pane_send_theme_update, window_pane_visible,
-    window_pane_window, window_panes, window_redraw_active_switch, window_set_active_pane,
-    window_update_focus, windows_iter, winlink_find_by_index, winlink_remove_flags, winlink_window,
-};
-use crate::window_border::PaneLines;
-use crate::window_copy::{
-    window_copy_add, window_copy_drag_release, window_copy_drag_update, window_copy_view_mode,
-};
-use crate::window_size::WindowSizeOption;
-use crate::{colour, libc, pane_prompt, status_line, tty, tty_features, tty_out, tty_term};
 
 /// Number of attached clients.
 pub unsafe fn server_client_how_many() -> u32 {
@@ -467,7 +466,6 @@ pub unsafe fn server_client_set_key_table(c: *mut Client, name: Option<&[u8]>) {
     }
 }
 
-
 /// Calls `f` with the name of the client's default key table, the
 /// key-table option of its session or root, without copying it. `f`
 /// must not change options.
@@ -529,7 +527,6 @@ impl KeyEnv for TablesEnv {
         ms_since_entered(table, self.activity)
     }
 }
-
 
 /// Is this table the default key table?
 pub unsafe fn server_client_is_default_key_table(c: *mut Client, table: &KeyTableRef) -> bool {
@@ -622,7 +619,7 @@ impl Client {
     ///
     /// # Panics
     /// When the terminal is not open.
-    pub fn with_tty_term<R>(&self, f: impl FnOnce(&tty_term::Term) -> R) -> R {
+    pub fn with_tty_term<R>(&self, f: impl FnOnce(&term::Term) -> R) -> R {
         self.read_tty(|tty| f(tty.term()))
     }
 
@@ -642,7 +639,7 @@ impl Client {
     /// When the terminal is not open, or `f` reaches a terminal again.
     pub(crate) fn with_tty_out<R>(
         &self,
-        f: impl FnOnce(&mut tty_out::TtyOut<'_, tty::TtyBuffer<'_>>) -> R,
+        f: impl FnOnce(&mut out::TtyOut<'_, tty::TtyBuffer<'_>>) -> R,
     ) -> R {
         self.with_tty(|tty| tty::tty_out(tty, f))
     }
@@ -683,8 +680,8 @@ impl Client {
             progress_bar: ProgressBar::default(),
             cwd: None,
             term_name: None,
-            term_features: tty_features::Features::default(),
-            term_nofeatures: tty_features::Features::default(),
+            term_features: features::Features::default(),
+            term_nofeatures: features::Features::default(),
             term_type: None,
             term_caps: Vec::new(),
             ttyname: None,
@@ -923,7 +920,7 @@ thread_local! {
 
 /// A number that changes whenever a client moves to another session or
 /// to none. With `Links::generation` it tells caches of which clients
-/// show a window (`src/tty_shown.rs`) when to look again.
+/// show a window (`src/tty/shown.rs`) when to look again.
 pub fn clients_generation() -> u64 {
     CLIENTS_GENERATION.get()
 }
@@ -1390,7 +1387,6 @@ unsafe fn server_client_mouse_view(c: *mut Client, s: *mut Session) -> MouseView
         }
     }
 }
-
 
 /// Track bracketed paste. The start and end keys turn it on and off and
 /// are handled as ordinary keys. Returns whether `key` is inside a paste.
@@ -2154,7 +2150,6 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
         let mut pane_mode = ModeFlag::empty();
         let mut cursor;
 
-
         let mut cx = 0;
         let mut cy = 0;
 
@@ -2299,7 +2294,6 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
         });
     }
 }
-
 
 unsafe fn server_client_repeat_timer_fire(cid: ClientId) {
     unsafe {
@@ -2905,7 +2899,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
                 let Some(feat) = msg.read::<i32>() else {
                     return -1;
                 };
-                (*c).term_features |= tty_features::Features::from_bits(feat);
+                (*c).term_features |= features::Features::from_bits(feat);
                 // log_debug("client %p IDENTIFY_FEATURES %s", c, tty_get_features(feat));
             }
             MsgType::IdentifyFlags => {

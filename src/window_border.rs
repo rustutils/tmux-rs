@@ -9,14 +9,14 @@ use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::{GRID_DEFAULT_CELL, Grid, GridAttr, GridCell};
 
+use crate::format::draw::format_draw;
 use crate::format::{
     FORMAT_PANE, FORMAT_WINDOW, FormatFlags, format_add, format_create, format_create_defaults,
     format_defaults, format_expand, format_expand_time,
 };
-use crate::format_draw::format_draw;
 use crate::options::options_get_string;
+use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::screen_write::{ScreenPen, WriteTarget};
 use crate::server_client::{Client, client_get_session};
 use crate::style::style_apply;
 use crate::window::{

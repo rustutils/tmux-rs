@@ -29,6 +29,7 @@ use crate::compat::getprogname::getprogname;
 use crate::environ::{EnvironFlags, global_environ_put, global_environ_set, global_environ_value};
 use crate::ffi::{_s, c, cstr_to_str};
 use crate::key_bindings::ModeKey;
+use crate::libc;
 use crate::libc::{
     _PATH_BSHELL, CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE,
     LC_TIME, O_NONBLOCK, S_IRWXO, S_IRWXU, X_OK, access, clock_gettime, environ, errno, fcntl,
@@ -40,7 +41,7 @@ use crate::options::{Options, options_create, options_set_string};
 use crate::options_table::OPTIONS_TABLE;
 use crate::server_client::ClientFlag;
 use crate::timestamp::Timestamp;
-use crate::{libc, tty_features};
+use crate::tty::features;
 
 macro_rules! env_or {
     ($key:literal, $default:expr) => {
@@ -359,7 +360,7 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
     unsafe {
         let mut path: Option<CString> = None;
         let mut label: Option<CString> = None;
-        let mut feat = tty_features::Features::empty();
+        let mut feat = features::Features::empty();
         let mut flags: ClientFlag = ClientFlag::empty();
 
         if setlocale(LC_CTYPE, c!("en_US.UTF-8")).is_null()

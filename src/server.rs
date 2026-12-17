@@ -25,9 +25,9 @@ use crate::cmd::queue::cmdq_next;
 use crate::compat::{ACCESSPERMS, strlcpy};
 use crate::control_notify::control_build_events;
 use crate::ffi::{_s, cstr_to_string_lossy};
-use crate::format_env::format_tidy_jobs;
+use crate::format::env::format_tidy_jobs;
 use crate::hooks::hooks_build_events;
-use crate::input_keys::input_key_build;
+use crate::input::keys::input_key_build;
 use crate::job::{job_check_died, job_kill_all, job_still_running};
 use crate::key_bindings::key_bindings_init;
 use crate::libc::{

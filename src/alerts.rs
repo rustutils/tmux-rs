@@ -27,8 +27,8 @@ use crate::server_client::{ClientFlag, client_get_session};
 use crate::server_fn::server_status_session;
 use crate::session::{SESSION_ALERTED, Session, session_from_id};
 use crate::status::status_message_set;
+use crate::tty::term::TtyCodeCode;
 use crate::tty::tty_putcode;
-use crate::tty_term::TtyCodeCode;
 use crate::window::{
     WINDOW_ALERTFLAGS, Window, WindowFlag, WindowId, window_add_ref, window_from_id,
     window_remove_ref, windows_iter, winlink_add_flags, winlink_window,

@@ -27,6 +27,10 @@ use crate::image::Images;
 use crate::key_bindings::ModeKey;
 use crate::options::global_option_number;
 
+pub mod redraw;
+pub mod write;
+pub mod writer;
+
 bitflags::bitflags! {
     /// Grid flags.
     #[repr(transparent)]
@@ -125,8 +129,8 @@ pub struct Screen {
     pub images: Images,
 
     /// What the writer collected and has not written yet, one line per
-    /// row (`screen_writer.rs`).
-    pub write_list: Option<Vec<crate::screen_writer::CollectLine>>,
+    /// row (`screen/writer.rs`).
+    pub write_list: Option<Vec<crate::screen::writer::CollectLine>>,
 
     pub hyperlinks: Option<HyperlinksRef>,
 
@@ -315,7 +319,6 @@ impl Drop for Screen {
     }
 }
 
-
 impl Screen {
     /// The screen's width.
     pub fn size_x(&self) -> u32 {
@@ -500,7 +503,7 @@ impl Screen {
         );
 
         if had_write_list {
-            self.write_list = Some(crate::screen_writer::make_collect_list(self.grid.sy));
+            self.write_list = Some(crate::screen::writer::make_collect_list(self.grid.sy));
         }
     }
 
@@ -636,7 +639,6 @@ impl Screen {
         }
     }
 }
-
 
 /// Whether the cell at `px`, `py` is in the screen's selection (not when
 /// the selection is hidden).
@@ -927,7 +929,6 @@ impl Screen {
         }
     }
 }
-
 
 /// Screen mode flags as a comma separated list, for logs.
 pub fn screen_mode_to_string(mode: ModeFlag) -> String {

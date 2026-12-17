@@ -17,7 +17,7 @@ use tmux_grid::Grid;
 
 use super::state::{CopyHost, CopyLook, CopyMode, CursorDrag, clone_screen};
 use crate::screen::Screen;
-use crate::screen_writer::WriterSink;
+use crate::screen::writer::WriterSink;
 
 impl CopyMode {
     /// Whether the mode may be refreshed from its pane: not view mode,
@@ -145,7 +145,7 @@ mod tests {
     use super::super::state::testing::{TestHost, look, mode, rows};
     use super::*;
     use crate::key_bindings::ModeKey;
-    use crate::screen_writer::testing::Recorder;
+    use crate::screen::writer::testing::Recorder;
 
     /// A pane's screen of `sx` by `sy` that has printed `lines`, with a
     /// history of up to 100 lines.

@@ -674,7 +674,7 @@ mod tests {
     /// prints as the character it packs.
     #[test]
     fn unicode_keys_print_as_their_character() {
-        crate::screen_write::test_utf8_locale();
+        crate::screen::write::test_utf8_locale();
         for name in ["\u{e9}", "\u{20ac}", "\u{1f600}"] {
             // What key_string_lookup_string and the terminal make of it.
             let mut ud = Utf8Data::empty();

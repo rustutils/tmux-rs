@@ -22,7 +22,7 @@ use crate::cmd::context::{
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::compat::strtonum_;
 use crate::monitor::monitor_parse;
-use crate::tty_keys::tty_keys_colours;
+use crate::tty::keys::tty_keys_colours;
 use crate::window::{PaneId, WINDOW_MAXIMUM, WINDOW_MINIMUM};
 
 pub static CMD_REFRESH_CLIENT_ENTRY: CmdEntry = CmdEntry {
