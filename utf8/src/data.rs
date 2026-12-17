@@ -44,16 +44,10 @@ impl Utf8Data {
     /// `Utf8Data` can appear in `static` initializers (e.g.
     /// `GRID_DEFAULT_CELL`). Panics at compile time if `N >= UTF8_SIZE`.
     pub const fn new<const N: usize>(data: [u8; N], have: u8, size: u8, width: u8) -> Self {
-        if N >= UTF8_SIZE {
-            panic!("invalid size");
-        }
+        assert!(N < UTF8_SIZE, "invalid size");
 
         let mut padded_data = [0u8; UTF8_SIZE];
-        let mut i = 0usize;
-        while i < N {
-            padded_data[i] = data[i];
-            i += 1;
-        }
+        padded_data.split_at_mut(N).0.copy_from_slice(&data);
 
         Self {
             data: padded_data,
