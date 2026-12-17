@@ -51,7 +51,7 @@
 8 src/keys/bindings.rs
 23 src/keys/string.rs
 40 src/layout.rs
-38 src/libc.rs
+36 src/libc.rs
 2 src/main.rs
 24 src/menu.rs
 2 src/message_log.rs

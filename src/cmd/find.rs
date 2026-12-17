@@ -361,17 +361,10 @@ pub unsafe fn cmd_find_get_session(fs: &mut CmdFindState, session: &str) -> i32 
 
         let session_c = CString::new(session).unwrap();
 
+        // A session whose name starts with the target.
         let mut s: *mut Session = null_mut();
         for s_loop in sessions_iter() {
-            if libc::strncmp(
-                session_c.as_ptr().cast(),
-                CString::new((*s_loop).name.to_string())
-                    .unwrap()
-                    .as_ptr()
-                    .cast(),
-                session.len(),
-            ) == 0
-            {
+            if (*s_loop).name.starts_with(session) {
                 if !s.is_null() {
                     return -1;
                 }
@@ -385,15 +378,8 @@ pub unsafe fn cmd_find_get_session(fs: &mut CmdFindState, session: &str) -> i32 
 
         s = null_mut();
         for s_loop in sessions_iter() {
-            if libc::fnmatch(
-                session_c.as_ptr().cast(),
-                CString::new((*s_loop).name.to_string())
-                    .unwrap()
-                    .as_ptr()
-                    .cast(),
-                0,
-            ) == 0
-            {
+            let name = CString::new((*s_loop).name.as_bytes()).unwrap();
+            if libc::fnmatch(session_c.as_ptr().cast(), name.as_ptr().cast(), 0) == 0 {
                 if !s.is_null() {
                     return -1;
                 }

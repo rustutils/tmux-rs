@@ -157,10 +157,6 @@ pub unsafe fn regexec(
     unsafe { ::libc::regexec(preg, input.cast(), nmatch, pmatch, eflags) }
 }
 
-pub unsafe fn strncmp(cs: *const u8, ct: *const u8, n: usize) -> i32 {
-    unsafe { ::libc::strncmp(cs.cast(), ct.cast(), n) }
-}
-
 pub unsafe fn strerror<'a>(n: c_int) -> &'a str {
     unsafe { crate::ffi::cstr_to_str(::libc::strerror(n).cast()) }
 }
