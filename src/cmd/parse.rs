@@ -25,7 +25,7 @@ use crate::cmd::find::CmdFindState;
 use crate::cmd::queue::{CmdqItem, SharedCmdqState, cmdq_append, cmdq_get_command, cmdq_print};
 use crate::cmd::{CmdList, CmdListInner, cmd_get_alias, cmd_list_print, cmd_parse};
 use crate::environ::global_environ_value;
-use crate::ffi::{_s, c, function_name};
+use crate::ffi::{_s, function_name};
 use crate::libc;
 use crate::libc::{strlen, wchar_t, wctomb};
 use crate::server::client::{Client, ClientId};
@@ -815,23 +815,26 @@ fn yylex_getc(ps: &mut CmdParseState) -> i32 {
     }
 }
 
-unsafe fn yylex_get_word(ps: &mut CmdParseState, mut ch: i32) -> Vec<u8> {
-    unsafe {
-        let mut buf = Vec::new();
+fn yylex_get_word(ps: &mut CmdParseState, mut ch: i32) -> Vec<u8> {
+    let mut buf = Vec::new();
 
-        loop {
-            yylex_append1(&mut buf, ch as u8);
-            ch = yylex_getc(ps);
-            if ch == libc::EOF || !libc::strchr(c!(" \t\n"), ch).is_null() {
-                break;
-            }
+    loop {
+        yylex_append1(&mut buf, ch as u8);
+        ch = yylex_getc(ps);
+        if ch == libc::EOF || is_one_of(ch, b" \t\n") {
+            break;
         }
-        yylex_ungetc(ps, ch);
-
-        buf.push(b'\0');
-        // log_debug("%s: %s", function_name!(), buf.as_ptr());
-        buf
     }
+    yylex_ungetc(ps, ch);
+
+    buf.push(b'\0');
+    buf
+}
+
+/// Whether `ch` is one of `set` or NUL, as C's `strchr(set, ch)` finds the
+/// string's terminator too. `ch` is never EOF here.
+fn is_one_of(ch: i32, set: &[u8]) -> bool {
+    u8::try_from(ch).is_ok_and(|b| b == 0 || set.contains(&b))
 }
 
 use lexer::Tok;
@@ -971,7 +974,7 @@ unsafe fn yylex_(ps: &mut CmdParseState) -> Option<Tok> {
     }
 }
 
-unsafe fn yylex_format(ps: &mut CmdParseState) -> Option<Vec<u8>> {
+fn yylex_format(ps: &mut CmdParseState) -> Option<Vec<u8>> {
     let mut brackets = 1;
     let mut buf = Vec::new();
 
@@ -1015,7 +1018,7 @@ unsafe fn yylex_format(ps: &mut CmdParseState) -> Option<Vec<u8>> {
     None
 }
 
-unsafe fn yylex_token_variable(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
+fn yylex_token_variable(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
     let mut namelen: usize = 0;
     let mut name: [u8; 1024] = [0; 1024];
     const SIZEOF_NAME: usize = 1024;
@@ -1074,7 +1077,7 @@ unsafe fn yylex_token_tilde(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
 
         loop {
             let ch = yylex_getc(ps);
-            if ch == libc::EOF || !libc::strchr(c!("/ \t\n\"'"), ch).is_null() {
+            if ch == libc::EOF || is_one_of(ch, b"/ \t\n\"'") {
                 yylex_ungetc(ps, ch);
                 break;
             }
@@ -1184,7 +1187,7 @@ unsafe fn yylex_token(ps: &mut CmdParseState, mut ch: i32) -> Option<Vec<u8>> {
                                 continue 'aloop;
                             }
                             ch = yylex_getc(ps);
-                            if !libc::strchr(c!(",#{}:"), ch).is_null() {
+                            if is_one_of(ch, b",#{}:") {
                                 yylex_ungetc(ps, ch);
                                 ch = '#' as i32;
                             } else {
@@ -1267,8 +1270,7 @@ unsafe fn yylex_token_escape(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool 
         // 6 on macOS and 4 on musl, so 16 is enough everywhere.
         const SIZEOF_M: usize = 16;
 
-        let mut tmp: u32 = 0;
-        let mut s: [u8; 9] = [0; 9];
+        let mut s: [u8; 8] = [0; 8];
         let mut m: [u8; SIZEOF_M] = [0; SIZEOF_M];
         let size: usize;
         let type_: i32;
@@ -1335,14 +1337,10 @@ unsafe fn yylex_token_escape(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool 
             }
             *slot = ch as u8;
         }
-        s[size] = b'\0';
 
-        if (size == 4 && libc::sscanf((&raw mut s).cast(), c"%4x".as_ptr(), &raw mut tmp) != 1)
-            || (size == 8 && libc::sscanf((&raw mut s).cast(), c"%8x".as_ptr(), &raw mut tmp) != 1)
-        {
-            yyerror!(ps, "invalid \\{} argument", type_ as u8 as char);
-            return false;
-        }
+        // Every digit is hex, so this cannot fail.
+        let hex = std::str::from_utf8(&s[..size]).unwrap();
+        let tmp = u32::from_str_radix(hex, 16).unwrap();
         let mlen = wctomb((&raw mut m).cast(), tmp as wchar_t);
         if mlen <= 0 || mlen > SIZEOF_M as i32 {
             yyerror!(ps, "invalid \\{} argument", type_ as u8 as char);
