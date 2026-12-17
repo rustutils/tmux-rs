@@ -49,7 +49,6 @@ use crate::control::{
 };
 use crate::environ::{Environ, EnvironFlags};
 use crate::events::events_fire_client;
-use crate::ffi::{_s, c};
 use crate::file::{
     file_client_buffered, file_client_has_files, file_client_lost, file_print, file_print_buffer,
     file_read_data, file_read_done, file_write_done, file_write_ready,
@@ -116,7 +115,7 @@ use crate::status::{
     line, status_at_line, status_free, status_line_size, status_message_clear, status_prompt_clear,
     status_prompt_key, status_prompt_screen_line, status_timer_start,
 };
-use crate::text_bytes::scan_u32;
+use crate::text_bytes::{ByteText, scan_u32};
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, find_home, setblocking, shell_or_default};
 use crate::tty::term::{TtyCodeCode, tty_term_create, tty_term_has};
@@ -3227,26 +3226,16 @@ pub unsafe fn server_client_get_pane(c: *mut Client) -> *mut WindowPane {
 /// Print to a client.
 pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer) {
     unsafe {
-        let size = evb.len();
-        // The escaped copy msg points into when parse is 0.
-        let escaped: CString;
-
-        let msg: *const u8 = if parse == 0 {
-            let v = utf8_stravis(
+        // The message as C has it: the escaped buffer, or the buffer up
+        // to its first NUL.
+        let msg: Vec<u8> = if parse == 0 {
+            utf8_stravis(
                 evb.as_slice(),
                 VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_NOSLASH,
-            );
-            escaped = CString::new(v).unwrap_or_default();
-            escaped.as_ptr().cast()
-        } else if size == 0 {
-            c!("")
+            )
         } else {
-            // Adding the NUL can move the data, so the pointer is
-            // taken after it.
-            if evb.as_slice()[size - 1] != b'\0' {
-                evb.add(b"\0");
-            }
-            evb.as_slice().as_ptr()
+            let data = evb.as_slice();
+            data[..data.iter().position(|&b| b == 0).unwrap_or(data.len())].to_vec()
         };
 
         if c.is_null() {
@@ -3255,19 +3244,18 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer
 
         if client_get_session(c).is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
             if !(*c).flags.intersects(ClientFlag::UTF8) {
-                let sanitized = utf8_sanitize(CStr::from_ptr(msg.cast()).to_bytes());
-                let cs = CString::new(sanitized).unwrap_or_default();
+                let sanitized = ByteText(utf8_sanitize(&msg));
                 if (*c).flags.intersects(ClientFlag::CONTROL) {
-                    control_write!(c, "{}", _s(cs.as_ptr().cast::<u8>()));
+                    control_write!(c, "{}", sanitized);
                 } else {
-                    file_print!(c, "{}\n", _s(cs.as_ptr().cast::<u8>()));
+                    file_print!(c, "{}\n", sanitized);
                 }
             } else if (*c).flags.intersects(ClientFlag::CONTROL) {
-                control_write!(c, "{}", _s(msg));
+                control_write!(c, "{}", ByteText(msg));
             } else {
                 // The bytes as they are, which need not be UTF-8
                 // (show-environment prints names and values as they are).
-                let mut line = CStr::from_ptr(msg.cast()).to_bytes().to_vec();
+                let mut line = msg;
                 line.push(b'\n');
                 file_print_buffer(c, &line);
             }
@@ -3284,7 +3272,7 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer
                 window_copy_add(wp, true, evb.as_slice());
             }
         } else {
-            window_copy_add(wp, false, CStr::from_ptr(msg.cast()).to_bytes());
+            window_copy_add(wp, false, &msg);
         }
     }
 }
