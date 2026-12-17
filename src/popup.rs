@@ -49,7 +49,7 @@ use crate::server::fns::server_redraw_client;
 use crate::session::Session;
 use crate::style::{style_apply, style_take_colours};
 use crate::tmux::GLOBAL_W_OPTIONS;
-use crate::tty::draw::{tty_draw_line_cut, tty_style_of};
+use crate::tty::draw::{TtyLine, tty_draw_line_cut, tty_style_of};
 use crate::tty::tty_resize;
 use crate::window::{screen_set_default_cursor, winlink_window};
 
@@ -221,17 +221,8 @@ impl PopupData {
             }
 
             for i in 0..sy {
-                tty_draw_line_cut(
-                    (*c).id,
-                    None,
-                    &drawn,
-                    0,
-                    i,
-                    sx,
-                    px,
-                    py + i,
-                    &tty_style_of(&drawn, &defaults, Some(&self.palette)),
-                );
+                let line = TtyLine { px: 0, py: i, nx: sx, atx: px, aty: py + i };
+                tty_draw_line_cut((*c).id, None, &drawn, line, &tty_style_of(&drawn, &defaults, Some(&self.palette)));
             }
         }
     }
@@ -554,26 +545,43 @@ pub unsafe fn popup_modify(
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "the arguments of tmux's popup_display")]
-pub unsafe fn popup_display(
-    flags: PopupFlag,
-    mut lines: BoxLines,
-    done: Option<PopupDone>,
-    px: u32,
-    py: u32,
-    sx: u32,
-    sy: u32,
-    env: Option<&Environ>,
-    shellcmd: Option<&CStr>,
-    argv: &[CString],
-    cwd: Option<&CStr>,
-    title: Option<&CStr>,
-    c: *mut Client,
-    s: *mut Session,
-    style: Option<&CStr>,
-    border_style: Option<&CStr>,
-) -> i32 {
+/// A popup to open with [`popup_display`]: where and how big, how it
+/// looks and the program it runs.
+pub struct PopupDisplay<'a> {
+    pub flags: PopupFlag,
+    pub lines: BoxLines,
+    /// The top-left corner on the client's terminal.
+    pub at: (u32, u32),
+    /// The size with its border.
+    pub size: (u32, u32),
+    pub title: Option<&'a CStr>,
+    pub style: Option<&'a CStr>,
+    pub border_style: Option<&'a CStr>,
+    /// A command for the shell, else `argv` is run.
+    pub shellcmd: Option<&'a CStr>,
+    pub argv: &'a [CString],
+    pub env: Option<&'a Environ>,
+    pub cwd: Option<&'a CStr>,
+}
+
+/// Opens `popup` on client `c` for session `s`, with `done` to run when it
+/// closes. Returns 0, or -1 when it does not fit or its program does not
+/// start.
+pub unsafe fn popup_display(c: *mut Client, s: *mut Session, popup: PopupDisplay<'_>, done: Option<PopupDone>) -> i32 {
     unsafe {
+        let PopupDisplay {
+            flags,
+            mut lines,
+            at: (px, py),
+            size: (sx, sy),
+            title,
+            style,
+            border_style,
+            shellcmd,
+            argv,
+            env,
+            cwd,
+        } = popup;
         let o = if !s.is_null() {
             (*winlink_window((*s).curw_id())).options
         } else {

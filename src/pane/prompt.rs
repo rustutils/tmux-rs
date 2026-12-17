@@ -40,7 +40,7 @@ use crate::screen::{Screen, redraw};
 use crate::server::client::{Client, ClientId, client_get_session};
 use crate::status::{status_at_line, status_line_size};
 use crate::tty::ClientView;
-use crate::tty::draw::{tty_draw_line_visible, tty_style_plain};
+use crate::tty::draw::{TtyLine, tty_draw_line_visible, tty_style_plain};
 use crate::window::{PaneId, WindowPane, WindowPaneFlags, pane_from_id};
 
 /// The callback of a pane's prompt: gets the ID of the client that
@@ -336,16 +336,8 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &redraw::RedrawView,
         (*wp).prompt_cx = prompt_draw(pr, window_pane_prompt_state(wp), &mut w, 0, (*wp).sx, 0);
         w.finish();
 
-        tty_draw_line_visible(
-            c,
-            &screen,
-            offset,
-            0,
-            width,
-            px,
-            cy,
-            &tty_style_plain(&screen),
-        );
+        let line = TtyLine { px: offset, py: 0, nx: width, atx: px, aty: cy };
+        tty_draw_line_visible(c, &screen, line, &tty_style_plain(&screen));
     }
 }
 

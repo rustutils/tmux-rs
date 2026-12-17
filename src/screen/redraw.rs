@@ -44,7 +44,7 @@ use crate::server::client::{Client, ClientFlag, client_get_session};
 use crate::server::{MARKED_PANE, server_is_marked};
 use crate::status::{status_line_size, status_message_redraw, status_prompt_redraw, status_redraw};
 use crate::style::style_add;
-use crate::tty::draw::{tty_draw_line, tty_draw_line_visible, tty_style_of, tty_style_plain};
+use crate::tty::draw::{TtyLine, tty_draw_line, tty_draw_line_visible, tty_style_of, tty_style_plain};
 use crate::tty::term::{TtyCodeCode, tty_term_has};
 use crate::tty::{
     ClientView, out, tty_check_overlay_range, tty_default_colours, tty_reset, tty_sync_start,
@@ -328,7 +328,8 @@ unsafe fn redraw_draw_pane_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u32
             dim,
             ..tty_style_of(&*s, &defaults, Some(&(*wp).term.palette))
         };
-        tty_draw_line(c, &*s, px + (x - span.x), py, n, x, y, &style);
+        let line = TtyLine { px: px + (x - span.x), py, nx: n, atx: x, aty: y };
+        tty_draw_line(c, &*s, line, &style);
     }
 }
 
@@ -465,7 +466,8 @@ unsafe fn redraw_draw_status_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u
         let px = offset + (x - span.x);
         if px < sx {
             n = n.min(sx - px);
-            tty_draw_line(c, s, px, 0, n, x, y, &tty_style_plain(s));
+            let line = TtyLine { px, py: 0, nx: n, atx: x, aty: y };
+            tty_draw_line(c, s, line, &tty_style_plain(s));
         }
     }
 }
@@ -481,7 +483,8 @@ unsafe fn redraw_draw_menu_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u32
             return;
         };
         let s = &md.s;
-        tty_draw_line(c, s, px + (x - span.x), py, n, x, y, &tty_style_plain(s));
+        let line = TtyLine { px: px + (x - span.x), py, nx: n, atx: x, aty: y };
+        tty_draw_line(c, s, line, &tty_style_plain(s));
     }
 }
 
@@ -717,7 +720,8 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
             let y = if d.status_top { 0 } else { size.sy.saturating_sub(lines) };
             let sl: *mut Screen = (*c).status.active_mut();
             for i in 0..lines {
-                tty_draw_line_visible(c, &*sl, 0, i, size.sx, 0, y + i, &tty_style_plain(&*sl));
+                let line = TtyLine { px: 0, py: i, nx: size.sx, atx: 0, aty: y + i };
+                tty_draw_line_visible(c, &*sl, line, &tty_style_plain(&*sl));
             }
         }
         if flags.intersects(RedrawFlags::OVERLAY) {

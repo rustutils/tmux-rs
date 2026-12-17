@@ -21,7 +21,7 @@ use crate::compat::b64::b64_encode;
 use crate::screen::Screen;
 use crate::screen::writer::TtyCmd;
 use crate::tty::acs::acs_reverse_get;
-use crate::tty::draw::line;
+use crate::tty::draw::{TtyLine, line};
 use crate::tty::draw::line::{LineSink, Span};
 use crate::tty::out::{CursorLook, OutStyle, TtyCtx, TtyOut, TtySink};
 use crate::tty::term::{TermFlags, TtyCodeCode};
@@ -197,18 +197,8 @@ impl<S: TtySink> TtyOut<'_, S> {
     /// [`TtyOut::draw_line_visible`]. `overlay` says whether anything
     /// lies over the terminal at all, which keeps clears from using
     /// escape sequences.
-    #[expect(clippy::too_many_arguments, reason = "the arguments of the C function")]
-    pub fn draw_line(
-        &mut self,
-        s: &Screen,
-        px: u32,
-        py: u32,
-        mut nx: u32,
-        atx: u32,
-        aty: u32,
-        style: &OutStyle<'_>,
-        overlay: bool,
-    ) {
+    pub fn draw_line(&mut self, s: &Screen, line: TtyLine, style: &OutStyle<'_>, overlay: bool) {
+        let TtyLine { px, py, mut nx, atx, aty } = line;
         // There is no point in drawing more than the end of the terminal.
         if atx >= self.st.sx {
             return;
@@ -250,26 +240,27 @@ impl<S: TtySink> TtyOut<'_, S> {
 
     /// Draws a line as [`TtyOut::draw_line`] does, in the parts that
     /// `overlay` leaves visible.
-    #[expect(clippy::too_many_arguments, reason = "the arguments of the C function")]
     pub fn draw_line_visible(
         &mut self,
         s: &Screen,
-        px: u32,
-        py: u32,
-        nx: u32,
-        atx: u32,
-        aty: u32,
+        line: TtyLine,
         style: &OutStyle<'_>,
         overlay: Option<&dyn Overlay>,
     ) {
         let Some(overlay) = overlay else {
-            self.draw_line(s, px, py, nx, atx, aty, style, false);
+            self.draw_line(s, line, style, false);
             return;
         };
         let mut r = VisibleRanges::new();
-        overlay.visible(atx, aty, nx, &mut r);
+        overlay.visible(line.atx, line.aty, line.nx, &mut r);
         for ri in r.iter() {
-            self.draw_line(s, px + (ri.px - atx), py, ri.nx, ri.px, aty, style, true);
+            let part = TtyLine {
+                px: line.px + (ri.px - line.atx),
+                nx: ri.nx,
+                atx: ri.px,
+                ..line
+            };
+            self.draw_line(s, part, style, true);
         }
     }
 
@@ -279,20 +270,19 @@ impl<S: TtySink> TtyOut<'_, S> {
     fn draw_pane(&mut self, d: &Draw<'_>, py: u32) {
         let ctx = &d.ctx;
         if !ctx.view.bigger {
-            self.draw_line_visible(
-                d.screen,
-                0,
+            let line = TtyLine {
+                px: 0,
                 py,
-                ctx.pos.sx,
-                ctx.place.xoff as u32,
-                (ctx.place.yoff as u32).wrapping_add(py),
-                &d.style,
-                d.overlay,
-            );
+                nx: ctx.pos.sx,
+                atx: ctx.place.xoff as u32,
+                aty: (ctx.place.yoff as u32).wrapping_add(py),
+            };
+            self.draw_line_visible(d.screen, line, &d.style, d.overlay);
             return;
         }
         if let Some(c) = ctx.clamp_line(0, py, ctx.pos.sx) {
-            self.draw_line_visible(d.screen, c.i, py, c.rx, c.x, c.ry, &d.style, d.overlay);
+            let line = TtyLine { px: c.i, py, nx: c.rx, atx: c.x, aty: c.ry };
+            self.draw_line_visible(d.screen, line, &d.style, d.overlay);
         }
     }
 
@@ -403,16 +393,14 @@ impl<S: TtySink> TtyOut<'_, S> {
     fn cmd_redrawline(&mut self, d: &Draw<'_>, n: u32) {
         let ctx = &d.ctx;
         if let Some(c) = ctx.clamp_line(ctx.pos.ocx, ctx.pos.ocy, n) {
-            self.draw_line_visible(
-                d.screen,
-                ctx.pos.ocx + c.i,
-                ctx.pos.ocy,
-                c.rx,
-                c.x,
-                c.ry,
-                &d.style,
-                d.overlay,
-            );
+            let line = TtyLine {
+                px: ctx.pos.ocx + c.i,
+                py: ctx.pos.ocy,
+                nx: c.rx,
+                atx: c.x,
+                aty: c.ry,
+            };
+            self.draw_line_visible(d.screen, line, &d.style, d.overlay);
         }
     }
 
@@ -641,7 +629,8 @@ impl<S: TtySink> TtyOut<'_, S> {
         // Handle partially obstructed wide characters.
         if width > 1 && d.ranges(px, py, width).columns() < width {
             // As tmux 3.8: the cells at the screen's cursor, drawn whole.
-            self.draw_line(s, s.cx, s.cy, width, px, py, &d.style, d.overlay.is_some());
+            let line = TtyLine { px: s.cx, py: s.cy, nx: width, atx: px, aty: py };
+            self.draw_line(s, line, &d.style, d.overlay.is_some());
             return;
         }
 

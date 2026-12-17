@@ -37,26 +37,31 @@ pub fn tty_style_plain(s: &Screen) -> OutStyle<'_> {
     tty_style_of(s, &GRID_DEFAULT_CELL, None)
 }
 
-/// Draws `nx` cells of row `py` of screen `s` from column `px` on the
-/// terminal at `atx`, `aty`. It draws all of them: a caller that may be
-/// under an overlay uses [`tty_draw_line_visible`].
+/// Which cells of a screen's row to draw, and where on the terminal:
+/// `nx` cells of row `py` from column `px`, drawn at `atx`, `aty`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TtyLine {
+    /// First column of the screen's row to draw.
+    pub px: u32,
+    /// Row of the screen.
+    pub py: u32,
+    /// How many columns to draw.
+    pub nx: u32,
+    /// Terminal column the first one is drawn at.
+    pub atx: u32,
+    /// Terminal row the line is drawn on.
+    pub aty: u32,
+}
+
+/// Draws `line` of `screen` on the terminal of `c`. It draws all of it:
+/// a caller that may be under an overlay uses [`tty_draw_line_visible`].
 ///
 /// # Safety
 /// `c` (with its terminal) must be valid.
-#[expect(clippy::too_many_arguments, reason = "the arguments of tmux's tty_draw_line")]
-pub unsafe fn tty_draw_line(
-    c: *mut Client,
-    screen: &Screen,
-    px: u32,
-    py: u32,
-    nx: u32,
-    atx: u32,
-    aty: u32,
-    style: &OutStyle<'_>,
-) {
+pub unsafe fn tty_draw_line(c: *mut Client, screen: &Screen, line: TtyLine, style: &OutStyle<'_>) {
     unsafe {
         let overlay = overlay_cut(c).is_some();
-        (*c).with_tty_out(|o| o.draw_line(screen, px, py, nx, atx, aty, style, overlay));
+        (*c).with_tty_out(|o| o.draw_line(screen, line, style, overlay));
     }
 }
 
@@ -65,20 +70,10 @@ pub unsafe fn tty_draw_line(
 ///
 /// # Safety
 /// As [`tty_draw_line`].
-#[expect(clippy::too_many_arguments, reason = "the arguments of tmux's tty_draw_line")]
-pub unsafe fn tty_draw_line_visible(
-    c: *mut Client,
-    screen: &Screen,
-    px: u32,
-    py: u32,
-    nx: u32,
-    atx: u32,
-    aty: u32,
-    style: &OutStyle<'_>,
-) {
+pub unsafe fn tty_draw_line_visible(c: *mut Client, screen: &Screen, line: TtyLine, style: &OutStyle<'_>) {
     unsafe {
         let cut = overlay_cut(c);
-        tty_draw_line_cut((*c).id, cut.as_ref().map(|o| o as &dyn Overlay), screen, px, py, nx, atx, aty, style);
+        tty_draw_line_cut((*c).id, cut.as_ref().map(|o| o as &dyn Overlay), screen, line, style);
     }
 }
 
@@ -90,19 +85,14 @@ pub unsafe fn tty_draw_line_visible(
 ///
 /// # Panics
 /// When the terminal is not open.
-#[expect(clippy::too_many_arguments, reason = "the arguments of the C function and the cut")]
 pub fn tty_draw_line_cut(
     cid: ClientId,
     overlay: Option<&dyn Overlay>,
     screen: &Screen,
-    px: u32,
-    py: u32,
-    nx: u32,
-    atx: u32,
-    aty: u32,
+    line: TtyLine,
     style: &OutStyle<'_>,
 ) {
     try_with_tty(cid, |tty| {
-        tty_out(tty, |o| o.draw_line_visible(screen, px, py, nx, atx, aty, style, overlay));
+        tty_out(tty, |o| o.draw_line_visible(screen, line, style, overlay));
     });
 }

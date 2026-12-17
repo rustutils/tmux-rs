@@ -28,7 +28,7 @@ use crate::menu::menu_display;
 use crate::options::{options_get_number_as, options_get_string};
 use crate::overlay::ClientOverlay;
 use crate::overlay::placement::{MousePlace, PlaceView, StatusPlace};
-use crate::popup::{PopupDone, popup_display, popup_modify};
+use crate::popup::{PopupDisplay, PopupDone, popup_display, popup_modify};
 use crate::server::client::{
     Client, client_from_id, client_get_session, server_client_clear_overlay, server_client_get_cwd,
 };
@@ -152,24 +152,20 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
         });
         let title = CString::new(spec.title).unwrap_or_default();
         let (style, border) = (c_string(&spec.style), c_string(&spec.border_style));
-        popup_display(
-            spec.flags,
-            spec.lines,
-            Some(done),
-            spec.at.0,
-            spec.at.1,
-            spec.size.0,
-            spec.size.1,
-            env.as_ref(),
-            shellcmd.as_deref(),
-            &argv,
-            Some(&cwd),
-            Some(&title),
-            tc,
-            s,
-            style.as_deref(),
-            border.as_deref(),
-        ) == 0
+        let popup = PopupDisplay {
+            flags: spec.flags,
+            lines: spec.lines,
+            at: spec.at,
+            size: spec.size,
+            title: Some(&title),
+            style: style.as_deref(),
+            border_style: border.as_deref(),
+            shellcmd: shellcmd.as_deref(),
+            argv: &argv,
+            env: env.as_ref(),
+            cwd: Some(&cwd),
+        };
+        popup_display(tc, s, popup, Some(done)) == 0
     }
 }
 
