@@ -476,39 +476,21 @@ pub unsafe fn server_destroy_session_group(sess: *mut Session) {
     }
 }
 
-pub unsafe fn server_find_session(
-    s: *mut Session,
-    f: unsafe fn(*mut Session, *mut Session) -> i32,
-) -> *mut Session {
+/// The most recently active session other than `s`, of the detached
+/// ones only with `detached`, or null for none. A tie keeps the first
+/// found, as 3.8's `server_find_session` does.
+unsafe fn server_newest_session(s: *mut Session, detached: bool) -> *mut Session {
     unsafe {
-        let mut s_out: *mut Session = null_mut();
+        let mut newest: *mut Session = null_mut();
         for s_loop in sessions_iter() {
-            if s_loop != s && f(s_loop, s_out) != 0 {
-                s_out = s_loop;
+            if s_loop == s || (detached && (*s_loop).attached != 0) {
+                continue;
+            }
+            if newest.is_null() || (*s_loop).activity_time > (*newest).activity_time {
+                newest = s_loop;
             }
         }
-        s_out
-    }
-}
-
-/// Whether `s_loop` is a better choice than `s_out`, the best so far or
-/// null: any session beats none, otherwise the most recently active wins.
-pub unsafe fn server_newer_session(s_loop: *mut Session, s_out: *mut Session) -> i32 {
-    unsafe {
-        if s_out.is_null() {
-            return 1;
-        }
-        ((*s_loop).activity_time
-            > (*s_out).activity_time) as i32
-    }
-}
-
-pub unsafe fn server_newer_detached_session(s_loop: *mut Session, s_out: *mut Session) -> i32 {
-    unsafe {
-        if (*s_loop).attached != 0 {
-            return 0;
-        }
-        server_newer_session(s_loop, s_out)
+        newest
     }
 }
 
@@ -518,9 +500,9 @@ pub unsafe fn server_destroy_session(s: *mut Session) {
         let by_name = SortCriteria::new(Some(SortOrder::Name), false);
 
         let mut s_new: *mut Session = if detach_on_destroy == 0 {
-            server_find_session(s, server_newer_session)
+            server_newest_session(s, false)
         } else if detach_on_destroy == 2 {
-            server_find_session(s, server_newer_detached_session)
+            server_newest_session(s, true)
         } else if detach_on_destroy == 3 {
             session_previous_session(s, &by_name)
         } else if detach_on_destroy == 4 {
