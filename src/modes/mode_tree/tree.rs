@@ -779,8 +779,8 @@ impl<T> ModeTree<T> {
                 }
             }
             CTRL_T => {
-                for i in 0..self.lines.len() {
-                    let id = self.lines[i].item;
+                for line in &self.lines {
+                    let id = line.item;
                     let tagged = match self.items[id.0].parent {
                         None => !self.items[id.0].no_tag,
                         Some(p) => self.items[p.0].no_tag,
@@ -820,15 +820,13 @@ impl<T> ModeTree<T> {
                 }
             }
             META_MINUS => {
-                for i in 0..self.roots.len() {
-                    let id = self.roots[i];
+                for &id in &self.roots {
                     self.items[id.0].expanded = false;
                 }
                 return TreeKey::Rebuild;
             }
             META_PLUS => {
-                for i in 0..self.roots.len() {
-                    let id = self.roots[i];
+                for &id in &self.roots {
                     self.items[id.0].expanded = true;
                 }
                 return TreeKey::Rebuild;
