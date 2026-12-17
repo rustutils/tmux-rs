@@ -308,13 +308,8 @@ impl vars::VarsHost for ServerVars {
         if let Some(user) = USER.get() {
             return Some(user.clone());
         }
-        // SAFETY: getpwuid returns null or an entry whose name stays
-        // valid until the next getpwuid call, and the name is copied at
-        // once.
-        let user = unsafe {
-            let pw = NonNull::new(getpwuid(getuid()))?;
-            CStr::from_ptr((*pw.as_ptr()).pw_name.cast()).to_bytes().to_vec()
-        };
+        // SAFETY: getuid has no preconditions.
+        let user = user_name(unsafe { getuid() })?;
         Some(USER.get_or_init(|| user).clone())
     }
 
@@ -585,14 +580,19 @@ impl vars::VarsHost for ServerVars {
             return Some(user.clone());
         }
         let uid = self.client_uid(c)?;
-        // SAFETY: getpwuid returns null or an entry whose name stays
-        // valid until the next getpwuid call, and the name is copied at
-        // once.
-        let user = unsafe {
-            let pw = NonNull::new(getpwuid(uid))?;
-            CStr::from_ptr((*pw.as_ptr()).pw_name.cast()).to_bytes().to_vec()
-        };
+        let user = user_name(uid)?;
         Some(c.user.get_or_init(|| user).clone())
+    }
+}
+
+/// The login name of `uid` from the password database, or `None` when
+/// it has no entry.
+fn user_name(uid: uid_t) -> Option<Vec<u8>> {
+    // SAFETY: getpwuid returns null or an entry whose name stays valid
+    // until the next getpwuid call, and the name is copied at once.
+    unsafe {
+        let pw = NonNull::new(getpwuid(uid))?;
+        Some(CStr::from_ptr((*pw.as_ptr()).pw_name.cast()).to_bytes().to_vec())
     }
 }
 
