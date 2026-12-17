@@ -21,7 +21,9 @@
 
 pub mod store;
 
-use std::os::unix::ffi::OsStrExt;
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt as _;
+use std::path::PathBuf;
 
 pub use store::{HistoryPositions, PromptHistory, PromptType};
 
@@ -40,20 +42,21 @@ unsafe fn history_limit() -> usize {
 }
 
 /// The history file from the history-file option: an absolute path or
-/// one starting with "~/", otherwise none.
+/// one starting with "~/" (the home directory and the rest after the
+/// `~`, joined as bytes as 3.8 does), otherwise none.
 ///
 /// # Safety
 /// The global options must exist.
-unsafe fn history_file() -> Option<std::path::PathBuf> {
+unsafe fn history_file() -> Option<PathBuf> {
     // SAFETY: the caller guarantees GLOBAL_OPTIONS is valid.
     let option = unsafe { options_get_string(GLOBAL_OPTIONS, "history-file") }.to_bytes();
-    let option = std::str::from_utf8(option).ok()?;
-    if option.starts_with('/') {
-        return Some(option.into());
-    }
-    let rest = option.strip_prefix("~/")?;
-    let home = std::ffi::OsStr::from_bytes(find_home()?.to_bytes());
-    Some(std::path::Path::new(home).join(rest))
+    let path = if option.starts_with(b"/") {
+        option.to_vec()
+    } else {
+        let rest = option.strip_prefix(b"~").filter(|rest| rest.starts_with(b"/"))?;
+        [find_home()?.to_bytes(), rest].concat()
+    };
+    Some(PathBuf::from(OsString::from_vec(path)))
 }
 
 /// Add `line` to the history of `ty`.

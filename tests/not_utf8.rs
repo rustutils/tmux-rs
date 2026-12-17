@@ -221,6 +221,43 @@ fn client_directory_like_3_8() {
     assert_eq!(got, want);
 }
 
+/// A history-file in a directory whose name is not UTF-8 is loaded, as
+/// 3.8 loads it.
+#[test]
+fn history_file_like_3_8() {
+    let Some((dir, written)) = byte_dir("history") else {
+        return;
+    };
+    std::fs::write(dir.join("history"), "command:from-the-file\n").expect("write");
+    let config = std::env::temp_dir().join(format!("tmux-rs-history-{}.conf", std::process::id()));
+    std::fs::write(
+        &config,
+        format!("set -g history-file \"{written}/history\"\n"),
+    )
+    .expect("write");
+    let ask = |bin: PathBuf| {
+        let h = TmuxTestHarness::with_bin(bin);
+        h.cmd()
+            .args([std::ffi::OsStr::new("-f"), config.as_os_str()])
+            .args(["new-session", "-d", "-x", "80", "-y", "24", "sleep 1000"])
+            .run()
+            .assert_success();
+        h.cmd()
+            .args(["show-prompt-history", "-T", "command"])
+            .run()
+            .output
+            .stdout
+    };
+    let (want, got) = (ask(reference_bin()), ask(cargo_bin()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_file(&config);
+    assert!(
+        String::from_utf8_lossy(&want).contains("from-the-file"),
+        "{want:?}"
+    );
+    assert_eq!(got, want);
+}
+
 #[test]
 fn a_relative_directory_like_3_8() {
     // A relative directory is joined to the directory of the client that
