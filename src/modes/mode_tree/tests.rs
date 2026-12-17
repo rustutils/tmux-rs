@@ -58,7 +58,7 @@ fn build_at(tree: &mut ModeTree<&'static str>, specs: &[Spec], height: u32) {
     add_all(tree, None, specs);
     tree.end_build();
     tree.build_lines(None);
-    let tag = tag.or(tree.current_tag()).unwrap_or(u64::MAX);
+    let tag = tag.or_else(|| tree.current_tag()).unwrap_or(u64::MAX);
     tree.width = 80;
     tree.height = height;
     tree.set_current(tag);
