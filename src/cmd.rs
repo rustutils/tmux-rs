@@ -688,16 +688,11 @@ pub fn cmd_list_print(cmdlist: &CmdListInner, flags: i32) -> String {
 /// before.
 pub unsafe fn cmd_mouse_at(wp: *mut WindowPane, m: &MouseEvent, last: bool) -> Option<(u32, u32)> {
     unsafe {
-        let x: u32;
-        let mut y: u32;
-
-        if last {
-            x = m.report.lx + m.ox;
-            y = m.report.ly + m.oy;
+        let (x, mut y) = if last {
+            (m.report.lx + m.ox, m.report.ly + m.oy)
         } else {
-            x = m.report.x + m.ox;
-            y = m.report.y + m.oy;
-        }
+            (m.report.x + m.ox, m.report.y + m.oy)
+        };
         log_debug!(
             "{}: x={}, y={}{}",
             "cmd_mouse_at",
@@ -755,16 +750,15 @@ pub unsafe fn cmd_mouse_pane(m: &MouseEvent) -> Option<MousePane> {
     unsafe {
         let (s, wl) = cmd_mouse_window(m)?;
         let wl = wl?;
-        let wp;
-
-        if let Some(pane) = m.wp {
-            wp = NonNull::new(window_pane_find_by_id(pane.0))?;
+        let wp = if let Some(pane) = m.wp {
+            let wp = NonNull::new(window_pane_find_by_id(pane.0))?;
             if !window_has_pane(&*winlink_window(wl), Some(pane)) {
                 return None;
             }
+            wp
         } else {
-            wp = NonNull::new(window_active_pane(winlink_window(wl)))?;
-        }
+            NonNull::new(window_active_pane(winlink_window(wl)))?
+        };
         // While there is a modal pane the mouse finds no other.
         let modal = (*winlink_window(wl)).state.modal;
         if let Some(modal) = modal
