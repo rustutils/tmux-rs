@@ -159,7 +159,7 @@ fn cmd_list_keys_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let filter_key = only != KEYC_UNKNOWN;
     l.retain(|bd| {
         let key = bd.key & (KEYC_MASK_KEY | KEYC_MASK_MODIFIERS);
-        !(filter_key && key != only) && !(filter_notes && bd.note.is_none())
+        (!filter_key || key == only) && (!filter_notes || bd.note.is_some())
     });
     if let Some(keystr) = keystr
         && filter_key
