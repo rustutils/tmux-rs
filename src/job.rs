@@ -27,14 +27,14 @@ use crate::cfg::CFG_FINISHED;
 use crate::cmd::queue::{CmdqItem, cmdq_print};
 use crate::cmd::{cmd_log_argv, cmd_stringify_argv};
 use crate::compat::fdforkpty::fdforkpty;
-use crate::compat::{closefrom, strlcpy};
+use crate::compat::closefrom;
 use crate::environ::{Environ, EnvironFlags, environ_for_session, environ_push};
 use crate::ffi::{_s, c, function_name};
 use crate::libc;
 use crate::libc::{
     _PATH_DEVNULL, AF_UNIX, O_RDWR, PF_UNSPEC, SHUT_WR, SIG_BLOCK, SIG_SETMASK, SIGCONT, SIGTERM,
     SIGTTIN, SIGTTOU, SOCK_STREAM, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, TIOCSWINSZ,
-    TTY_NAME_MAX, WIFSTOPPED, WSTOPSIG, close, dup2, execl, execvp, fork, ioctl, kill, killpg,
+    WIFSTOPPED, WSTOPSIG, close, dup2, execl, execvp, fork, ioctl, kill, killpg,
     memset, open, pid_t, shutdown, sigfillset, sigprocmask, sigset_t, socketpair, winsize,
 };
 use crate::options::{Options, options_get_string};
@@ -73,7 +73,6 @@ pub struct Job {
     pub info: JobInfo,
 
     pub flags: JobFlag,
-    pub tty: [u8; TTY_NAME_MAX],
 
     /// Buffered data read from the subprocess fd.
     pub event_input: tmux_event::Evbuffer,
@@ -130,8 +129,6 @@ pub unsafe fn job_run(
         // The execvp() arguments, made before the fork as the child must
         // not allocate.
         let argvp: Vec<*const u8> = argv.iter().map(|arg| arg.as_ptr().cast()).chain(std::iter::once(null())).collect();
-        // let mut tty = MaybeUninit::<[c_char; TTY_NAME_MAX]>::uninit();
-        let mut tty = [0i8; 64];
         let oo: *mut Options;
 
         env = environ_for_session(s, !CFG_FINISHED.load(atomic::Ordering::Acquire));
@@ -161,7 +158,7 @@ pub unsafe fn job_run(
             fdforkpty(
                 ptm_fd(),
                 &raw mut master,
-                (&raw mut tty) as *mut u8,
+                null_mut(),
                 null_mut(),
                 ws.as_mut_ptr(),
             )
@@ -303,7 +300,6 @@ pub unsafe fn job_run(
         let mut new = Box::new(Job {
             info,
             flags,
-            tty: [0; TTY_NAME_MAX],
             event_input: tmux_event::Evbuffer::default(),
             event_output: tmux_event::Evbuffer::default(),
             event_read: None,
@@ -311,7 +307,6 @@ pub unsafe fn job_run(
             updatecb,
             completecb,
         });
-        strlcpy(new.tty.as_mut_ptr(), tty.as_ptr().cast(), TTY_NAME_MAX);
         new.event_read = io_register(fd, EV_READ, Box::new(move |_fd, _events| job_read_fire(id)));
         new.event_write = io_register(fd, EV_WRITE, Box::new(move |_fd, _events| job_write_fire(id)));
         log_debug!(
