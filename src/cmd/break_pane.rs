@@ -44,8 +44,8 @@ pub static CMD_BREAK_PANE_ENTRY: CmdEntry = CmdEntry {
 /// break-pane: moves the source pane into a new window of the target
 /// session, at the target index or (-a, -b) after or before the target
 /// window. -n names the window, -d leaves the current window as it is,
-/// -P prints the new pane with -F's format. 3.8's floating panes and
-/// their flags are not here yet (ENG-152).
+/// -P prints the new pane with -F's format. With -W the pane floats in
+/// the new window, -x wide and -y high at -X, -Y.
 fn cmd_break_pane_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     // A pane source without CANFAIL: the queue found one.
     let (Some(source), Some(source_pane)) = (ctx.source_winlink(), ctx.source_pane()) else {
