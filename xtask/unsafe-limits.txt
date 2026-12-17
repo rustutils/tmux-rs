@@ -57,7 +57,7 @@
 24 src/modes/client.rs
 14 src/modes/clock.rs
 88 src/modes/copy.rs
-67 src/modes/customize.rs
+66 src/modes/customize.rs
 64 src/modes/mode_tree.rs
 4 src/modes/ops.rs
 28 src/modes/panes.rs
@@ -66,7 +66,7 @@
 6 src/monitor.rs
 13 src/options/access.rs
 4 src/options/changes.rs
-38 src/options.rs
+37 src/options.rs
 13 src/osdep.rs
 10 src/overlay/ops.rs
 18 src/overlay.rs

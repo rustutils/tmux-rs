@@ -40,7 +40,7 @@ use crate::cmd::cmd_list_print;
 use crate::cmd::parse::cmd_parse_from_string;
 use crate::format::{FormatTree, format_expand};
 use crate::hooks::monitor::HookMonitor;
-use crate::keys::string::{key_string_lookup_key, key_string_lookup_string};
+use crate::keys::string::{key_string_lookup_key, key_string_lookup_name};
 use crate::options::table::OPTIONS_TABLE;
 use crate::style::{style_parse, style_parse_colour};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, checkshell};
@@ -100,9 +100,7 @@ impl OptionsExt for COptions {
     }
 
     fn parse_key(s: &str) -> Option<i64> {
-        let s = CString::new(s).ok()?;
-        // SAFETY: s is a valid C string for the call.
-        let key = unsafe { key_string_lookup_string(s.as_ptr().cast()) };
+        let key = key_string_lookup_name(s.as_bytes());
         (key != KEYC_UNKNOWN).then_some(key as i64)
     }
 

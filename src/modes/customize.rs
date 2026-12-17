@@ -11,7 +11,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::CString;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 
@@ -35,9 +34,9 @@ use crate::keys::bindings::{
     key_bindings_list, key_bindings_remove, key_bindings_reset, key_bindings_set_commands,
     key_bindings_set_note, key_bindings_set_repeat, key_bindings_table_names,
 };
-use crate::keys::codes::{KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc};
+use crate::keys::codes::{KEYC_NONE, KeyCode, Keyc};
 use crate::keys::mouse::MouseEvent;
-use crate::keys::string::{key_string_lookup_key, key_string_lookup_string};
+use crate::keys::string::{key_string_lookup_bytes, key_string_lookup_key};
 use crate::links::WinlinkId;
 use crate::modes::customize::input::{BindingLook, binding_is_changed};
 use crate::modes::customize::preview::{EnvironFacts, KeyFacts, OptionFacts, OptionKind, Para};
@@ -1005,11 +1004,7 @@ impl CustomizeHost for AnswerHost {
     }
 
     fn lookup_key(&self, name: &[u8]) -> Option<KeyCode> {
-        let name = CString::new(name).ok()?;
-        // SAFETY: the name is a NUL terminated string that lives for the
-        // call.
-        let key = unsafe { key_string_lookup_string(name.as_ptr().cast()) };
-        (key != KEYC_NONE && key != KEYC_UNKNOWN).then_some(key)
+        key_string_lookup_bytes(name)
     }
 
     fn set_key_commands(&mut self, table: &[u8], key: KeyCode, command: &[u8]) -> Result<(), String> {
