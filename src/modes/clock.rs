@@ -20,13 +20,12 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridFlag};
 
 use crate::arguments::Args;
 use crate::cmd::find::CmdFindState;
-use crate::compat::strlcat;
 use crate::ffi::c;
 use crate::format::format_create_defaults;
 use crate::keys::codes::KeyCode;
 use crate::keys::mouse::MouseEvent;
 use crate::libc;
-use crate::libc::{strlen, time_t};
+use crate::libc::time_t;
 use crate::links::WinlinkId;
 use crate::options::options_get_number;
 use crate::screen::write::{ScreenPen, WriteTarget};
@@ -289,11 +288,6 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<WindowModeEntry>) {
     unsafe {
         let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
         let data = (*wme.as_ptr()).data as *mut WindowClockModeData;
-        const SIZEOF_TIM: usize = 64;
-        let mut tim: [u8; 64] = [0; 64];
-        let mut x: u32;
-        let y: u32;
-        let mut idx: u32;
 
         // A format for the pane, expanded to a colour.
         let ft = format_create_defaults(null_mut(), null_mut(), null_mut(), None, wp);
@@ -311,75 +305,65 @@ pub unsafe fn window_clock_draw_screen(wme: NonNull<WindowModeEntry>) {
         let tm = libc::localtime(&raw mut t);
         // 12 or 24 hours, with seconds as 12-with-seconds (2) and
         // 24-with-seconds (3).
-        if style == 0 || style == 2 {
+        let twelve = style == 0 || style == 2;
+        let format = match style {
             // %l as %I with its leading zero a space: musl has no %l.
-            let format = if style == 2 { c!("%I:%M:%S ") } else { c!("%I:%M ") };
-            libc::strftime(&raw mut tim as _, SIZEOF_TIM, format, libc::localtime(&raw mut t));
-            if tim[0] == b'0' {
+            2 => c!("%I:%M:%S "),
+            0 => c!("%I:%M "),
+            3 => c!("%H:%M:%S"),
+            _ => c!("%H:%M"),
+        };
+        let mut buf = [0u8; 64];
+        let len = libc::strftime(buf.as_mut_ptr().cast(), buf.len(), format, tm);
+        let mut tim = buf[..len].to_vec();
+        if twelve {
+            if tim.first() == Some(&b'0') {
                 tim[0] = b' ';
             }
-            if (*tm).tm_hour >= 12 {
-                strlcat(&raw mut tim as _, c!("PM"), SIZEOF_TIM);
-            } else {
-                strlcat(&raw mut tim as _, c!("AM"), SIZEOF_TIM);
-            }
-        } else {
-            let format = if style == 3 { c!("%H:%M:%S") } else { c!("%H:%M") };
-            libc::strftime(&raw mut tim as _, SIZEOF_TIM, format, tm);
+            tim.extend_from_slice(if (*tm).tm_hour >= 12 { b"PM" } else { b"AM" });
         }
 
         w.clear_screen(8);
 
         let mut gc = GRID_DEFAULT_CELL;
         gc.flags |= GridFlag::NOPALETTE;
-        let tim_len = strlen(&raw const tim as _) as u32;
+        let tim_len = tim.len() as u32;
         if sx < 6 * tim_len || sy < 6 {
             if sx >= tim_len && sy != 0 {
-                x = (sx / 2) - (tim_len / 2);
-                y = sy / 2;
-                w.cursor_to(x, y);
-
+                w.cursor_to((sx / 2) - (tim_len / 2), sy / 2);
                 gc.fg = colour;
-                w.nputs(-1, &gc, &tim[..tim_len as usize]);
+                w.nputs(-1, &gc, &tim);
             }
 
             w.finish();
             return;
         }
 
-        x = (sx / 2) - 3 * tim_len;
-        y = (sy / 2) - 3;
+        let mut x = (sx / 2) - 3 * tim_len;
+        let y = (sy / 2) - 3;
 
         gc.bg = colour;
         gc.fg = colour;
-        let mut ptr = &raw mut tim as *mut u8;
-        while *ptr != b'\0' {
-            if *ptr >= b'0' && *ptr <= b'9' {
-                idx = (*ptr - b'0') as u32;
-            } else if *ptr == b':' {
-                idx = 10;
-            } else if *ptr == b'A' {
-                idx = 11;
-            } else if *ptr == b'P' {
-                idx = 12;
-            } else if *ptr == b'M' {
-                idx = 13;
-            } else {
-                x += 6;
-                ptr = ptr.add(1);
-                continue;
-            }
-
-            for j in 0..5 {
-                for i in 0..5 {
-                    w.cursor_to(x + i, y + j);
-                    if WINDOW_CLOCK_TABLE[idx as usize][j as usize][i as usize] != 0 {
-                        w.putc(&gc, b'#');
+        for &ch in &tim {
+            let glyph = match ch {
+                b'0'..=b'9' => Some(usize::from(ch - b'0')),
+                b':' => Some(10),
+                b'A' => Some(11),
+                b'P' => Some(12),
+                b'M' => Some(13),
+                _ => None,
+            };
+            if let Some(glyph) = glyph {
+                for (j, row) in (0..).zip(&WINDOW_CLOCK_TABLE[glyph]) {
+                    for (i, &cell) in (0..).zip(row) {
+                        w.cursor_to(x + i, y + j);
+                        if cell != 0 {
+                            w.putc(&gc, b'#');
+                        }
                     }
                 }
             }
             x += 6;
-            ptr = ptr.add(1);
         }
 
         w.finish();
