@@ -54,8 +54,6 @@ cfg_pub_mods! {
     mod clean_name;
     mod cli;
     mod client;
-    mod client_keys;
-    mod client_mouse;
     mod cmd;
     mod colour;
     mod compat;

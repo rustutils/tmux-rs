@@ -30,10 +30,6 @@ use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
 use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
-use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
-use crate::client_mouse::{
-    ClickTimer, ClientMouse, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
-};
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::parse::cmd_parse_from_arguments;
 use crate::cmd::queue::{
@@ -93,6 +89,10 @@ use crate::prompt::KeyResult;
 use crate::resize::{recalculate_size, recalculate_sizes, resize_window};
 use crate::screen::redraw::{redraw_pane, redraw_screen};
 use crate::screen::{ALL_MOUSE_MODES, CURSOR_MODES, ModeFlag, ProgressBar, Screen};
+use crate::server::client::keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
+use crate::server::client::mouse::{
+    ClickTimer, ClientMouse, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
+};
 use crate::server::fns::{
     server_check_unattached, server_destroy_pane, server_kill_pane, server_redraw_client,
     server_redraw_window_borders, server_redraw_window_menu, server_status_client,
@@ -131,6 +131,9 @@ use crate::window::{
     window_update_focus, windows_iter, winlink_find_by_index, winlink_remove_flags, winlink_window,
 };
 use crate::{colour, libc, tty};
+
+pub mod keys;
+pub mod mouse;
 
 // Client window.
 pub struct ClientWindow {
@@ -301,10 +304,10 @@ pub struct Client {
     pub repeat_timer: Option<TimerHandle>,
 
     /// Runs while a click waits for the next one (300 ms), see
-    /// `client_mouse.rs`.
+    /// `server/client/mouse.rs`.
     pub click_timer: Option<TimerHandle>,
     /// The click sequence and the drag in progress.
-    pub mouse: crate::client_mouse::ClientMouse,
+    pub mouse: ClientMouse,
     /// Gives up on a client that does not finish exiting, see
     /// `server_client_check_exit`.
     pub exit_timer: Option<TimerHandle>,
@@ -322,7 +325,7 @@ pub struct Client {
     pub exit_message: Option<String>,
 
     /// The key table the next key is looked up in, and the repeat.
-    pub keys: crate::client_keys::ClientKeys,
+    pub keys: ClientKeys,
 
     /// Clears the message on the status line after its delay.
     pub message_timer: Option<TimerHandle>,
@@ -2324,7 +2327,7 @@ pub fn server_client_remove_pane(id: u32) {
 }
 
 /// The click timer fired: send a double click if the sequence was at a
-/// second click (see `client_mouse.rs`).
+/// second click (see `server/client/mouse.rs`).
 unsafe fn server_client_click_timer_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };

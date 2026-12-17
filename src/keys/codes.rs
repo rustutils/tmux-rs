@@ -425,7 +425,7 @@ pub const fn mouse_key(kind: KeyType, button: u32, location: MouseLocation) -> K
 }
 
 /// The mouse key of a type, button and location number, which may be
-/// past the last location (3.8 makes such keys, see `client_mouse.rs`).
+/// past the last location (3.8 makes such keys, see `server/client/mouse.rs`).
 pub const fn mouse_key_at(kind: KeyType, button: u32, location: u64) -> KeyCode {
     kind.base() | ((button as u64) << BUTTON_SHIFT) | (location << LOCATION_SHIFT)
 }

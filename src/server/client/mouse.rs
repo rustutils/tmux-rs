@@ -26,7 +26,7 @@
 //! the event) and returns the key (`MouseDown1Pane` and so on) in a
 //! [`MouseOutcome`] with what the adapter must do: the click timer, the
 //! end of a drag a command took over, focus-follows-mouse. The key then
-//! goes through the key tables as any key does (`client_keys.rs`).
+//! goes through the key tables as any key does (`server/client/keys.rs`).
 //!
 //! A click starts a timer. A press before it fires is a second click,
 //! and one after that a triple click. When the timer fires after a
