@@ -25,7 +25,7 @@
 //! For both, `-l` lists the clients waiting on a name and `-w client`
 //! wakes one of them. The channels and event waiters are stores reached
 //! through the context, the wait itself is a flow that run.rs starts
-//! (`wait_channel/mod.rs`).
+//! (`wait_channel.rs`).
 
 #![forbid(unsafe_code)]
 

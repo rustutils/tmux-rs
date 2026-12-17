@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-//! display-panes: starts panes-mode (`src/window_panes/mod.rs`) in the
+//! display-panes: starts panes-mode (`src/window_panes.rs`) in the
 //! target pane, as 3.8 does through choose-tree's exec. What 3.8's
 //! mode init reads from the queue item is worked out here and recorded
 //! as a `ModeOp::Panes`.

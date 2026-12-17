@@ -64,7 +64,7 @@ pub struct CopyMode {
 }
 
 /// display-panes: panes-mode in `pane`, with what 3.8's init reads
-/// from the queue item (`src/window_panes/mod.rs`).
+/// from the queue item (`src/window_panes.rs`).
 #[derive(Debug, PartialEq, Eq)]
 pub struct PanesStart {
     pub pane: PaneId,

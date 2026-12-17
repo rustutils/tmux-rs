@@ -5,7 +5,7 @@
 # starts with a backslash is the format after that backslash, so "\# x"
 # is the format "# x" and a lone "\" is the empty format.
 #
-# The servers are set up by setup_commands in xtask/src/format_diff/mod.rs:
+# The servers are set up by setup_commands in xtask/src/format_diff.rs:
 # sessions alpha (windows 0 editor with three panes, 3 logs, 5 "café ☕"),
 # beta, gamma (grouped with alpha) and δelta, user options @plain, @num,
 # @neg, @float, @path, @dir, @utf8, @empty, @dotdot, @fmt, @punct, @hashbrace,
