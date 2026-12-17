@@ -181,7 +181,7 @@ fn set_monitor(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let name = match (&parsed, args.has('u')) {
         (Some((name, _, _)), _) => name.clone(),
         // With -u a value that does not parse is a name.
-        (None, true) => value.clone(),
+        (None, true) => value,
         (None, false) => return Err(SetOptionError::InvalidSubscription(value).into()),
     };
     if !name.starts_with('@') {
