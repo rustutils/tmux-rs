@@ -53,9 +53,9 @@ fn cmd_list_windows_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let (winlinks, default_template) = if args.has('a') {
         (ctx.host().winlinks(None, &criteria), LIST_WINDOWS_WITH_SESSION_TEMPLATE)
     } else {
-        let session = ctx.target_session().map(|s| s.id);
-        debug_assert!(session.is_some(), "list-windows target has a session");
-        let Some(session) = session else {
+        // A session target without CANFAIL: the queue found one.
+        let Some(session) = ctx.target_session().map(|s| s.id) else {
+            debug_assert!(false, "list-windows without a target session");
             return Ok(CmdFlow::Done);
         };
         (ctx.host().winlinks(Some(session), &criteria), LIST_WINDOWS_TEMPLATE)
