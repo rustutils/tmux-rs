@@ -511,7 +511,7 @@ pub fn defaults(name: &str, version: u32) -> Option<&'static str> {
 
     TABLE
         .iter()
-        .find(|e| e.name == name && !(version != 0 && version < e.version))
+        .find(|e| e.name == name && (version == 0 || version >= e.version))
         .map(|e| e.features)
 }
 
@@ -574,7 +574,7 @@ pub fn present(term: &Term, name: &[u8], utf8: bool) -> bool {
         return false;
     }
     tf.capabilities.iter().all(|capability| {
-        let cap = capability.split('=').next().unwrap_or("");
+        let cap = capability.split_once('=').map_or(*capability, |(cap, _)| cap);
         term.has_name(cap.as_bytes())
     })
 }
