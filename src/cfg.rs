@@ -218,8 +218,7 @@ pub unsafe fn cfg_parse_buffer(
             ..Default::default()
         };
 
-        let cmdlist = cmd_parse_from_buffer(buf, Some(&pi)).map_err(|e| e.to_string_lossy().into_owned())?;
-        let list = cmdlist;
+        let list = cmd_parse_from_buffer(buf, Some(&pi)).map_err(|e| e.to_string_lossy().into_owned())?;
         if flags.intersects(CmdParseInputFlags::CMD_PARSE_PARSEONLY) {
             return Ok(None);
         }
