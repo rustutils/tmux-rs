@@ -26,7 +26,7 @@ use crate::format::{
 };
 use crate::keys::codes::{KEYC_NONE, KeyCode};
 use crate::keys::mouse::MouseEvent;
-use crate::keys::string::key_string_lookup_string;
+use crate::keys::string::key_string_lookup_name;
 use crate::links::WinlinkId;
 use crate::modes::mode_tree::help::CLIENT;
 use crate::modes::mode_tree::{
@@ -256,7 +256,7 @@ pub unsafe fn window_client_get_key(
         format_add!(&mut ft, "line", "{line}");
 
         let expanded = format_expand(&ft, mode.data().key_format.to_bytes());
-        key_string_lookup_string(expanded.as_ptr().cast())
+        key_string_lookup_name(expanded.to_bytes())
     }
 }
 

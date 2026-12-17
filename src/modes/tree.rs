@@ -30,7 +30,7 @@ use crate::format::{
 };
 use crate::keys::codes::{KEYC_IS_MOUSE, KEYC_MOUSEDOWN1_PANE, KEYC_NONE, KeyCode, Keyc};
 use crate::keys::mouse::MouseEvent;
-use crate::keys::string::key_string_lookup_string;
+use crate::keys::string::key_string_lookup_name;
 use crate::links::{Winlink, WinlinkId};
 use crate::modes::mode_tree::help::TREE;
 use crate::modes::mode_tree::{
@@ -848,7 +848,7 @@ unsafe fn window_tree_get_key(
         format_add!(&mut ft, "line", "{line}");
 
         let expanded = format_expand(&ft, mode.data().key_format.to_bytes());
-        key_string_lookup_string(expanded.as_ptr().cast())
+        key_string_lookup_name(expanded.to_bytes())
     }
 }
 
