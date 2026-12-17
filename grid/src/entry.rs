@@ -18,6 +18,19 @@ pub struct GridExtdEntry {
     pub link: u32,
 }
 
+impl GridExtdEntry {
+    /// An entry with every field zero, as a new slot starts.
+    pub const ZERO: Self = Self {
+        data: 0,
+        attr: 0,
+        flags: 0,
+        fg: Colour::from_raw(0),
+        bg: Colour::from_raw(0),
+        us: Colour::from_raw(0),
+        link: 0,
+    };
+}
+
 /// Packed form used when the cell's style fits in 8-bit-per-channel
 /// colours and the base attribute set. Lives inside the tagged union
 /// [`GridCellEntryUnion`].

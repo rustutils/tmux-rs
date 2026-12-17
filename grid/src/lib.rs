@@ -87,7 +87,6 @@ pub use tmux_types::{Colour, GRID_ATTR_ALL_UNDERSCORE, GridAttr, GridCell, GridF
 pub const WHITESPACE: &std::ffi::CStr = c"\t ";
 
 use std::ffi::CStr;
-use std::mem::zeroed;
 use std::rc::Rc;
 
 use tmux_types::colour_theme_terminal_colour;
@@ -274,7 +273,7 @@ unsafe fn grid_need_extended_cell(gce: *const GridCellEntry, gc: *const GridCell
 /// borrow-checker's whole-struct exclusivity check.
 unsafe fn grid_get_extended_cell(gl: *mut GridLine, gce: *mut GridCellEntry, flags: GridFlag) {
     unsafe {
-        (*gl).extddata.push(zeroed());
+        (*gl).extddata.push(GridExtdEntry::ZERO);
         let at = (*gl).extddata.len() as u32;
 
         (*gce).union_.offset = at - 1;
