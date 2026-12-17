@@ -144,10 +144,10 @@ pub unsafe fn window_pane_has_prompt(wp: *const WindowPane) -> bool {
 /// `wp` must be a valid pane.
 pub unsafe fn window_pane_update_prompt(wp: *mut WindowPane, msg: &[u8], input: &[u8]) {
     unsafe {
-        let Some(pp) = (*wp).prompt.as_mut() else {
+        if (*wp).prompt.is_none() {
             return;
-        };
-        let state = &raw mut pp.state;
+        }
+        let state = window_pane_prompt_state(wp);
         let setup = prompt_setup(null_mut(), state, msg, input, PromptType::Command, PromptFlags::empty());
         if let Some(pp) = (*wp).prompt.as_mut() {
             pp.prompt.update(setup.message, &setup.input);
@@ -295,12 +295,7 @@ pub unsafe fn window_pane_prompt_key(
 /// # Safety
 /// `wp` must be a valid pane. The pointer is valid while the prompt is.
 unsafe fn window_pane_prompt_state(wp: *mut WindowPane) -> *mut CmdFindState {
-    unsafe {
-        match (*wp).prompt.as_mut() {
-            Some(pp) => &raw mut pp.state,
-            None => null_mut(),
-        }
-    }
+    unsafe { (*wp).prompt.as_mut().map_or(null_mut(), |pp| &raw mut pp.state) }
 }
 
 /// Draws the prompt of `wp` over its line for client `c`, which shows
