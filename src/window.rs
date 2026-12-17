@@ -14,7 +14,7 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_int, c_void};
-use std::mem::{size_of, zeroed};
+use std::mem::zeroed;
 use std::path::PathBuf;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
@@ -49,7 +49,7 @@ use crate::keys::mouse::MouseEvent;
 use crate::layout::{Layout, PANE_MINIMUM, layout_apply};
 use crate::libc::{
     FIONREAD, FNM_CASEFOLD, REG_EXTENDED, REG_ICASE, TIOCSWINSZ, TTY_NAME_MAX, close, fnmatch,
-    gethostname, ioctl, isspace, memset, pid_t, regcomp, regex_t, regexec, regfree, time_t,
+    gethostname, ioctl, isspace, pid_t, regcomp, regex_t, regexec, regfree, time_t,
     winsize,
 };
 use crate::links::{Winlink, WinlinkFlags, WinlinkId};
@@ -1125,7 +1125,6 @@ pub unsafe fn window_resize(w: *mut Window, sx: u32, sy: u32, mut xpixel: i32, m
 pub unsafe fn window_pane_send_resize(wp: *mut WindowPane, sx: u32, sy: u32) {
     unsafe {
         let w = window_pane_window(wp);
-        let mut ws: winsize = zeroed();
 
         if (*wp).fd == -1 {
             return;
@@ -1139,12 +1138,14 @@ pub unsafe fn window_pane_send_resize(wp: *mut WindowPane, sx: u32, sy: u32) {
             sy,
         );
 
-        memset(&raw mut ws as _, 0, size_of::<winsize>());
-
-        ws.ws_col = sx as u16;
-        ws.ws_row = sy as u16;
-        ws.ws_xpixel = (*w).state.xpixel as u16 * ws.ws_col;
-        ws.ws_ypixel = (*w).state.ypixel as u16 * ws.ws_row;
+        let (ws_col, ws_row) = (sx as u16, sy as u16);
+        // C multiplies in unsigned int and keeps the low 16 bits.
+        let ws = winsize {
+            ws_col,
+            ws_row,
+            ws_xpixel: (*w).state.xpixel.wrapping_mul(u32::from(ws_col)) as u16,
+            ws_ypixel: (*w).state.ypixel.wrapping_mul(u32::from(ws_row)) as u16,
+        };
 
         // TODO sun ifdef
 
