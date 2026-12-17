@@ -439,6 +439,18 @@ fn mode_like_3_8(name: &str, config: &str, marker: &str) -> std::collections::BT
     got
 }
 
+/// A message drawn with a message-format that expands to bytes that are
+/// not UTF-8.
+#[test]
+fn message_format_like_3_8() {
+    let rows = mode_like_3_8(
+        "message-format",
+        "set -g message-format \"x\\377y #{message}\"\ndisplay-message -d 0 hello\n",
+        "xy",
+    );
+    assert!(!rows.is_empty());
+}
+
 #[test]
 fn tree_mode_format_like_3_8() {
     let rows = mode_like_3_8(
