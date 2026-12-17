@@ -1141,7 +1141,7 @@ pub unsafe fn client_from_id(id: ClientId) -> Option<*mut Client> {
     unsafe {
         (*(&raw mut CLIENT_REGISTRY))
             .get_mut(&id)
-            .map(|b| &mut **b as *mut Client)
+            .map(|b| &raw mut **b)
     }
 }
 

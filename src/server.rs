@@ -99,7 +99,7 @@ pub unsafe fn clients_iter() -> impl Iterator<Item = *mut Client> {
         (*(&raw mut CLIENT_REGISTRY))
             .values_mut()
             .filter(|c| !c.flags.intersects(ClientFlag::DEAD))
-            .map(|b| &mut **b as *mut Client)
+            .map(|b| &raw mut **b)
             .collect::<Vec<_>>()
             .into_iter()
     }

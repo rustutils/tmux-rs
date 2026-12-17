@@ -477,7 +477,7 @@ pub unsafe fn pane_from_id(id: PaneId) -> Option<*mut WindowPane> {
     unsafe {
         (*(&raw mut PANE_REGISTRY))
             .get_mut(&id)
-            .map(|b| &mut **b as *mut WindowPane)
+            .map(|b| &raw mut **b)
     }
 }
 
@@ -507,7 +507,7 @@ pub unsafe fn window_from_id(id: WindowId) -> Option<*mut Window> {
     unsafe {
         (*(&raw mut WINDOW_REGISTRY))
             .get_mut(&id)
-            .map(|b| &mut **b as *mut Window)
+            .map(|b| &raw mut **b)
     }
 }
 
