@@ -588,12 +588,12 @@ unsafe fn control_read_fire(cid: ClientId) {
 
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
-        let Some(cs_box) = (*c).control_state.as_mut() else {
+        let fd = (*c).fd;
+        let Some(cs) = control_state(c) else {
             return;
         };
-        let cs = &raw mut **cs_box;
 
-        let n = (*cs).read_input.read_from_fd((*c).fd, 4096);
+        let n = cs.read_input.read_from_fd(fd, 4096);
         if n <= 0 {
             if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock {
                 return;
@@ -603,7 +603,9 @@ unsafe fn control_read_fire(cid: ClientId) {
             return;
         }
 
-        while let Some(line) = (*cs).read_input.readline() {
+        // The state is borrowed again for each line: appending a
+        // command reaches the client too.
+        while let Some(line) = control_state(c).and_then(|cs| cs.read_input.readline()) {
             log_debug!("{}: {}: {}", function_name!(), (*c).name, String::from_utf8_lossy(&line));
             if line.is_empty() {
                 (*c).flags |= ClientFlag::EXIT;
