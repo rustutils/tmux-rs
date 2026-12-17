@@ -34,7 +34,7 @@ use crate::cmd::queue::{CmdqItem, ItemId, cmdq_continue, cmdq_get_client};
 use crate::colour::{
     colour_palette_free, colour_palette_from_option, colour_palette_get, colour_palette_init,
 };
-use crate::compat::{HOST_NAME_MAX, strtonum_};
+use crate::compat::strtonum_;
 use crate::control::control_write_output;
 use crate::events::{events_fire_pane, events_fire_window};
 use crate::ffi::ptr_to_ref;
@@ -49,7 +49,7 @@ use crate::keys::mouse::MouseEvent;
 use crate::layout::{Layout, PANE_MINIMUM, layout_apply};
 use crate::libc::{
     FIONREAD, FNM_CASEFOLD, REG_EXTENDED, REG_ICASE, TIOCSWINSZ, TTY_NAME_MAX, close, fnmatch,
-    gethostname, ioctl, isspace, pid_t, time_t,
+    host_name, ioctl, isspace, pid_t, time_t,
     winsize,
 };
 use crate::links::{Winlink, WinlinkFlags, WinlinkId};
@@ -1655,7 +1655,6 @@ pub unsafe fn window_pane_create(
     hlimit: u32,
 ) -> *mut WindowPane {
     unsafe {
-        let mut host = [0u8; HOST_NAME_MAX + 1];
         let options = options_create((*w).options);
         let mut palette = colour_palette_init();
         colour_palette_from_option(Some(&mut palette), options);
@@ -1744,8 +1743,8 @@ pub unsafe fn window_pane_create(
 
         std::ptr::write(&raw mut (*wp).status_screen, Screen::new(1, 1, 0));
 
-        if gethostname(host.as_mut_ptr(), size_of_val(&host)) == 0 {
-            (*wp).term.base.set_title(CStr::from_ptr(host.as_ptr().cast()).to_bytes(), false);
+        if let Some(host) = host_name() {
+            (*wp).term.base.set_title(&host, false);
         }
 
         wp

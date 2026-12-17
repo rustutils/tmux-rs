@@ -28,12 +28,10 @@ use crate::cmd::queue::{
     cmdq_merge_formats, item_from_id,
 };
 use crate::cmd::{cmd_mouse_pane, cmd_stringify_argv};
-use crate::compat::HOST_NAME_MAX;
 use crate::ffi::{function_name, opt_as_ptr};
 use crate::format::env::{format_engine_expand, format_to_cstring};
 use crate::global::with_links;
 use crate::keys::mouse::MouseEvent;
-use crate::libc;
 use crate::libc::{getuid, time_t, uid_t};
 use crate::links::{Winlink, WinlinkId};
 use crate::modes::copy;
@@ -283,13 +281,7 @@ struct ServerVars;
 
 impl vars::VarsHost for ServerVars {
     fn host_name(&self) -> Option<Vec<u8>> {
-        let mut host = [0u8; HOST_NAME_MAX + 1];
-        // SAFETY: the buffer is as long as the length passed.
-        if unsafe { libc::gethostname(host.as_mut_ptr().cast(), host.len()) } != 0 {
-            return None;
-        }
-        let len = host.iter().position(|&b| b == 0).unwrap_or(host.len());
-        Some(host[..len].to_vec())
+        crate::libc::host_name()
     }
 
     fn pid(&self) -> u32 {

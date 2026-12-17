@@ -40,7 +40,7 @@
 59 src/file.rs
 1 src/format/draw.rs
 49 src/format/env.rs
-72 src/format.rs
+71 src/format.rs
 16 src/hooks/monitor.rs
 12 src/hooks.rs
 8 src/input/keys.rs
@@ -49,7 +49,7 @@
 8 src/keys/bindings.rs
 14 src/keys/string.rs
 40 src/layout.rs
-28 src/libc.rs
+27 src/libc.rs
 2 src/main.rs
 24 src/menu.rs
 2 src/message_log.rs

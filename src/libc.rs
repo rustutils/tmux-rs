@@ -39,8 +39,15 @@ pub unsafe fn fnmatch(pattern: *const u8, name: *const u8, flags: c_int) -> c_in
     unsafe { ::libc::fnmatch(pattern.cast(), name.cast(), flags) }
 }
 
-pub unsafe fn gethostname(name: *mut u8, len: size_t) -> c_int {
-    unsafe { ::libc::gethostname(name.cast(), len) }
+/// The host's name from gethostname(3), None when it fails.
+pub fn host_name() -> Option<Vec<u8>> {
+    let mut host = [0u8; crate::compat::HOST_NAME_MAX + 1];
+    // SAFETY: the buffer is as long as the length passed.
+    if unsafe { ::libc::gethostname(host.as_mut_ptr().cast(), host.len()) } != 0 {
+        return None;
+    }
+    let len = host.iter().position(|&b| b == 0).unwrap_or(host.len());
+    Some(host[..len].to_vec())
 }
 
 pub unsafe fn setlocale(category: i32, locale: *const u8) -> *mut u8 {
