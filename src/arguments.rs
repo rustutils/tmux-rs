@@ -44,7 +44,7 @@ use crate::cmd::{
     template_replace, template_replace_cstring,
 };
 use crate::compat::VisFlags;
-use crate::ffi::{_s, function_name};
+use crate::ffi::function_name;
 use crate::format::format_single_from_target;
 use crate::options::CmdList;
 use crate::server::client::client_to_id;
@@ -175,123 +175,110 @@ impl Args {
     }
 }
 
-pub unsafe fn args_parse_flag_argument(
+/// Sets the argument of `flag`: `rest`, the part of its word after the
+/// flag, or else the next value, which `i` then moves past. An optional
+/// argument is left out when there is none or the next value is a flag.
+fn args_parse_flag_argument(
     values: &[ArgsValue],
     args: &mut Args,
     i: &mut usize,
-    string: *const u8,
-    flag: i32,
+    rest: &[u8],
+    flag: u8,
     optional_argument: bool,
 ) -> Result<(), String> {
-    unsafe {
-        let value = if *string != b'\0' {
-            ArgsValue::new_string(CStr::from_ptr(string.cast()).to_owned())
+    let value = if rest.is_empty() {
+        let argument = if *i >= values.len() {
+            None
         } else {
-            let argument = if *i >= values.len() {
-                None
-            } else {
-                let arg = &values[*i];
-                if !matches!(arg, ArgsValue::String { .. }) {
-                    return Err(format!("-{} argument must be a string", flag as u8 as char));
-                }
-                Some(arg)
-            };
-
-            let Some(argument) = argument else {
-                if optional_argument {
-                    log_debug!("{}: -{} (optional)", "args_parse_flag_argument", flag);
-                    args_set(args, flag as u8, None, ARGS_ENTRY_OPTIONAL_VALUE);
-                    return Ok(());
-                }
-                return Err(format!("-{} expects an argument", flag as u8 as char));
-            };
-
-            // An optional value is not taken from an argument that is a
-            // flag or "--" (3.8), so "-U -L 4" and "-R -- -1" parse.
-            if optional_argument
-                && let ArgsValue::String { string } = argument
-                && let [b'-', next, ..] = string.to_bytes()
-                && (*next == b'-' || next.is_ascii_alphabetic())
-            {
-                log_debug!("{}: -{} (optional)", "args_parse_flag_argument", flag);
-                args_set(args, flag as u8, None, ARGS_ENTRY_OPTIONAL_VALUE);
-                return Ok(());
+            let arg = &values[*i];
+            if !matches!(arg, ArgsValue::String { .. }) {
+                return Err(format!("-{} argument must be a string", flag as char));
             }
-
-            *i += 1;
-            argument.clone()
+            Some(arg)
         };
 
-        let s = args_value_as_string(&value);
-        log_debug!("{}: -{} = {}", "args_parse_flag_argument", flag, s.to_string_lossy());
-        args_set(args, flag as u8, Some(value), 0);
-    }
+        let Some(argument) = argument else {
+            if optional_argument {
+                log_debug!("{}: -{} (optional)", "args_parse_flag_argument", flag);
+                args_set(args, flag, None, ARGS_ENTRY_OPTIONAL_VALUE);
+                return Ok(());
+            }
+            return Err(format!("-{} expects an argument", flag as char));
+        };
 
+        // An optional value is not taken from an argument that is a
+        // flag or "--" (3.8), so "-U -L 4" and "-R -- -1" parse.
+        if optional_argument
+            && let ArgsValue::String { string } = argument
+            && let [b'-', next, ..] = string.to_bytes()
+            && (*next == b'-' || next.is_ascii_alphabetic())
+        {
+            log_debug!("{}: -{} (optional)", "args_parse_flag_argument", flag);
+            args_set(args, flag, None, ARGS_ENTRY_OPTIONAL_VALUE);
+            return Ok(());
+        }
+
+        *i += 1;
+        argument.clone()
+    } else {
+        // The rest of a C string's bytes, so it has no NUL.
+        ArgsValue::new_string(CString::new(rest).expect("no NUL in an argument"))
+    };
+
+    let s = args_value_as_string(&value);
+    log_debug!("{}: -{} = {}", "args_parse_flag_argument", flag, s.to_string_lossy());
+    args_set(args, flag, Some(value), 0);
     Ok(())
 }
 
-#[expect(clippy::needless_borrow, reason = "false positive")]
-pub unsafe fn args_parse_flags(
-    parse: *const ArgsParse,
+/// Parses the flags in value `i`: 1 when it is not a word of flags (or
+/// is `--`), 0 when it was one, with `i` moved past it and any argument
+/// it took.
+fn args_parse_flags(
+    parse: &ArgsParse,
     values: &[ArgsValue],
     args: &mut Args,
     i: &mut usize,
 ) -> Result<i32, Option<String>> {
-    unsafe {
-        let value = &values[*i];
-        let ArgsValue::String { string: string_cs } = value else {
-            return Ok(1);
+    let ArgsValue::String { string } = &values[*i] else {
+        return Ok(1);
+    };
+    let word = string.to_bytes();
+    log_debug!("{}: next {}", function_name!(), String::from_utf8_lossy(word));
+    let Some(flags) = word.strip_prefix(b"-") else {
+        return Ok(1);
+    };
+    if flags.is_empty() {
+        return Ok(1);
+    }
+    *i += 1;
+    if flags == b"-" {
+        return Ok(1);
+    }
+
+    let template = parse.template.as_bytes();
+    for (n, &flag) in flags.iter().enumerate() {
+        if flag == b'?' {
+            return Err(None);
+        }
+        if !flag.is_ascii_alphanumeric() {
+            return Err(Some(format!("invalid flag -{}", flag as char)));
+        }
+
+        let Some(found) = template.iter().position(|&ch| ch == flag) else {
+            return Err(Some(format!("unknown flag -{}", flag as char)));
         };
-
-        let mut string = string_cs.as_ptr().cast::<u8>();
-        log_debug!("{}: next {}", function_name!(), _s(string));
-        if ({
-            let tmp = *string != b'-';
-            string = string.add(1);
-            tmp
-        }) || *string == b'\0'
-        {
-            return Ok(1);
+        if template.get(found + 1) != Some(&b':') {
+            log_debug!("{}: -{}", function_name!(), flag as char);
+            args_set(args, flag, None, 0);
+            continue;
         }
-        *i += 1;
-        if *string == b'-' && *string.add(1) == b'\0' {
-            return Ok(1);
-        }
-
-        loop {
-            let flag = *string;
-            string = string.add(1);
-            if flag == b'\0' {
-                return Ok(0);
-            }
-            if flag == b'?' {
-                return Err(None);
-            }
-            if !flag.is_ascii_alphanumeric() {
-                return Err(Some(format!("invalid flag -{}", flag as char)));
-            }
-
-            let Some(found) = (*parse).template.bytes().position(|ch| ch == flag) else {
-                return Err(Some(format!("unknown flag -{}", flag as char)));
-            };
-            if found + 1 >= (&(*parse).template).len() || (*parse).template.as_bytes()[found + 1] != b':' {
-                log_debug!("{}: -{}", function_name!(), flag as char);
-                args_set(args, flag, None, 0);
-                continue;
-            }
-            let optional_argument = found + 2 < (&(*parse).template).len() && (*parse).template.as_bytes()[found + 2] == b':';
-            return args_parse_flag_argument(
-                values,
-                args,
-                i,
-                string,
-                flag as i32,
-                optional_argument,
-            )
+        let optional_argument = template.get(found + 2) == Some(&b':');
+        return args_parse_flag_argument(values, args, i, &flags[n + 1..], flag, optional_argument)
             .map(|()| 0)
             .map_err(Some);
-        }
     }
+    Ok(0)
 }
 
 /// Parse arguments into a new argument set.
@@ -309,7 +296,7 @@ pub unsafe fn args_parse(
 
         let mut i: usize = 1;
         while i < values.len() {
-            match args_parse_flags(parse, values, &mut args, &mut i) {
+            match args_parse_flags(&*parse, values, &mut args, &mut i) {
                 Ok(1) => break,
                 Ok(_) => {}
                 Err(e) => {
@@ -1049,6 +1036,27 @@ mod tests {
             let args = args_parse(&raw const parse, &values).unwrap();
             assert!(args_has(&args, 't'));
             assert_eq!(args_get(&args, b't'), Some(c"mysession"));
+
+            // The rest of the word after a flag that takes one is its
+            // argument, after flags that do not.
+            let parse = ArgsParse::new("dt:", 0, 1, None);
+            let values = make_values(&[c"cmd", c"-dt5", c"x"]);
+            let args = args_parse(&raw const parse, &values).unwrap();
+            assert!(args_has(&args, 'd'));
+            assert_eq!(args_get(&args, b't'), Some(c"5"));
+            assert_eq!(args_string(&args, 0), Some(c"x"));
+
+            // A lone "-" is a value, "-?" and "-%" are errors.
+            let values = make_values(&[c"cmd", c"-"]);
+            let args = args_parse(&raw const parse, &values).unwrap();
+            assert_eq!(args_string(&args, 0), Some(c"-"));
+            let values = make_values(&[c"cmd", c"-d?"]);
+            assert_eq!(args_parse(&raw const parse, &values).err(), Some(None));
+            let values = make_values(&[c"cmd", c"-%"]);
+            assert_eq!(
+                args_parse(&raw const parse, &values).err(),
+                Some(Some("invalid flag -%".to_string()))
+            );
         }
     }
 
