@@ -259,36 +259,14 @@ impl MenuState {
             return;
         }
         let starting = starting as usize;
-        if starting >= n {
-            let mut choice = n;
-            loop {
-                if self.enabled(choice - 1) {
-                    self.choice = Some(choice - 1);
-                    break;
-                }
-                choice -= 1;
-                if choice == 0 {
-                    choice = n;
-                }
-                if choice == n {
-                    break;
-                }
-            }
+        let found = if starting >= n {
+            (0..n).rev().find(|&i| self.enabled(i))
         } else {
-            let mut choice = starting;
-            loop {
-                if self.enabled(choice) {
-                    self.choice = Some(choice);
-                    break;
-                }
-                choice += 1;
-                if choice == n {
-                    choice = 0;
-                }
-                if choice == starting {
-                    break;
-                }
-            }
+            (starting..n).chain(0..starting).find(|&i| self.enabled(i))
+        };
+        // Nothing that can be chosen leaves the choice as it was.
+        if found.is_some() {
+            self.choice = found;
         }
     }
 
@@ -779,6 +757,12 @@ mod tests {
         assert_eq!(st.choice, Some(3));
         st.start_at(9);
         assert_eq!(st.choice, Some(3));
+        // From the last item it goes round to the first.
+        let mut st = open(&["one", "-two", "-three"], MenuFlags::MENU_NOMOUSE);
+        st.start_at(1);
+        assert_eq!(st.choice, Some(0));
+        st.start_at(9);
+        assert_eq!(st.choice, Some(0));
         let mut st = open(&["one", "two"], MenuFlags::empty());
         st.start_at(1);
         assert_eq!(st.choice, None);
