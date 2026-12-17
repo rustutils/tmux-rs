@@ -79,16 +79,16 @@ use crate::format::{
     format_create_from_target, format_defaults, format_defaults_paste_buffer, format_each,
     format_expand,
 };
-use crate::hook_monitor::{hooks_monitor_add, hooks_monitor_remove, option_tree_ptr};
+use crate::hooks::monitor::{hooks_monitor_add, hooks_monitor_remove, option_tree_ptr};
 use crate::hooks::{hooks_add_event, hooks_run};
 use crate::input::{input_pending, input_reset_pane};
 use crate::job::{JobFlag, JobId, job_get_status, job_print_summary, job_run, job_with_input};
-use crate::key_bindings::{
+use crate::keys::bindings::{
     KeyTableRef, key_bindings_add, key_bindings_dispatch, key_bindings_get,
     key_bindings_remove_table,
 };
-use crate::key_bytes::KeyBytes;
-use crate::key_codes::{KEYC_NONE, KEYC_SENT, KeyCode, KeyEvent};
+use crate::keys::bytes::KeyBytes;
+use crate::keys::codes::{KEYC_NONE, KEYC_SENT, KeyCode, KeyEvent};
 use crate::libc;
 use crate::libc::{
     EINVAL, ENOENT, ENOMEM, GLOB_NOMATCH, GLOB_NOSPACE, O_APPEND, O_TRUNC, getgrgid, getgrnam,
@@ -103,24 +103,24 @@ use crate::paste::{buffer_limit, now, paste_notify};
 use crate::prompt::{CallbackResult, KeyResult};
 use crate::resize::{recalculate_sizes, recalculate_sizes_now};
 use crate::screen::ModeFlag;
-use crate::server::clients_iter;
-use crate::server_acl::{
+use crate::server::acl::{
     server_acl_allow, server_acl_allow_write, server_acl_deny, server_acl_deny_write,
 };
-use crate::server_client::{
+use crate::server::client::{
     Client, ClientFlag, ClientId, client_from_id, client_get_session,
     server_client_add_client_window, server_client_check_nested, server_client_detach,
     server_client_exec, server_client_get_client_window, server_client_get_cwd,
     server_client_handle_key, server_client_handle_key_after, server_client_print,
     server_client_set_flags, server_client_suspend,
 };
-use crate::server_fn::{
+use crate::server::clients_iter;
+use crate::server::fns::{
     server_lock, server_lock_client, server_lock_session, server_redraw_client,
     server_status_client,
 };
 use crate::session::{SessionId, session_alive, session_find, session_from_id};
 use crate::sort::SortCriteria;
-use crate::sort_get::{
+use crate::sort::get::{
     sort_get_clients, sort_get_key_bindings, sort_get_key_bindings_table, sort_get_panes_window,
     sort_get_sessions, sort_get_winlinks, sort_get_winlinks_session,
 };
@@ -571,7 +571,7 @@ impl CmdHost for ItemHost {
             if tc.is_null() || client_get_session(tc).is_null() {
                 return None;
             }
-            Some(crate::overlay_ops::place_view(tc, self.item))
+            Some(crate::overlay::ops::place_view(tc, self.item))
         }
     }
 
@@ -1191,7 +1191,7 @@ unsafe fn cmd_apply_effects(
                     }
                 }
                 CmdEffect::Mode(op) => crate::modes::ops::mode_op_apply(item, op),
-                CmdEffect::Overlay(op) => crate::overlay_ops::overlay_op_apply(item, op),
+                CmdEffect::Overlay(op) => crate::overlay::ops::overlay_op_apply(item, op),
                 CmdEffect::ClientOutput { client, data } => {
                     if let Some(c) = client_from_id(client) {
                         if (*c).flags.intersects(ClientFlag::CONTROL) {
@@ -1203,7 +1203,7 @@ unsafe fn cmd_apply_effects(
                     }
                 }
                 CmdEffect::Session(op) => {
-                    if let Err(error) = crate::session_ops::session_op_apply(item, op) {
+                    if let Err(error) = crate::session::ops::session_op_apply(item, op) {
                         debug_assert!(failed.is_ok(), "two effects failed");
                         failed = Err(error);
                     }
@@ -1528,7 +1528,7 @@ unsafe fn cmd_start_wait(place: Place, target: *mut CmdFindState, on: WaitOn) ->
                 // The popup runs this when it closes, when the item of a
                 // waiting place is valid or gone, as cmd_resume wants.
                 let done = Box::new(move |status: i32| cmd_resume(place, |ctx| then(ctx, status)));
-                Ok(crate::overlay_ops::popup_open(popup, done))
+                Ok(crate::overlay::ops::popup_open(popup, done))
             }
         }
     }

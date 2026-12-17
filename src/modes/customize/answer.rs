@@ -13,7 +13,7 @@
 use super::state::{Change, Item, Listed, Scope};
 use crate::cmd::options_access::OptionAccess;
 use crate::environ::{Environ, EnvironEntry, EnvironFlags};
-use crate::key_codes::KeyCode;
+use crate::keys::codes::KeyCode;
 use crate::modes::customize::input;
 use crate::modes::customize::input::EnvironInput;
 use crate::options::options_match;

@@ -40,7 +40,7 @@ use crate::format::{
 };
 use crate::libc::basename_bytes;
 use crate::options::{options_get_number, options_get_string};
-use crate::server_fn::{server_redraw_window_borders, server_status_window};
+use crate::server::fns::{server_redraw_window_borders, server_status_window};
 use crate::timestamp::Timestamp;
 use crate::window::{
     Window, WindowId, WindowPaneFlags, window_active_pane, window_from_id, window_set_name,

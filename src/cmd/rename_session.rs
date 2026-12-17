@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! rename-session, converted to run in a [`CmdCtx`]. The session is
-//! renamed by `src/session_ops.rs`.
+//! renamed by `src/session/ops.rs`.
 
 #![forbid(unsafe_code)]
 

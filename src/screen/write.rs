@@ -18,7 +18,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
 use crate::format::draw::format_drawer;
 #[cfg(feature = "sixel")]
-use crate::image_sixel::SixelImage;
+use crate::image::sixel::SixelImage;
 use crate::menu::Menu;
 use crate::options::options_get_number;
 use crate::pane::terminal::PaneGeometry;
@@ -27,7 +27,7 @@ use crate::screen::writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
 };
 use crate::server::CURRENT_TIME;
-use crate::server_client::ClientId;
+use crate::server::client::ClientId;
 use crate::tty::{tty_target_redraw, tty_update_window_offset, tty_write, tty_write_sync};
 use crate::window::visible::{PaneFrame, VisibleRanges, WindowGeometry};
 use crate::window::{

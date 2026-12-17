@@ -52,15 +52,17 @@ use crate::format::{
     format_expand, format_log_debug, format_merge,
 };
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
+use crate::options::table::OPTIONS_TABLE;
 use crate::options::{
     OptionTableEntry, Options, options_get_mut, options_get_string, options_search,
 };
-use crate::options_table::OPTIONS_TABLE;
 use crate::server::CURRENT_TIME;
-use crate::server_client::{ClientId, client_from_id, client_to_id};
+use crate::server::client::{ClientId, client_from_id, client_to_id};
 use crate::session::session_from_id;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::window::{pane_from_id, winlink_window};
+
+pub mod monitor;
 
 /// What `hooks_insert` needs to queue a hook's commands.
 struct HookData<'a> {

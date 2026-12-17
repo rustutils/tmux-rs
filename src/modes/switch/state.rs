@@ -18,7 +18,7 @@
 
 use crate::bitstr::BitStr;
 use crate::fuzzy::FuzzyMatch;
-use crate::key_codes::{KEYC_CTRL, KeyCode, Keyc};
+use crate::keys::codes::{KEYC_CTRL, KeyCode, Keyc};
 use crate::session::SessionId;
 
 /// What the mode lists.

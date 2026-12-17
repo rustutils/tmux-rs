@@ -33,7 +33,7 @@
 #![forbid(unsafe_code)]
 
 use crate::client_mouse::MouseEvent;
-use crate::server_client::ClientId;
+use crate::server::client::ClientId;
 
 // No key or unknown key: the first two keys of the function type.
 pub const KEYC_NONE: u64 = KeyType::Function.base();
@@ -59,7 +59,7 @@ pub const KEYC_BUILD_MODIFIERS: u64 = 0x10000000000000;
 pub const KEYC_VI: u64 = 0x20000000000000;
 pub const KEYC_SENT: u64 = 0x40000000000000;
 
-// Masks for key bits (3.8's layout, see key_codes.rs).
+// Masks for key bits (3.8's layout, see keys/codes.rs).
 pub const KEYC_MASK_TYPE: u64 = 0x0000ff00000000;
 pub const KEYC_MASK_MODIFIERS: u64 = 0x00ff0000000000;
 pub const KEYC_MASK_FLAGS: u64 = 0xff000000000000;
@@ -108,7 +108,7 @@ pub fn KEYC_IS_SPECIAL(key: KeyCode) -> bool {
 pub const KEYC_CLICK_TIMEOUT: i32 = 300;
 
 /// A single key: a type, the key, modifiers and flags (the layout is in
-/// `key_codes.rs`).
+/// `keys/codes.rs`).
 pub type KeyCode = u64;
 
 // C0 control characters
@@ -149,7 +149,81 @@ pub enum C0 {
     Us,
 }
 
-include!("keyc.rs");
+/// The special keys: the key codes of the function type
+/// (`KeyType::Function` in `keys/codes.rs`), in 3.8's order, which is the
+/// order list-keys shows them in. `KEYC_NONE` and `KEYC_UNKNOWN` come first
+/// (constants beside this enum). Mouse keys are made from a type, a button and
+/// a location (`key_codes::mouse_key`).
+#[repr(u64)]
+pub(crate) enum Keyc {
+    // Focus events.
+    FocusIn = KEYC_UNKNOWN + 1,
+    FocusOut,
+
+    // "Any" key, used if not found in key table.
+    Any,
+
+    // Paste brackets.
+    PasteStart,
+    PasteEnd,
+
+    // Backspace key.
+    BSpace,
+
+    // Function keys.
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+    Ic,
+    Dc,
+    Home,
+    End,
+    NPage,
+    PPage,
+    BTab,
+
+    // Arrow keys.
+    Up,
+    Down,
+    Left,
+    Right,
+
+    // Numeric keypad.
+    KpSlash,
+    KpStar,
+    KpMinus,
+    KpSeven,
+    KpEight,
+    KpNine,
+    KpPlus,
+    KpFour,
+    KpFive,
+    KpSix,
+    KpOne,
+    KpTwo,
+    KpThree,
+    KpEnter,
+    KpZero,
+    KpPeriod,
+
+    // Theme reporting.
+    ReportDarkTheme,
+    ReportLightTheme,
+
+    // Mouse keys that are not made from a location.
+    Mouse,       // unclassified mouse event
+    Dragging,    // dragging in progress
+    DoubleClick, // double click complete
+}
 
 /// A key event: the key, its mouse event and, for a key queued after
 /// another item, its client. A plain value: the key's queue item holds

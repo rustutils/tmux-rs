@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! new-session and has-session, converted to run in a [`CmdCtx`]. The
-//! session is made by `src/session_ops.rs`.
+//! session is made by `src/session/ops.rs`.
 
 #![forbid(unsafe_code)]
 
@@ -176,7 +176,7 @@ mod tests {
     use crate::cmd::context::{ClientInfo, FoundTarget, SessionInfo};
     use crate::cmd::session_op::Attach;
     use crate::cmd::session_op::testing::session_ops;
-    use crate::server_client::ClientId;
+    use crate::server::client::ClientId;
     use crate::session::SessionId;
     #[test]
     fn has_session_succeeds_and_changes_nothing() {

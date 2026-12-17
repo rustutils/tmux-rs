@@ -29,26 +29,27 @@ use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,
     format_expand_time,
 };
-use crate::key_codes::{KEYC_IS_MOUSE, KeyCode};
+use crate::keys::codes::{KEYC_IS_MOUSE, KeyCode};
 use crate::message_log::server_add_message;
 use crate::options::{
     ArrayKey, Value, options_get, options_get_number, options_get_string, options_string_to_style,
 };
+use crate::prompt::draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
+use crate::prompt::history::{PromptType, prompt_history_add};
 use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt, PromptFlags};
-use crate::prompt_draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
-use crate::prompt_history::{PromptType, prompt_history_add};
 use crate::screen::Screen;
 use crate::screen::write::{ScreenPen, WriteTarget};
-use crate::server::clients_iter;
-use crate::server_client::{
+use crate::server::client::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
     server_client_clear_overlay,
 };
+use crate::server::clients_iter;
 use crate::session::Session;
-use crate::status_line;
 use crate::style::style_apply;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::tty::TtyFlags;
+
+pub mod line;
 
 
 /// Fire the status timer for a client: redraw the status line and re-arm.
@@ -126,7 +127,7 @@ pub unsafe fn status_at_line(c: *mut Client) -> i32 {
             return -1;
         }
         // The session is there for a client with a status line.
-        status_line::at_line(off, (*s).statusat, (*c).tty_size().sy, status_line_size(c))
+        line::at_line(off, (*s).statusat, (*c).tty_size().sy, status_line_size(c))
     }
 }
 
@@ -157,7 +158,7 @@ unsafe fn status_prompt_line_at(c: *mut Client) -> u32 {
             return 0;
         }
         let line = options_get_number((*s).options, "message-line") as u32;
-        status_line::prompt_line(lines, line)
+        line::prompt_line(lines, line)
     }
 }
 
@@ -169,7 +170,7 @@ unsafe fn status_prompt_line_at(c: *mut Client) -> u32 {
 pub unsafe fn status_prompt_screen_line(c: *mut Client) -> u32 {
     unsafe {
         let top = options_get_number((*client_get_session(c)).options, "status-position") == 0;
-        status_line::prompt_screen_line(top, (*c).tty_size().sy, status_line_size(c), status_prompt_line_at(c))
+        line::prompt_screen_line(top, (*c).tty_size().sy, status_line_size(c), status_prompt_line_at(c))
     }
 }
 
@@ -381,7 +382,7 @@ pub unsafe fn status_message_set_fmt(
             );
         }
 
-        let message = status_line::StatusMessage {
+        let message = line::StatusMessage {
             text: s,
             ignore_styles: ignore_styles != 0,
         };
@@ -429,8 +430,8 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
         if (*c).tty_size().sx == 0 || (*c).tty_size().sy == 0 {
             return 0;
         }
-        let lines = status_line::overlay_lines(status_line_size(c));
-        let messageline = status_line::prompt_line(lines, status_prompt_line_at(c));
+        let lines = line::overlay_lines(status_line_size(c));
+        let messageline = line::prompt_line(lines, status_prompt_line_at(c));
         let (base, Some(active)) = (*c).status.base_and_active() else {
             return 0;
         };
@@ -447,7 +448,7 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
 
         // With styles ignored, # is doubled so format_draw shows the
         // message as it is.
-        let msg = (*c).status.message().map(status_line::StatusMessage::format_text).unwrap_or_default();
+        let msg = (*c).status.message().map(line::StatusMessage::format_text).unwrap_or_default();
         format_add!(&mut ft, "message", "{msg}");
         format_add!(&mut ft, "command_prompt", "0");
         let expanded = format_expand_time(&ft, options_get_string((*s).options, "message-format").to_bytes());
@@ -638,8 +639,8 @@ pub unsafe fn status_prompt_redraw(c: *mut Client) -> i32 {
         if (*c).tty_size().sx == 0 || (*c).tty_size().sy == 0 {
             return 0;
         }
-        let lines = status_line::overlay_lines(status_line_size(c));
-        let promptline = status_line::prompt_line(lines, status_prompt_line_at(c));
+        let lines = line::overlay_lines(status_line_size(c));
+        let promptline = line::prompt_line(lines, status_prompt_line_at(c));
         let (ax, aw) = status_message_area(c);
         let (base, Some(active)) = (*c).status.base_and_active() else {
             return 0;
@@ -674,6 +675,6 @@ unsafe fn status_message_area(c: *mut Client) -> (u32, u32) {
     unsafe {
         let s = client_get_session(c);
         let sy = options_string_to_style((*s).options, "message-style", None);
-        status_line::message_area((*c).tty_size().sx, sy.as_ref())
+        line::message_area((*c).tty_size().sx, sy.as_ref())
     }
 }

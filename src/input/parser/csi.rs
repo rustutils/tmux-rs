@@ -644,7 +644,7 @@ impl InputParser {
         let _ = &host;
         #[cfg(feature = "sixel")]
         {
-            use crate::image_sixel::SIXEL_COLOUR_REGISTERS;
+            use crate::image::sixel::SIXEL_COLOUR_REGISTERS;
 
             if self.params.len() > 3 {
                 return;

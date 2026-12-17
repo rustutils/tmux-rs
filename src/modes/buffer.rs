@@ -24,8 +24,8 @@ use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_defaults,
     format_defaults_paste_buffer, format_expand, format_true,
 };
-use crate::key_codes::{KEYC_NONE, KeyCode};
-use crate::key_string::key_string_lookup_string;
+use crate::keys::codes::{KEYC_NONE, KeyCode};
+use crate::keys::string::key_string_lookup_string;
 use crate::links::WinlinkId;
 use crate::modes::mode_tree::{
     ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, SearchFn, mode_tree_add, mode_tree_arg,
@@ -37,10 +37,10 @@ use crate::modes::mode_tree::{
 use crate::paste::{paste_free, paste_get_name, paste_is_empty, paste_list, paste_replace};
 use crate::screen::Screen;
 use crate::screen::write::PenWriter;
-use crate::server_client::Client;
+use crate::server::client::Client;
 use crate::session::{Session, session_from_id};
+use crate::sort::get::sort_buffers;
 use crate::sort::{SortCriteria, SortOrder};
-use crate::sort_get::sort_buffers;
 use crate::spawn;
 use crate::utf8::utf8_stravis;
 use crate::window::{

@@ -7,7 +7,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::key_codes::{
+use crate::keys::codes::{
     KEYC_CTRL, KEYC_CURSOR, KEYC_IMPLIED_META, KEYC_KEYPAD, KEYC_META, KEYC_NUSER, KEYC_SHIFT,
     KEYC_USER, KeyCode, Keyc,
 };

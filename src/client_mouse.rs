@@ -18,7 +18,7 @@
 //! The path of a mouse report: `tty/keys.rs` reads it from the terminal
 //! (the parser's `MouseReport`) and queues it as a `KEYC_MOUSE` key
 //! whose event holds the report. When the key runs, the adapter in
-//! `server_client.rs` collects a [`MouseView`] (the status line and its
+//! `server/client.rs` collects a [`MouseView`] (the status line and its
 //! ranges, the client's view of the window, the panes) and calls
 //! [`ClientMouse::classify`]. That works out what happened (a press, a
 //! second or third click, a release, a drag, the wheel, motion), where
@@ -35,7 +35,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::key_codes::{
+use crate::keys::codes::{
     KEYC_CTRL, KEYC_META, KEYC_SHIFT, KEYC_UNKNOWN, KeyCode, KeyType, Keyc, MouseLocation,
     mouse_key_at,
 };
@@ -837,7 +837,7 @@ mod tests {
             $id.map_or(-1, |id| id.0 as i32)
         };
     }
-    use crate::key_codes::mouse_key_name;
+    use crate::keys::codes::mouse_key_name;
     use crate::tty::keys::parser::MouseReport;
 
     /// Two panes side by side (%0 in columns 0 to 39, %1 in 41 to 79,

@@ -98,7 +98,7 @@ mod tests {
     use crate::cmd::context::testing::{args, ctx, parts};
     use crate::cmd::context::{ClientInfo, CmdEffect, SessionInfo};
     use crate::environ::Environ;
-    use crate::server_client::ClientId;
+    use crate::server::client::ClientId;
     use crate::session::SessionId;
 
     fn locked(exec: fn(&mut CmdCtx<'_>) -> CmdResult) -> Vec<LockTarget> {

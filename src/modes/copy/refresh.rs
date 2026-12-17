@@ -144,7 +144,7 @@ impl CopyMode {
 mod tests {
     use super::super::state::testing::{TestHost, look, mode, rows};
     use super::*;
-    use crate::key_bindings::ModeKey;
+    use crate::keys::bindings::ModeKey;
     use crate::screen::writer::testing::Recorder;
 
     /// A pane's screen of `sx` by `sy` that has printed `lines`, with a

@@ -46,7 +46,7 @@ use crate::compat::VisFlags;
 use crate::ffi::{_s, function_name};
 use crate::format::format_single_from_target;
 use crate::options::CmdList;
-use crate::server_client::client_to_id;
+use crate::server::client::client_to_id;
 use crate::utf8::utf8_stravis;
 
 /// Argument value (tagged union as Rust enum).

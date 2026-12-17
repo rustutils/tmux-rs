@@ -35,12 +35,12 @@ use crate::pane::terminal::PaneGeometry;
 use crate::screen::write::WriteTarget;
 use crate::screen::writer::{TtyCmd, TtyPos};
 use crate::screen::{ModeFlag, ProgressBar, Screen, ScreenCursorStyle};
-use crate::server::clients_iter;
-use crate::server_client::{
+use crate::server::client::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
     clients_generation, server_client_get_pane, server_client_lost,
 };
-use crate::server_fn::server_redraw_client;
+use crate::server::clients_iter;
+use crate::server::fns::server_redraw_client;
 use crate::session::session_has;
 use crate::status::{status_at_line, status_line_size};
 use crate::tmux::GLOBAL_OPTIONS;

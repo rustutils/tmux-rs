@@ -19,11 +19,11 @@
 use std::ptr::null;
 
 use crate::cmd::options_access::{MonitorView, OptionAccess, OptionTree, OptionView};
-use crate::hook_monitor::{
+use crate::hooks::hooks_is_event;
+use crate::hooks::monitor::{
     hooks_monitor_fired, hooks_monitor_get, hooks_monitor_to_string, monitor_target_string,
     option_tree_ptr,
 };
-use crate::hooks::hooks_is_event;
 use crate::options::store::{ArrayKey, OPTIONS_TABLE_IS_HOOK};
 use crate::options::{
     Options, OptionsEntry, OptionsTableEntry, options_from_string, options_get,

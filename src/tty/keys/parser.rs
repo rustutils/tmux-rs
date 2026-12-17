@@ -14,7 +14,7 @@ use tmux_utf8::{Utf8Data, Utf8State};
 use super::table::{KeyTable, Lookup};
 use crate::client_mouse::MOUSE_WHEEL;
 use crate::input::keys::{MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF};
-use crate::key_codes::{
+use crate::keys::codes::{
     C0, KEYC_CTRL, KEYC_IMPLIED_META, KEYC_IS_UNICODE, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS,
     KEYC_META, KEYC_SHIFT, KeyCode, Keyc,
 };
@@ -1058,7 +1058,7 @@ impl KeyParser {
 mod tests {
     use super::*;
     use crate::tty::term::desc::Term;
-    use crate::key_codes::{KEYC_CURSOR, KEYC_USER};
+    use crate::keys::codes::{KEYC_CURSOR, KEYC_USER};
 
     const ERASE: KeyConfig = KeyConfig { erase: Some(0x7f) };
     const ASKED: Queries = Queries {

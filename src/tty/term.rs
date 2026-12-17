@@ -26,8 +26,8 @@ use terminfo_lean::parse::parse;
 use crate::cmd::queue::{CmdqItem, cmdq_print};
 use crate::environ::fnmatch_bytes;
 use crate::options::global_option_array_strings;
+use crate::server::client::{Client, ClientFlag, ClientId};
 use crate::server::clients_iter;
-use crate::server_client::{Client, ClientFlag, ClientId};
 use crate::tty::{Tty, features};
 
 pub mod desc;

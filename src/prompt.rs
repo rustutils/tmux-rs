@@ -26,19 +26,19 @@
 //! (history, the newest paste buffer, command names) comes through
 //! [`PromptEnv`], and what it adds to the history is returned.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 use std::rc::Rc;
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
-use crate::key_bindings::ModeKey;
-use crate::key_codes::{
+use crate::keys::bindings::ModeKey;
+use crate::keys::codes::{
     KEYC_CTRL, KEYC_IS_UNICODE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META,
     KEYC_VI, KeyCode, Keyc,
 };
-use crate::key_string::key_string_lookup_key;
-use crate::prompt_history::{HistoryPositions, PromptType};
+use crate::keys::string::key_string_lookup_key;
+use crate::prompt::history::{HistoryPositions, PromptType};
 use crate::utf8::{Utf8Data, utf8_decode};
 
 bitflags::bitflags! {
@@ -139,7 +139,7 @@ impl KeyOutcome {
 /// What the prompt reads from the rest of tmux while handling a key.
 pub trait PromptEnv {
     /// The history entry before the one at `positions`, see
-    /// [`crate::prompt_history::PromptHistory::up`].
+    /// [`crate::prompt::history::PromptHistory::up`].
     fn history_up(&mut self, ty: PromptType, positions: &mut HistoryPositions) -> Option<Vec<u8>>;
     /// The history entry after the one at `positions`.
     fn history_down(&mut self, ty: PromptType, positions: &mut HistoryPositions) -> Vec<u8>;
@@ -1381,5 +1381,9 @@ impl Prompt {
     }
 }
 
+#[expect(unsafe_code, reason = "the adapter reads the server's global state through pointers")]
+pub mod draw;
+#[expect(unsafe_code, reason = "the history reads the global options through a pointer")]
+pub mod history;
 #[cfg(test)]
 mod tests;

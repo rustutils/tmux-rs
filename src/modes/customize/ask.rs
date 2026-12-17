@@ -9,8 +9,8 @@
 use super::answer::{self, CustomizeHost};
 use super::state::{Item, Listed, Scope, Target, set_scope};
 use crate::cmd::options_access::OptionTree;
-use crate::key_codes::KEYC_NONE;
-use crate::key_string::key_string_lookup_key;
+use crate::keys::codes::KEYC_NONE;
+use crate::keys::string::key_string_lookup_key;
 use crate::options::options_search;
 use crate::options::store::{OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_PANE, OptionType};
 
@@ -233,7 +233,7 @@ mod tests {
     use crate::modes::customize::answer::tests::{Host, array, option, plain};
     use crate::window::{PaneId, WindowId};
     use crate::session::SessionId;
-    use crate::key_codes::KeyCode;
+    use crate::keys::codes::KeyCode;
 
     const TARGET: Target = Target {
         session: Some(SessionId(1)),

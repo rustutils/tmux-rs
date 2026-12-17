@@ -21,8 +21,8 @@ use crate::cmd::context::{
     CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue, ListedBinding,
 };
 use crate::cmd::{CMD_TABLE, CmdEntry, CmdEntryFlag, CmdFlag, cmd_find};
-use crate::key_codes::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE, KEYC_UNKNOWN};
-use crate::key_string::{key_string_lookup_key, key_string_lookup_name};
+use crate::keys::codes::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE, KEYC_UNKNOWN};
+use crate::keys::string::{key_string_lookup_key, key_string_lookup_name};
 use crate::text_bytes::ByteText;
 use crate::utf8::utf8_cstrwidth;
 
@@ -234,11 +234,11 @@ fn cmd_list_commands_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server_client::ClientId;
+    use crate::server::client::ClientId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed};
     use crate::cmd::context::{ClientInfo, CmdEffect};
     use crate::global::with_key_tables;
-    use crate::key_string::key_string_lookup_bytes;
+    use crate::keys::string::key_string_lookup_bytes;
 
     fn binding(table: &str, key: &str, note: Option<&str>, repeat: bool) -> ListedBinding {
         ListedBinding {

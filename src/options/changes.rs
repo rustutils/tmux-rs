@@ -28,11 +28,11 @@ use crate::layout::layout_fix_panes;
 use crate::options::options_get_number;
 use crate::resize::recalculate_sizes;
 use crate::screen::redraw::redraw_invalidate_all_scenes;
-use crate::server::clients_iter;
-use crate::server_client::{
+use crate::server::client::{
     client_get_session, server_client_set_key_table, server_client_update_theme_colours,
 };
-use crate::server_fn::server_redraw_client;
+use crate::server::clients_iter;
+use crate::server::fns::server_redraw_client;
 use crate::session::{session_update_history, sessions_iter};
 use crate::status::{status_timer_start_all, status_update_cache};
 use crate::tty::keys::tty_keys_build;

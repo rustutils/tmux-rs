@@ -29,6 +29,7 @@
 pub mod access;
 pub mod changes;
 pub mod store;
+pub mod table;
 
 pub use self::changes::options_push_changes;
 pub use self::store::{
@@ -38,8 +39,8 @@ pub use self::store::{
 use crate::cmd::cmd_list_print;
 use crate::cmd::parse::cmd_parse_from_string;
 use crate::format::{FormatTree, format_expand};
-use crate::key_string::{key_string_lookup_key, key_string_lookup_string};
-use crate::options_table::OPTIONS_TABLE;
+use crate::keys::string::{key_string_lookup_key, key_string_lookup_string};
+use crate::options::table::OPTIONS_TABLE;
 use crate::style::{style_parse, style_parse_colour};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, checkshell};
 
@@ -73,7 +74,7 @@ use tmux_style::Style;
 use tmux_types::Colour;
 
 pub use crate::cmd::CmdList;
-use crate::key_codes::KEYC_UNKNOWN;
+use crate::keys::codes::KEYC_UNKNOWN;
 use crate::libc::fnmatch;
 
 /// The parts of options that are still C-shaped code.
@@ -83,7 +84,7 @@ impl OptionsExt for COptions {
     type Command = CmdList;
     type Style = Style;
     type Owner = *mut Options;
-    type Monitor = crate::hook_monitor::HookMonitor;
+    type Monitor = crate::hooks::monitor::HookMonitor;
 
     fn parse_command(s: &str) -> Result<CmdList, String> {
         // SAFETY: parsing a string does not touch option trees.

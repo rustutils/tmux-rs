@@ -17,7 +17,7 @@ use std::hash::{Hash, Hasher};
 use super::state::{Customize, Item, Listed, Scope, Target};
 use crate::cmd::options_access::OptionTree;
 use crate::environ::Environ;
-use crate::key_codes::KeyCode;
+use crate::keys::codes::KeyCode;
 use crate::modes::customize::preview::OptionKind;
 use crate::modes::mode_tree::{ModeTree, TreeItemId};
 use crate::options::store::{

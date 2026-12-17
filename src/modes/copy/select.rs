@@ -13,7 +13,7 @@ use std::ffi::CStr;
 use tmux_grid::{GridReader, WHITESPACE};
 
 use super::state::{CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag, WindowCopyRelPos};
-use crate::key_bindings::ModeKey;
+use crate::keys::bindings::ModeKey;
 use crate::screen::writer::WriterSink;
 
 impl CopyMode {

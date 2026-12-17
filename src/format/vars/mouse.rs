@@ -7,7 +7,7 @@ use tmux_style::RangeType;
 
 use super::{VarValue, Vars};
 use crate::client_mouse::MouseEvent;
-use crate::server_client::Client;
+use crate::server::client::Client;
 use crate::tty::TtyFlags;
 use crate::window::WindowPane;
 

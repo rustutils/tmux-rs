@@ -20,11 +20,11 @@ use crate::events::events_fire_window;
 use crate::ffi::function_name;
 use crate::layout::layout_resize;
 use crate::options::{options_get_number, options_get_string};
-use crate::server::clients_iter;
-use crate::server_client::{
+use crate::server::client::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, client_get_session, server_client_get_client_window,
 };
-use crate::server_fn::server_redraw_window;
+use crate::server::clients_iter;
+use crate::server::fns::server_redraw_window;
 use crate::session::{Session, session_has, sessions_iter};
 use crate::status::{status_line_size, status_update_cache};
 use crate::tmux::GLOBAL_W_OPTIONS;

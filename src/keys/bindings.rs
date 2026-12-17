@@ -28,11 +28,11 @@ use crate::cmd::queue::{
 };
 use crate::cmd::{CmdFlag, CmdRetval, cmd_list_print};
 use crate::global::with_key_tables;
-use crate::key_codes::{KEYC_MASK_FLAGS, KeyCode, KeyEvent};
-use crate::key_string::key_string_lookup_key;
+use crate::keys::codes::{KEYC_MASK_FLAGS, KeyCode, KeyEvent};
+use crate::keys::string::key_string_lookup_key;
 use crate::options::CmdList;
+use crate::server::client::{Client, ClientFlag, server_client_set_key_table};
 use crate::server::clients_iter;
-use crate::server_client::{Client, ClientFlag, server_client_set_key_table};
 
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]

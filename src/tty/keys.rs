@@ -21,12 +21,12 @@ use crate::colour::colour_parse_x11;
 use crate::compat::b64::b64_pton;
 use crate::events::events_fire_client;
 use crate::input::{InputRequestData, input_request_reply};
-use crate::key_bytes::KeyBytes;
-use crate::key_codes::{KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc};
+use crate::keys::bytes::KeyBytes;
+use crate::keys::codes::{KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc};
 use crate::libc;
 use crate::options::{ArrayKey, global_option_array_strings, global_option_number};
 use crate::paste::paste_add;
-use crate::server_client::{
+use crate::server::client::{
     Client, ClientFlag, ClientId, client_from_id, client_get_session, server_client_handle_key,
     server_client_update_theme_colours,
 };

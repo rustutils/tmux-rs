@@ -42,7 +42,7 @@ use crate::links::{Winlink, WinlinkId};
 use crate::modes::copy::CopyMode;
 use crate::paste::PasteBuffer;
 use crate::screen::Screen;
-use crate::server_client::Client;
+use crate::server::client::Client;
 use crate::session::{Session, SessionId};
 use crate::timestamp::Timestamp;
 use crate::window::{PaneId, Window, WindowId, WindowMode, WindowPane};

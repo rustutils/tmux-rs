@@ -21,12 +21,12 @@ use tmux_utf8::Utf8Data;
 use crate::client_mouse::{MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::cmd::cmd_mouse_at;
 use crate::ffi::{SyncCharPtr, c, function_name};
-use crate::key_codes::{
+use crate::keys::codes::{
     C0, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR, KEYC_IMPLIED_META, KEYC_IS_MOUSE,
     KEYC_IS_SPECIAL, KEYC_IS_UNICODE, KEYC_IS_USER, KEYC_KEYPAD, KEYC_LITERAL, KEYC_MASK_FLAGS,
     KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META, KEYC_SHIFT, KeyCode, Keyc,
 };
-use crate::key_string::key_string_lookup_key;
+use crate::keys::string::key_string_lookup_key;
 use crate::libc;
 use crate::options::{option_id, options_get_number_id};
 use crate::screen::{ALL_MOUSE_MODES, EXTENDED_KEY_MODES, MOTION_MOUSE_MODES, ModeFlag, Screen};

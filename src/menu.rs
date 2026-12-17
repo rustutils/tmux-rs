@@ -29,14 +29,14 @@ use crate::cmd::queue::{
 };
 use crate::format::draw::format_width;
 use crate::format::{FormatTree, format_create_defaults, format_single, format_single_from_state};
-use crate::key_codes::{KEYC_NONE, KeyCode, KeyEvent};
+use crate::keys::codes::{KEYC_NONE, KeyCode, KeyEvent};
 use crate::modes::mode_tree::ModeMenuItem;
 use crate::options::{Options, options_get_number};
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server_client::{Client, client_get_session};
-use crate::server_fn::server_redraw_window;
+use crate::server::client::{Client, client_get_session};
+use crate::server::fns::server_redraw_window;
 use crate::session::session_from_id;
 use crate::style::{style_apply, style_take_colours};
 use crate::window::{

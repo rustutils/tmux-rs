@@ -29,7 +29,7 @@ use crate::cmd::queue::{
 };
 use crate::ffi::function_name;
 use crate::libc;
-use crate::server_client::{
+use crate::server::client::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
 };
 use crate::session::Session;
@@ -39,6 +39,8 @@ use crate::window::{
     WindowId, WindowPane, WindowPaneOffset, window_pane_find_by_id, window_pane_window,
     winlink_find_by_window,
 };
+
+pub mod notify;
 
 /// A queued line or block of pane output. A block of pane output is in
 /// both its pane's `blocks` and the client's `all_blocks`, as in C, so it

@@ -37,7 +37,7 @@ use crate::events::{events_fire_client, events_fire_session};
 use crate::ffi::path_from_bytes;
 use crate::format::format_single;
 use crate::global::with_links;
-use crate::key_bindings::{KeyTableRef, key_bindings_has_table};
+use crate::keys::bindings::{KeyTableRef, key_bindings_has_table};
 use crate::libc;
 use crate::links::WINLINK_ALERTFLAGS;
 use crate::options::{
@@ -45,13 +45,13 @@ use crate::options::{
 };
 use crate::pane::ops::{filter_true, print_created, spawn_context_for};
 use crate::proc::{proc_get_peer_uid, proc_send};
-use crate::server::clients_iter;
-use crate::server_client::{
+use crate::server::client::{
     ClientFlag, client_from_id, client_get_last_session, client_get_session, client_to_id,
     server_client_check_nested, server_client_detach, server_client_get_cwd, server_client_open,
     server_client_set_flags, server_client_set_key_table, server_client_set_session,
 };
-use crate::server_fn::{
+use crate::server::clients_iter;
+use crate::server::fns::{
     server_destroy_session, server_redraw_session, server_redraw_window, server_status_session,
 };
 use crate::session::{

@@ -18,12 +18,12 @@
 //! the only place entity fields are read for sorting, so the comparators
 //! in sort.rs stay safe and testable.
 
-use crate::key_bindings::{KeyBinding, key_bindings_list, key_bindings_table_names};
-use crate::key_codes::KEYC_MASK_MODIFIERS;
+use crate::keys::bindings::{KeyBinding, key_bindings_list, key_bindings_table_names};
+use crate::keys::codes::KEYC_MASK_MODIFIERS;
 use crate::links::Winlink;
 use crate::paste::PasteBuffer;
+use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag};
 use crate::server::clients_iter;
-use crate::server_client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag};
 use crate::session::{Session, sessions_iter};
 use crate::sort::{
     BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria, WinlinkKey, sort_by,

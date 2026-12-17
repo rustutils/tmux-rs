@@ -12,7 +12,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridCell, GridFlag};
 use tmux_types::Colour;
 
 use super::state::{CopyHost, CopyLook, CopyMode, LineNumbers, LineSel, SelFlag, window_copy_mark};
-use crate::key_bindings::ModeKey;
+use crate::keys::bindings::ModeKey;
 use crate::screen::Screen;
 use crate::screen::writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,

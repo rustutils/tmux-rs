@@ -35,9 +35,9 @@ use super::context::{CmdCtx, CmdResult};
 use super::overlay_op::PopupSpec;
 use crate::arguments::CommandsState;
 use crate::cmd::CmdList;
+use crate::prompt::history::PromptType;
 use crate::prompt::{KeyResult, PromptFlags};
-use crate::prompt_history::PromptType;
-use crate::server_client::ClientId;
+use crate::server::client::ClientId;
 use crate::session::SessionId;
 use crate::window::PaneId;
 

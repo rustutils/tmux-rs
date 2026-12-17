@@ -36,8 +36,8 @@ use crate::options::options_get_number_as;
 use crate::pane::ops::{filter_true, print_created, spawn_context_for};
 use crate::resize::{default_window_size, recalculate_size, recalculate_sizes};
 use crate::server::MARKED_PANE;
-use crate::server_client::{ClientId, client_from_id, client_get_session, client_to_id};
-use crate::server_fn::{
+use crate::server::client::{ClientId, client_from_id, client_get_session, client_to_id};
+use crate::server::fns::{
     server_kill_window, server_link_window, server_redraw_session, server_redraw_session_group,
     server_redraw_window, server_redraw_window_borders, server_renumber_all, server_status_session,
     server_status_session_group, server_status_window, server_unlink_window, server_unzoom_window,

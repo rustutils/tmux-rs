@@ -22,10 +22,10 @@
 #![forbid(unsafe_code)]
 
 use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MOUSE_WHEEL};
-use crate::key_codes::{
+use crate::keys::codes::{
     KEYC_CTRL, KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc,
 };
-use crate::key_string::key_string_lookup_key;
+use crate::keys::string::key_string_lookup_key;
 use crate::menu::MenuFlags;
 
 /// One line of a menu.
@@ -536,7 +536,7 @@ impl MenuState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::key_codes::{KEYC_IMPLIED_META, KEYC_KEYPAD, KEYC_META};
+    use crate::keys::codes::{KEYC_IMPLIED_META, KEYC_KEYPAD, KEYC_META};
 
     const MOUSE: KeyCode = Keyc::Mouse as KeyCode;
     const UP: KeyCode = Keyc::Up as KeyCode;

@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! attach-session, converted to run in a [`CmdCtx`]. The client is
-//! attached by `src/session_ops.rs`. new-session -A attaches through
+//! attached by `src/session/ops.rs`. new-session -A attaches through
 //! [`attach`] too.
 
 #![forbid(unsafe_code)]
@@ -147,7 +147,7 @@ mod tests {
     use crate::cmd::context::{ClientInfo, FoundTarget};
     use crate::cmd::session_op::testing::session_ops;
     use crate::links::WinlinkId;
-    use crate::server_client::ClientId;
+    use crate::server::client::ClientId;
     use crate::session::SessionId;
 
     /// Runs attach-session with `flags` from `client`, with one session

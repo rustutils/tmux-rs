@@ -31,7 +31,7 @@ use crate::events::{events_fire_window, events_fire_winlink};
 use crate::ffi::{c, path_from_bytes};
 use crate::format::format_single;
 use crate::input::input_free_pane;
-use crate::key_codes::KeyCode;
+use crate::keys::codes::KeyCode;
 use crate::layout::{LayoutCellId, layout_assign_pane, layout_free, layout_init};
 #[cfg(any(target_os = "freebsd", target_os = "dragonfly"))]
 use crate::libc::VERASE2;
@@ -59,7 +59,7 @@ use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::resize::default_window_size;
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server_client::{
+use crate::server::client::{
     Client, ClientId, client_from_id, client_get_session, server_client_get_cwd,
 };
 use crate::session::{
@@ -930,7 +930,7 @@ pub unsafe fn spawn_editor(c: *mut Client, buf: &[u8], done: EditorDone) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::key_codes::KEYC_META;
+    use crate::keys::codes::KEYC_META;
     #[test]
     fn while_editing_only_q_escape_and_c_c_do_something() {
         for key in ['q', '\x1b', '\x03'] {

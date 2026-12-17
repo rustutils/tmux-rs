@@ -18,7 +18,7 @@
 //! The path of a key: `src/tty/keys.rs` reads it from the terminal and
 //! `server_client_handle_key` gives it to an overlay, a menu or a
 //! prompt, or queues it as an item with its event and bytes
-//! (`src/key_bytes.rs`). When the item runs, `server_client_key_callback`
+//! (`src/keys/bytes.rs`). When the item runs, `server_client_key_callback`
 //! works out mouse keys, pastes and focus events, then asks
 //! [`ClientKeys::decide`] what the key
 //! does: enter the prefix table, run a binding (and start the repeat
@@ -31,8 +31,8 @@
 //! changes it for the next key, as in 3.8.
 #![forbid(unsafe_code)]
 
-use crate::key_bindings::KeyTableRef;
-use crate::key_codes::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KeyCode, Keyc};
+use crate::keys::bindings::KeyTableRef;
+use crate::keys::codes::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KeyCode, Keyc};
 
 /// What a client remembers between keys.
 #[derive(Debug)]
@@ -130,12 +130,12 @@ pub fn repeat_time(
 /// so binding them is useless and they do not leave a table.
 fn is_mouse_move(key: KeyCode) -> bool {
     [
-        crate::key_codes::KEYC_MOUSEMOVE_PANE,
-        crate::key_codes::KEYC_MOUSEMOVE_STATUS,
-        crate::key_codes::KEYC_MOUSEMOVE_STATUS_LEFT,
-        crate::key_codes::KEYC_MOUSEMOVE_STATUS_RIGHT,
-        crate::key_codes::KEYC_MOUSEMOVE_STATUS_DEFAULT,
-        crate::key_codes::KEYC_MOUSEMOVE_BORDER,
+        crate::keys::codes::KEYC_MOUSEMOVE_PANE,
+        crate::keys::codes::KEYC_MOUSEMOVE_STATUS,
+        crate::keys::codes::KEYC_MOUSEMOVE_STATUS_LEFT,
+        crate::keys::codes::KEYC_MOUSEMOVE_STATUS_RIGHT,
+        crate::keys::codes::KEYC_MOUSEMOVE_STATUS_DEFAULT,
+        crate::keys::codes::KEYC_MOUSEMOVE_BORDER,
     ]
     .contains(&key)
 }
@@ -303,7 +303,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::key_bindings::KeyTableId;
+    use crate::keys::bindings::KeyTableId;
 
     /// Tables by name with bindings that are their own names, and a clock
     /// for the time in a table.
@@ -519,7 +519,7 @@ mod tests {
     fn mouse_moves_do_not_leave_a_table() {
         let (mut env, mut keys) = setup();
         key(&mut env, &mut keys, C_B);
-        let mv = crate::key_codes::KEYC_MOUSEMOVE_PANE;
+        let mv = crate::keys::codes::KEYC_MOUSEMOVE_PANE;
         assert_eq!(key(&mut env, &mut keys, mv), KeyAction::Forward);
         assert!(keys.table.is(b"prefix"));
     }

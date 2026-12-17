@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd::options_access::OptionTree;
-use crate::key_codes::KeyCode;
+use crate::keys::codes::KeyCode;
 use crate::links::WinlinkId;
 use crate::options::store::ArrayKey;
 use crate::prompt::PromptFlags;

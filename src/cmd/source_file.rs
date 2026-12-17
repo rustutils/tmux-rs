@@ -33,7 +33,7 @@ use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FileDone, QuietError};
 use crate::cmd::find::{CmdFindFlags, CmdFindType};
 use crate::cmd::parse::CmdParseInputFlags;
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
-use crate::server_client::ClientId;
+use crate::server::client::ClientId;
 use crate::text_bytes::ByteText;
 
 pub static CMD_SOURCE_FILE_ENTRY: CmdEntry = CmdEntry {

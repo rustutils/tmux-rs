@@ -11,7 +11,7 @@
 
 use std::ffi::CString;
 
-use crate::key_codes::KeyCode;
+use crate::keys::codes::KeyCode;
 use crate::links::WinlinkId;
 use crate::modes::tree::preview::Strip;
 use crate::prompt::PromptFlags;
@@ -347,7 +347,7 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::key_codes::KEYC_META;
+    use crate::keys::codes::KEYC_META;
 
     fn line(kind: Kind) -> Line {
         Line {

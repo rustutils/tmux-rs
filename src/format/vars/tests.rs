@@ -9,7 +9,7 @@ use crate::environ::Environ;
 use crate::format::FormatType;
 use crate::links::{WinlinkFlags, WinlinkId};
 use crate::paste::store::PasteStore;
-use crate::server_client::{ClientFlag, ClientId};
+use crate::server::client::{ClientFlag, ClientId};
 use crate::tty::TtyFlags;
 use crate::window::WindowId;
 

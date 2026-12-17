@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! What the session commands change, as values (run 49, F8 part 7). A
 //! command decides and records a [`SessionOp`] with
-//! `CmdCtx::session_op`. `src/session_ops.rs` carries it out once the
+//! `CmdCtx::session_op`. `src/session/ops.rs` carries it out once the
 //! command returns, in the order C does the steps, and returns C's
 //! error when a step fails after others were done.
 
@@ -24,7 +24,7 @@ use tmux_compat::strtonum_;
 use crate::clean_name::clean_name;
 use crate::cmd::pane_op::SpawnRequest;
 use crate::links::{Links, WinlinkId};
-use crate::server_client::ClientId;
+use crate::server::client::ClientId;
 use crate::session::SessionId;
 use crate::sort::{SortCriteria, SortError};
 use crate::text_bytes::ByteText;

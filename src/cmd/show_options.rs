@@ -25,7 +25,7 @@ use crate::cmd::options_access::{OptionTree, OptionView, scope_from_flags, scope
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::options::options_match;
 use crate::options::store::{ArrayKey, MatchError};
-use crate::options_table::OPTIONS_TABLE;
+use crate::options::table::OPTIONS_TABLE;
 use crate::text_bytes::ByteText;
 
 pub static CMD_SHOW_OPTIONS_ENTRY: CmdEntry = CmdEntry {

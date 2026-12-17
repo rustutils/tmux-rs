@@ -27,11 +27,11 @@ use crate::format::{
 use crate::hyperlinks::HyperlinksRef;
 use crate::input::InputCtx;
 use crate::job::{JobFlag, job_run, job_write};
-use crate::key_bindings::ModeKey;
+use crate::keys::bindings::ModeKey;
 use crate::paste::{paste_add, paste_get_top, paste_set};
 use crate::screen::Screen;
 use crate::screen::write::{TargetSink, WriteTarget};
-use crate::server_client::{Client, ClientFlag};
+use crate::server::client::{Client, ClientFlag};
 use crate::session::Session;
 use crate::status::status_message_set;
 use crate::style::style_apply;

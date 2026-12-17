@@ -15,7 +15,7 @@
 //! Option trees, options.c from tmux 3.8 in safe Rust.
 //!
 //! An [`OptionStore`] tree holds entries by name. An entry either has a table
-//! entry ([`OptionTableEntry`], from `options_table.rs`), which gives its
+//! entry ([`OptionTableEntry`], from `options/table.rs`), which gives its
 //! type, limits and default, or is a user option (`@name`), which is
 //! always a string. Values are typed ([`Value`]): strings, numbers (also
 //! keys, colours, flags and choices) and command lists. An array option

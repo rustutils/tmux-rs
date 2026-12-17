@@ -19,7 +19,7 @@
 //! name, at once and in the order they were added:
 //!
 //! - control mode notifications (`%window-renamed`), in
-//!   `control_notify.rs`,
+//!   `control/notify.rs`,
 //! - hooks, which queue the commands of the hook option, in hooks.rs,
 //! - `wait-for -E` waiters, in `cmd_wait_for.rs`.
 //!
@@ -43,11 +43,11 @@ pub use payload::{Payload, PayloadValue, Target};
 
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::CmdqItem;
-use crate::control_notify::control_notify_event;
+use crate::control::notify::control_notify_event;
 use crate::global::with_events;
 use crate::hooks::hooks_event;
 use crate::links::Winlink;
-use crate::server_client::Client;
+use crate::server::client::Client;
 use crate::session::{Session, SessionId, session_alive, session_from_id};
 use crate::window::{
     PaneId, Window, WindowId, WindowPane, pane_from_id, window_from_id, window_has_pane,
@@ -259,7 +259,7 @@ pub unsafe fn events_fire(name: &str, mut payload: Payload, item: *mut CmdqItem)
                 Sink::Hooks => hooks_event(name, &payload, item),
                 Sink::WaitFor(waiter) => crate::wait_channel::wait_event_fired(waiter, &payload),
                 Sink::HookMonitor(id) => {
-                    crate::hook_monitor::hooks_monitor_event(id, name, &payload);
+                    crate::hooks::monitor::hooks_monitor_event(id, name, &payload);
                 }
             }
         }

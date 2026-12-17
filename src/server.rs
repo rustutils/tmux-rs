@@ -23,13 +23,13 @@ use tmux_log::{fatal, fatalx, log_close, log_get_level};
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::{ACCESSPERMS, strlcpy};
-use crate::control_notify::control_build_events;
+use crate::control::notify::control_build_events;
 use crate::ffi::{_s, cstr_to_string_lossy};
 use crate::format::env::format_tidy_jobs;
 use crate::hooks::hooks_build_events;
 use crate::input::keys::input_key_build;
 use crate::job::{job_check_died, job_kill_all, job_still_running};
-use crate::key_bindings::key_bindings_init;
+use crate::keys::bindings::key_bindings_init;
 use crate::libc::{
     AF_UNIX, ECHILD, ENAMETOOLONG, S_IRGRP, S_IROTH, S_IRUSR, S_IRWXG, S_IRWXO, S_IXGRP, S_IXOTH,
     S_IXUSR, SIG_BLOCK, SIG_SETMASK, SIGCONT, SIGTTIN, SIGTTOU, SOCK_STREAM, WIFEXITED,
@@ -44,12 +44,12 @@ use crate::proc::{
     proc_clear_signals, proc_fork_and_daemon, proc_loop, proc_set_signals, proc_start,
     proc_toggle_log,
 };
-use crate::server_acl::{server_acl_init, server_acl_join};
-use crate::server_client::{
+use crate::server::acl::{server_acl_init, server_acl_join};
+use crate::server::client::{
     Client, ClientFlag, ClientId, ExitType, client_get_session, clients_moved,
     server_client_create, server_client_loop, server_client_lost,
 };
-use crate::server_fn::server_destroy_pane;
+use crate::server::fns::server_destroy_pane;
 use crate::session::{
     SESSIONS, Session, SessionId, session_destroy, session_from_id, sessions_iter,
 };
@@ -61,6 +61,10 @@ use crate::window::{
     window_pane_destroy_ready, window_pane_wait_finish, window_panes, windows_iter, winlink_get,
 };
 use crate::{libc, spawn};
+
+pub mod acl;
+pub mod client;
+pub mod fns;
 
 /// The registry owns every client, by ID. `Box<Client>` gives a stable
 /// heap address, so a `*mut Client` from it is valid while the entry is
@@ -383,7 +387,7 @@ pub unsafe fn server_start(
         proc_loop(Some(server_loop));
 
         job_kill_all();
-        crate::prompt_history::prompt_history_save();
+        crate::prompt::history::prompt_history_save();
 
         libc::exit(0)
     }

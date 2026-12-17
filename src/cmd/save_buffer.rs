@@ -113,7 +113,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::server_client::ClientId;
+    use crate::server::client::ClientId;
     use crate::cmd::context::testing::{args, ctx, parts};
     use crate::cmd::context::{ClientInfo, CmdEffect, FileError};
 

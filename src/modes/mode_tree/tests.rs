@@ -3,7 +3,7 @@
 use tmux_types::Colour;
 
 use super::tree::{ModeTree, Preview, SearchDir, TreeItemId, TreeKey, swap_partner};
-use crate::key_codes::{KEYC_CTRL, KEYC_META, KEYC_NONE, KeyCode, Keyc};
+use crate::keys::codes::{KEYC_CTRL, KEYC_META, KEYC_NONE, KeyCode, Keyc};
 use crate::sort::SortCriteria;
 
 /// An item to build: its name, tag and children.
@@ -153,7 +153,7 @@ fn a_mode_may_choose_its_keys() {
     tree.begin_build();
     tree.add(None, "x", 1, "one", None, None);
     tree.add(None, "y", 2, "two", None, None);
-    let mut keys = |data: &&str, _line: u32| if *data == "x" { ch('x') } else { crate::key_codes::KEYC_UNKNOWN };
+    let mut keys = |data: &&str, _line: u32| if *data == "x" { ch('x') } else { crate::keys::codes::KEYC_UNKNOWN };
     tree.build_lines(Some(&mut keys));
     assert_eq!(tree.item(tree.lines[0].item).key, ch('x'));
     assert_eq!(tree.item(tree.lines[1].item).key, KEYC_NONE);
@@ -516,7 +516,7 @@ fn the_help_opens_with_f1_and_c_h_and_any_other_key_closes_it() {
         assert!(tree.help);
         // Mouse and focus keys leave it open.
         for ignored in [
-            crate::key_codes::KEYC_MOUSEDOWN1_PANE,
+            crate::keys::codes::KEYC_MOUSEDOWN1_PANE,
             Keyc::FocusIn as KeyCode,
             Keyc::FocusOut as KeyCode,
         ] {

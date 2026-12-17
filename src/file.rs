@@ -33,7 +33,7 @@ use crate::libc::{
     fread, fwrite, open,
 };
 use crate::proc::{PeerId, proc_send};
-use crate::server_client::{
+use crate::server::client::{
     Client, ClientFlag, ClientId, client_from_id, client_to_id, server_client_free_when_done,
     server_client_get_cwd,
 };

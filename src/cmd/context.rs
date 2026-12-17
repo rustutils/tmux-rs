@@ -56,17 +56,17 @@ use crate::global::{
     with_acl, with_event_waiters, with_global_environ, with_key_tables, with_message_log,
     with_paste, with_prompt_history, with_wait_channels,
 };
-use crate::key_codes::KeyCode;
+use crate::keys::codes::KeyCode;
 use crate::links::{Winlink, WinlinkId};
 use crate::message_log::Message;
 use crate::monitor::store::{MonitorFlags, MonitorTarget};
 use crate::paste::{PasteBuffer, PasteError, PasteEvent};
-use crate::prompt_history::PromptType;
-use crate::server_acl::AclId;
-use crate::server_client::ClientId;
+use crate::prompt::history::PromptType;
+use crate::server::acl::AclId;
+use crate::server::client::ClientId;
 use crate::session::SessionId;
+use crate::sort::get::sort_buffers;
 use crate::sort::{SortCriteria, SortError};
-use crate::sort_get::sort_buffers;
 use crate::text_bytes::ByteText;
 use crate::wait_channel::{NotLocked, Waiter};
 use crate::window::{PaneId, WindowId};
@@ -294,7 +294,7 @@ pub enum CmdEffect {
     /// (`src/window/ops.rs`). This effect may fail (see [`CmdEffect`]).
     Window(super::window_op::WindowOp),
     /// Change sessions or attach a client as a session command decided
-    /// (`src/session_ops.rs`). This effect may fail (see [`CmdEffect`]).
+    /// (`src/session/ops.rs`). This effect may fail (see [`CmdEffect`]).
     Session(super::session_op::SessionOp),
     /// Start or leave a pane's modes as a mode command decided
     /// (`src/modes/ops.rs`).
@@ -304,7 +304,7 @@ pub enum CmdEffect {
     /// a newline.
     ClientOutput { client: ClientId, data: Vec<u8> },
     /// A change to a client's overlay (display-menu, display-popup),
-    /// carried out by `src/overlay_ops.rs`.
+    /// carried out by `src/overlay/ops.rs`.
     Overlay(super::overlay_op::OverlayOp),
 }
 
@@ -1519,13 +1519,13 @@ pub(crate) mod testing {
     use crate::links::{Winlink, WinlinkId};
     use crate::paste::PasteEvent;
     use crate::sort::SortCriteria;
-    use crate::server_client::ClientId;
+    use crate::server::client::ClientId;
     use crate::arguments::ArgsValue;
     use crate::cmd::find::{CmdFindFlags, CmdFindType};
     use crate::cmd::parse::CmdParseInputFlags;
     use crate::window::{PaneId, WindowId};
     use crate::session::SessionId;
-    use crate::key_codes::KeyCode;
+    use crate::keys::codes::KeyCode;
 
     /// A host that answers from tables. An expansion is the template
     /// followed by what it was expanded for (`describe`), or only the
@@ -1915,7 +1915,7 @@ pub(crate) mod testing {
             now: 1000,
             buffer_limit: 50,
             parse_flags: CmdParseInputFlags::empty(),
-            event_key: crate::key_codes::KEYC_NONE,
+            event_key: crate::keys::codes::KEYC_NONE,
             in_global_queue: false,
         }
     }

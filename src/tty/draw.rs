@@ -11,7 +11,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 use crate::colour::ColourPalette;
 use crate::overlay::overlay_cut;
 use crate::screen::Screen;
-use crate::server_client::{Client, ClientId};
+use crate::server::client::{Client, ClientId};
 use crate::tty::cmd::Overlay;
 use crate::tty::out::OutStyle;
 use crate::tty::{try_with_tty, tty_out};

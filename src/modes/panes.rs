@@ -43,14 +43,14 @@ use crate::cmd::queue::{cmdq_append, cmdq_get_command, cmdq_get_error};
 use crate::cmd::wait::PreparedCommands;
 use crate::format::draw::format_draw;
 use crate::format::{format_create_defaults, format_single};
-use crate::key_codes::{KEYC_IS_MOUSE, KeyCode};
+use crate::keys::codes::{KEYC_IS_MOUSE, KeyCode};
 use crate::layout::{Layout, LayoutCellId, LayoutType, pane_layout_cell, pane_saved_layout_cell};
 use crate::links::WinlinkId;
 use crate::options::options_get_string;
 use crate::screen::write::{PenWriter, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server_client::Client;
-use crate::server_fn::{
+use crate::server::client::Client;
+use crate::server::fns::{
     server_redraw_window, server_redraw_window_borders, server_status_window, server_unzoom_window,
 };
 use crate::session::{Session, SessionId, session_from_id};
@@ -494,7 +494,7 @@ unsafe fn panes_target(wme: NonNull<WindowModeEntry>, key: KeyCode, m: Option<&M
         }
         if KEYC_IS_MOUSE(key) {
             let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-            if key != crate::key_codes::KEYC_MOUSEDOWN1_PANE {
+            if key != crate::keys::codes::KEYC_MOUSEDOWN1_PANE {
                 return null_mut();
             }
             let Some((x, y)) = m.and_then(|m| cmd_mouse_at(wp, m, false)) else {

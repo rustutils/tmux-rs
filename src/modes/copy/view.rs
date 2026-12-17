@@ -97,7 +97,7 @@ mod tests {
     use super::*;
     use crate::screen::writer::testing::Recorder;
     use crate::screen::Screen;
-    use crate::key_bindings::ModeKey;
+    use crate::keys::bindings::ModeKey;
 
     /// An empty view mode of `sx` by `sy`.
     fn view(sx: u32, sy: u32) -> CopyMode {

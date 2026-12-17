@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! kill-session, converted to run in a [`CmdCtx`]. Sessions are killed
-//! by `src/session_ops.rs`.
+//! by `src/session/ops.rs`.
 
 #![forbid(unsafe_code)]
 

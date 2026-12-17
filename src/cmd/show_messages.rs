@@ -79,7 +79,7 @@ fn cmd_show_messages_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server_client::ClientId;
+    use crate::server::client::ClientId;
     use crate::cmd::context::testing::{TestHost, args, ctx, ctx_with, parts, printed};
     use crate::cmd::context::{ClientInfo, CmdEffect};
     use crate::global::with_message_log;

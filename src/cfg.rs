@@ -29,10 +29,10 @@ use crate::cmd::queue::{
 use crate::control::control_notify_write;
 use crate::modes::copy::{window_copy_add, window_copy_view_mode};
 use crate::options::CmdList;
-use crate::server::clients_iter;
-use crate::server_client::{
+use crate::server::client::{
     Client, ClientFlag, ClientId, client_from_id, client_get_session, client_to_id,
 };
+use crate::server::clients_iter;
 use crate::session::{Session, sessions_iter};
 use crate::window::{window_active_pane, winlink_window};
 
@@ -75,7 +75,7 @@ unsafe fn cfg_done(_item: *mut CmdqItem) -> CmdRetval {
             cmdq_continue(id);
         }
 
-        crate::prompt_history::prompt_history_load();
+        crate::prompt::history::prompt_history_load();
 
         CmdRetval::Normal
     }

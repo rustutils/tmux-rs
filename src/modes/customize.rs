@@ -29,15 +29,15 @@ use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add_bytes, format_add_time, format_create,
     format_create_from_state, format_expand,
 };
-use crate::hook_monitor::option_tree_ptr;
 use crate::hooks::hooks_add_event;
-use crate::key_bindings::{
+use crate::hooks::monitor::option_tree_ptr;
+use crate::keys::bindings::{
     KeyBinding, key_bindings_add, key_bindings_get_by_name, key_bindings_get_default,
     key_bindings_list, key_bindings_remove, key_bindings_reset, key_bindings_set_commands,
     key_bindings_set_note, key_bindings_set_repeat, key_bindings_table_names,
 };
-use crate::key_codes::{KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc};
-use crate::key_string::{key_string_lookup_key, key_string_lookup_string};
+use crate::keys::codes::{KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc};
+use crate::keys::string::{key_string_lookup_key, key_string_lookup_string};
 use crate::links::WinlinkId;
 use crate::modes::customize::input::{BindingLook, binding_is_changed};
 use crate::modes::customize::preview::{EnvironFacts, KeyFacts, OptionFacts, OptionKind, Para};
@@ -51,17 +51,17 @@ use crate::options::store::{
     OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_COLOUR, OPTIONS_TABLE_IS_HOOK, OPTIONS_TABLE_IS_STYLE,
     OPTIONS_TABLE_PANE, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW, OptionType,
 };
+use crate::options::table::OPTIONS_TABLE;
 use crate::options::{
     ArrayKey, CmdList, OptionTableEntry, Options, OptionsEntry, options_create,
     options_default_to_string, options_free, options_get, options_get_number_as,
     options_get_parent, options_push_changes,
 };
-use crate::options_table::OPTIONS_TABLE;
+use crate::prompt::history::PromptType;
 use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
-use crate::prompt_history::PromptType;
 use crate::screen::Screen;
 use crate::screen::write::PenWriter;
-use crate::server_client::Client;
+use crate::server::client::Client;
 use crate::session::{Session, session_from_id};
 use crate::sort::SortCriteria;
 use crate::spawn;
@@ -373,7 +373,7 @@ fn window_customize_option_line(o: &OptionsEntry, depth: usize) -> OptionLine {
         array,
         unit: oe.and_then(|oe| oe.unit),
         monitor: (kind == OptionKind::Monitor)
-            .then(|| crate::hook_monitor::hooks_monitor_to_string(o).unwrap_or_default()),
+            .then(|| crate::hooks::monitor::hooks_monitor_to_string(o).unwrap_or_default()),
         value: o.to_bytes(None, false),
         changed: window_customize_option_is_changed(o, None),
         items,
@@ -596,9 +596,9 @@ unsafe fn window_customize_draw_option(
         let kind = window_customize_option_kind(o);
         let owner = o.owner();
         let value_bytes = o.to_bytes(key.as_ref(), false);
-        let monitor = crate::hook_monitor::hooks_monitor_to_string(o);
+        let monitor = crate::hooks::monitor::hooks_monitor_to_string(o);
         let fired = if kind == OptionKind::Monitor {
-            crate::hook_monitor::hooks_monitor_fired(o)
+            crate::hooks::monitor::hooks_monitor_fired(o)
         } else {
             (o.fire_count(), o.fire_time())
         };

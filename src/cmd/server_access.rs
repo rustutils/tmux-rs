@@ -20,7 +20,7 @@
 use crate::arguments::ArgsParse;
 use crate::cmd::context::{AclChange, CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
-use crate::server_acl::AclId;
+use crate::server::acl::AclId;
 use crate::text_bytes::ByteText;
 
 pub static CMD_SERVER_ACCESS_ENTRY: CmdEntry = CmdEntry {
@@ -151,7 +151,7 @@ mod tests {
     use crate::cmd::context::CmdEffect;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed};
     use crate::global::with_acl;
-    use crate::server_acl::ServerAcl;
+    use crate::server::acl::ServerAcl;
 
     const OWNER: u32 = 1000;
 

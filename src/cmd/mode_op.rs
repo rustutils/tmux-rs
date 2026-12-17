@@ -20,7 +20,7 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd::wait::PreparedCommands;
-use crate::server_client::ClientId;
+use crate::server::client::ClientId;
 use crate::session::SessionId;
 use crate::window::{PaneId, WindowId};
 

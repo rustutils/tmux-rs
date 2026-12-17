@@ -182,7 +182,7 @@ mod tests {
     use crate::cmd::context::{ClientInfo, CmdCtxParts, CmdEffect, PaneInfo, SessionInfo};
     use crate::environ::Environ;
     use crate::links::WinlinkId;
-    use crate::server_client::ClientId;
+    use crate::server::client::ClientId;
     use crate::window::PaneId;
     use crate::session::SessionId;
 

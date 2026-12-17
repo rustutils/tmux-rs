@@ -45,7 +45,7 @@ use crate::global::with_links;
 use crate::input::keys::input_key_pane;
 use crate::input::parser::InputParser;
 use crate::input::{input_free_pane, input_init_pane, input_parse_buffer, input_parse_pane};
-use crate::key_codes::{KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KeyCode, Keyc};
+use crate::keys::codes::{KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KeyCode, Keyc};
 use crate::layout::{Layout, PANE_MINIMUM, layout_apply};
 use crate::libc::{
     FIONREAD, FNM_CASEFOLD, REG_EXTENDED, REG_ICASE, TIOCSWINSZ, TTY_NAME_MAX, close, fnmatch,
@@ -63,14 +63,14 @@ use crate::pane::terminal::{PaneTerminal, SyncDirty};
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::screen::write::screen_write_stop_sync;
 use crate::screen::{ModeFlag, Screen};
-use crate::server::{MARKED_PANE, clients_iter, server_clear_marked};
-use crate::server_client::{
+use crate::server::client::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_get_session,
 };
-use crate::server_fn::{
+use crate::server::fns::{
     server_destroy_pane, server_kill_pane, server_redraw_window, server_redraw_window_borders,
     server_status_window,
 };
+use crate::server::{MARKED_PANE, clients_iter, server_clear_marked};
 use crate::session::{Session, SessionId, session_has};
 use crate::spawn::{SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, SpawnFlags};
 use crate::style::style_apply;
@@ -1546,7 +1546,7 @@ pub unsafe fn window_take_pane(w: *mut Window, wp: *mut WindowPane, lose: bool) 
     unsafe {
         let pane = PaneId((*wp).id);
         log_debug!("{}: @{} pane %%{}", "window_take_pane", (*w).id, pane.0);
-        crate::server_client::server_client_remove_pane(pane.0);
+        crate::server::client::server_client_remove_pane(pane.0);
         if lose && MARKED_PANE.wp == Some(pane) {
             server_clear_marked();
         }
@@ -1765,7 +1765,7 @@ pub fn window_pane_wait_finish(wp: &mut WindowPane) {
     }
     // SAFETY: a client the registry finds is live.
     unsafe {
-        if let Some(c) = client.and_then(|id| crate::server_client::client_from_id(id))
+        if let Some(c) = client.and_then(|id| crate::server::client::client_from_id(id))
             && (*c).session.is_none()
         {
             (*c).retval = retval;

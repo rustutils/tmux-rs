@@ -18,6 +18,6 @@ fuzz_target!(|data: &[u8]| {
 
     unsafe {
         // Returns KEYC_UNKNOWN or a valid KeyCode. Either is fine.
-        let _ = tmux_rs_new::key_string::key_string_lookup_string(cstr.as_ptr());
+        let _ = tmux_rs_new::keys::string::key_string_lookup_string(cstr.as_ptr());
     }
 });

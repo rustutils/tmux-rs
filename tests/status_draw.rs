@@ -1,7 +1,7 @@
 //! How status lines are drawn (`format_draw`), checked against tmux 3.8:
 //! alignments, fill, trimming, window lists with markers and focus,
 //! ranges and styles. The client under test is attached from a pane of
-//! an outer 3.8 server (see `prompt_draw.rs`), whose capture-pane shows
+//! an outer 3.8 server (see `prompt/draw.rs`), whose capture-pane shows
 //! what it drew. No keys are sent to a shell: the inner panes run sleep
 //! and the outer pane runs the client.
 

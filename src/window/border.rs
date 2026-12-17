@@ -17,7 +17,7 @@ use crate::format::{
 use crate::options::options_get_string;
 use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server_client::{Client, client_get_session};
+use crate::server::client::{Client, client_get_session};
 use crate::style::style_apply;
 use crate::window::{
     Window, WindowPane, window_active_pane, window_pane_get_pane_lines, window_pane_index,

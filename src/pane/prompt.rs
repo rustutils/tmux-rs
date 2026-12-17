@@ -17,7 +17,7 @@
 //! `redraw_draw_pane_prompt` in screen-redraw.c).
 //!
 //! The pane holds an [`OwnedPrompt`]: the prompt object and its owner's
-//! callback. Keys come from `server_client.rs`, which offers them to the
+//! callback. Keys come from `server/client.rs`, which offers them to the
 //! active pane's prompt, or the first visible pane with one, after the
 //! status line prompt. Opening and closing fire pane-prompt-opened and
 //! pane-prompt-closed, except when the pane is destroyed.
@@ -28,16 +28,16 @@ use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEA
 use crate::cmd::cmd_mouse_at;
 use crate::cmd::find::CmdFindState;
 use crate::events::{events_fire, payload_for_pane};
-use crate::key_codes::{KEYC_IS_MOUSE, KeyCode};
+use crate::keys::codes::{KEYC_IS_MOUSE, KeyCode};
 use crate::prompt;
-use crate::prompt::{CallbackResult, KeyResult, PromptFlags};
-use crate::prompt_draw::{
+use crate::prompt::draw::{
     OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
 };
-use crate::prompt_history::{PromptType, prompt_history_add};
+use crate::prompt::history::{PromptType, prompt_history_add};
+use crate::prompt::{CallbackResult, KeyResult, PromptFlags};
 use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{Screen, redraw};
-use crate::server_client::{Client, ClientId, client_get_session};
+use crate::server::client::{Client, ClientId, client_get_session};
 use crate::status::{status_at_line, status_line_size};
 use crate::tty::ClientView;
 use crate::tty::draw::{tty_draw_line_visible, tty_style_plain};

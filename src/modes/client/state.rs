@@ -10,8 +10,8 @@
 
 use std::ffi::CString;
 
-use crate::key_codes::KeyCode;
-use crate::server_client::ClientId;
+use crate::keys::codes::KeyCode;
+use crate::server::client::ClientId;
 use crate::window::PaneId;
 
 /// A line of the client list: the client by ID and its terminal's name,
@@ -151,7 +151,7 @@ impl Clients {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::key_codes::KEYC_META;
+    use crate::keys::codes::KEYC_META;
 
     fn clients() -> Clients {
         Clients {

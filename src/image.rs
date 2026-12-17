@@ -14,10 +14,11 @@
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 
-use crate::image_sixel::SixelImage;
+use crate::image::sixel::SixelImage;
 use crate::screen::Screen;
 
-#[cfg(feature = "sixel")]
+pub mod sixel;
+
 pub struct Image {
     /// Which image it is, in the list of all images.
     pub id: u64,
@@ -30,7 +31,6 @@ pub struct Image {
     pub sy: u32,
 }
 
-#[cfg(feature = "sixel")]
 pub type Images = Vec<Image>;
 
 /// The images kept, on all screens: past it the oldest goes.

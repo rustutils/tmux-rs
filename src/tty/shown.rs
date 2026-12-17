@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::server_client::ClientId;
+use crate::server::client::ClientId;
 use crate::window::WindowId;
 
 /// The two generation numbers the answer was worked out at.

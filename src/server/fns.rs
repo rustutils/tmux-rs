@@ -27,11 +27,11 @@ use crate::proc::proc_send;
 use crate::resize::recalculate_sizes;
 use crate::screen::ModeFlag;
 use crate::screen::write::ScreenPen;
-use crate::server::clients_iter;
-use crate::server_client::{
+use crate::server::client::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, client_get_session, clients_moved,
     server_client_set_session,
 };
+use crate::server::clients_iter;
 use crate::session::{
     Session, session_attach, session_destroy, session_detach, session_group_contains,
     session_group_count, session_group_sessions, session_has, session_next_session,

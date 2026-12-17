@@ -29,8 +29,6 @@ mod libc;
 
 #[cfg(feature = "sixel")]
 mod image;
-#[cfg(feature = "sixel")]
-mod image_sixel;
 
 #[cfg(feature = "utempter")]
 mod utempter;
@@ -62,7 +60,6 @@ cfg_pub_mods! {
     mod colour;
     mod compat;
     mod control;
-    mod control_notify;
     mod environ;
     mod events;
     mod ffi;
@@ -70,16 +67,12 @@ cfg_pub_mods! {
     mod format;
     mod fuzzy;
     mod global;
-    mod hook_monitor;
     mod hooks;
     mod hyperlinks;
     mod input;
     mod job;
     mod json;
-    mod key_bindings;
-    mod key_bytes;
-    mod key_codes;
-    mod key_string;
+    mod keys;
     mod layout;
     mod links;
     mod menu;
@@ -88,32 +81,22 @@ cfg_pub_mods! {
     mod monitor;
     mod names;
     mod options;
-    mod options_table;
     mod osdep;
     mod overlay;
-    mod overlay_ops;
     mod pane;
     mod paste;
     mod placement;
     mod popup;
     mod proc;
     mod prompt;
-    mod prompt_draw;
-    mod prompt_history;
     mod redraw_scene;
     mod resize;
     mod screen;
     mod server;
-    mod server_acl;
-    mod server_client;
-    mod server_fn;
     mod session;
-    mod session_ops;
     mod sort;
-    mod sort_get;
     mod spawn;
     mod status;
-    mod status_line;
     mod style;
     mod text_bytes;
     mod timestamp;

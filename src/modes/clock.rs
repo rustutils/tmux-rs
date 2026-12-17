@@ -24,14 +24,14 @@ use crate::cmd::find::CmdFindState;
 use crate::compat::strlcat;
 use crate::ffi::c;
 use crate::format::format_create_defaults;
-use crate::key_codes::KeyCode;
+use crate::keys::codes::KeyCode;
 use crate::libc;
 use crate::libc::{strlen, time_t};
 use crate::links::WinlinkId;
 use crate::options::options_get_number;
 use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen, screen_placeholder};
-use crate::server_client::Client;
+use crate::server::client::Client;
 use crate::session::Session;
 use crate::style::style_apply;
 use crate::window::{

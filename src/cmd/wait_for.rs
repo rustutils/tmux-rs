@@ -34,7 +34,7 @@ use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::events::Payload;
 use crate::hooks::hooks_valid_event_name;
-use crate::server_client::ClientId;
+use crate::server::client::ClientId;
 use crate::wait_channel::NotLocked;
 
 pub static CMD_WAIT_FOR_ENTRY: CmdEntry = CmdEntry {

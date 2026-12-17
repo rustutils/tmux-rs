@@ -68,12 +68,12 @@ use crate::screen::Screen;
 use crate::screen::write::{
     ScreenPen, WriteTarget, screen_write_start_sync, screen_write_stop_sync,
 };
-use crate::server::clients_iter;
-use crate::server_client::{
+use crate::server::client::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, client_from_id,
     client_get_session,
 };
-use crate::server_fn::{server_redraw_window_borders, server_status_window};
+use crate::server::clients_iter;
+use crate::server::fns::{server_redraw_window_borders, server_status_window};
 use crate::session::{session_from_id, session_has};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::tty::term::TtyCodeCode;
@@ -506,7 +506,7 @@ unsafe fn input_effect(
                 if !wp.is_null() {
                     let w = window_pane_window(wp);
                     let (xpixel, ypixel) = ((*w).state.xpixel, (*w).state.ypixel);
-                    if let Some(si) = crate::image_sixel::SixelImage::parse(&data, p2, xpixel, ypixel) {
+                    if let Some(si) = crate::image::sixel::SixelImage::parse(&data, p2, xpixel, ypixel) {
                         pen.sixel_image(&mut *s, si, bg);
                     }
                 }
@@ -973,7 +973,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
             OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
         };
         use crate::options::options_create;
-        use crate::options_table::OPTIONS_TABLE;
+        use crate::options::table::OPTIONS_TABLE;
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
         GLOBAL_OPTIONS = options_create(null_mut());
@@ -1023,7 +1023,7 @@ mod tests {
     use crate::options::store::{
         OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
     };
-    use crate::options_table::OPTIONS_TABLE;
+    use crate::options::table::OPTIONS_TABLE;
 
     /// The option globals and the writer's free list are not thread
     /// safe, so these tests run one at a time.

@@ -16,7 +16,7 @@ use std::mem::MaybeUninit;
 
 use tmux_utf8::{Utf8Data, Utf8State};
 
-use crate::key_codes::{
+use crate::keys::codes::{
     C0, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR, KEYC_IMPLIED_META, KEYC_IS_UNICODE,
     KEYC_KEYPAD, KEYC_LITERAL, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_META, KEYC_NONE, KEYC_NUSER,
     KEYC_SENT, KEYC_SHIFT, KEYC_UNKNOWN, KEYC_USER, KEYC_USER_END, KeyCode, Keyc,
@@ -144,7 +144,7 @@ pub unsafe fn key_string_search_table(string: *const u8) -> KeyCode {
                 return key_string.key;
             }
         }
-        if let Some(key) = crate::key_codes::mouse_key_lookup(CStr::from_ptr(string.cast()).to_bytes()) {
+        if let Some(key) = crate::keys::codes::mouse_key_lookup(CStr::from_ptr(string.cast()).to_bytes()) {
             return key;
         }
 
@@ -356,7 +356,7 @@ fn key_string_name(mut key: KeyCode) -> String {
     }
 
     // Mouse keys, from their type, button and location.
-    if let Some(name) = crate::key_codes::mouse_key_name(key) {
+    if let Some(name) = crate::keys::codes::mouse_key_name(key) {
         out.push_str(&name);
         return out;
     }

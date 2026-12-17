@@ -39,14 +39,14 @@ use crate::file::file_error;
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add, format_create, format_merge,
 };
-use crate::key_bytes::KeyBytes;
-use crate::key_codes::{KEYC_NONE, KeyEvent};
-use crate::key_string::key_string_lookup_key;
+use crate::keys::bytes::KeyBytes;
+use crate::keys::codes::{KEYC_NONE, KeyEvent};
+use crate::keys::string::key_string_lookup_key;
 use crate::libc;
 use crate::libc::{getpwuid, getuid, time_t, uid_t};
 use crate::message_log::server_add_message;
 use crate::proc::proc_get_peer_uid;
-use crate::server_client::{
+use crate::server::client::{
     Client, ClientFlag, ClientId, client_from_id, client_get_session, client_to_id,
     server_client_key_callback, server_client_print,
 };

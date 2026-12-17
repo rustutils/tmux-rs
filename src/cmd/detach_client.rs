@@ -20,7 +20,7 @@ use crate::arguments::ArgsParse;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::find::{CmdFindFlags, CmdFindType};
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
-use crate::server_client::ClientId;
+use crate::server::client::ClientId;
 
 pub static CMD_DETACH_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "detach-client",

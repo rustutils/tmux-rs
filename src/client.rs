@@ -45,8 +45,8 @@ use crate::proc::{
     PeerHandler, PeerId, proc_add_peer, proc_clear_signals, proc_exit, proc_flush_peer, proc_loop,
     proc_send, proc_set_signals, proc_start, proc_unblock_signals,
 };
+use crate::server::client::ClientFlag;
 use crate::server::server_start;
-use crate::server_client::ClientFlag;
 use crate::tmux::{
     GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, find_cwd, find_home, ptm_fd, setblocking,
     shell_argv0, shell_command, socket_path,

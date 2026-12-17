@@ -28,8 +28,8 @@ use crate::format::{
     FORMAT_NONE, FORMAT_PANE, FORMAT_WINDOW, FormatFlags, FormatTree, format_add, format_create,
     format_defaults, format_expand, format_single, format_true,
 };
-use crate::key_codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode, Keyc};
-use crate::key_string::key_string_lookup_string;
+use crate::keys::codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode, Keyc};
+use crate::keys::string::key_string_lookup_string;
 use crate::links::{Winlink, WinlinkId};
 use crate::modes::mode_tree::{
     ChooseMode, ModeMenuItem, ModePromptCallback, ModeTree, ModeTreeCallbacks, TreeItemId,
@@ -41,27 +41,27 @@ use crate::modes::mode_tree::{
 };
 use crate::options::{Options, options_get_string};
 use crate::osdep::osdep_get_name;
+use crate::prompt::history::PromptType;
 use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
-use crate::prompt_history::PromptType;
 use crate::resize::recalculate_sizes;
 use crate::screen::Screen;
 use crate::screen::write::{BoxLines, PenWriter};
-use crate::server::{server_clear_marked, server_set_marked};
-use crate::server_client::Client;
-use crate::server_fn::{
+use crate::server::client::Client;
+use crate::server::fns::{
     server_destroy_session, server_kill_pane, server_kill_window, server_redraw_session_group,
     server_renumber_all,
 };
+use crate::server::{server_clear_marked, server_set_marked};
 use crate::session::{
     Session, SessionId, session_destroy, session_find_by_id, session_from_id,
     session_group_contains, session_group_sessions, session_group_synchronize_from,
     session_set_current,
 };
-use crate::sort::{SortCriteria, SortOrder};
-use crate::sort_get::{
+use crate::sort::get::{
     sort_get_panes_window, sort_get_sessions, sort_get_winlinks_session,
     sort_would_window_tree_swap,
 };
+use crate::sort::{SortCriteria, SortOrder};
 use crate::style::style_apply;
 use crate::window::{
     PaneId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
@@ -1170,7 +1170,7 @@ unsafe fn window_tree_key(
             mode.data_mut().moved();
         }
         if KEYC_IS_MOUSE(key) && m.is_some() {
-            key = match mode.data().click(key == crate::key_codes::KEYC_MOUSEDOWN1_PANE, x) {
+            key = match mode.data().click(key == crate::keys::codes::KEYC_MOUSEDOWN1_PANE, x) {
                 Click::None => KEYC_NONE,
                 Click::Left => '<' as KeyCode,
                 Click::Right => '>' as KeyCode,

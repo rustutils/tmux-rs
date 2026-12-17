@@ -24,8 +24,8 @@ use crate::ffi::{_s, c, function_name};
 use crate::libc;
 use crate::libc::strlen;
 use crate::links::WinlinkId;
+use crate::server::client::{Client, client_get_session, server_client_get_pane};
 use crate::server::{MARKED_PANE, clients_iter, server_check_marked};
-use crate::server_client::{Client, client_get_session, server_client_get_pane};
 use crate::session::{
     Session, SessionId, session_alive, session_curw_id, session_find, session_find_by_id_str,
     session_from_id, session_has, session_lastw, session_windows, sessions_iter,

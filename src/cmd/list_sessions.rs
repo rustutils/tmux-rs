@@ -63,7 +63,7 @@ mod tests {
     use super::*;
     use crate::cmd::context::ClientInfo;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed};
-    use crate::server_client::ClientId;
+    use crate::server::client::ClientId;
     use crate::session::SessionId;
 
     fn host() -> TestHost {

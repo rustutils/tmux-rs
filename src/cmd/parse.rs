@@ -28,7 +28,7 @@ use crate::environ::global_environ_value;
 use crate::ffi::{_s, c, function_name};
 use crate::libc;
 use crate::libc::{strlen, wchar_t, wctomb};
-use crate::server_client::{Client, ClientId};
+use crate::server::client::{Client, ClientId};
 use crate::text_bytes::ByteText;
 
 pub type CmdParseResult = Result<crate::cmd::CmdList, CString>;
@@ -611,7 +611,7 @@ pub fn fuzz_cmd_parse(input: &[u8]) {
             OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
         };
         use crate::options::options_create;
-        use crate::options_table::OPTIONS_TABLE;
+        use crate::options::table::OPTIONS_TABLE;
         use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
         GLOBAL_OPTIONS = options_create(null_mut());
         GLOBAL_S_OPTIONS = options_create(null_mut());
@@ -1372,7 +1372,7 @@ pub(crate) mod tests {
         static INIT: Once = Once::new();
         INIT.call_once(|| unsafe {
             use crate::options::options_create;
-            use crate::options_table::OPTIONS_TABLE;
+            use crate::options::table::OPTIONS_TABLE;
             use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
             GLOBAL_OPTIONS = options_create(null_mut());

@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! What display-menu and display-popup change (run 51, F8 part 9), as
-//! values. `src/overlay_ops.rs` carries them out once the command has
+//! values. `src/overlay/ops.rs` carries them out once the command has
 //! returned.
 
 #![forbid(unsafe_code)]
@@ -20,7 +20,7 @@
 use crate::menu::{Menu, MenuFlags};
 use crate::popup::PopupFlag;
 use crate::screen::write::BoxLines;
-use crate::server_client::ClientId;
+use crate::server::client::ClientId;
 use crate::session::SessionId;
 
 /// A menu to open in the target's window, for `client`.

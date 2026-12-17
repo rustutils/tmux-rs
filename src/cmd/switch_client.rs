@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! switch-client, converted to run in a [`CmdCtx`]. The client is moved
-//! by `src/session_ops.rs`.
+//! by `src/session/ops.rs`.
 
 #![forbid(unsafe_code)]
 
@@ -111,7 +111,7 @@ mod tests {
     use crate::cmd::session_op::testing::session_ops;
     use crate::links::WinlinkId;
     use crate::sort::SortError;
-    use crate::server_client::ClientId;
+    use crate::server::client::ClientId;
     use crate::window::PaneId;
     use crate::session::SessionId;
 

@@ -11,7 +11,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::server_client::{CLIENT_NOSIZEFLAGS, ClientFlag};
+use crate::server::client::{CLIENT_NOSIZEFLAGS, ClientFlag};
 use crate::window::{WINDOW_MAXIMUM, WINDOW_MINIMUM};
 
 /// Window size option.

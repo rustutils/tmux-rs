@@ -32,7 +32,7 @@ pub use self::store::{
 };
 use crate::format::{FormatFlags, FormatTree, format_create, format_defaults, format_expand};
 use crate::links::WinlinkId;
-use crate::server_client::Client;
+use crate::server::client::Client;
 use crate::session::{Session, SessionId};
 use crate::window::{
     WindowPane, window_find_by_id, window_pane_find_by_id, window_pane_window, window_panes,

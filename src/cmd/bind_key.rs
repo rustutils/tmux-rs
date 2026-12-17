@@ -19,7 +19,7 @@
 use crate::arguments::{ArgsParse, ArgsParseType};
 use crate::cmd::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
-use crate::key_string::key_string_lookup_bytes;
+use crate::keys::string::key_string_lookup_bytes;
 use crate::text_bytes::ByteText;
 
 pub static CMD_BIND_KEY_ENTRY: CmdEntry = CmdEntry {

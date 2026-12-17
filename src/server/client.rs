@@ -62,16 +62,16 @@ use crate::format::{
 use crate::global::with_ttys;
 use crate::input::input_cancel_requests;
 use crate::job::JobId;
-use crate::key_bindings::{
+use crate::keys::bindings::{
     KeyBinding, KeyTableRef, key_bindings_dispatch, key_bindings_get, key_table_activity,
     key_table_touch,
 };
-use crate::key_bytes::KeyBytes;
-use crate::key_codes::{
+use crate::keys::bytes::KeyBytes;
+use crate::keys::codes::{
     KEYC_CLICK_TIMEOUT, KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE,
     KEYC_SENT, KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc,
 };
-use crate::key_string::key_string_lookup_key;
+use crate::keys::string::key_string_lookup_key;
 use crate::libc::{_PATH_TTY, pid_t};
 use crate::links::WINLINK_ALERTFLAGS;
 use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
@@ -92,20 +92,20 @@ use crate::prompt::KeyResult;
 use crate::resize::{recalculate_size, recalculate_sizes, resize_window};
 use crate::screen::redraw::{redraw_pane, redraw_screen};
 use crate::screen::{ALL_MOUSE_MODES, CURSOR_MODES, ModeFlag, ProgressBar, Screen};
-use crate::server::{
-    CLIENT_REGISTRY, NEXT_CLIENT_ID, clients_iter, server_add_accept, server_update_socket,
-};
-use crate::server_fn::{
+use crate::server::fns::{
     server_check_unattached, server_destroy_pane, server_kill_pane, server_redraw_client,
     server_redraw_window_borders, server_redraw_window_menu, server_status_client,
     server_status_window,
+};
+use crate::server::{
+    CLIENT_REGISTRY, NEXT_CLIENT_ID, clients_iter, server_add_accept, server_update_socket,
 };
 use crate::session::{
     Session, SessionId, session_find_by_id, session_from_id, session_theme_changed,
     session_update_activity,
 };
 use crate::status::{
-    status_at_line, status_free, status_line_size, status_message_clear, status_prompt_clear,
+    line, status_at_line, status_free, status_line_size, status_message_clear, status_prompt_clear,
     status_prompt_key, status_prompt_screen_line, status_timer_start,
 };
 use crate::timestamp::Timestamp;
@@ -129,7 +129,7 @@ use crate::window::{
     window_pane_window, window_panes, window_redraw_active_switch, window_set_active_pane,
     window_update_focus, windows_iter, winlink_find_by_index, winlink_remove_flags, winlink_window,
 };
-use crate::{colour, libc, status_line, tty};
+use crate::{colour, libc, tty};
 
 // Client window.
 pub struct ClientWindow {
@@ -309,7 +309,7 @@ pub struct Client {
     pub exit_timer: Option<TimerHandle>,
 
     /// The status line: its screens, lines, ranges and message.
-    pub status: crate::status_line::StatusLine<Screen>,
+    pub status: crate::status::line::StatusLine<Screen>,
     /// Redraws the status line every status-interval seconds.
     pub status_timer: Option<TimerHandle>,
 
@@ -693,7 +693,7 @@ impl Client {
             mouse: ClientMouse::default(),
             exit_timer: None,
             // 3.8 starts with a zeroed style.
-            status: status_line::StatusLine::new(Screen::new(80, 1, 0), GridCell::ZERO),
+            status: line::StatusLine::new(Screen::new(80, 1, 0), GridCell::ZERO),
             status_timer: None,
             flags: ClientFlag::FOCUSED,
             exit_type: ExitType::Return,
@@ -1796,9 +1796,9 @@ unsafe fn server_client_handle_key0(
         // immediately rather than queued.
         if !(*c).flags.intersects(ClientFlag::READONLY) {
             match (*c).status.message_key() {
-                status_line::MessageKey::NoMessage => {}
-                status_line::MessageKey::Ignore => return None,
-                status_line::MessageKey::Clear => status_message_clear(NonNull::new_unchecked(c)),
+                line::MessageKey::NoMessage => {}
+                line::MessageKey::Ignore => return None,
+                line::MessageKey::Clear => status_message_clear(NonNull::new_unchecked(c)),
             }
             if let Some(done) = crate::overlay::overlay_key(c, &event) {
                 match done {

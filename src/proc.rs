@@ -39,7 +39,7 @@ use crate::libc::{
     SIGWINCH, close, errno, gid_t, memset0, pid_t, sigaction, sigaddset, sigemptyset, sigprocmask,
     sigset_t, socketpair, uid_t, uname, utsname,
 };
-use crate::server_client::{ClientId, client_from_id, server_client_dispatch};
+use crate::server::client::{ClientId, client_from_id, server_client_dispatch};
 use crate::tmux::{getversion, socket_path};
 
 /// The client or the server process: its name, whether its loop is to

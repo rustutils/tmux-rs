@@ -42,7 +42,7 @@ use tmux_types::Colour;
 
 use super::TreeItemId;
 use super::tree::{ModeTree, Preview};
-use crate::key_codes::KEYC_NONE;
+use crate::keys::codes::KEYC_NONE;
 use crate::screen::write::BoxLines;
 use crate::screen::writer::{ScreenWriter, WriterSink};
 

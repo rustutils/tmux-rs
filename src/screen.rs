@@ -24,7 +24,7 @@ use crate::ffi::function_name;
 use crate::hyperlinks::HyperlinksRef;
 #[cfg(feature = "sixel")]
 use crate::image::Images;
-use crate::key_bindings::ModeKey;
+use crate::keys::bindings::ModeKey;
 use crate::options::global_option_number;
 
 pub mod redraw;
@@ -978,7 +978,7 @@ pub(crate) mod tests {
     use crate::options::store::{
         OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
     };
-    use crate::options_table::OPTIONS_TABLE;
+    use crate::options::table::OPTIONS_TABLE;
 
     /// Creates the global options with their defaults, for tests that
     /// read options.

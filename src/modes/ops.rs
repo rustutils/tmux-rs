@@ -33,8 +33,8 @@ use crate::modes::copy::{
 use crate::modes::customize::WINDOW_CUSTOMIZE_MODE;
 use crate::modes::switch::WINDOW_SWITCH_MODE;
 use crate::modes::tree::WINDOW_TREE_MODE;
-use crate::server_client::{client_from_id, server_client_how_many};
-use crate::server_fn::server_redraw_window;
+use crate::server::client::{client_from_id, server_client_how_many};
+use crate::server::fns::server_redraw_window;
 use crate::window::{
     pane_from_id, window_pane_reset_mode_all, window_pane_set_mode, window_pane_set_mode_with,
     window_pane_window,

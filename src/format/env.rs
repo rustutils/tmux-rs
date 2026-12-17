@@ -48,17 +48,17 @@ use crate::job::{JobFlag, JobId, job_free, job_run, job_with_input};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{ArrayKey, Options, OptionsEntry, options_parse_get};
-use crate::server::clients_iter;
-use crate::server_client::{
+use crate::server::client::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
     server_client_get_cwd,
 };
-use crate::server_fn::server_status_client;
+use crate::server::clients_iter;
+use crate::server::fns::server_status_client;
 use crate::session::{Session, SessionId, session_from_id, sessions_iter};
-use crate::sort::{SortCriteria, SortOrder, loop_list_store};
-use crate::sort_get::{
+use crate::sort::get::{
     sort_get_clients, sort_get_panes_window, sort_get_sessions, sort_get_winlinks_session,
 };
+use crate::sort::{SortCriteria, SortOrder, loop_list_store};
 use crate::style::style_parse;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::tty::TtyFlags;

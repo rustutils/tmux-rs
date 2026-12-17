@@ -32,7 +32,7 @@ use crate::libc::{
     sigprocmask, sigset_t, socketpair, strerror,
 };
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
-use crate::server_fn::server_destroy_pane;
+use crate::server::fns::server_destroy_pane;
 use crate::tmux::setblocking;
 use crate::window::{
     PaneId, WindowPane, pane_from_id, window_pane_destroy_ready, window_pane_write_to_pty,

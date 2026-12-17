@@ -26,18 +26,18 @@ use crate::cmd::queue::{
 use crate::cmd::{CmdRetval, cmd_mouse_at, cmd_template_replace};
 use crate::format::{FormatTree, format_add_bytes, format_create_defaults};
 use crate::hyperlinks::HyperlinksRef;
-use crate::key_codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode};
+use crate::keys::codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode};
 use crate::menu::{MenuFlags, MenuOutcome, MenuOwner, menu_add_items, menu_create, menu_display};
 use crate::options::options_get_number;
-use crate::prompt::{CallbackResult, Fire, KeyResult, PromptFlags};
-use crate::prompt_draw::{
+use crate::prompt::draw::{
     OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
 };
-use crate::prompt_history::{PromptType, prompt_history_add};
+use crate::prompt::history::{PromptType, prompt_history_add};
+use crate::prompt::{CallbackResult, Fire, KeyResult, PromptFlags};
 use crate::screen::write::{BoxLines, PenWriter, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server_client::{Client, ClientId, client_from_id, client_get_session, client_to_id};
-use crate::server_fn::{server_redraw_window, server_unzoom_window};
+use crate::server::client::{Client, ClientId, client_from_id, client_get_session, client_to_id};
+use crate::server::fns::{server_redraw_window, server_unzoom_window};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::status::status_message_set;
 use crate::style::style_apply;
@@ -1143,7 +1143,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                 (x > tree.width || y > tree.height, tree.preview)
             };
             if outside {
-                if *key == crate::key_codes::KEYC_MOUSEDOWN3_PANE {
+                if *key == crate::keys::codes::KEYC_MOUSEDOWN3_PANE {
                     mode_tree_display_menu(mode, c, x, y, 1);
                 }
                 if preview == Preview::Off {
@@ -1155,18 +1155,18 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                 let mut tree = mode.tree.borrow_mut();
                 let on_line = tree.offset + y < tree.lines.len() as u32;
                 if on_line
-                    && (*key == crate::key_codes::KEYC_MOUSEDOWN1_PANE
-                        || *key == crate::key_codes::KEYC_MOUSEDOWN3_PANE
-                        || *key == crate::key_codes::KEYC_DOUBLECLICK1_PANE)
+                    && (*key == crate::keys::codes::KEYC_MOUSEDOWN1_PANE
+                        || *key == crate::keys::codes::KEYC_MOUSEDOWN3_PANE
+                        || *key == crate::keys::codes::KEYC_DOUBLECLICK1_PANE)
                 {
                     tree.current = tree.offset + y;
                 }
                 on_line
             };
-            if on_line && *key == crate::key_codes::KEYC_DOUBLECLICK1_PANE {
+            if on_line && *key == crate::keys::codes::KEYC_DOUBLECLICK1_PANE {
                 *key = b'\r' as u64;
             } else {
-                if *key == crate::key_codes::KEYC_MOUSEDOWN3_PANE {
+                if *key == crate::keys::codes::KEYC_MOUSEDOWN3_PANE {
                     mode_tree_display_menu(mode, c, x, y, 0);
                 }
                 *key = KEYC_NONE;

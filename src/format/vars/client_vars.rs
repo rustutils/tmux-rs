@@ -3,7 +3,7 @@
 //! tree was given (`format_defaults`), and are not set without one.
 
 use super::{VarValue, Vars};
-use crate::server_client::{Client, ClientFlag, server_client_get_flags};
+use crate::server::client::{Client, ClientFlag, server_client_get_flags};
 use crate::tty::TtyFlags;
 use crate::tty::term::{TermFlags, TtyCodeCode, tty_term_number};
 

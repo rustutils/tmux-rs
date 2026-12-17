@@ -31,8 +31,8 @@ use crate::layout;
 use crate::options::{options_get_number_as, options_get_string};
 use crate::resize::recalculate_sizes;
 use crate::screen::redraw::redraw_invalidate_scene;
-use crate::server_client::{Client, ClientFlag};
-use crate::server_fn::server_redraw_window;
+use crate::server::client::{Client, ClientFlag};
+use crate::server::fns::server_redraw_window;
 use crate::spawn::{
     SPAWN_BEFORE, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_SPLIT, SPAWN_ZOOM,
     SpawnFlags,

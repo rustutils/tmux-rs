@@ -3,7 +3,7 @@
 //! that the screen writer handles.
 //!
 //! The tests named `*_like_3_8` check what a client shows, against tmux
-//! 3.8, with the nested harness of `prompt_draw.rs`: the client under test
+//! 3.8, with the nested harness of `prompt/draw.rs`: the client under test
 //! runs in a pane of an outer 3.8 server, and capture-pane of the outer
 //! pane is the client's screen. The pane under test prints a first part,
 //! waits, then prints a second part, so the second part reaches an

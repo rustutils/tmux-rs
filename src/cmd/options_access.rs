@@ -32,7 +32,7 @@ use super::context::CmdCtx;
 use crate::options::store::{
     ArrayKey, OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
 };
-use crate::options_table::OPTIONS_TABLE;
+use crate::options::table::OPTIONS_TABLE;
 use crate::session::SessionId;
 use crate::window::{PaneId, WindowId};
 

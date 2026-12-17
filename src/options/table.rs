@@ -12,8 +12,8 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::alerts::{AlertOption, VisualOption};
-use crate::key_bindings::ModeKey;
-use crate::key_codes::{KEYC_CTRL, KEYC_NONE};
+use crate::keys::bindings::ModeKey;
+use crate::keys::codes::{KEYC_CTRL, KEYC_NONE};
 use crate::libc::{_PATH_BSHELL_STR, _PATH_VI};
 use crate::options::OptionsTableEntry;
 use crate::options::store::{

@@ -24,7 +24,7 @@ use crate::cmd::queue::{ItemId, cmdq_continue};
 use crate::cmd::run::cmd_event_fired;
 use crate::events::{Payload, Sink, events_add_sink, events_remove_sink};
 use crate::global::{with_event_waiters, with_wait_channels};
-use crate::server_client::ClientId;
+use crate::server::client::ClientId;
 
 /// Waits on channel `name` (or queues for its lock with `lock`).
 pub fn wait_channel_start(waiter: Waiter, name: &[u8], lock: bool) -> WaitOutcome {
