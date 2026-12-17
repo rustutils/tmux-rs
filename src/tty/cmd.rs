@@ -529,20 +529,15 @@ impl<S: TtySink> TtyOut<'_, S> {
         self.margin_pane(ctx);
 
         if n == 1 || !self.term.has(TtyCodeCode::Indn) {
-            if !self.use_margin() {
-                self.cursor(0, self.st.rlower);
-            } else {
-                self.cursor(self.st.rright, self.st.rlower);
-            }
+            let x = if self.use_margin() { self.st.rright } else { 0 };
+            self.cursor(x, self.st.rlower);
             for _ in 0..n {
                 self.putc(b'\n');
             }
         } else {
-            if self.st.cy == u32::MAX {
-                self.cursor(0, 0);
-            } else {
-                self.cursor(0, self.st.cy);
-            }
+            // An unknown cursor line (u32::MAX) moves to the top.
+            let y = if self.st.cy == u32::MAX { 0 } else { self.st.cy };
+            self.cursor(0, y);
             self.putcode_i(TtyCodeCode::Indn, n as i32);
         }
         Outcome::Done
