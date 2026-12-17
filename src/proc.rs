@@ -36,7 +36,7 @@ use crate::libc;
 use crate::libc::{
     AF_UNIX, EAGAIN, PF_UNSPEC, SA_RESTART, SIG_DFL, SIG_IGN, SIG_UNBLOCK, SIGCHLD, SIGCONT,
     SIGHUP, SIGINT, SIGPIPE, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2,
-    SIGWINCH, close, errno, gid_t, memset0, pid_t, sigaction, sigaddset, sigemptyset, sigprocmask,
+    SIGWINCH, close, errno, gid_t, pid_t, sigaction, sigaddset, sigemptyset, sigprocmask,
     sigset_t, socketpair, uid_t, uname, utsname,
 };
 use crate::server::client::{ClientId, client_from_id, server_client_dispatch};
@@ -280,11 +280,12 @@ pub unsafe fn proc_start(name: &'static CStr) {
             socket_path().as_ptr().cast(),
         );
 
-        let mut u = MaybeUninit::<utsname>::uninit();
-        if uname(u.as_mut_ptr()) < 0 {
-            memset0(u.as_mut_ptr());
+        // All zero is an empty utsname, what is logged when uname fails.
+        let mut u: utsname = zeroed();
+        if uname(&raw mut u) < 0 {
+            u = zeroed();
         }
-        let u = u.as_mut_ptr();
+        let field = |f| CStr::from_ptr(f).to_string_lossy().into_owned();
 
         log_debug!(
             "{} started ({}): version {}, socket {}, protocol {}",
@@ -296,9 +297,9 @@ pub unsafe fn proc_start(name: &'static CStr) {
         );
         log_debug!(
             "on {} {} {}",
-            _s((*u).sysname.as_ptr()),
-            _s((*u).release.as_ptr()),
-            _s((*u).version.as_ptr()),
+            field(u.sysname.as_ptr()),
+            field(u.release.as_ptr()),
+            field(u.version.as_ptr()),
         );
         log_debug!(
             "using {} {}",

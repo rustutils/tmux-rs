@@ -103,11 +103,6 @@ unsafe extern "C" {
     pub fn wctomb(s: *mut u8, wc: wchar_t) -> i32;
 }
 
-#[inline]
-pub unsafe fn memset0<T>(dest: *mut T) -> *mut T {
-    unsafe { memset(dest.cast(), 0, size_of::<T>()).cast() }
-}
-
 pub unsafe fn regcomp(preg: *mut regex_t, pattern: *const u8, cflags: i32) -> i32 {
     unsafe { ::libc::regcomp(preg, pattern.cast(), cflags) }
 }
