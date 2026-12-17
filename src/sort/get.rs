@@ -29,7 +29,7 @@ use crate::sort::{
     BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria, WinlinkKey, sort_by,
     would_window_tree_swap,
 };
-use crate::window::{Window, WindowPane, window_panes, winlink_window};
+use crate::window::{PaneId, Window, WindowPane, window_panes, winlink_window};
 
 /// Paste buffers, given newest first, sorted by `criteria`.
 pub fn sort_buffers(buffers: Vec<PasteBuffer>, criteria: &SortCriteria) -> Vec<PasteBuffer> {
@@ -118,9 +118,9 @@ pub unsafe fn sort_get_panes_window(w: *mut Window, criteria: &SortCriteria) -> 
                     active_point: (*wp).active_point,
                     size: u64::from((*wp).sx) * u64::from((*wp).sy),
                     index,
-                    // Without floating panes every pane is tiled, and C
-                    // gives each tiled pane z index 1.
-                    z: 1,
+                    // Floating panes by their place in the stack, tiled
+                    // ones under all of them (`window_pane_zindex`).
+                    z: (*w).state.zindex(PaneId((*wp).id)).unwrap_or(0),
                     title: (*(*wp).screen).title.to_string_lossy().into_owned(),
                 };
                 (key, wp)

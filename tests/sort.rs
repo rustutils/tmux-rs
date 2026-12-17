@@ -189,6 +189,27 @@ fn list_panes_orders() {
     );
 }
 
+/// By z the floating panes come first, the one on top first, and the
+/// tiled panes after them in layout order.
+#[test]
+fn list_panes_z_puts_floating_panes_first() {
+    let tmux = server();
+    for args in [
+        &["new-pane", "-d", "-t", "b:0", "sleep 1000"][..],
+        &["new-pane", "-d", "-t", "b:0", "sleep 1000"],
+        &["split-window", "-d", "-t", "b:0", "sleep 1000"],
+    ] {
+        tmux.cmd().args(args).run().assert_success();
+    }
+    let ls = |extra: &[&str]| {
+        let mut args = vec!["list-panes", "-t", "b:0", "-F", "#{pane_id}"];
+        args.extend_from_slice(extra);
+        lines(&tmux, &args).join(" ")
+    };
+    assert_eq!(ls(&["-O", "z"]), "%2 %1 %0 %3");
+    assert_eq!(ls(&["-O", "z", "-r"]), "%0 %3 %1 %2");
+}
+
 #[test]
 fn list_panes_creation_is_pane_id() {
     let tmux = server();
