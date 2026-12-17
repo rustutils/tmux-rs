@@ -27,7 +27,7 @@ use crate::cmd::{CmdList, CmdListInner, cmd_get_alias, cmd_list_print, cmd_parse
 use crate::environ::global_environ_value;
 use crate::ffi::function_name;
 use crate::libc;
-use crate::libc::{strlen, wchar_t, wctomb};
+use crate::libc::strlen;
 use crate::server::client::{Client, ClientId};
 use crate::text_bytes::ByteText;
 
@@ -1239,92 +1239,88 @@ unsafe fn yylex_token(ps: &mut CmdParseState, mut ch: i32) -> Option<Vec<u8>> {
     }
 }
 
-unsafe fn yylex_token_escape(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
-    unsafe {
-        // MB_LEN_MAX, the longest multibyte character. It is 16 on glibc,
-        // 6 on macOS and 4 on musl, so 16 is enough everywhere.
-        const SIZEOF_M: usize = 16;
+fn yylex_token_escape(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
+    let mut s: [u8; 8] = [0; 8];
+    let size: usize;
+    let type_: i32;
 
-        let mut s: [u8; 8] = [0; 8];
-        let mut m: [u8; SIZEOF_M] = [0; SIZEOF_M];
-        let size: usize;
-        let type_: i32;
+    'unicode: {
+        let mut ch = yylex_getc(ps);
 
-        'unicode: {
-            let mut ch = yylex_getc(ps);
-
-            if ch >= '4' as i32 && ch <= '7' as i32 {
-                yyerror!(ps, "invalid octal escape");
-                return false;
-            }
-            if ch >= '0' as i32 && ch <= '3' as i32 {
-                let o2 = yylex_getc(ps);
-                if o2 >= '0' as i32 && o2 <= '7' as i32 {
-                    let o3 = yylex_getc(ps);
-                    if o3 >= '0' as i32 && o3 <= '7' as i32 {
-                        ch = 64 * (ch - '0' as i32) + 8 * (o2 - '0' as i32) + (o3 - '0' as i32);
-                        yylex_append1(buf, ch as u8);
-                        return true;
-                    }
+        if ch >= '4' as i32 && ch <= '7' as i32 {
+            yyerror!(ps, "invalid octal escape");
+            return false;
+        }
+        if ch >= '0' as i32 && ch <= '3' as i32 {
+            let o2 = yylex_getc(ps);
+            if o2 >= '0' as i32 && o2 <= '7' as i32 {
+                let o3 = yylex_getc(ps);
+                if o3 >= '0' as i32 && o3 <= '7' as i32 {
+                    ch = 64 * (ch - '0' as i32) + 8 * (o2 - '0' as i32) + (o3 - '0' as i32);
+                    yylex_append1(buf, ch as u8);
+                    return true;
                 }
-                yyerror!(ps, "invalid octal escape");
-                return false;
             }
-
-            if ch == libc::EOF {
-                return false;
-            }
-
-            match ch as u8 as char {
-                'a' => ch = '\x07' as i32,
-                'b' => ch = '\x08' as i32,
-                'e' => ch = '\x1B' as i32,
-                'f' => ch = '\x0C' as i32,
-                's' => ch = ' ' as i32,
-                'v' => ch = '\x0B' as i32,
-                'r' => ch = '\r' as i32,
-                'n' => ch = '\n' as i32,
-                't' => ch = '\t' as i32,
-                'u' => {
-                    type_ = 'u' as i32;
-                    size = 4;
-                    break 'unicode;
-                }
-                'U' => {
-                    type_ = 'U' as i32;
-                    size = 8;
-                    break 'unicode;
-                }
-                _ => (),
-            }
-
-            yylex_append1(buf, ch as u8);
-            return true;
-        } // unicode:
-        for slot in &mut s[..size] {
-            let ch = yylex_getc(ps);
-            if ch == libc::EOF || ch == '\n' as i32 {
-                return false;
-            }
-            if !(ch as u8).is_ascii_hexdigit() {
-                yyerror!(ps, "invalid \\{} argument", type_ as u8 as char);
-                return false;
-            }
-            *slot = ch as u8;
+            yyerror!(ps, "invalid octal escape");
+            return false;
         }
 
-        // Every digit is hex, so this cannot fail.
-        let hex = std::str::from_utf8(&s[..size]).unwrap();
-        let tmp = u32::from_str_radix(hex, 16).unwrap();
-        let mlen = wctomb((&raw mut m).cast(), tmp as wchar_t);
-        if mlen <= 0 || mlen > SIZEOF_M as i32 {
+        if ch == libc::EOF {
+            return false;
+        }
+
+        match ch as u8 as char {
+            'a' => ch = '\x07' as i32,
+            'b' => ch = '\x08' as i32,
+            'e' => ch = '\x1B' as i32,
+            'f' => ch = '\x0C' as i32,
+            's' => ch = ' ' as i32,
+            'v' => ch = '\x0B' as i32,
+            'r' => ch = '\r' as i32,
+            'n' => ch = '\n' as i32,
+            't' => ch = '\t' as i32,
+            'u' => {
+                type_ = 'u' as i32;
+                size = 4;
+                break 'unicode;
+            }
+            'U' => {
+                type_ = 'U' as i32;
+                size = 8;
+                break 'unicode;
+            }
+            _ => (),
+        }
+
+        yylex_append1(buf, ch as u8);
+        return true;
+    } // unicode:
+    for slot in &mut s[..size] {
+        let ch = yylex_getc(ps);
+        if ch == libc::EOF || ch == '\n' as i32 {
+            return false;
+        }
+        if !(ch as u8).is_ascii_hexdigit() {
             yyerror!(ps, "invalid \\{} argument", type_ as u8 as char);
             return false;
         }
-        yylex_append(buf, &m[..mlen as usize]);
-
-        true
+        *slot = ch as u8;
     }
+
+    // Every digit is hex, so this cannot fail.
+    let hex = std::str::from_utf8(&s[..size]).unwrap();
+    let tmp = u32::from_str_radix(hex, 16).unwrap();
+    // UTF-8 whatever the locale (ENG-1033). 3.8 goes through wctomb,
+    // which on glibc also takes values past U+10FFFF and writes the
+    // old five and six byte forms. They are not characters, so they
+    // are refused here like surrogates.
+    let Some(c) = char::from_u32(tmp) else {
+        yyerror!(ps, "invalid \\{} argument", type_ as u8 as char);
+        return false;
+    };
+    yylex_append(buf, c.encode_utf8(&mut [0; 4]).as_bytes());
+
+    true
 }
 
 // # Notes:

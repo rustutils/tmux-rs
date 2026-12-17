@@ -552,3 +552,62 @@ fn wait_for_survives_killed_client() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// `\u` and `\U` escapes in a configuration file become UTF-8, and a
+/// surrogate is an error, as in 3.8. One deliberate difference
+/// (ENG-1033): 3.8 on glibc also takes values past U+10FFFF up to
+/// U+7FFFFFFF and stores the old five and six byte forms, which are not
+/// characters. tmux-rs refuses them like surrogates.
+#[test]
+fn unicode_escapes_like_3_8() {
+    let escapes = [
+        r"\u0041",
+        r"\u00e9",
+        r"\U0001F600",
+        r"\U0010FFFF",
+        r"\uD800",
+        r"\uDFFF",
+        r"\UFFFFFFFF",
+        r"\u0000x",
+        r"\u12",
+        r"\u12g4",
+    ];
+    let beyond = [r"\U00110000", r"\U7FFFFFFF"];
+    let dir = tempfile::tempdir().unwrap();
+    let run = |bin: std::path::PathBuf, escapes: &[&str]| {
+        let mut tmux = TmuxTestHarness::with_bin(bin);
+        tmux.new_session().run().assert_success();
+        escapes
+            .iter()
+            .enumerate()
+            .map(|(i, escape)| {
+                let path = dir.path().join(format!("{i}.conf"));
+                std::fs::write(&path, format!("set -g @v \"[{escape}]\"\n")).unwrap();
+                tmux.cmd().args(["set", "-gu", "@v"]).run();
+                let r = tmux
+                    .cmd()
+                    .args(["source-file", path.to_str().unwrap()])
+                    .run();
+                let printed = r.stdout_str().replace(dir.path().to_str().unwrap(), "DIR");
+                (escape.to_string(), printed, tmux.query("#{@v}"))
+            })
+            .collect::<Vec<_>>()
+    };
+    let want = run(harness::reference_bin(), &escapes);
+    let got = run(harness::cargo_bin(), &escapes);
+    assert_eq!(got, want);
+
+    let got = run(harness::cargo_bin(), &beyond);
+    let want: Vec<_> = beyond
+        .iter()
+        .enumerate()
+        .map(|(i, escape)| {
+            (
+                escape.to_string(),
+                format!("DIR/{i}.conf:1: invalid \\U argument\n"),
+                String::new(),
+            )
+        })
+        .collect();
+    assert_eq!(got, want);
+}
