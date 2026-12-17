@@ -313,7 +313,7 @@ pub unsafe fn control_pause_pane(c: *mut Client, wp: *mut WindowPane) {
             return;
         };
         let cp = control_add_pane(cs, &*wp);
-        if !cp.flags & CONTROL_PANE_PAUSED != 0 {
+        if cp.flags & CONTROL_PANE_PAUSED == 0 {
             cp.flags |= CONTROL_PANE_PAUSED;
             control_discard_pane(cs, (*wp).id);
             control_notify_write!(c, "%pause %{}", (*wp).id);
@@ -323,9 +323,9 @@ pub unsafe fn control_pause_pane(c: *mut Client, wp: *mut WindowPane) {
 
 pub unsafe fn control_vwrite(c: *mut Client, args: std::fmt::Arguments) {
     unsafe {
-        let Some(_cs_box) = (*c).control_state.as_mut() else {
+        if (*c).control_state.is_none() {
             return;
-        };
+        }
 
         // Bytes, as 3.8 writes them: a name need not be UTF-8.
         let data = crate::text_bytes::text_bytes(args);
