@@ -28,7 +28,7 @@ use tmux_types::Colour;
 
 use crate::cmd::CMD_TABLE;
 use crate::cmd::find::{CmdFindState, cmd_find_valid_state};
-use crate::format::draw::{format_draw, format_width};
+use crate::format::draw::format_draw;
 use crate::format::{
     FormatTree, format_add, format_add_bytes, format_create_defaults, format_create_from_state,
     format_expand_time,
@@ -224,7 +224,8 @@ unsafe fn prompt_expand_bytes(ft: &FormatTree, s: &[u8]) -> Vec<u8> {
 /// The expanded message-format of a prompt and its style (3.8's
 /// `prompt_format_tree`, `prompt_expand1` and `prompt_effective_style`).
 struct Expanded {
-    label: String,
+    /// The expanded message-format, as bytes: they need not be UTF-8.
+    label: Vec<u8>,
     style: Style,
 }
 
@@ -266,10 +267,7 @@ unsafe fn prompt_expand(pr: *const Prompt, fs: *mut CmdFindState) -> Expanded {
         format_add_bytes(&mut ft, b"message", &message);
         let label = prompt_expand_bytes(&ft, &message_format);
 
-        Expanded {
-            label: String::from_utf8_lossy(&label).into_owned(),
-            style: sy,
-        }
+        Expanded { label, style: sy }
     }
 }
 
@@ -291,7 +289,7 @@ fn prompt_align(sy: &Style) -> Align {
 pub unsafe fn prompt_layout(pr: *const Prompt, fs: *mut CmdFindState, ax: u32, aw: u32) -> Layout {
     unsafe {
         let e = prompt_expand(pr, fs);
-        let label_width = if aw == 0 { 0 } else { format_width(&e.label) };
+        let label_width = if aw == 0 { 0 } else { tmux_format::format_width(&e.label) };
         (*pr).layout(ax, aw, label_width, prompt_align(&e.style))
     }
 }
@@ -318,7 +316,7 @@ pub unsafe fn prompt_draw<S: WriterSink>(
     // state.
     let (e, pl, input, completions, (cursor_style, cursor_colour)) = unsafe {
         let e = prompt_expand(pr, fs);
-        let label_width = if aw == 0 { 0 } else { format_width(&e.label) };
+        let label_width = if aw == 0 { 0 } else { tmux_format::format_width(&e.label) };
         let pl = (*pr).layout(ax, aw, label_width, prompt_align(&e.style));
         let input = (*pr).input_cells(&pl);
         let completions = (*pr).completion_cells(&pl);
@@ -339,7 +337,7 @@ pub unsafe fn prompt_draw<S: WriterSink>(
     if pl.content_width != 0 {
         w.cursor_to(pl.content_x, py);
         if pl.label_width != 0 {
-            format_draw(w, &gc, pl.label_width, e.label.as_bytes(), None, false);
+            format_draw(w, &gc, pl.label_width, &e.label, None, false);
         }
         w.cursor_to(pl.input_x, py);
         for ud in input {

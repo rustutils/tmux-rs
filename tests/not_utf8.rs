@@ -451,6 +451,35 @@ fn message_format_like_3_8() {
     assert!(!rows.is_empty());
 }
 
+/// The prompt drawn with a message-format that expands to bytes that are
+/// not UTF-8.
+#[test]
+fn prompt_message_format_like_3_8() {
+    let path = step_config(
+        "prompt-message-format",
+        "set -g message-format \"x\\377y #{message}\"\n",
+    );
+    let source = ["source-file", path.as_str()];
+    let prompt = ["command-prompt", "-b", "-t", "CLIENT", "-p", "hello"];
+    let steps = [Run(&source), Run(&prompt), Pause(500)];
+    let case = Case {
+        steps: &steps,
+        ..PLAIN
+    };
+    let rows = |bin: PathBuf| {
+        super::overlays::outcome(&bin, &case)
+            .screen
+            .iter()
+            .map(|l| plain(l))
+            .filter_map(|l| l.find("xy").map(|at| l[at..].trim_end().to_string()))
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let (want, got) = (rows(reference_bin()), rows(cargo_bin()));
+    let _ = std::fs::remove_file(&path);
+    assert!(!want.is_empty(), "{want:?}");
+    assert_eq!(got, want);
+}
+
 #[test]
 fn tree_mode_format_like_3_8() {
     let rows = mode_like_3_8(
