@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::RefCell;
-use std::collections::LinkedList;
+use std::collections::VecDeque;
 use std::ptr::{NonNull, null_mut};
 use std::sync::atomic;
 use std::time::Duration;
@@ -56,7 +56,7 @@ pub(crate) enum AlertOption {
 static ALERTS_FIRED: atomic::AtomicI32 = atomic::AtomicI32::new(0);
 
 thread_local! {
-    static ALERTS_LIST: RefCell<LinkedList<NonNull<Window>>> = const { RefCell::new(LinkedList::new()) };
+    static ALERTS_LIST: RefCell<VecDeque<NonNull<Window>>> = const { RefCell::new(VecDeque::new()) };
 }
 
 /// Alerts timer callback: fires when silence timeout expires.
