@@ -46,17 +46,8 @@ pub fn regsub(pattern: &CStr, with: &CStr, text: &CStr, flags: c_int) -> Option<
         return Some(text_bytes.to_vec());
     }
 
-    // SAFETY: we initialise `r` via `regcomp` before reading any field, and
-    // call `regfree` unconditionally before returning.
-    let mut r: regex_t = unsafe { mem::zeroed() };
-    // SAFETY: regmatch_t is plain integers, all zero is a valid value.
-    let mut m: [regmatch_t; 10] = unsafe { mem::zeroed() };
-
-    // SAFETY: `pattern` is a NUL-terminated CStr; `regcomp` reads it up to the
-    // NUL and writes a compiled automaton into `r`.
-    if unsafe { regcomp(&raw mut r, pattern.as_ptr(), flags) } != 0 {
-        return None;
-    }
+    let r = Regex::new(pattern, flags)?;
+    let mut m = [regmatch_t { rm_so: 0, rm_eo: 0 }; 10];
 
     let with_bytes = with.to_bytes();
     let anchored = pattern.to_bytes().first() == Some(&b'^');
@@ -68,19 +59,9 @@ pub fn regsub(pattern: &CStr, with: &CStr, text: &CStr, flags: c_int) -> Option<
     let end = text_bytes.len();
 
     while start <= end {
-        // SAFETY: `text` is a NUL-terminated CStr, and `start <= end ==
-        // strlen(text)`. `text.as_ptr().add(start)` therefore points at a
-        // NUL-terminated substring that `regexec` can read.
-        let rc = unsafe {
-            regexec(
-                &raw mut r,
-                text.as_ptr().add(start),
-                m.len(),
-                m.as_mut_ptr(),
-                0,
-            )
-        };
-        if rc != 0 {
+        let rest = CStr::from_bytes_with_nul(&text.to_bytes_with_nul()[start..])
+            .expect("the end of a C string is a C string");
+        if !r.exec(rest, &mut m, 0) {
             // No more matches, so copy the remainder.
             buf.extend_from_slice(&text_bytes[start..end]);
             break;
@@ -115,9 +96,6 @@ pub fn regsub(pattern: &CStr, with: &CStr, text: &CStr, flags: c_int) -> Option<
         }
     }
 
-    // SAFETY: `r` was successfully initialised by `regcomp` above.
-    unsafe { regfree(&raw mut r) };
-
     Some(buf)
 }
 
@@ -125,19 +103,7 @@ pub fn regsub(pattern: &CStr, with: &CStr, text: &CStr, flags: c_int) -> Option<
 /// anywhere in `text`. False when the pattern does not compile, as the
 /// `m/r` format modifier and the pane search treat it.
 pub fn regmatch(pattern: &CStr, text: &CStr, flags: c_int) -> bool {
-    // SAFETY: as in `regsub`, `r` is initialised by `regcomp` before it is
-    // read and freed before returning.
-    let mut r: regex_t = unsafe { mem::zeroed() };
-    // SAFETY: `pattern` is a NUL-terminated CStr.
-    if unsafe { regcomp(&raw mut r, pattern.as_ptr(), flags | libc::REG_NOSUB) } != 0 {
-        return false;
-    }
-    // SAFETY: `r` was compiled above and `text` is a NUL-terminated CStr.
-    // With no match array, regexec writes nothing.
-    let found = unsafe { regexec(&raw const r, text.as_ptr(), 0, core::ptr::null_mut(), 0) } == 0;
-    // SAFETY: `r` was successfully initialised by `regcomp` above.
-    unsafe { regfree(&raw mut r) };
-    found
+    Regex::new(pattern, flags | libc::REG_NOSUB).is_some_and(|r| r.exec(text, &mut [], 0))
 }
 
 /// A compiled POSIX regular expression, freed when dropped. Copy mode
@@ -165,19 +131,37 @@ impl Regex {
     /// With `not_bol` the start of `text` is not the start of a line, so
     /// `^` does not match there (`REG_NOTBOL`). A match may be empty.
     pub fn find(&self, text: &CStr, not_bol: bool) -> Option<(usize, usize)> {
-        let mut m = regmatch_t { rm_so: 0, rm_eo: 0 };
+        let mut m = [regmatch_t { rm_so: 0, rm_eo: 0 }];
         let eflags = if not_bol { libc::REG_NOTBOL } else { 0 };
-        // SAFETY: `self.r` was compiled by regcomp in `new`, `text` is a
-        // NUL-terminated CStr and `m` has room for the one match asked for.
-        if unsafe { regexec(&raw const *self.r, text.as_ptr(), 1, &raw mut m, eflags) } != 0 {
+        if !self.exec(text, &mut m, eflags) {
             return None;
         }
+        let [m] = m;
         // A pattern compiled with REG_NOSUB reports no offsets.
         let (start, end) = (
             usize::try_from(m.rm_so).ok()?,
             usize::try_from(m.rm_eo).ok()?,
         );
         Some((start, end))
+    }
+}
+
+impl Regex {
+    /// Runs the expression over `text` with regexec's `eflags`, filling
+    /// `m` with as many groups as it has room for. Whether it matched.
+    fn exec(&self, text: &CStr, m: &mut [regmatch_t], eflags: c_int) -> bool {
+        // SAFETY: `self.r` was compiled by regcomp in `new`, `text` is a
+        // NUL-terminated CStr and regexec writes at most `m.len()` groups
+        // to `m` (none when it is empty).
+        unsafe {
+            regexec(
+                &raw const *self.r,
+                text.as_ptr(),
+                m.len(),
+                m.as_mut_ptr(),
+                eflags,
+            ) == 0
+        }
     }
 }
 
