@@ -460,12 +460,12 @@ unsafe fn redraw_draw_status_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u
         let Some(wp) = redraw_pane_of(d.w, pane) else {
             return;
         };
-        let s = &raw mut (*wp).status_screen;
-        let sx = (*s).size_x();
+        let s = &(*wp).status_screen;
+        let sx = s.size_x();
         let px = offset + (x - span.x);
         if px < sx {
             n = n.min(sx - px);
-            tty_draw_line(c, &*s, px, 0, n, x, y, &tty_style_plain(&*s));
+            tty_draw_line(c, s, px, 0, n, x, y, &tty_style_plain(s));
         }
     }
 }
