@@ -363,7 +363,7 @@ pub unsafe fn cfg_print_causes(item: *mut CmdqItem) {
     }
 }
 
-pub unsafe fn cfg_show_causes(mut s: *mut Session) {
+pub unsafe fn cfg_show_causes(s: *mut Session) {
     unsafe {
         let c = clients_iter().next().unwrap_or(null_mut());
 
@@ -379,18 +379,20 @@ pub unsafe fn cfg_show_causes(mut s: *mut Session) {
             return;
         }
 
-        if s.is_null() {
-            if !c.is_null() && !client_get_session(c).is_null() {
-                s = client_get_session(c);
-            } else {
-                s = sessions_iter().next().unwrap_or(null_mut());
-            }
-        }
+        // The session given, else the first client's, else the first.
+        let client_session = if c.is_null() { null_mut() } else { client_get_session(c) };
+        let s = [s, client_session]
+            .into_iter()
+            .find(|s| !s.is_null())
+            .or_else(|| sessions_iter().next())
+            .unwrap_or(null_mut());
         if s.is_null() || (*s).attached == 0 {
             return;
         }
         let cfg_w = winlink_window((*s).curw_id());
-        if cfg_w.is_null() { return; }
+        if cfg_w.is_null() {
+            return;
+        }
         let wp = window_active_pane(cfg_w);
 
         let Some(wp) = window_copy_view_mode(wp) else { return };
