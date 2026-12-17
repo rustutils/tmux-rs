@@ -10,7 +10,6 @@
 8 compat/src/getpeereid.rs
 6 compat/src/getprogname.rs
 5 compat/src/setproctitle.rs
-4 compat/src/strlcat.rs
 2 compat/src/strlcpy.rs
 3 compat/src/systemd.rs
 8 event/src/backend/event_impl.rs

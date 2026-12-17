@@ -20,7 +20,7 @@
 //! - `closefrom`, `daemon`, `fdforkpty`, `getpeereid`, `getprogname`,
 //!   `setproctitle`, `systemd`: platform feature shims
 //! - `ntohll`: 64-bit network-to-host
-//! - `strlcat`, `strlcpy`, `strtonum`: safer string and number helpers
+//! - `strlcpy`, `strtonum`: safer string and number helpers
 //! - `vis`, `unvis`: BSD `vis(3)` and `unvis(3)` escape format
 
 pub mod b64;
@@ -31,7 +31,6 @@ pub mod getpeereid;
 pub mod getprogname;
 pub mod ntohll;
 pub mod setproctitle;
-pub mod strlcat;
 pub mod strlcpy;
 pub mod strtonum;
 pub mod systemd;
@@ -42,7 +41,6 @@ pub use closefrom::closefrom;
 pub use daemon::daemon;
 pub use getpeereid::getpeereid;
 pub use setproctitle::setproctitle_;
-pub use strlcat::{strlcat, strlcat_};
 pub use strlcpy::strlcpy;
 pub use strtonum::strtonum_;
 pub use unvis::strunvis_bytes;
