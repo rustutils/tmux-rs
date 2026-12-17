@@ -17,4 +17,5 @@
 pub mod bindings;
 pub mod bytes;
 pub mod codes;
+pub mod mouse;
 pub mod string;

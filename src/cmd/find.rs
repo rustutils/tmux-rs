@@ -16,11 +16,11 @@ use std::ptr::{null, null_mut};
 
 use tmux_log::fatalx;
 
-use crate::client_mouse::MouseEvent;
 use crate::cmd::queue::{CmdqItem, cmdq_error, cmdq_get_client, cmdq_get_current, cmdq_get_event};
 use crate::cmd::{cmd_mouse_pane, cmd_mouse_window};
 use crate::compat::{strlcat, strtonum_};
 use crate::ffi::{_s, c, function_name};
+use crate::keys::mouse::MouseEvent;
 use crate::libc;
 use crate::libc::strlen;
 use crate::links::WinlinkId;

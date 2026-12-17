@@ -36,8 +36,8 @@ pub use table::TABLE;
 use tmux_grid::GridCell;
 use tmux_style::StyleRange;
 
-use crate::client_mouse::MouseEvent;
 use crate::format::FormatType;
+use crate::keys::mouse::MouseEvent;
 use crate::links::{Winlink, WinlinkId};
 use crate::modes::copy::CopyMode;
 use crate::paste::PasteBuffer;

@@ -16,7 +16,6 @@ use std::time::Duration;
 use tmux_event::{TimerHandle, timer_add};
 
 use crate::arguments::{Args, args_count, args_has, args_parse, args_string, args_values};
-use crate::client_mouse::{MOUSE_WHEEL, MouseDrag, MouseEvent};
 use crate::cmd::find::CmdFindState;
 use crate::cmd::{MousePane, cmd_mouse_at, cmd_mouse_pane};
 use crate::format::draw::format_drawer;
@@ -28,6 +27,7 @@ use crate::hyperlinks::HyperlinksRef;
 use crate::input::InputCtx;
 use crate::job::{JobFlag, job_run, job_write};
 use crate::keys::bindings::ModeKey;
+use crate::keys::mouse::{MOUSE_WHEEL, MouseDrag, MouseEvent};
 use crate::paste::{paste_add, paste_get_top, paste_set};
 use crate::screen::Screen;
 use crate::screen::write::{TargetSink, WriteTarget};

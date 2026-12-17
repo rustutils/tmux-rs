@@ -18,9 +18,9 @@ use std::rc::Rc;
 use crate::arguments::{
     Args, ArgsParse, ArgsValue, args_copy, args_escape, args_parse, args_print,
 };
-use crate::client_mouse::MouseEvent;
 use crate::cmd::find::{CmdFindFlags, CmdFindType};
 use crate::cmd::parse::CmdParseInputFlags;
+use crate::keys::mouse::MouseEvent;
 use crate::links::Winlink;
 use crate::session::{Session, session_find_by_id};
 use crate::text_bytes::ByteText;

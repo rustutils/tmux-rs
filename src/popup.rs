@@ -22,10 +22,6 @@ use tmux_event::Evbuffer;
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_types::Colour;
 
-use crate::client_mouse::{
-    MOUSE_BUTTON_1, MOUSE_BUTTON_3, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_MASK_META,
-    MOUSE_MASK_MODIFIERS, MouseEvent,
-};
 use crate::colour::{ColourPalette, colour_palette_from_option, colour_palette_init};
 use crate::environ::Environ;
 use crate::format::{FormatTree, format_create_defaults};
@@ -36,6 +32,10 @@ use crate::job::{
     job_with_output, job_write,
 };
 use crate::keys::codes::{KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KeyEvent};
+use crate::keys::mouse::{
+    MOUSE_BUTTON_1, MOUSE_BUTTON_3, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_MASK_META,
+    MOUSE_MASK_MODIFIERS, MouseEvent,
+};
 use crate::libc::{SIGHUP, WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG};
 use crate::options::{Options, options_get_number};
 use crate::overlay::ClientOverlay;

@@ -17,7 +17,6 @@ use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_protocol::MsgType;
 
 use crate::arguments::{Args, args_has};
-use crate::client_mouse::MouseEvent;
 use crate::cmd::find::CmdFindState;
 use crate::format::draw::format_draw;
 use crate::format::{
@@ -25,6 +24,7 @@ use crate::format::{
     format_expand, format_single, format_true,
 };
 use crate::keys::codes::{KEYC_NONE, KeyCode};
+use crate::keys::mouse::MouseEvent;
 use crate::keys::string::key_string_lookup_string;
 use crate::links::WinlinkId;
 use crate::modes::mode_tree::{

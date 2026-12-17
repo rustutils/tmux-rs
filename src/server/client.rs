@@ -32,7 +32,7 @@ use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
 use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
 use crate::client_mouse::{
-    ClickTimer, ClientMouse, MouseDrag, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
+    ClickTimer, ClientMouse, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
 };
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::parse::cmd_parse_from_arguments;
@@ -71,6 +71,7 @@ use crate::keys::codes::{
     KEYC_CLICK_TIMEOUT, KEYC_CTRL, KEYC_IS_MOUSE, KEYC_IS_PASTE, KEYC_MASK_KEY, KEYC_NONE,
     KEYC_SENT, KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc,
 };
+use crate::keys::mouse::MouseDrag;
 use crate::keys::string::key_string_lookup_key;
 use crate::libc::{_PATH_TTY, pid_t};
 use crate::links::WINLINK_ALERTFLAGS;

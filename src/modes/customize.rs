@@ -19,7 +19,6 @@ use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_types::Colour;
 
 use crate::arguments::{Args, args_get, args_has};
-use crate::client_mouse::MouseEvent;
 use crate::cmd::cmd_list_print;
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::options_access::{OptionAccess, OptionTree};
@@ -37,6 +36,7 @@ use crate::keys::bindings::{
     key_bindings_set_note, key_bindings_set_repeat, key_bindings_table_names,
 };
 use crate::keys::codes::{KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc};
+use crate::keys::mouse::MouseEvent;
 use crate::keys::string::{key_string_lookup_key, key_string_lookup_string};
 use crate::links::WinlinkId;
 use crate::modes::customize::input::{BindingLook, binding_is_changed};

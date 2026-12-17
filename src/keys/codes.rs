@@ -32,7 +32,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::client_mouse::MouseEvent;
+use crate::keys::mouse::MouseEvent;
 use crate::server::client::ClientId;
 
 // No key or unknown key: the first two keys of the function type.

@@ -39,103 +39,15 @@ use crate::keys::codes::{
     KEYC_CTRL, KEYC_META, KEYC_SHIFT, KEYC_UNKNOWN, KeyCode, KeyType, Keyc, MouseLocation,
     mouse_key_at,
 };
+use crate::keys::mouse::{
+    MOUSE_BUTTON_1, MOUSE_BUTTON_2, MOUSE_BUTTON_3, MOUSE_BUTTON_6, MOUSE_BUTTON_7, MOUSE_BUTTON_8,
+    MOUSE_BUTTON_9, MOUSE_BUTTON_10, MOUSE_BUTTON_11, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_MASK_CTRL,
+    MOUSE_MASK_META, MOUSE_MASK_SHIFT, MOUSE_RELEASE, MOUSE_WHEEL, MOUSE_WHEEL_UP, MouseDrag,
+    MouseEvent,
+};
 use crate::session::SessionId;
 use crate::window::border::PaneStatus;
 use crate::window::{PaneId, WindowId};
-
-pub const MOUSE_MASK_BUTTONS: u32 = 195;
-pub const MOUSE_MASK_SHIFT: u32 = 4;
-pub const MOUSE_MASK_META: u32 = 8;
-pub const MOUSE_MASK_CTRL: u32 = 16;
-pub const MOUSE_MASK_DRAG: u32 = 32;
-pub const MOUSE_MASK_MODIFIERS: u32 = MOUSE_MASK_SHIFT | MOUSE_MASK_META | MOUSE_MASK_CTRL;
-
-// Mouse wheel type.
-pub const MOUSE_WHEEL_UP: u32 = 64;
-pub const MOUSE_WHEEL_DOWN: u32 = 65;
-
-// Mouse button type.
-pub const MOUSE_BUTTON_1: u32 = 0;
-pub const MOUSE_BUTTON_2: u32 = 1;
-pub const MOUSE_BUTTON_3: u32 = 2;
-pub const MOUSE_BUTTON_6: u32 = 66;
-pub const MOUSE_BUTTON_7: u32 = 67;
-pub const MOUSE_BUTTON_8: u32 = 128;
-pub const MOUSE_BUTTON_9: u32 = 129;
-pub const MOUSE_BUTTON_10: u32 = 130;
-pub const MOUSE_BUTTON_11: u32 = 131;
-
-// Mouse helpers.
-#[expect(non_snake_case)]
-#[inline]
-pub fn MOUSE_BUTTONS(b: u32) -> u32 {
-    b & MOUSE_MASK_BUTTONS
-}
-#[expect(non_snake_case)]
-#[inline]
-pub fn MOUSE_WHEEL(b: u32) -> bool {
-    ((b) & MOUSE_MASK_BUTTONS) == MOUSE_WHEEL_UP || ((b) & MOUSE_MASK_BUTTONS) == MOUSE_WHEEL_DOWN
-}
-#[expect(non_snake_case)]
-#[inline]
-pub fn MOUSE_DRAG(b: u32) -> bool {
-    b & MOUSE_MASK_DRAG != 0
-}
-#[expect(non_snake_case)]
-#[inline]
-pub fn MOUSE_RELEASE(b: u32) -> bool {
-    b & MOUSE_MASK_BUTTONS == 3
-}
-
-/// A mouse event: the report as the terminal sent it, and what the
-/// classification (`server_client_check_mouse`) worked out from it.
-#[derive(Copy, Clone, Default)]
-pub struct MouseEvent {
-    /// Whether this event came from the mouse (a key event without one
-    /// has a default, invalid event).
-    pub valid: bool,
-    /// A double click from the click timer, which a pane must not get
-    /// as a report.
-    pub ignore: bool,
-
-    /// The key the event became.
-    pub key: KeyCode,
-
-    /// The report: where and which buttons, and the report before it.
-    pub report: crate::tty::keys::parser::MouseReport,
-
-    /// Where the status line was: its first row (-1 for none) and how
-    /// many rows it has.
-    pub statusat: i32,
-    pub statuslines: u32,
-
-    /// The client's view of the window: its offset.
-    pub ox: u32,
-    pub oy: u32,
-
-    /// The session, window and pane the event is for.
-    pub s: Option<SessionId>,
-    pub w: Option<WindowId>,
-    pub wp: Option<PaneId>,
-}
-
-/// What a mouse drag does once a command took it over (C's
-/// `mouse_drag_update` and `mouse_drag_release` callbacks).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MouseDrag {
-    /// resize-pane -M: moves the border under the mouse.
-    ResizePane,
-    /// Copy mode's selection follows the mouse and ends at the release.
-    CopySelection,
-    /// resize-pane -M on a floating pane: a border or corner resizes
-    /// it, its top border moves it.
-    ResizeFloating,
-    /// move-pane -M: the floating pane follows the mouse.
-    MoveFloating,
-    /// new-pane -M: the new floating pane spans from where the drag
-    /// started to the mouse.
-    NewPane,
-}
 
 /// Where the click sequence is: the timer of a click runs until it
 /// fires or the next press.
@@ -829,7 +741,8 @@ impl ClientMouse {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::keys::mouse::MouseEvent;
+use super::*;
 
     /// An event's ID as a number, -1 for none.
     macro_rules! raw {
@@ -877,7 +790,7 @@ mod tests {
 
     impl Feed {
         fn new() -> Self {
-            Feed { mouse: ClientMouse::default(), last: MouseReport::default(), view: view(), event: MouseEvent::default() }
+            Feed { mouse: ClientMouse::default(), last: MouseReport::default(), view: view(), event: crate::keys::mouse::MouseEvent::default() }
         }
 
         /// An SGR report: `M` for a press, a drag or the wheel, `m` for a
@@ -894,7 +807,7 @@ mod tests {
                 sgr_b: b,
             };
             self.last = report;
-            self.event = MouseEvent { report, ..MouseEvent::default() };
+            self.event = MouseEvent { report, ..crate::keys::mouse::MouseEvent::default() };
             self.mouse.classify(&mut self.event, false, &self.view)
         }
 
@@ -1006,12 +919,12 @@ mod tests {
         let mut f = Feed::new();
         f.sgr(0, 5, 2, b'M');
         f.sgr(32, 6, 3, b'M');
-        f.mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
+        f.mouse.take_drag(crate::keys::mouse::MouseDrag::CopySelection, Some(crate::keys::mouse::MouseDrag::CopySelection));
         let update = f.sgr(32, 7, 3, b'M');
         assert_eq!(update.key, Keyc::Dragging as KeyCode);
         let end = f.sgr(0, 7, 3, b'm');
         assert_eq!(name(end.key), "MouseDragEnd1Pane");
-        assert_eq!(end.released, Some(MouseDrag::CopySelection));
+        assert_eq!(end.released, Some(crate::keys::mouse::MouseDrag::CopySelection));
         assert_eq!(f.mouse.drag_update, None);
     }
 
@@ -1111,14 +1024,14 @@ mod tests {
         let mut f = Feed::new();
         f.sgr(0, 5, 2, b'M');
         f.sgr(32, 6, 3, b'M');
-        f.mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
+        f.mouse.take_drag(crate::keys::mouse::MouseDrag::CopySelection, Some(crate::keys::mouse::MouseDrag::CopySelection));
         f.mouse.remove_pane(PaneId(1));
-        assert_eq!(f.mouse.drag_update, Some(MouseDrag::CopySelection));
+        assert_eq!(f.mouse.drag_update, Some(crate::keys::mouse::MouseDrag::CopySelection));
         f.mouse.remove_pane(PaneId(0));
         assert_eq!(f.mouse.drag_update, None);
         assert_eq!(f.name(32, 7, 3, b'M'), "MouseDrag1Pane");
         let end = f.sgr(0, 7, 3, b'm');
-        assert_eq!(end.released, Some(MouseDrag::CopySelection));
+        assert_eq!(end.released, Some(crate::keys::mouse::MouseDrag::CopySelection));
     }
 
     #[test]

@@ -12,12 +12,12 @@
 use tmux_utf8::{Utf8Data, Utf8State};
 
 use super::table::{KeyTable, Lookup};
-use crate::client_mouse::MOUSE_WHEEL;
 use crate::input::keys::{MOUSE_PARAM_BTN_OFF, MOUSE_PARAM_POS_OFF};
 use crate::keys::codes::{
     C0, KEYC_CTRL, KEYC_IMPLIED_META, KEYC_IS_UNICODE, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS,
     KEYC_META, KEYC_SHIFT, KeyCode, Keyc,
 };
+use crate::keys::mouse::MOUSE_WHEEL;
 use crate::libc::wchar_t;
 use crate::tty::features::Features;
 

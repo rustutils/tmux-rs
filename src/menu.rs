@@ -21,7 +21,6 @@ use std::ptr::null_mut;
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
-use crate::client_mouse::MouseEvent;
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_copy_state};
 use crate::cmd::parse::cmd_parse_and_append;
 use crate::cmd::queue::{
@@ -30,6 +29,7 @@ use crate::cmd::queue::{
 use crate::format::draw::format_width;
 use crate::format::{FormatTree, format_create_defaults, format_single, format_single_from_state};
 use crate::keys::codes::{KEYC_NONE, KeyCode, KeyEvent};
+use crate::keys::mouse::MouseEvent;
 use crate::modes::mode_tree::ModeMenuItem;
 use crate::options::{Options, options_get_number};
 use crate::screen::redraw::redraw_invalidate_scene;

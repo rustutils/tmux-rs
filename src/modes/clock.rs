@@ -19,12 +19,12 @@ use tmux_event::{TimerHandle, timer_add};
 use tmux_grid::{GRID_DEFAULT_CELL, GridFlag};
 
 use crate::arguments::Args;
-use crate::client_mouse::MouseEvent;
 use crate::cmd::find::CmdFindState;
 use crate::compat::strlcat;
 use crate::ffi::c;
 use crate::format::format_create_defaults;
 use crate::keys::codes::KeyCode;
+use crate::keys::mouse::MouseEvent;
 use crate::libc;
 use crate::libc::{strlen, time_t};
 use crate::links::WinlinkId;

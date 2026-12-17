@@ -30,7 +30,6 @@ use tmux_style::Style;
 
 use self::state::{Action, Kind, Switch, action, filter_from_answer};
 use crate::arguments::{Args, args_has};
-use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::cmd::cmd_mouse_at;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::format::draw::format_draw;
@@ -40,6 +39,7 @@ use crate::keys::codes::{
     KEYC_DOUBLECLICK1_PANE, KEYC_IS_MOUSE, KEYC_MOUSEDOWN1_PANE, KEYC_WHEELDOWN_PANE,
     KEYC_WHEELUP_PANE, KeyCode,
 };
+use crate::keys::mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::links::WinlinkId;
 use crate::modes::mode_tree::{mode_tree_arg, mode_tree_run_command, mode_tree_template};
 use crate::prompt::draw::{answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup};

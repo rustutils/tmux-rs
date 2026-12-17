@@ -22,7 +22,6 @@ use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
 use crate::cfg::CFG_FILES;
-use crate::client_mouse::MouseEvent;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::queue::{
     CmdqItem, ItemId, cmdq_get_client, cmdq_get_event, cmdq_get_target, cmdq_get_target_client,
@@ -33,6 +32,7 @@ use crate::compat::HOST_NAME_MAX;
 use crate::ffi::{function_name, opt_as_ptr};
 use crate::format::env::{format_engine_expand, format_to_cstring};
 use crate::global::with_links;
+use crate::keys::mouse::MouseEvent;
 use crate::libc;
 use crate::libc::{getpwuid, getuid, time_t, uid_t};
 use crate::links::{Winlink, WinlinkId};

@@ -21,7 +21,6 @@ use tmux_log::fatalx;
 use tmux_style::StyleRange;
 use tmux_types::Colour;
 
-use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::cmd::find::CmdFindState;
 use crate::cmd::run::{PromptWait, cmd_prompt_answer};
 use crate::format::draw::format_draw;
@@ -30,6 +29,7 @@ use crate::format::{
     format_expand_time,
 };
 use crate::keys::codes::{KEYC_IS_MOUSE, KeyCode};
+use crate::keys::mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::message_log::server_add_message;
 use crate::options::{
     ArrayKey, Value, options_get, options_get_number, options_get_string, options_string_to_style,

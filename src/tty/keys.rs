@@ -16,13 +16,13 @@ use std::time::Duration;
 
 use tmux_event::timer_add;
 
-use crate::client_mouse::MouseEvent;
 use crate::colour::colour_parse_x11;
 use crate::compat::b64::b64_pton;
 use crate::events::events_fire_client;
 use crate::input::{InputRequestData, input_request_reply};
 use crate::keys::bytes::KeyBytes;
 use crate::keys::codes::{KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc};
+use crate::keys::mouse::MouseEvent;
 use crate::libc;
 use crate::options::{ArrayKey, global_option_array_strings, global_option_number};
 use crate::paste::paste_add;

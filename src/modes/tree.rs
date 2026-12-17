@@ -18,7 +18,6 @@ use std::rc::Rc;
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 
 use crate::arguments::{Args, args_has};
-use crate::client_mouse::MouseEvent;
 use crate::cmd::CmdRetval;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
@@ -29,6 +28,7 @@ use crate::format::{
     format_defaults, format_expand, format_single, format_true,
 };
 use crate::keys::codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode, Keyc};
+use crate::keys::mouse::MouseEvent;
 use crate::keys::string::key_string_lookup_string;
 use crate::links::{Winlink, WinlinkId};
 use crate::modes::mode_tree::{

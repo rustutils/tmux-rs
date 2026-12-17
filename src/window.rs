@@ -29,7 +29,6 @@ use tmux_types::Colour;
 
 use crate::alerts::alerts_queue;
 use crate::arguments::{Args, args_has};
-use crate::client_mouse::MouseEvent;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::queue::{CmdqItem, ItemId, cmdq_continue, cmdq_get_client};
 use crate::colour::{
@@ -46,6 +45,7 @@ use crate::input::keys::input_key_pane;
 use crate::input::parser::InputParser;
 use crate::input::{input_free_pane, input_init_pane, input_parse_buffer, input_parse_pane};
 use crate::keys::codes::{KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KeyCode, Keyc};
+use crate::keys::mouse::MouseEvent;
 use crate::layout::{Layout, PANE_MINIMUM, layout_apply};
 use crate::libc::{
     FIONREAD, FNM_CASEFOLD, REG_EXTENDED, REG_ICASE, TIOCSWINSZ, TTY_NAME_MAX, close, fnmatch,

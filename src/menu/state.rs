@@ -21,10 +21,10 @@
 //! and the owner does the rest: draw again, close, or run the item.
 #![forbid(unsafe_code)]
 
-use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MOUSE_WHEEL};
 use crate::keys::codes::{
     KEYC_CTRL, KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc,
 };
+use crate::keys::mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MOUSE_WHEEL};
 use crate::keys::string::key_string_lookup_key;
 use crate::menu::MenuFlags;
 

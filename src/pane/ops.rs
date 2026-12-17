@@ -20,7 +20,6 @@ use std::ptr::{NonNull, null_mut};
 use tmux_grid::Grid;
 
 use crate::arguments::string_percentage;
-use crate::client_mouse::{MouseDrag, MouseEvent};
 use crate::cmd::context::QuietError;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::pane_op::{
@@ -39,6 +38,7 @@ use crate::format::{
     format_single_from_target, format_true,
 };
 use crate::input::input_fire_pane_title_changed;
+use crate::keys::mouse::{MouseDrag, MouseEvent};
 use crate::layout;
 use crate::layout::{
     LayoutCellId, LayoutType, PANE_MAXIMUM, PANE_MINIMUM, layout_fix_offsets, layout_fix_panes,

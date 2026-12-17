@@ -35,7 +35,6 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_utf8::utf8_set;
 
 use crate::arguments::Args;
-use crate::client_mouse::MouseEvent;
 use crate::cmd::cmd_mouse_at;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::mode_op::PanesStart;
@@ -44,6 +43,7 @@ use crate::cmd::wait::PreparedCommands;
 use crate::format::draw::format_draw;
 use crate::format::{format_create_defaults, format_single};
 use crate::keys::codes::{KEYC_IS_MOUSE, KeyCode};
+use crate::keys::mouse::MouseEvent;
 use crate::layout::{Layout, LayoutCellId, LayoutType, pane_layout_cell, pane_saved_layout_cell};
 use crate::links::WinlinkId;
 use crate::options::options_get_string;

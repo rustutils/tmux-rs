@@ -17,7 +17,6 @@ use std::ptr::{NonNull, null_mut};
 use tmux_grid::GridCell;
 
 use crate::arguments::{Args, args_count, args_get, args_has, args_string};
-use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::cmd::find::CmdFindState;
 use crate::cmd::parse::cmd_parse_and_append;
 use crate::cmd::queue::{
@@ -27,6 +26,7 @@ use crate::cmd::{CmdRetval, cmd_mouse_at, cmd_template_replace};
 use crate::format::{FormatTree, format_add_bytes, format_create_defaults};
 use crate::hyperlinks::HyperlinksRef;
 use crate::keys::codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode};
+use crate::keys::mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::menu::{MenuFlags, MenuOutcome, MenuOwner, menu_add_items, menu_create, menu_display};
 use crate::options::options_get_number;
 use crate::prompt::draw::{

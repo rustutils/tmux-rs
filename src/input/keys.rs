@@ -18,7 +18,6 @@ use tmux_event::Evbuffer;
 use tmux_log::log_get_level;
 use tmux_utf8::Utf8Data;
 
-use crate::client_mouse::{MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::cmd::cmd_mouse_at;
 use crate::ffi::{SyncCharPtr, c, function_name};
 use crate::keys::codes::{
@@ -26,6 +25,7 @@ use crate::keys::codes::{
     KEYC_IS_SPECIAL, KEYC_IS_UNICODE, KEYC_IS_USER, KEYC_KEYPAD, KEYC_LITERAL, KEYC_MASK_FLAGS,
     KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META, KEYC_SHIFT, KeyCode, Keyc,
 };
+use crate::keys::mouse::{MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::keys::string::key_string_lookup_key;
 use crate::libc;
 use crate::options::{option_id, options_get_number_id};
