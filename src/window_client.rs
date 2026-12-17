@@ -18,7 +18,7 @@ use tmux_protocol::MsgType;
 
 use crate::arguments::{Args, args_has};
 use crate::client_mouse::MouseEvent;
-use crate::cmd::cmd_find::CmdFindState;
+use crate::cmd::find::CmdFindState;
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,
     format_expand, format_single, format_true,

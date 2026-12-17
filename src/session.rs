@@ -23,7 +23,7 @@ use std::time::Duration;
 use tmux_event::{TimerHandle, defer, timer_add};
 
 
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
+use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::compat::strtonum_;
 use crate::environ::Environ;
 use crate::events::{events_fire_session, events_fire_winlink};

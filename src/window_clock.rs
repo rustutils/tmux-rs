@@ -20,7 +20,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridFlag};
 
 use crate::arguments::Args;
 use crate::client_mouse::MouseEvent;
-use crate::cmd::cmd_find::CmdFindState;
+use crate::cmd::find::CmdFindState;
 use crate::compat::strlcat;
 use crate::ffi::c;
 use crate::format::format_create_defaults;

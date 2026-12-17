@@ -21,8 +21,8 @@ use std::ptr::null_mut;
 
 use crate::arguments::{Args, ArgsValue, args_set};
 use crate::cmd::cmd_get_args;
-use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::cmd::mode_op::{CopyMode, Mode, ModeOp};
+use crate::cmd::queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::server_client::{client_from_id, server_client_how_many};
 use crate::server_fn::server_redraw_window;
 use crate::window::{

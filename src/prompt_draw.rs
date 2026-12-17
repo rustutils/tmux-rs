@@ -26,7 +26,7 @@ use tmux_style::Style;
 use tmux_types::Colour;
 
 use crate::cmd::CMD_TABLE;
-use crate::cmd::cmd_find::{CmdFindState, cmd_find_valid_state};
+use crate::cmd::find::{CmdFindState, cmd_find_valid_state};
 use crate::format::{
     FormatTree, format_add, format_add_bytes, format_create_defaults, format_create_from_state,
     format_expand_time,

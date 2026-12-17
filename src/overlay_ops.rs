@@ -21,8 +21,8 @@ use std::ptr::null_mut;
 
 use tmux_style::RangeType;
 
-use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::cmd::overlay_op::{MenuOpen, OverlayOp, PopupModify, PopupProgram, PopupSpec};
+use crate::cmd::queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::environ::{Environ, EnvironFlags};
 use crate::menu::menu_display;
 use crate::options::{options_get_number_as, options_get_string};

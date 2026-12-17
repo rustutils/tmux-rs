@@ -18,7 +18,7 @@ use tmux_grid::GRID_DEFAULT_CELL;
 
 use crate::arguments::Args;
 use crate::client_mouse::MouseEvent;
-use crate::cmd::cmd_find::{CmdFindState, cmd_find_copy_state, cmd_find_valid_state};
+use crate::cmd::find::{CmdFindState, cmd_find_copy_state, cmd_find_valid_state};
 use crate::compat::VisFlags;
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_defaults,

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 fn main() {
-    println!("cargo::rerun-if-changed=src/cmd_parse.lalrpop");
+    println!("cargo::rerun-if-changed=src/cmd/parse.lalrpop");
     lalrpop::process_root().unwrap();
 
     default_term();

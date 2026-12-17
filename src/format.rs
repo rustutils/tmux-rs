@@ -23,8 +23,8 @@ use tmux_style::StyleRange;
 
 use crate::cfg::CFG_FILES;
 use crate::client_mouse::MouseEvent;
-use crate::cmd::cmd_find::CmdFindState;
-use crate::cmd::cmd_queue::{
+use crate::cmd::find::CmdFindState;
+use crate::cmd::queue::{
     CmdqItem, ItemId, cmdq_get_client, cmdq_get_event, cmdq_get_target, cmdq_get_target_client,
     cmdq_merge_formats, item_from_id,
 };

@@ -59,7 +59,6 @@ cfg_pub_mods! {
     mod client_keys;
     mod client_mouse;
     mod cmd;
-    mod cmd_parse;
     mod colour;
     mod compat;
     mod control;

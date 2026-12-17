@@ -30,8 +30,8 @@ use tmux_types::Colour;
 use crate::alerts::alerts_queue;
 use crate::arguments::{Args, args_has};
 use crate::client_mouse::MouseEvent;
-use crate::cmd::cmd_find::CmdFindState;
-use crate::cmd::cmd_queue::{CmdqItem, ItemId, cmdq_continue, cmdq_get_client};
+use crate::cmd::find::CmdFindState;
+use crate::cmd::queue::{CmdqItem, ItemId, cmdq_continue, cmdq_get_client};
 use crate::colour::{
     colour_palette_free, colour_palette_from_option, colour_palette_get, colour_palette_init,
 };

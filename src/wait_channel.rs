@@ -20,7 +20,7 @@
 mod store;
 
 pub use self::store::{EventWaiter, EventWaiters, NotLocked, WaitChannels, WaitOutcome, Waiter};
-use crate::cmd::cmd_queue::{ItemId, cmdq_continue};
+use crate::cmd::queue::{ItemId, cmdq_continue};
 use crate::cmd::run::cmd_event_fired;
 use crate::events::{Payload, Sink, events_add_sink, events_remove_sink};
 use crate::global::{with_event_waiters, with_wait_channels};

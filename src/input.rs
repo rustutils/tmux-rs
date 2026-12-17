@@ -51,7 +51,7 @@ use tmux_event::{Evbuffer, timer_add};
 use tmux_types::Colour;
 
 use crate::alerts::alerts_queue;
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
+use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::colour::{
     ColourPalette, colour_palette_clear, colour_palette_get, colour_palette_set, colour_parse_x11,
 };

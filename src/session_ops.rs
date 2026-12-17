@@ -24,8 +24,8 @@ use tmux_log::fatal;
 use tmux_protocol::MsgType;
 
 use crate::cfg::{CFG_FINISHED, cfg_show_causes};
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
-use crate::cmd::cmd_queue::{
+use crate::cmd::find::{CmdFindFlags, CmdFindState};
+use crate::cmd::queue::{
     CmdqItem, CmdqStateFlags, cmdq_get_current, cmdq_get_flags, cmdq_insert_hook,
 };
 use crate::cmd::session_op::{

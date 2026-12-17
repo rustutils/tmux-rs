@@ -21,14 +21,14 @@ use tmux_grid::Grid;
 
 use crate::arguments::string_percentage;
 use crate::client_mouse::{MouseDrag, MouseEvent};
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
-use crate::cmd::cmd_queue::{
-    CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_get_event, cmdq_insert_hook, cmdq_print_bytes,
-};
 use crate::cmd::context::QuietError;
+use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::pane_op::{
     BreakPane, Direction, FloatingArgs, FloatingMove, JoinPane, MoveFloating, PaneOp, ResizePane,
     SelectPane, SpawnRequest, SplitKind, SplitWindow, SwapWith, percentage_and_expand,
+};
+use crate::cmd::queue::{
+    CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_get_event, cmdq_insert_hook, cmdq_print_bytes,
 };
 use crate::cmd::{MousePane, cmd_mouse_pane, cmd_mouse_window};
 use crate::colour::colour_palette_from_option;

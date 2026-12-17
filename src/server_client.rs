@@ -268,13 +268,13 @@ pub enum ExitType {
 use crate::client_mouse::{
     ClickTimer, ClientMouse, MouseDrag, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
 };
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
-use crate::cmd::cmd_queue::{
+use crate::cmd::find::{CmdFindFlags, CmdFindState};
+use crate::cmd::parse::cmd_parse_from_arguments;
+use crate::cmd::queue::{
     CmdqItem, CmdqList, cmdq_append, cmdq_error, cmdq_get_client, cmdq_get_closure,
     cmdq_get_command, cmdq_get_error, cmdq_get_key, cmdq_insert_after, cmdq_next,
 };
 use crate::cmd::{CmdFlag, CmdRetval, cmd_unpack_argv};
-use crate::cmd_parse::cmd_parse_from_arguments;
 use crate::compat::VisFlags;
 use crate::compat::imsg::Message;
 use crate::environ::{Environ, EnvironFlags};

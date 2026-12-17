@@ -22,11 +22,11 @@ use std::ptr::null_mut;
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
 use crate::client_mouse::MouseEvent;
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState, cmd_find_copy_state};
-use crate::cmd::cmd_queue::{
+use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_copy_state};
+use crate::cmd::parse::cmd_parse_and_append;
+use crate::cmd::queue::{
     CmdqItem, CmdqStateFlags, cmdq_append, cmdq_get_error, cmdq_get_event, cmdq_new_state,
 };
-use crate::cmd_parse::cmd_parse_and_append;
 use crate::format::{FormatTree, format_create_defaults, format_single, format_single_from_state};
 use crate::format_draw::format_width;
 use crate::key_codes::{KEYC_NONE, KeyCode, KeyEvent};

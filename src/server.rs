@@ -20,8 +20,8 @@ use std::time::Duration;
 use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
-use crate::cmd::cmd_queue::cmdq_next;
+use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
+use crate::cmd::queue::cmdq_next;
 use crate::compat::{ACCESSPERMS, strlcpy};
 use crate::control_notify::control_build_events;
 use crate::ffi::{_s, cstr_to_string_lossy};

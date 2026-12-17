@@ -24,7 +24,7 @@ use tmux_event::{EV_READ, EV_WRITE, IoHandle, io_register};
 use tmux_log::fatal;
 
 use crate::cfg::CFG_FINISHED;
-use crate::cmd::cmd_queue::{CmdqItem, cmdq_print};
+use crate::cmd::queue::{CmdqItem, cmdq_print};
 use crate::cmd::{cmd_log_argv, cmd_stringify_argv};
 use crate::compat::fdforkpty::fdforkpty;
 use crate::compat::{closefrom, strlcpy};

@@ -41,8 +41,8 @@ use std::ptr::null_mut;
 pub use bus::{EventBus, Sink, SinkId};
 pub use payload::{Payload, PayloadValue, Target};
 
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
-use crate::cmd::cmd_queue::CmdqItem;
+use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
+use crate::cmd::queue::CmdqItem;
 use crate::control_notify::control_notify_event;
 use crate::global::with_events;
 use crate::hooks::hooks_event;

@@ -21,8 +21,8 @@ use tmux_log::{fatal, fatalx};
 use tmux_protocol::{MsgCommand, MsgType, PROTOCOL_VERSION};
 
 use crate::arguments::{ArgsValue, args_from_vector};
+use crate::cmd::parse::cmd_parse_from_arguments;
 use crate::cmd::{CmdFlag, cmd_pack_argv};
-use crate::cmd_parse::cmd_parse_from_arguments;
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE, Message};
 use crate::compat::{WAIT_ANY, closefrom, strlcpy};
 use crate::ffi::{_s, c};

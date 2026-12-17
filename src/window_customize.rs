@@ -20,10 +20,10 @@ use tmux_types::Colour;
 
 use crate::arguments::{Args, args_get, args_has};
 use crate::client_mouse::MouseEvent;
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::cmd_list_print;
+use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::options_access::{OptionAccess, OptionTree};
-use crate::cmd_parse::cmd_parse_from_string;
+use crate::cmd::parse::cmd_parse_from_string;
 use crate::customize_input::{BindingLook, binding_is_changed};
 use crate::customize_preview::{self, EnvironFacts, KeyFacts, OptionFacts, OptionKind, Para};
 use crate::environ::Environ;

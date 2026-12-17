@@ -35,8 +35,8 @@ use std::sync::atomic;
 
 use tmux_log::fatalx;
 
-use crate::cmd::cmd_find::cmd_find_copy_state;
-use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_target, cmdq_get_target_client};
+use crate::cmd::find::cmd_find_copy_state;
+use crate::cmd::queue::{CmdqItem, cmdq_get_target, cmdq_get_target_client};
 
 /// Argument value (tagged union as Rust enum).
 ///
@@ -105,11 +105,11 @@ impl ArgsParse {
     }
 }
 
+use crate::cmd::parse::{CmdParseInput, CmdParseResult, cmd_parse_from_string};
 use crate::cmd::{
     Cmd, cmd_get_args, cmd_get_source, cmd_list_copy, cmd_list_print, cmd_log_argv,
     template_replace, template_replace_cstring,
 };
-use crate::cmd_parse::{CmdParseInput, CmdParseResult, cmd_parse_from_string};
 use crate::compat::VisFlags;
 use crate::ffi::{_s, function_name};
 use crate::format::format_single_from_target;

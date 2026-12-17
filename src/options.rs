@@ -40,7 +40,7 @@ pub use self::store::{
     OptionTableEntry, OptionsError, OptionsExt, Value,
 };
 use crate::cmd::cmd_list_print;
-use crate::cmd_parse::cmd_parse_from_string;
+use crate::cmd::parse::cmd_parse_from_string;
 use crate::format::{FormatTree, format_expand};
 use crate::key_string::{key_string_lookup_key, key_string_lookup_string};
 use crate::options_table::OPTIONS_TABLE;

@@ -12,5 +12,5 @@ fuzz_target!(|data: &[u8]| {
         return;
     }
 
-    tmux_rs_new::cmd_parse::fuzz_cmd_parse(data);
+    tmux_rs_new::cmd::parse::fuzz_cmd_parse(data);
 });

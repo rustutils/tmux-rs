@@ -23,8 +23,8 @@
 //! [`LayoutEvent`]s it returns in order with [`layout_apply`]. Cells are
 //! named by [`LayoutCellId`], which find nothing once the cell is gone.
 
-use crate::cmd::cmd_queue::CmdqItem;
 use crate::cmd::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
+use crate::cmd::queue::CmdqItem;
 use crate::events::events_fire_window;
 use crate::format::format_single_from_target;
 use crate::layout;

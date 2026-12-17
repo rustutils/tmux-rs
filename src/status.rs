@@ -22,7 +22,7 @@ use tmux_style::StyleRange;
 use tmux_types::Colour;
 
 use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
-use crate::cmd::cmd_find::CmdFindState;
+use crate::cmd::find::CmdFindState;
 use crate::cmd::run::{PromptWait, cmd_prompt_answer};
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,

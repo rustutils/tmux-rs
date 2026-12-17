@@ -45,11 +45,11 @@
 use std::rc::Rc;
 
 use crate::arguments::{Args, ArgsValue};
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
-use crate::cmd::cmd_queue::ItemId;
+use crate::cmd::find::{CmdFindFlags, CmdFindType};
 use crate::cmd::options_access::{OptionAccess, OptionTree};
+use crate::cmd::parse::CmdParseInputFlags;
+use crate::cmd::queue::ItemId;
 use crate::cmd::wait::{ParsedCommands, PreparedCommands, WaitOn};
-use crate::cmd_parse::CmdParseInputFlags;
 use crate::environ::Environ;
 use crate::events::SinkId;
 use crate::global::{
@@ -1521,8 +1521,8 @@ pub(crate) mod testing {
     use crate::sort::SortCriteria;
     use crate::server_client::ClientId;
     use crate::arguments::ArgsValue;
-    use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
-    use crate::cmd_parse::CmdParseInputFlags;
+    use crate::cmd::find::{CmdFindFlags, CmdFindType};
+    use crate::cmd::parse::CmdParseInputFlags;
     use crate::window::{PaneId, WindowId};
     use crate::session::SessionId;
     use crate::key_codes::KeyCode;

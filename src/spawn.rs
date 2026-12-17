@@ -21,8 +21,8 @@ use std::ptr::{NonNull, null, null_mut};
 use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_log::log_close;
 
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
-use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_client, cmdq_get_name, cmdq_get_target};
+use crate::cmd::find::{CmdFindFlags, CmdFindState};
+use crate::cmd::queue::{CmdqItem, cmdq_get_client, cmdq_get_name, cmdq_get_target};
 use crate::cmd::{cmd_log_argv, cmd_stringify_argv};
 use crate::compat::closefrom;
 use crate::compat::fdforkpty::fdforkpty;

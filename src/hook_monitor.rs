@@ -34,8 +34,8 @@ use std::time::Duration;
 
 use tmux_event::{TimerHandle, timer_add};
 
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
-use crate::cmd::cmd_queue::cmdq_running;
+use crate::cmd::find::{CmdFindFlags, CmdFindState};
+use crate::cmd::queue::cmdq_running;
 use crate::events::{
     Payload, PayloadValue, Sink, SinkId, events_add_sink, events_fire, events_remove_sink,
     payload_pane, payload_session, payload_target, payload_window,

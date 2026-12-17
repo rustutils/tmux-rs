@@ -22,11 +22,11 @@ use std::time::Duration;
 use tmux_event::{EV_READ, EV_WRITE, Evbuffer, IoHandle, TimerHandle, io_register, timer_add};
 
 use crate::cmd::CmdRetval;
-use crate::cmd::cmd_queue::{
+use crate::cmd::parse::cmd_parse_and_append;
+use crate::cmd::queue::{
     CmdqItem, CmdqStateFlags, cmdq_append, cmdq_get_client, cmdq_get_closure, cmdq_guard,
     cmdq_new_state,
 };
-use crate::cmd_parse::cmd_parse_and_append;
 use crate::ffi::function_name;
 use crate::libc;
 use crate::server_client::{

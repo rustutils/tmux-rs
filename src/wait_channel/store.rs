@@ -34,7 +34,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::cmd::cmd_queue::ItemId;
+use crate::cmd::queue::ItemId;
 use crate::events::SinkId;
 use crate::server_client::ClientId;
 

@@ -20,8 +20,8 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use crate::arguments::{Args, args_has};
 use crate::client_mouse::MouseEvent;
 use crate::cmd::CmdRetval;
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
-use crate::cmd::cmd_queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
+use crate::cmd::find::{CmdFindFlags, CmdFindState};
+use crate::cmd::queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
 use crate::ffi::{cstring_concat, opt_as_ptr};
 use crate::format::{
     FORMAT_NONE, FORMAT_PANE, FORMAT_WINDOW, FormatFlags, FormatTree, format_add, format_create,

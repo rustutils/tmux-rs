@@ -18,9 +18,9 @@
 use std::ffi::CString;
 use std::ptr::null_mut;
 
-use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
-use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_insert_hook};
 use crate::cmd::context::QuietError;
+use crate::cmd::find::{CmdFindFlags, CmdFindState};
+use crate::cmd::queue::{CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_insert_hook};
 use crate::cmd::window_op::{
     Fit, LayoutChoice, LinkWindow, NewWindow, ResizeWindow, Step, WindowOp,
 };

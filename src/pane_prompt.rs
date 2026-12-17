@@ -25,8 +25,8 @@
 use std::ptr::{null, null_mut};
 
 use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
-use crate::cmd::cmd_find::CmdFindState;
 use crate::cmd::cmd_mouse_at;
+use crate::cmd::find::CmdFindState;
 use crate::events::{events_fire, payload_for_pane};
 use crate::key_codes::{KEYC_IS_MOUSE, KeyCode};
 use crate::prompt::{CallbackResult, KeyResult, PromptFlags};

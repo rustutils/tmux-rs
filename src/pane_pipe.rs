@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! A pane's pipe (pipe-pane): a shell command whose standard input gets
 //! the pane's output, whose standard output goes to the pane as input,
-//! or both. The command (`src/cmd/cmd_pipe_pane.rs`) decides what to
+//! or both. The command (`src/cmd/pipe_pane.rs`) decides what to
 //! start and the effect calls [`pane_pipe_open`]. The callbacks move
 //! bytes between the pipe and the pane.
 

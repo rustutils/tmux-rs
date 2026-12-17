@@ -23,7 +23,7 @@ use std::ffi::{CStr, CString};
 use terminfo_lean::locate::locate;
 use terminfo_lean::parse::parse;
 
-use crate::cmd::cmd_queue::{CmdqItem, cmdq_print};
+use crate::cmd::queue::{CmdqItem, cmdq_print};
 use crate::environ::fnmatch_bytes;
 use crate::options::global_option_array_strings;
 use crate::server::clients_iter;

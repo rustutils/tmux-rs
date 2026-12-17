@@ -30,11 +30,11 @@
 29 src/arguments.rs
 21 src/cfg.rs
 33 src/client.rs
-56 src/cmd/cmd_find.rs
-66 src/cmd/cmd_queue.rs
+56 src/cmd/find.rs
+119 src/cmd/parse.rs
+66 src/cmd/queue.rs
 88 src/cmd/run.rs
 16 src/cmd.rs
-119 src/cmd_parse.rs
 4 src/colour.rs
 68 src/control.rs
 12 src/control_notify.rs

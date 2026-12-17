@@ -36,10 +36,10 @@ use tmux_utf8::utf8_set;
 
 use crate::arguments::Args;
 use crate::client_mouse::MouseEvent;
-use crate::cmd::cmd_find::CmdFindState;
 use crate::cmd::cmd_mouse_at;
-use crate::cmd::cmd_queue::{cmdq_append, cmdq_get_command, cmdq_get_error};
+use crate::cmd::find::CmdFindState;
 use crate::cmd::mode_op::PanesStart;
+use crate::cmd::queue::{cmdq_append, cmdq_get_command, cmdq_get_error};
 use crate::cmd::wait::PreparedCommands;
 use crate::format::{format_create_defaults, format_single};
 use crate::format_draw::format_draw;

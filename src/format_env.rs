@@ -34,7 +34,7 @@ use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_style::Style;
 use tmux_types::{Colour, ThemeColours};
 
-use crate::cmd::cmd_queue::{CmdqItem, ItemId, cmdq_print, item_from_id};
+use crate::cmd::queue::{CmdqItem, ItemId, cmdq_print, item_from_id};
 use crate::colour::colour_toescape;
 use crate::environ::{Environ, EnvironEntry, global_environ_change, global_environ_value};
 use crate::format::{

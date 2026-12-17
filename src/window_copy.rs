@@ -17,7 +17,7 @@ use tmux_event::{TimerHandle, timer_add};
 
 use crate::arguments::{Args, args_count, args_has, args_parse, args_string, args_values};
 use crate::client_mouse::{MOUSE_WHEEL, MouseDrag, MouseEvent};
-use crate::cmd::cmd_find::CmdFindState;
+use crate::cmd::find::CmdFindState;
 use crate::cmd::{MousePane, cmd_mouse_at, cmd_mouse_pane};
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add, format_add_cb, format_create,

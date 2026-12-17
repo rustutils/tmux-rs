@@ -17,14 +17,14 @@ use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
 
 use crate::cmd::CmdRetval;
-use crate::cmd::cmd_find::CmdFindState;
-use crate::cmd::cmd_queue::{
+use crate::cmd::find::CmdFindState;
+use crate::cmd::parse::{
+    CmdParseInput, CmdParseInputFlags, cmd_parse_from_buffer, cmd_parse_from_file,
+};
+use crate::cmd::queue::{
     CmdqItem, CmdqStateFlags, ItemId, NewItems, cmdq_add_format, cmdq_append, cmdq_continue,
     cmdq_copy_state, cmdq_get_client, cmdq_get_closure, cmdq_get_command, cmdq_get_state,
     cmdq_insert_after, cmdq_new_state, cmdq_print,
-};
-use crate::cmd_parse::{
-    CmdParseInput, CmdParseInputFlags, cmd_parse_from_buffer, cmd_parse_from_file,
 };
 use crate::control::control_notify_write;
 use crate::options::CmdList;

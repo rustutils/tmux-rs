@@ -41,21 +41,22 @@ use crate::cfg::{
     CFG_FINISHED, cfg_add_cause, cfg_parse_buffer, cfg_queue, source_file_depth,
     source_file_done_item, source_file_enter,
 };
-use crate::cmd::cmd_find::{
-    CmdFindFlags, CmdFindState, CmdFindType, cmd_find_best_client, cmd_find_target,
-};
-use crate::cmd::cmd_queue::{
-    CmdqItem, ItemId, cmdq_append, cmdq_continue, cmdq_error, cmdq_get_client, cmdq_get_command,
-    cmdq_get_error, cmdq_get_event, cmdq_get_source, cmdq_get_state, cmdq_get_target,
-    cmdq_get_target_client, cmdq_insert_after, cmdq_print_bytes, cmdq_running, waiter_item,
-};
 use crate::cmd::context::{
     AclChange, ClientInfo, ClientRefresh, CmdArgs, CmdCtx, CmdCtxParts, CmdEffect, CmdFlow,
     CmdHost, CmdResult, EnvironChange, FileError, FileThen, FormatEntities, FormatScope,
     FormatValue, FoundTarget, GlobFailed, ListedBinding, LockTarget, PaneInfo, PaneMode,
     PaneOutputState, QuietError, SentKey, SessionInfo,
 };
+use crate::cmd::find::{
+    CmdFindFlags, CmdFindState, CmdFindType, cmd_find_best_client, cmd_find_target,
+};
 use crate::cmd::options_access::OptionAccess;
+use crate::cmd::parse::{CmdParseInputFlags, cmd_parse_from_arguments, cmd_parse_from_string};
+use crate::cmd::queue::{
+    CmdqItem, ItemId, cmdq_append, cmdq_continue, cmdq_error, cmdq_get_client, cmdq_get_command,
+    cmdq_get_error, cmdq_get_event, cmdq_get_source, cmdq_get_state, cmdq_get_target,
+    cmdq_get_target_client, cmdq_insert_after, cmdq_print_bytes, cmdq_running, waiter_item,
+};
 use crate::cmd::wait::{
     DelayThen, JobDone, JobSpec, JobThen, ParsedCommands, PreparedCommands, PromptAnswer,
     PromptReply, PromptSpec, PromptThen, WaitOn,
@@ -64,7 +65,6 @@ use crate::cmd::{
     CMD_LIST_PRINT_ESCAPED, CMD_LIST_PRINT_NO_GROUPS, CmdRetval, cmd_get_args, cmd_list_print,
     cmd_mouse_pane,
 };
-use crate::cmd_parse::{CmdParseInputFlags, cmd_parse_from_arguments, cmd_parse_from_string};
 use crate::colour::colour_palette_clear;
 use crate::control::{
     control_add_sub, control_continue_pane, control_pause_pane, control_remove_sub,
@@ -1425,7 +1425,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
 }
 
 /// An event that wait-for -E waits for has fired: runs wait-for's
-/// [`event_fired`](super::cmd_wait_for::event_fired) in the waiting
+/// [`event_fired`](super::wait_for::event_fired) in the waiting
 /// item's context, which prints the payload for -v and checks the -F
 /// filter. Returns whether the item may go on. A waiter whose item has
 /// gone (which cannot happen, see `waiter_item`) does not.
@@ -1445,7 +1445,7 @@ pub unsafe fn cmd_event_fired(waiter: &EventWaiter, payload: &Payload) -> bool {
         }
         let filter = waiter.filter.as_deref();
         let (go_on, failed) = cmd_with_ctx(&mut place, |ctx| {
-            super::cmd_wait_for::event_fired(ctx, filter, waiter.verbose, payload)
+            super::wait_for::event_fired(ctx, filter, waiter.verbose, payload)
         });
         debug_assert!(failed.is_ok(), "printing and expanding cannot fail");
         go_on
@@ -1839,7 +1839,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
                         (*tc).pan_ox = view.ox;
                         (*tc).pan_oy = view.oy;
                     }
-                    ((*tc).pan_ox, (*tc).pan_oy) = crate::cmd::cmd_refresh_client::pan_offset(
+                    ((*tc).pan_ox, (*tc).pan_oy) = crate::cmd::refresh_client::pan_offset(
                         direction,
                         adjust,
                         ((*tc).pan_ox, (*tc).pan_oy),
