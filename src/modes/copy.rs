@@ -850,12 +850,9 @@ impl CopyServerHost {
                         let _ = paste_set(data, top.as_ref().map(|pb| pb.name().as_bytes()));
                     }
                     CopyEffect::Pipe { command, input } => {
-                        let command = match command.filter(|c| !c.is_empty()) {
-                            Some(c) => c,
-                            None => {
-                                options_get_string(GLOBAL_OPTIONS, "copy-command").to_bytes().to_vec()
-                            }
-                        };
+                        let command = command.filter(|c| !c.is_empty()).unwrap_or_else(|| {
+                            options_get_string(GLOBAL_OPTIONS, "copy-command").to_bytes().to_vec()
+                        });
                         if command.is_empty() {
                             continue;
                         }
