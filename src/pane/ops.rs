@@ -657,12 +657,9 @@ fn status_line_next_to(status: PaneStatus, yoff: i32, sy: u32, window_sy: u32) -
 /// mouse with it.
 pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: &MouseEvent) {
     unsafe {
-        let mut y: u32;
-        let mut ly: u32;
-
         const OFFSETS: [[i32; 2]; 5] = [[0, 0], [0, 1], [1, 0], [0, -1], [-1, 0]];
         let mut cells: Vec<LayoutCellId> = Vec::with_capacity(OFFSETS.len());
-        let mut resizes: u32 = 0;
+        let mut resized = false;
 
         let Some(wl) = cmd_mouse_window(m).and_then(|(_, wl)| wl) else {
             (*c).mouse.drag_update = None;
@@ -670,20 +667,20 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: &MouseEvent) {
         };
         let w: *mut Window = winlink_window(wl);
 
-        y = m.report.y + m.oy;
-        let x: u32 = m.report.x + m.ox;
-        if m.statusat == 0 && y >= m.statuslines {
-            y -= m.statuslines;
-        } else if m.statusat > 0 && y >= m.statusat as u32 {
-            y = (m.statusat - 1) as u32;
-        }
-        ly = m.report.ly + m.oy;
-        let lx: u32 = m.report.lx + m.ox;
-        if m.statusat == 0 && ly >= m.statuslines {
-            ly -= m.statuslines;
-        } else if m.statusat > 0 && ly >= m.statusat as u32 {
-            ly = (m.statusat - 1) as u32;
-        }
+        // The window's line of a mouse line: below a status line at the
+        // top, or no further than one at the bottom.
+        let row = |y: u32| {
+            let y = y + m.oy;
+            if m.statusat == 0 && y >= m.statuslines {
+                y - m.statuslines
+            } else if m.statusat > 0 && y >= m.statusat as u32 {
+                (m.statusat - 1) as u32
+            } else {
+                y
+            }
+        };
+        let (x, y) = (m.report.x + m.ox, row(m.report.y));
+        let (lx, ly) = (m.report.lx + m.ox, row(m.report.ly));
 
         for offset in OFFSETS {
             let lc = layout_search_by_border(
@@ -706,13 +703,13 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: *mut Client, m: &MouseEvent) {
             let type_ = (*w).state.layout.cell(parent).expect("a parent cell").type_;
             if y != ly && type_ == LayoutType::TopBottom {
                 layout_resize_layout(w, lc, type_, y as i32 - ly as i32, false);
-                resizes += 1;
+                resized = true;
             } else if x != lx && type_ == LayoutType::LeftRight {
                 layout_resize_layout(w, lc, type_, x as i32 - lx as i32, false);
-                resizes += 1;
+                resized = true;
             }
         }
-        if resizes != 0 {
+        if resized {
             server_redraw_window(w);
         }
     }
