@@ -322,10 +322,7 @@ unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
                 continue;
             }
 
-            if matches!(
-                visual,
-                Ok(VisualOption::Off) | Ok(VisualOption::Both)
-            ) {
+            if matches!(visual, Ok(VisualOption::Off | VisualOption::Both)) {
                 (*c).with_tty(|tty| tty_putcode(tty, TtyCodeCode::Bel));
             }
             if matches!(visual, Ok(VisualOption::Off)) {
