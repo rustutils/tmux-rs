@@ -80,24 +80,6 @@ bitflags::bitflags! {
 /// copies into dst a string which represents the character c. If c needs no
 /// encoding, it is copied in unaltered. The string is null terminated, and a
 /// pointer to the end of the string is returned.
-pub unsafe fn vis_(dst: *mut u8, c: c_int, flag: VisFlags, nextc: c_int) -> *mut u8 {
-    unsafe {
-        match c as u8 {
-            b'\0' if !matches!(nextc as u8, b'0'..=b'7') => encode_cstyle(dst, b'0'),
-            b'\t' if flag.intersects(VisFlags::VIS_TAB) => encode_cstyle(dst, b't'),
-            b'\n' if flag.intersects(VisFlags::VIS_NL) => encode_cstyle(dst, b'n'),
-            b'\\' if !flag.intersects(VisFlags::VIS_NOSLASH) => encode_cstyle(dst, b'\\'),
-            b'"' if flag.intersects(VisFlags::VIS_DQ) => encode_cstyle(dst, b'"'),
-            7..9 | 11..14 => {
-                const CSTYLE: [u8; 7] = [b'a', b'b', 0, 0, b'v', b'f', b'r'];
-                encode_cstyle(dst, CSTYLE[c as usize - 7])
-            }
-            0..7 | 14..32 | 127.. => encode_octal(dst, c),
-            _ => encode_passthrough(dst, c),
-        }
-    }
-}
-
 pub fn vis__(dst: &mut Vec<u8>, c: c_int, flag: VisFlags, nextc: c_int) {
     if !flag.intersects(VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE) {
         vis_caret(dst, c as u8, flag);
@@ -161,49 +143,14 @@ fn vis_caret(dst: &mut Vec<u8>, c: u8, flag: VisFlags) {
 }
 
 #[inline]
-unsafe fn encode_passthrough(dst: *mut u8, ch: i32) -> *mut u8 {
-    unsafe {
-        *dst = ch as u8;
-        *dst.add(1) = b'\0';
-        dst.add(1)
-    }
-}
-
-#[inline]
 fn encode_passthrough_(dst: &mut Vec<u8>, ch: i32) {
     dst.push(ch as u8);
-}
-
-#[inline]
-unsafe fn encode_cstyle(dst: *mut u8, ch: u8) -> *mut u8 {
-    unsafe {
-        *dst = b'\\';
-        *dst.add(1) = ch;
-        *dst.add(2) = b'\0';
-        dst.add(2)
-    }
 }
 
 #[inline]
 fn encode_cstyle_(dst: &mut Vec<u8>, ch: u8) {
     dst.push(b'\\');
     dst.push(ch);
-}
-
-#[inline]
-unsafe fn encode_octal(dst: *mut u8, c: i32) -> *mut u8 {
-    unsafe {
-        let c = c as u8;
-        let ones_place = c % 8;
-        let eights_place = (c / 8) % 8;
-        let sixty_four_place = c / 64;
-        *dst = b'\\';
-        *dst.add(1) = sixty_four_place + b'0';
-        *dst.add(2) = eights_place + b'0';
-        *dst.add(3) = ones_place + b'0';
-        *dst.add(4) = b'\0';
-        dst.add(4)
-    }
 }
 
 fn encode_octal_(dst: &mut Vec<u8>, c: i32) {
@@ -217,22 +164,6 @@ fn encode_octal_(dst: &mut Vec<u8>, c: i32) {
     dst.push(ones_place + b'0');
 }
 
-pub unsafe fn strvis(mut dst: *mut u8, mut src: *const u8, flag: VisFlags) -> i32 {
-    unsafe {
-        let start = dst;
-
-        while *src != 0 {
-            dst = vis_(dst, *src as i32, flag, *src.add(1) as i32);
-            src = src.add(1);
-        }
-        *dst = 0;
-
-        dst.offset_from(start) as i32
-    }
-}
-
-/// `src` with its characters encoded as [`vis__`] does (BSD's `stravis`,
-/// without the allocation). `src` ends at a NUL if it has one.
 pub fn stravis_bytes(src: &[u8], flag: VisFlags) -> Vec<u8> {
     let end = src.iter().position(|&b| b == 0).unwrap_or(src.len());
     let src = &src[..end];
@@ -267,59 +198,9 @@ pub fn strnvis_bytes(src: &[u8], dlen: usize, flag: VisFlags) -> Vec<u8> {
     out
 }
 
-pub unsafe fn vis(dst: *mut u8, c: c_int, flag: VisFlags, nextc: c_int) -> *mut u8 {
-    unsafe { vis_(dst, c, flag, nextc) }
-}
-
 #[cfg(test)]
 mod test {
     use super::*;
-
-    #[test]
-    fn test_vis() {
-        let mut c_dst_arr: [u8; 16] = [0; 16];
-        let mut rs_dst_arr: [u8; 16] = [0; 16];
-
-        let c_dst = &raw mut c_dst_arr as *mut u8;
-        let rs_dst = &raw mut rs_dst_arr as *mut u8;
-
-        unsafe {
-            for f1 in [
-                VisFlags::VIS_OCTAL,
-                VisFlags::VIS_CSTYLE,
-                VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE,
-            ] {
-                for f2 in [
-                    VisFlags::VIS_TAB | VisFlags::VIS_NL,
-                    VisFlags::VIS_TAB,
-                    VisFlags::VIS_NL,
-                    VisFlags::VIS_DQ,
-                    VisFlags::VIS_NOSLASH,
-                ] {
-                    for ch in 0..=u8::MAX {
-                        for nextc in [b'\0' as i32, b'0' as i32] {
-                            let flag = f1 | f2;
-                            let rs_out = vis_(rs_dst, ch as i32, flag, nextc);
-                            let c_out = vis(c_dst, ch as i32, flag, nextc);
-
-                            assert_eq!(
-                                c_dst_arr,
-                                rs_dst_arr,
-                                "mismatch when encoding vis(_, _, _, {ch}) => {} != {}",
-                                std::ffi::CStr::from_ptr(c_dst.cast()).to_string_lossy(),
-                                std::ffi::CStr::from_ptr(rs_dst.cast()).to_string_lossy()
-                            );
-
-                            assert_eq!(rs_out.offset_from(rs_dst), c_out.offset_from(c_dst));
-
-                            c_dst_arr.fill(0);
-                            rs_dst_arr.fill(0);
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     /// The form tmux 3.8 pastes with (VIS_SAFE | VIS_NOSLASH), checked
     /// against OpenBSD's vis.c by hand.
@@ -366,31 +247,25 @@ mod strnvis_tests {
     use super::*;
 
     #[test]
-    fn stravis_bytes_matches_strvis() {
-        // Every byte but NUL, each followed by every other, so the
-        // encodings that look at the next character are covered too.
-        let src: Vec<u8> = (1..=u8::MAX)
-            .chain((1..=u8::MAX).rev())
-            .chain(*b"0a\\")
-            .collect();
-        for flag in [
-            VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB | VisFlags::VIS_NL,
-            VisFlags::VIS_OCTAL | VisFlags::VIS_DQ,
-            VisFlags::VIS_CSTYLE | VisFlags::VIS_NOSLASH,
-        ] {
-            let mut c_src = src.clone();
-            c_src.push(0);
-            let mut dst = vec![0u8; 4 * c_src.len()];
-            // SAFETY: c_src is NUL terminated and dst has room for four
-            // bytes for each of its characters.
-            let len = unsafe { strvis(dst.as_mut_ptr(), c_src.as_ptr(), flag) };
-            assert_eq!(
-                stravis_bytes(&src, flag),
-                dst[..len as usize],
-                "{:#x}",
-                flag.bits()
-            );
-        }
+    fn stravis_bytes_escapes() {
+        let all = VisFlags::VIS_OCTAL | VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB | VisFlags::VIS_NL;
+        assert_eq!(stravis_bytes(b"a\tb\nc", all), b"a\\tb\\nc");
+        assert_eq!(
+            stravis_bytes(b"\x07\x08\x0b\x0c\r", all),
+            b"\\a\\b\\v\\f\\r"
+        );
+        assert_eq!(stravis_bytes(b"\x1b\x7f\xe9", all), b"\\033\\177\\351");
+        assert_eq!(stravis_bytes(b"\\ \"", all), b"\\\\ \"");
+        // Without VIS_TAB a tab stays; VIS_DQ escapes a double quote.
+        assert_eq!(
+            stravis_bytes(b"\t\"", VisFlags::VIS_OCTAL | VisFlags::VIS_DQ),
+            b"\t\\\""
+        );
+        // VIS_NOSLASH leaves a backslash alone.
+        assert_eq!(
+            stravis_bytes(b"\\", VisFlags::VIS_CSTYLE | VisFlags::VIS_NOSLASH),
+            b"\\"
+        );
         assert_eq!(
             stravis_bytes(b"a\tb\0c", VisFlags::VIS_CSTYLE | VisFlags::VIS_TAB),
             b"a\\tb"

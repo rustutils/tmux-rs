@@ -15,7 +15,6 @@
 2 compat/src/strtonum.rs
 3 compat/src/systemd.rs
 5 compat/src/unvis.rs
-14 compat/src/vis.rs
 8 event/src/backend/event_impl.rs
 6 event/src/buf.rs
 1 event/src/lib.rs
