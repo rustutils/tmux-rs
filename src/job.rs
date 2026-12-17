@@ -15,7 +15,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_int, c_void};
-use std::mem::{MaybeUninit, size_of, zeroed};
+use std::mem::MaybeUninit;
 use std::os::unix::ffi::OsStrExt;
 use std::ptr::{null, null_mut};
 use std::sync::atomic;
@@ -34,8 +34,8 @@ use crate::libc;
 use crate::libc::{
     _PATH_DEVNULL, AF_UNIX, O_RDWR, PF_UNSPEC, SHUT_WR, SIG_BLOCK, SIG_SETMASK, SIGCONT, SIGTERM,
     SIGTTIN, SIGTTOU, SOCK_STREAM, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, TIOCSWINSZ,
-    WIFSTOPPED, WSTOPSIG, close, dup2, execl, execvp, fork, ioctl, kill, killpg,
-    memset, open, pid_t, shutdown, sigfillset, sigprocmask, sigset_t, socketpair, winsize,
+    WIFSTOPPED, WSTOPSIG, close, dup2, execl, execvp, fork, ioctl, kill, killpg, open, pid_t,
+    shutdown, sigfillset, sigprocmask, sigset_t, socketpair, winsize,
 };
 use crate::options::{Options, options_get_string};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
@@ -125,7 +125,6 @@ pub unsafe fn job_run(
         let mut master: i32 = 0;
         let mut set = MaybeUninit::<sigset_t>::uninit();
         let mut oldset = MaybeUninit::<sigset_t>::uninit();
-        let mut ws = MaybeUninit::<winsize>::uninit();
         // The execvp() arguments, made before the fork as the child must
         // not allocate.
         let argvp: Vec<*const u8> = argv.iter().map(|arg| arg.as_ptr().cast()).chain(std::iter::once(null())).collect();
@@ -152,15 +151,13 @@ pub unsafe fn job_run(
         sigprocmask(SIG_BLOCK, set.as_mut_ptr(), oldset.as_mut_ptr());
 
         let pid: pid_t = if flags.intersects(JobFlag::JOB_PTY) {
-            memset(ws.as_mut_ptr().cast(), 0, size_of::<winsize>());
-            (*ws.as_mut_ptr()).ws_col = sx as u16;
-            (*ws.as_mut_ptr()).ws_row = sy as u16;
+            let mut ws = winsize { ws_row: sy as u16, ws_col: sx as u16, ws_xpixel: 0, ws_ypixel: 0 };
             fdforkpty(
                 ptm_fd(),
                 &raw mut master,
                 null_mut(),
                 null_mut(),
-                ws.as_mut_ptr(),
+                &raw mut ws,
             )
         } else {
             if socketpair(AF_UNIX, SOCK_STREAM, PF_UNSPEC, &raw mut out as *mut c_int) != 0 {
@@ -354,9 +351,7 @@ pub unsafe fn job_resize(id: JobId, sx: u32, sy: u32) {
             return;
         }
         log_debug!("resize job {}: {}x{}", id.0, sx, sy);
-        let mut ws: winsize = zeroed();
-        ws.ws_col = sx as u16;
-        ws.ws_row = sy as u16;
+        let mut ws = winsize { ws_row: sy as u16, ws_col: sx as u16, ws_xpixel: 0, ws_ypixel: 0 };
         if ioctl((*job).info.fd, TIOCSWINSZ, &raw mut ws) == -1 {
             fatal("ioctl failed");
         }
