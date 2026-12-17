@@ -175,7 +175,7 @@ pub fn set_note(host: &mut dyn CustomizeHost, item: &Item, text: Option<&[u8]>) 
     let Some(s) = given(text) else {
         return false;
     };
-    if !host.binding(&item.table, item.key).is_some() {
+    if host.binding(&item.table, item.key).is_none() {
         return false;
     }
     host.set_key_note(&item.table, item.key, Some(s));
@@ -356,7 +356,7 @@ fn reset_option(host: &mut dyn CustomizeHost, item: &Item) {
 }
 
 fn unset_key(host: &mut dyn CustomizeHost, item: &Item, current: bool) -> bool {
-    if !host.binding(&item.table, item.key).is_some() {
+    if host.binding(&item.table, item.key).is_none() {
         return false;
     }
     host.unset_key(&item.table, item.key);
@@ -365,7 +365,7 @@ fn unset_key(host: &mut dyn CustomizeHost, item: &Item, current: bool) -> bool {
 
 /// Puts a key's default binding back. A key without one goes away.
 fn reset_key(host: &mut dyn CustomizeHost, item: &Item, current: bool) -> bool {
-    if !host.binding(&item.table, item.key).is_some() {
+    if host.binding(&item.table, item.key).is_none() {
         return false;
     }
     let default = host.key_is_default(&item.table, item.key);
