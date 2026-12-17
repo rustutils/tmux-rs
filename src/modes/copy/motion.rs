@@ -413,12 +413,11 @@ impl CopyMode {
             CursorDrag::EndSel => self.cursordrag = CursorDrag::Sel,
         }
 
-        let mut selx = self.endselx;
-        let mut sely = self.endsely;
-        if self.cursordrag == CursorDrag::Sel {
-            selx = self.selx;
-            sely = self.sely;
-        }
+        let (selx, sely) = if self.cursordrag == CursorDrag::Sel {
+            (self.selx, self.sely)
+        } else {
+            (self.endselx, self.endsely)
+        };
 
         let cy = self.cy;
         let yy = self.backing.grid.hsize + self.cy - self.oy;
