@@ -19,6 +19,7 @@ use crate::keys::codes::{
 };
 use crate::keys::mouse::MOUSE_WHEEL;
 use crate::libc::wchar_t;
+use crate::text_bytes::scan_u32;
 use crate::tty::features::Features;
 
 /// What the parser may know about the terminal besides its bytes.
@@ -254,21 +255,11 @@ fn string_end(buf: &[u8], start: usize, bel: bool) -> Seen<()> {
     Seen::No
 }
 
-/// The number at the start of `text` for sscanf's `%u`, and what
-/// follows it. The text has only digits and semicolons.
-fn scan_number(text: &[u8]) -> Option<(u32, &[u8])> {
-    let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
-    if digits == 0 {
-        return None;
-    }
-    Some((decimal(&text[..digits]) as u32, &text[digits..]))
-}
-
 /// Two numbers with a semicolon between them (`%u;%u`).
 fn scan_pair(text: &[u8]) -> Option<(u32, u32)> {
-    let (first, rest) = scan_number(text)?;
+    let (first, rest) = scan_u32(text, 10)?;
     let rest = rest.strip_prefix(b";")?;
-    let (second, _) = scan_number(rest)?;
+    let (second, _) = scan_u32(rest, 10)?;
     Some((first, second))
 }
 
