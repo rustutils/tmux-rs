@@ -18,6 +18,7 @@
 use std::ffi::CString;
 use std::ptr::null_mut;
 
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_insert_hook};
 use crate::cmd::context::QuietError;
 use crate::cmd::window_op::{
@@ -53,10 +54,7 @@ use crate::window::{
 };
 use crate::window_size::WindowSizeOption;
 use crate::window_state::LayoutPick;
-use crate::{
-    ClientId, CmdFindFlags, CmdFindState, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_KILL, SPAWN_RESPAWN,
-    SpawnFlags,
-};
+use crate::{ClientId, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_KILL, SPAWN_RESPAWN, SpawnFlags};
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a

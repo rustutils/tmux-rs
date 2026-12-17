@@ -17,9 +17,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::pane_op::{Direction, FloatingMove, JoinPane, MoveFloating, PaneOp, TiledSize};
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_JOIN_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "join-pane",

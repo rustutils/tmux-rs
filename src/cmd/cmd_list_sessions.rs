@@ -16,8 +16,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_LIST_SESSIONS_ENTRY: CmdEntry = CmdEntry {
     name: "list-sessions",

@@ -41,7 +41,8 @@ use std::ptr::null_mut;
 pub use bus::{EventBus, Sink, SinkId};
 pub use payload::{Payload, PayloadValue, Target};
 
-use crate::cmd::cmd_find::cmd_find_valid_state;
+use crate::Client;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::cmd_queue::CmdqItem;
 use crate::control_notify::control_notify_event;
 use crate::global::with_events;
@@ -52,7 +53,6 @@ use crate::window::{
     PaneId, Window, WindowId, WindowPane, pane_from_id, window_from_id, window_has_pane,
     winlink_find_by_index, winlink_get, winlink_window,
 };
-use crate::{Client, CmdFindFlags, CmdFindState};
 
 /// Registers a sink for events called `name`.
 pub fn events_add_sink(name: &str, sink: Sink) -> SinkId {

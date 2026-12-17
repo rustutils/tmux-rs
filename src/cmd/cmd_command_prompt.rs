@@ -26,12 +26,14 @@
 
 #![forbid(unsafe_code)]
 
+use crate::PromptFlags;
+use crate::arguments::{ArgsParse, ArgsParseType};
 use crate::cmd::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::wait::{PreparedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::prompt::KeyResult;
 use crate::prompt_history::PromptType;
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFlag, PromptFlags};
 
 pub static CMD_COMMAND_PROMPT_ENTRY: CmdEntry = CmdEntry {
     name: "command-prompt",

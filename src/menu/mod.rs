@@ -21,10 +21,11 @@ use std::ptr::null_mut;
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
+use crate::Client;
 use crate::client_mouse::MouseEvent;
-use crate::cmd::cmd_find::cmd_find_copy_state;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState, cmd_find_copy_state};
 use crate::cmd::cmd_queue::{
-    CmdqItem, cmdq_append, cmdq_get_error, cmdq_get_event, cmdq_new_state,
+    CmdqItem, CmdqStateFlags, cmdq_append, cmdq_get_error, cmdq_get_event, cmdq_new_state,
 };
 use crate::cmd_parse::cmd_parse_and_append;
 use crate::format::{FormatTree, format_create_defaults, format_single, format_single_from_state};
@@ -42,7 +43,6 @@ use crate::style::{style_apply, style_take_colours};
 use crate::window::{
     Window, WindowId, pane_from_id, window_from_id, window_update_focus, winlink_window,
 };
-use crate::{Client, CmdFindFlags, CmdFindState, CmdqStateFlags};
 
 pub mod state;
 #[cfg(test)]

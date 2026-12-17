@@ -23,6 +23,7 @@ use std::time::Duration;
 use tmux_event::{TimerHandle, defer, timer_add};
 
 
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
 use crate::compat::strtonum_;
 use crate::environ::Environ;
 use crate::events::{events_fire_session, events_fire_winlink};
@@ -46,7 +47,6 @@ use crate::window::{
     window_remove_ref, window_update_activity, window_update_focus, winlink_add,
     winlink_find_by_index, winlink_get, winlink_remove, winlink_window,
 };
-use crate::{CmdFindFlags, CmdFindState};
 
 pub const SESSION_ALERTED: i32 = 0x2;
 

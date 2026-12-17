@@ -22,11 +22,14 @@
 
 use tmux_compat::strtonum_;
 
+use crate::arguments::{ArgsParse, ArgsParseType};
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::cmd::overlay_op::{
     MenuOpen, OverlayOp, OverlayState, PopupModify, PopupProgram, PopupSpec,
 };
 use crate::cmd::wait::WaitOn;
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::format_draw::format_width;
 use crate::key_string::key_string_lookup_name;
 use crate::menu::{Menu, MenuFlags};
@@ -34,7 +37,6 @@ use crate::options::{OPTION_TABLE, OptionId, option_id};
 use crate::placement::{self, Placed};
 use crate::popup::PopupFlag;
 use crate::screen_write::BoxLines;
-use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_DISPLAY_MENU_ENTRY: CmdEntry = CmdEntry {
     name: "display-menu",

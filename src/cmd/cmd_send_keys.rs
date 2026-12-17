@@ -22,13 +22,15 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, SentKey};
 use crate::cmd::options_access::OptionTree;
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::compat::strtonum_;
 use crate::key_codes::{KEYC_LITERAL, KeyCode};
 use crate::key_string::{key_string_lookup_bytes, key_string_lookup_name};
 use crate::utf8::utf8_decode;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SEND_KEYS_ENTRY: CmdEntry = CmdEntry {
     name: "send-keys",

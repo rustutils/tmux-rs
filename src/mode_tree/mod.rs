@@ -18,8 +18,11 @@ use tmux_grid::GridCell;
 
 use crate::arguments::{Args, args_count, args_get, args_has, args_string};
 use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
-use crate::cmd::cmd_queue::{cmdq_append, cmdq_get_client, cmdq_get_closure, cmdq_new_state};
-use crate::cmd::{cmd_mouse_at, cmd_template_replace};
+use crate::cmd::cmd_find::CmdFindState;
+use crate::cmd::cmd_queue::{
+    CmdqStateFlags, cmdq_append, cmdq_get_client, cmdq_get_closure, cmdq_new_state,
+};
+use crate::cmd::{CmdRetval, cmd_mouse_at, cmd_template_replace};
 use crate::cmd_parse::cmd_parse_and_append;
 use crate::format::{FormatTree, format_add_bytes, format_create_defaults};
 use crate::hyperlinks::HyperlinksRef;
@@ -44,7 +47,7 @@ use crate::window::{
     PaneId, WindowModeEntry, WindowPane, WindowPaneFlags, pane_from_id, pane_id_from_ptr,
     pane_ptr_from_id, window_pane_window, window_zoom,
 };
-use crate::{Client, ClientId, CmdFindState, CmdRetval, CmdqStateFlags, PromptFlags};
+use crate::{Client, ClientId, PromptFlags};
 
 mod draw;
 mod tree;

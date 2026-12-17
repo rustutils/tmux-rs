@@ -51,6 +51,7 @@ use tmux_event::{Evbuffer, timer_add};
 use tmux_types::Colour;
 
 use crate::alerts::alerts_queue;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
 use crate::colour::{
     ColourPalette, colour_palette_clear, colour_palette_get, colour_palette_set, colour_parse_x11,
 };
@@ -80,10 +81,7 @@ use crate::window::{
     window_pane_get_fg_control_client, window_pane_get_theme, window_pane_window, window_set_name,
     window_update_activity, winlink_get,
 };
-use crate::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, CmdFindFlags, CmdFindState,
-    colour, libc,
-};
+use crate::{CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, colour, libc};
 
 /// The parser of a screen that is not a pane's: a popup's, or the one
 /// copy mode keeps a pane's output in.

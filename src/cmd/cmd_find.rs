@@ -17,6 +17,57 @@ use std::ptr::{null, null_mut};
 use tmux_log::fatalx;
 
 use crate::client_mouse::MouseEvent;
+use crate::links::WinlinkId;
+
+/// Command find structures.
+
+#[derive(Copy, Clone, Default)]
+pub enum CmdFindType {
+    #[default]
+    Pane,
+    Window,
+    Session,
+}
+
+#[derive(Copy, Clone, Default)]
+pub struct CmdFindState {
+    pub flags: CmdFindFlags,
+
+    pub s: Option<SessionId>,
+    pub wl: Option<WinlinkId>,
+    pub w: Option<WindowId>,
+    pub wp: Option<PaneId>,
+    pub idx: i32,
+}
+
+impl CmdFindState {
+    /// A state with nothing found, as [`Default`] makes but usable in
+    /// a constant.
+    pub const EMPTY: Self = Self {
+        flags: CmdFindFlags::empty(),
+        s: None,
+        wl: None,
+        w: None,
+        wp: None,
+        idx: 0,
+    };
+}
+
+bitflags::bitflags! {
+    // Command find flags.
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Default, Eq, PartialEq)]
+    pub struct CmdFindFlags: i32 {
+        const CMD_FIND_PREFER_UNATTACHED = 0x1;
+        const CMD_FIND_QUIET = 0x2;
+        const CMD_FIND_WINDOW_INDEX = 0x4;
+        const CMD_FIND_DEFAULT_MARKED = 0x8;
+        const CMD_FIND_EXACT_SESSION = 0x10;
+        const CMD_FIND_EXACT_WINDOW = 0x20;
+        const CMD_FIND_CANFAIL = 0x40;
+    }
+}
+
 use crate::cmd::cmd_queue::{
     CmdqItem, cmdq_error, cmdq_get_client, cmdq_get_current, cmdq_get_event,
 };
@@ -40,7 +91,7 @@ use crate::window::{
     winlink_previous_by_number, winlink_window,
 };
 use crate::window_state::Direction;
-use crate::{Client, CmdFindFlags, CmdFindState, CmdFindType, libc};
+use crate::{Client, libc};
 
 static CMD_FIND_SESSION_TABLE: [[&str; 2]; 0] = [];
 

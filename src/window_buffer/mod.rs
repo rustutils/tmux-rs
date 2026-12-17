@@ -18,7 +18,7 @@ use tmux_grid::GRID_DEFAULT_CELL;
 
 use crate::arguments::Args;
 use crate::client_mouse::MouseEvent;
-use crate::cmd::cmd_find::{cmd_find_copy_state, cmd_find_valid_state};
+use crate::cmd::cmd_find::{CmdFindState, cmd_find_copy_state, cmd_find_valid_state};
 use crate::compat::VisFlags;
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_defaults,
@@ -45,7 +45,7 @@ use crate::window::{
     WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id,
     pane_ptr_from_id, window_pane_find_by_id, window_pane_reset_mode,
 };
-use crate::{Client, CmdFindState, spawn};
+use crate::{Client, spawn};
 
 mod state;
 use self::state::{Buffers, Edit, KeyAction, Line};

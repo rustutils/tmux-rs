@@ -26,7 +26,7 @@ use tmux_style::Style;
 use tmux_types::Colour;
 
 use crate::cmd::CMD_TABLE;
-use crate::cmd::cmd_find::cmd_find_valid_state;
+use crate::cmd::cmd_find::{CmdFindState, cmd_find_valid_state};
 use crate::format::{
     FormatTree, format_add, format_add_bytes, format_create_defaults, format_create_from_state,
     format_expand_time,
@@ -43,7 +43,7 @@ use crate::screen_writer::{ScreenWriter, WriterSink};
 use crate::session::Session;
 use crate::style::{style_apply, style_parse};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS};
-use crate::{ClientId, CmdFindState, PromptFlags};
+use crate::{ClientId, PromptFlags};
 
 /// What a prompt reads from the rest of tmux while it handles a key, see
 /// [`PromptEnv`]: the history and paste buffer through their bridges,

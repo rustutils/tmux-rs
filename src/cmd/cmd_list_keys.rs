@@ -16,15 +16,15 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
 use crate::cmd::context::{
     CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue, ListedBinding,
 };
-use crate::cmd::{CMD_TABLE, cmd_find};
+use crate::cmd::{CMD_TABLE, CmdEntry, CmdEntryFlag, CmdFlag, cmd_find};
 use crate::key_codes::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE, KEYC_UNKNOWN};
 use crate::key_string::{key_string_lookup_key, key_string_lookup_name};
 use crate::text_bytes::ByteText;
 use crate::utf8::utf8_cstrwidth;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 /// The default list-keys format: a bind-key command per binding, or with
 /// -N the key and its note.

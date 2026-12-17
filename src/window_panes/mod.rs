@@ -34,8 +34,10 @@ use tmux_event::{TimerHandle, timer_add};
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_utf8::utf8_set;
 
+use crate::Client;
 use crate::arguments::Args;
 use crate::client_mouse::MouseEvent;
+use crate::cmd::cmd_find::CmdFindState;
 use crate::cmd::cmd_mouse_at;
 use crate::cmd::cmd_queue::{cmdq_append, cmdq_get_command, cmdq_get_error};
 use crate::cmd::mode_op::PanesStart;
@@ -60,7 +62,6 @@ use crate::window::{
     window_pane_window, window_panes, window_unzoom, window_zoom, winlink_find_by_window,
 };
 use crate::window_border::{CELL_BORDERS, PaneStatus};
-use crate::{Client, CmdFindState};
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
     name: "panes-mode",

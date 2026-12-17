@@ -20,8 +20,8 @@ use std::ptr::{null, null_mut};
 use tmux_log::{fatal, fatalx};
 use tmux_protocol::{MsgCommand, MsgType, PROTOCOL_VERSION};
 
-use crate::arguments::args_from_vector;
-use crate::cmd::cmd_pack_argv;
+use crate::arguments::{ArgsValue, args_from_vector};
+use crate::cmd::{CmdFlag, cmd_pack_argv};
 use crate::cmd_parse::cmd_parse_from_arguments;
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE, Message};
 use crate::compat::{WAIT_ANY, closefrom, strlcpy};
@@ -50,7 +50,7 @@ use crate::tmux::{
     shell_argv0, shell_command, socket_path,
 };
 use crate::tty_term::tty_term_read_list;
-use crate::{ArgsValue, ClientFlag, CmdFlag, libc};
+use crate::{ClientFlag, libc};
 
 pub static mut CLIENT_PEER: PeerId = PeerId(0);
 pub static mut CLIENT_FLAGS: ClientFlag = ClientFlag::empty();

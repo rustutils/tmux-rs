@@ -16,13 +16,15 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
 use crate::clean_name::clean_name;
 use crate::cmd::cmd_attach_session::{AttachRequest, attach};
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::cmd::pane_op::SpawnRequest;
 use crate::cmd::session_op::{NewSession, Others, SessionOp};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_NEW_SESSION_ENTRY: CmdEntry = CmdEntry {
     name: "new-session",

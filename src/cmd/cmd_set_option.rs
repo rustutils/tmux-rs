@@ -19,13 +19,15 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::{ArgsParse, ArgsParseType};
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdArgs, CmdCtx, CmdEffect, CmdFlow, CmdResult};
 use crate::cmd::options_access::{OptionTree, scope_from_name};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::monitor::{MonitorFlags, monitor_parse};
 use crate::options::options_match;
 use crate::options::store::{MatchError, OPTIONS_TABLE_WINDOW};
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SET_OPTION_ENTRY: CmdEntry = CmdEntry {
     name: "set-option",

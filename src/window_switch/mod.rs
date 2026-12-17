@@ -31,6 +31,7 @@ use tmux_style::Style;
 use self::state::{Action, Kind, Switch, action, filter_from_answer};
 use crate::arguments::{Args, args_has};
 use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
 use crate::cmd::cmd_mouse_at;
 use crate::format::{FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand};
 use crate::format_draw::format_draw;
@@ -55,7 +56,7 @@ use crate::window::{
     PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, pane_ptr_from_id,
     window_pane_reset_mode, window_pane_window, window_zoom, winlink_find_by_index,
 };
-use crate::{Client, CmdFindFlags, CmdFindState, PromptFlags};
+use crate::{Client, PromptFlags};
 
 const WINDOW_SWITCH_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";
 

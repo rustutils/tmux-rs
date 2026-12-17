@@ -16,9 +16,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::pane_op::{Direction, PaneOp, ResizePane};
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_RESIZE_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "resize-pane",

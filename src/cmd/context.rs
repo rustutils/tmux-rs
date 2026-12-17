@@ -44,10 +44,13 @@
 
 use std::rc::Rc;
 
-use crate::arguments::Args;
+use crate::ClientId;
+use crate::arguments::{Args, ArgsValue};
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::cmd_queue::ItemId;
 use crate::cmd::options_access::{OptionAccess, OptionTree};
 use crate::cmd::wait::{ParsedCommands, PreparedCommands, WaitOn};
+use crate::cmd_parse::CmdParseInputFlags;
 use crate::environ::Environ;
 use crate::events::SinkId;
 use crate::global::{
@@ -67,7 +70,6 @@ use crate::sort_get::sort_buffers;
 use crate::text_bytes::ByteText;
 use crate::wait_channel::{NotLocked, Waiter};
 use crate::window::{PaneId, WindowId};
-use crate::{ArgsValue, ClientId, CmdFindFlags, CmdFindType, CmdParseInputFlags};
 
 /// What a command returns.
 pub type CmdResult = Result<CmdFlow, Box<dyn std::error::Error>>;
@@ -1517,7 +1519,10 @@ pub(crate) mod testing {
     use crate::links::{Winlink, WinlinkId};
     use crate::paste::PasteEvent;
     use crate::sort::SortCriteria;
-    use crate::{ArgsValue, ClientId, CmdFindFlags, CmdFindType, CmdParseInputFlags};
+    use crate::ClientId;
+    use crate::arguments::ArgsValue;
+    use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
+    use crate::cmd_parse::CmdParseInputFlags;
     use crate::window::{PaneId, WindowId};
     use crate::session::SessionId;
     use crate::key_codes::KeyCode;

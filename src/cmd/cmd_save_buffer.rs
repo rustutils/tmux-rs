@@ -15,10 +15,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FileDone};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::paste::PasteBuffer;
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_SAVE_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "save-buffer",

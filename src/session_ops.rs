@@ -24,7 +24,10 @@ use tmux_log::fatal;
 use tmux_protocol::MsgType;
 
 use crate::cfg::{CFG_FINISHED, cfg_show_causes};
-use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_current, cmdq_get_flags, cmdq_insert_hook};
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
+use crate::cmd::cmd_queue::{
+    CmdqItem, CmdqStateFlags, cmdq_get_current, cmdq_get_flags, cmdq_insert_hook,
+};
 use crate::cmd::session_op::{
     Attach, JoinGroup, NewSession, Others, SessionOp, SwitchClient, SwitchTo, may_change_read_only,
     read_only_may_go,
@@ -65,7 +68,7 @@ use crate::window::{
     window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_set_active_pane,
     winlink_get, winlink_remove_flags, winlink_window,
 };
-use crate::{ClientFlag, CmdFindFlags, CmdFindState, CmdqStateFlags, SpawnFlags, libc};
+use crate::{ClientFlag, SpawnFlags, libc};
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a

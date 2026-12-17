@@ -16,11 +16,14 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
+use crate::clean_name;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope};
 use crate::cmd::pane_op::SpawnRequest;
 use crate::cmd::window_op::{NewWindow, WindowOp};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, clean_name};
 
 pub static CMD_NEW_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "new-window",

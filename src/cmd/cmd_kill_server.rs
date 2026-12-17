@@ -15,8 +15,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_KILL_SERVER_ENTRY: CmdEntry = CmdEntry {
     name: "kill-server",

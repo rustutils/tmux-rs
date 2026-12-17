@@ -18,9 +18,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::window_op::{Step, WindowOp};
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_SELECT_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "select-window",

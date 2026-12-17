@@ -25,6 +25,7 @@
 use std::ptr::{null, null_mut};
 
 use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
+use crate::cmd::cmd_find::CmdFindState;
 use crate::cmd::cmd_mouse_at;
 use crate::events::{events_fire, payload_for_pane};
 use crate::key_codes::{KEYC_IS_MOUSE, KeyCode};
@@ -40,7 +41,7 @@ use crate::status::{status_at_line, status_line_size};
 use crate::tty::ClientView;
 use crate::tty_draw::{tty_draw_line_visible, tty_style_plain};
 use crate::window::{PaneId, WindowPane, WindowPaneFlags, pane_from_id};
-use crate::{Client, ClientId, CmdFindState, PromptFlags, prompt, screen_redraw};
+use crate::{Client, ClientId, PromptFlags, prompt, screen_redraw};
 
 /// The callback of a pane's prompt: gets the ID of the client that
 /// answered (none after the key), the answer (`None` when the prompt was

@@ -29,11 +29,13 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ClientId;
+use crate::arguments::ArgsParse;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::events::Payload;
 use crate::hooks::hooks_valid_event_name;
 use crate::wait_channel::NotLocked;
-use crate::{ArgsParse, ClientId, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_WAIT_FOR_ENTRY: CmdEntry = CmdEntry {
     name: "wait-for",

@@ -10,7 +10,7 @@
 
 use std::ffi::CString;
 
-use crate::CmdFindState;
+use crate::cmd::cmd_find::CmdFindState;
 use crate::key_codes::KeyCode;
 use crate::window::PaneId;
 

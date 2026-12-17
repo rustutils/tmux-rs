@@ -20,11 +20,12 @@ use std::ptr::null_mut;
 use std::time::{Duration, UNIX_EPOCH};
 
 pub use self::store::{KeyBinding as StoreKeyBinding, KeyTableId, KeyTables};
-use crate::cmd::cmd_list_print;
+use crate::cmd::cmd_find::CmdFindState;
 use crate::cmd::cmd_queue::{
-    CmdqItem, cmdq_append, cmdq_error, cmdq_get_closure, cmdq_get_command, cmdq_insert_after,
-    cmdq_new_state,
+    CmdqItem, CmdqStateFlags, cmdq_append, cmdq_error, cmdq_get_closure, cmdq_get_command,
+    cmdq_insert_after, cmdq_new_state,
 };
+use crate::cmd::{CmdFlag, CmdRetval, cmd_list_print};
 use crate::cmd_parse::cmd_parse_from_string;
 use crate::global::with_key_tables;
 use crate::key_codes::{KEYC_MASK_FLAGS, KeyCode, KeyEvent};
@@ -32,7 +33,7 @@ use crate::key_string::key_string_lookup_key;
 use crate::options::CmdList;
 use crate::server::clients_iter;
 use crate::server_client::server_client_set_key_table;
-use crate::{Client, ClientFlag, CmdFindState, CmdFlag, CmdRetval, CmdqStateFlags};
+use crate::{Client, ClientFlag};
 
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]

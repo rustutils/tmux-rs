@@ -18,13 +18,15 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
 use crate::cmd::options_access::{OptionTree, OptionView, scope_from_flags, scope_from_name};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::options::options_match;
 use crate::options::store::{ArrayKey, MatchError};
 use crate::options_table::OPTIONS_TABLE;
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SHOW_OPTIONS_ENTRY: CmdEntry = CmdEntry {
     name: "show-options",

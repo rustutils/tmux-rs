@@ -17,8 +17,10 @@
 
 use std::rc::Rc;
 
+use crate::ClientId;
+use crate::arguments::ArgsParse;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FileDone};
-use crate::{ArgsParse, ClientId, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_LOAD_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "load-buffer",

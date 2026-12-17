@@ -15,7 +15,7 @@ use std::ffi::CStr;
 use tmux_utf8::{Utf8Data, Utf8State};
 
 use super::state::{CopyHost, CopyLook, CopyMode, CursorDrag, LineSel, SelFlag, WindowCopy};
-use crate::ArgsParse;
+use crate::arguments::ArgsParse;
 use crate::key_bindings::ModeKey;
 use crate::screen::Screen;
 use crate::screen_writer::WriterSink;

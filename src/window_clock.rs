@@ -20,6 +20,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridFlag};
 
 use crate::arguments::Args;
 use crate::client_mouse::MouseEvent;
+use crate::cmd::cmd_find::CmdFindState;
 use crate::compat::strlcat;
 use crate::ffi::c;
 use crate::format::format_create_defaults;
@@ -35,7 +36,7 @@ use crate::window::{
     PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_ptr_from_id, window_pane_reset_mode, window_pane_window,
 };
-use crate::{Client, CmdFindState, libc};
+use crate::{Client, libc};
 
 pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
     name: "clock-mode",

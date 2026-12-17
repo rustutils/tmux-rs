@@ -16,12 +16,16 @@ use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
 
+use crate::cmd::CmdRetval;
+use crate::cmd::cmd_find::CmdFindState;
 use crate::cmd::cmd_queue::{
-    CmdqItem, ItemId, NewItems, cmdq_add_format, cmdq_append, cmdq_continue, cmdq_copy_state,
-    cmdq_get_client, cmdq_get_closure, cmdq_get_command, cmdq_get_state, cmdq_insert_after,
-    cmdq_new_state, cmdq_print,
+    CmdqItem, CmdqStateFlags, ItemId, NewItems, cmdq_add_format, cmdq_append, cmdq_continue,
+    cmdq_copy_state, cmdq_get_client, cmdq_get_closure, cmdq_get_command, cmdq_get_state,
+    cmdq_insert_after, cmdq_new_state, cmdq_print,
 };
-use crate::cmd_parse::{cmd_parse_from_buffer, cmd_parse_from_file};
+use crate::cmd_parse::{
+    CmdParseInput, CmdParseInputFlags, cmd_parse_from_buffer, cmd_parse_from_file,
+};
 use crate::control::control_notify_write;
 use crate::options::CmdList;
 use crate::server::clients_iter;
@@ -29,10 +33,7 @@ use crate::server_client::{client_from_id, client_get_session, client_to_id};
 use crate::session::{Session, sessions_iter};
 use crate::window::{window_active_pane, winlink_window};
 use crate::window_copy::{window_copy_add, window_copy_view_mode};
-use crate::{
-    Client, ClientFlag, ClientId, CmdFindState, CmdParseInput, CmdParseInputFlags, CmdRetval,
-    CmdqStateFlags,
-};
+use crate::{Client, ClientFlag, ClientId};
 
 /// The client that started the server, whose commands wait until the
 /// configuration is loaded. New sessions take its directory meanwhile.

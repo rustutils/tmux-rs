@@ -21,6 +21,7 @@ use std::ptr::{NonNull, null, null_mut};
 use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_log::log_close;
 
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
 use crate::cmd::cmd_queue::{cmdq_get_client, cmdq_get_name, cmdq_get_target};
 use crate::cmd::{cmd_log_argv, cmd_stringify_argv};
 use crate::compat::closefrom;
@@ -75,9 +76,8 @@ use crate::window::{
 };
 use crate::window_border::window_set_fill_cells;
 use crate::{
-    Client, CmdFindFlags, CmdFindState, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING,
-    SPAWN_FLOATOVERZOOM, SPAWN_KILL, SPAWN_NONOTIFY, SPAWN_RESPAWN, SPAWN_ZOOM, SpawnContext,
-    SpawnFlags, layout, libc,
+    Client, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_KILL,
+    SPAWN_NONOTIFY, SPAWN_RESPAWN, SPAWN_ZOOM, SpawnContext, SpawnFlags, layout, libc,
 };
 
 pub unsafe fn spawn_log(from: &str, sc: &SpawnContext) {

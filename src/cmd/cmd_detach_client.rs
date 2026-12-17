@@ -16,8 +16,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ClientId;
+use crate::arguments::ArgsParse;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
-use crate::{ArgsParse, ClientId, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_DETACH_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "detach-client",

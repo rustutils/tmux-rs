@@ -17,6 +17,7 @@ use tmux_event::{TimerHandle, timer_add};
 
 use crate::arguments::{Args, args_count, args_has, args_parse, args_string, args_values};
 use crate::client_mouse::{MOUSE_WHEEL, MouseDrag, MouseEvent};
+use crate::cmd::cmd_find::CmdFindState;
 use crate::cmd::{MousePane, cmd_mouse_at, cmd_mouse_pane};
 use crate::format::{
     FORMAT_NONE, FormatFlags, FormatTree, format_add, format_add_cb, format_create,
@@ -39,7 +40,7 @@ use crate::window::{
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, screen_set_default_cursor,
     window_pane_reset_mode, window_pane_set_mode, window_pane_window,
 };
-use crate::{Client, ClientFlag, CmdFindState, JobFlag};
+use crate::{Client, ClientFlag, JobFlag};
 
 mod command;
 mod copy;

@@ -22,6 +22,7 @@ use tmux_style::StyleRange;
 use tmux_types::Colour;
 
 use crate::client_mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
+use crate::cmd::cmd_find::CmdFindState;
 use crate::cmd::run::{PromptWait, cmd_prompt_answer};
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,
@@ -44,9 +45,7 @@ use crate::session::Session;
 use crate::style::style_apply;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::tty::TtyFlags;
-use crate::{
-    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, CmdFindState, PromptFlags, status_line,
-};
+use crate::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, PromptFlags, status_line};
 
 
 /// Fire the status timer for a client: redraw the status line and re-arm.

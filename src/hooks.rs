@@ -35,14 +35,17 @@ use std::ptr::null_mut;
 
 use tmux_log::log_get_level;
 
-use crate::cmd::cmd_find::{cmd_find_copy_state, cmd_find_empty_state, cmd_find_valid_state};
+use crate::ClientId;
+use crate::cmd::cmd_find::{
+    CmdFindFlags, CmdFindState, cmd_find_copy_state, cmd_find_empty_state, cmd_find_valid_state,
+};
 use crate::cmd::cmd_queue::{
-    CmdqItem, SharedCmdqState, cmdq_add_formats, cmdq_append, cmdq_get_client, cmdq_get_command,
-    cmdq_get_event, cmdq_get_flags, cmdq_get_target, cmdq_insert_after, cmdq_new_state,
-    cmdq_running,
+    CmdqItem, CmdqStateFlags, SharedCmdqState, cmdq_add_formats, cmdq_append, cmdq_get_client,
+    cmdq_get_command, cmdq_get_event, cmdq_get_flags, cmdq_get_target, cmdq_insert_after,
+    cmdq_new_state, cmdq_running,
 };
 use crate::cmd::{CmdList, cmd_list_print};
-use crate::cmd_parse::cmd_parse_from_string;
+use crate::cmd_parse::{CmdParseResult, cmd_parse_from_string};
 use crate::events::{Payload, Sink, events_add_sink, events_has_sink, payload_get_target};
 use crate::ffi::function_name;
 use crate::format::{
@@ -59,7 +62,6 @@ use crate::server_client::{client_from_id, client_to_id};
 use crate::session::session_from_id;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::window::{pane_from_id, winlink_window};
-use crate::{ClientId, CmdFindFlags, CmdFindState, CmdParseResult, CmdqStateFlags};
 
 /// What `hooks_insert` needs to queue a hook's commands.
 struct HookData<'a> {

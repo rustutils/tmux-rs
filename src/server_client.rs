@@ -34,11 +34,12 @@ use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
 use crate::client_mouse::{
     ClickTimer, ClientMouse, MouseDrag, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
 };
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
 use crate::cmd::cmd_queue::{
     CmdqItem, CmdqList, cmdq_append, cmdq_error, cmdq_get_client, cmdq_get_closure,
     cmdq_get_command, cmdq_get_error, cmdq_get_key, cmdq_insert_after, cmdq_next,
 };
-use crate::cmd::cmd_unpack_argv;
+use crate::cmd::{CmdFlag, CmdRetval, cmd_unpack_argv};
 use crate::cmd_parse::cmd_parse_from_arguments;
 use crate::compat::VisFlags;
 use crate::compat::imsg::Message;
@@ -128,8 +129,8 @@ use crate::window_copy::{
 use crate::window_size::WindowSizeOption;
 use crate::{
     CLIENT_ALLREDRAWFLAGS, CLIENT_NODETACHFLAGS, CLIENT_UNATTACHEDFLAGS, Client, ClientFlag,
-    ClientId, ClientWindow, CmdFindFlags, CmdFindState, CmdFlag, CmdRetval, ExitType, colour, libc,
-    pane_prompt, status_line, tty, tty_features, tty_out, tty_term,
+    ClientId, ClientWindow, ExitType, colour, libc, pane_prompt, status_line, tty, tty_features,
+    tty_out, tty_term,
 };
 
 /// Number of attached clients.

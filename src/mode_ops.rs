@@ -19,8 +19,7 @@
 use std::ffi::CString;
 use std::ptr::null_mut;
 
-use crate::ArgsValue;
-use crate::arguments::{Args, args_set};
+use crate::arguments::{Args, ArgsValue, args_set};
 use crate::cmd::cmd_get_args;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::cmd::mode_op::{CopyMode, Mode, ModeOp};

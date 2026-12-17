@@ -20,7 +20,7 @@ use std::time::Duration;
 use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
-use crate::cmd::cmd_find::cmd_find_valid_state;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::cmd_queue::cmdq_next;
 use crate::compat::{ACCESSPERMS, strlcpy};
 use crate::control_notify::control_build_events;
@@ -59,7 +59,7 @@ use crate::window::{
     ALL_WINDOW_PANES, PaneId, WINDOWS, WindowPane, WindowPaneFlags, pane_from_id,
     window_pane_destroy_ready, window_pane_wait_finish, window_panes, windows_iter, winlink_get,
 };
-use crate::{Client, ClientFlag, ClientId, CmdFindFlags, CmdFindState, ExitType, libc, spawn};
+use crate::{Client, ClientFlag, ClientId, ExitType, libc, spawn};
 
 /// The registry owns every client, by ID. `Box<Client>` gives a stable
 /// heap address, so a `*mut Client` from it is valid while the entry is

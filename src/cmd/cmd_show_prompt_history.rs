@@ -16,10 +16,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::prompt_history::PromptType;
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_SHOW_PROMPT_HISTORY_ENTRY: CmdEntry = CmdEntry {
     name: "show-prompt-history",

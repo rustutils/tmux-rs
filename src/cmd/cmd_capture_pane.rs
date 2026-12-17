@@ -21,10 +21,12 @@ use std::rc::Rc;
 
 use tmux_compat::strtonum_;
 
+use crate::arguments::ArgsParse;
 use crate::capture::{Bound, CaptureRequest, CaptureScreen, escape_pending};
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::mode_op::ModeOp;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_CAPTURE_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "capture-pane",

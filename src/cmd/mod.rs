@@ -15,17 +15,80 @@ use std::ffi::CString;
 use std::ptr::NonNull;
 use std::rc::Rc;
 
-use crate::arguments::{Args, args_copy, args_escape, args_parse, args_print};
+use crate::arguments::{
+    Args, ArgsParse, ArgsValue, args_copy, args_escape, args_parse, args_print,
+};
 use crate::client_mouse::MouseEvent;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::links::Winlink;
 use crate::session::{Session, session_find_by_id};
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_OPTIONS;
+
+// Command return values.
+#[repr(i32)]
+#[derive(Copy, Clone, Eq, PartialEq)]
+pub enum CmdRetval {
+    Error = -1,
+    Normal = 0,
+    Wait,
+    Stop,
+}
+
+#[derive(Copy, Clone, Default)]
+pub struct CmdEntryFlag {
+    pub flag: u8,
+    pub type_: CmdFindType,
+    pub flags: CmdFindFlags,
+}
+
+impl CmdEntryFlag {
+    pub const fn new(flag: u8, type_: CmdFindType, flags: CmdFindFlags) -> Self {
+        Self { flag, type_, flags }
+    }
+
+    /// No flag: the command does not look this target up.
+    pub const NONE: Self = Self {
+        flag: b'\0',
+        type_: CmdFindType::Pane,
+        flags: CmdFindFlags::empty(),
+    };
+}
+
+bitflags::bitflags! {
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Eq, PartialEq)]
+    pub struct CmdFlag: i32 {
+        const CMD_STARTSERVER = 0x1;
+        const CMD_READONLY = 0x2;
+        const CMD_AFTERHOOK = 0x4;
+        const CMD_CLIENT_CFLAG = 0x8;
+        const CMD_CLIENT_TFLAG = 0x10;
+        const CMD_CLIENT_CANFAIL = 0x20;
+    }
+}
+
+pub struct CmdEntry {
+    pub name: &'static str,
+    pub alias: Option<&'static str>,
+
+    pub args: ArgsParse,
+    pub usage: &'static str,
+
+    pub source: CmdEntryFlag,
+    pub target: CmdEntryFlag,
+
+    pub flags: CmdFlag,
+
+    /// What the command does, run in a [`cmd::context::CmdCtx`].
+    pub exec: context::CmdExecFn,
+}
+
+use crate::cmd_parse::CmdParseInputFlags;
 use crate::window::{
     WindowId, WindowPane, window_active_pane, window_find_by_id, window_has_pane,
     window_pane_find_by_id, winlink_find_by_window, winlink_window,
 };
-use crate::{ArgsValue, CmdEntry, CmdFlag, CmdParseInputFlags};
 
 pub mod cmd_attach_session;
 pub mod cmd_bind_key;

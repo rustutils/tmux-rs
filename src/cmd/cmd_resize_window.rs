@@ -16,11 +16,13 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::window_op::{Edge, Fit, ResizeWindow, WindowOp};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::compat::strtonum_;
 use crate::window::{WINDOW_MAXIMUM, WINDOW_MINIMUM};
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_RESIZE_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "resize-window",

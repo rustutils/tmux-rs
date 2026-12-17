@@ -16,10 +16,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::{ArgsParse, ArgsParseType};
 use crate::cmd::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::key_string::key_string_lookup_bytes;
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, ArgsParseType, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_BIND_KEY_ENTRY: CmdEntry = CmdEntry {
     name: "bind-key",

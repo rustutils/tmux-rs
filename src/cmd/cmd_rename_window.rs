@@ -16,10 +16,13 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
+use crate::clean_name;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::window_op::WindowOp;
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, clean_name};
 
 pub static CMD_RENAME_WINDOW_ENTRY: CmdEntry = CmdEntry {
     name: "rename-window",

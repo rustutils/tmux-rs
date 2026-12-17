@@ -37,18 +37,85 @@ use tmux_log::fatalx;
 
 use crate::cmd::cmd_find::cmd_find_copy_state;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_target, cmdq_get_target_client};
+
+/// Argument value (tagged union as Rust enum).
+///
+/// Replaces the C-style `args_type` and `args_value_union` pair. The string variant
+/// owns its allocation via `CString`. The commands variant carries a refcounted
+/// shared [`CmdList`](crate::cmd::CmdList) and a lazily-populated cached printable form.
+#[derive(Clone)]
+pub enum ArgsValue {
+    #[cfg_attr(not(test), expect(dead_code, reason = "only the tests construct it"))]
+    None,
+    String {
+        string: std::ffi::CString,
+    },
+    Commands {
+        cmdlist: crate::cmd::CmdList,
+        cached: std::cell::OnceCell<std::ffi::CString>,
+    },
+}
+
+impl ArgsValue {
+    /// Create a `String` variant holding `string`.
+    pub fn new_string(string: std::ffi::CString) -> Self {
+        ArgsValue::String { string }
+    }
+
+    /// Create a `Commands` variant holding `cmdlist`.
+    pub fn new_commands(cmdlist: crate::cmd::CmdList) -> Self {
+        ArgsValue::Commands {
+            cmdlist,
+            cached: std::cell::OnceCell::new(),
+        }
+    }
+}
+
+/// Arguments parsing type.
+
+#[derive(Eq, PartialEq)]
+pub enum ArgsParseType {
+    Invalid,
+    String,
+    CommandsOrString,
+    #[expect(dead_code)]
+    Commands,
+}
+
+/// A command's argument parse callback: given the arguments parsed so far
+/// (the flags and the values before this one) and the index of the value,
+/// says what kind of value it may be.
+pub type ArgsParseCb = Option<fn(crate::cmd::context::CmdArgs<'_>, u32) -> ArgsParseType>;
+
+pub struct ArgsParse {
+    pub template: &'static str,
+    pub lower: i32,
+    pub upper: i32,
+    pub cb: ArgsParseCb,
+}
+
+impl ArgsParse {
+    pub const fn new(template: &'static str, lower: i32, upper: i32, cb: ArgsParseCb) -> Self {
+        Self {
+            template,
+            lower,
+            upper,
+            cb,
+        }
+    }
+}
+
 use crate::cmd::{
     Cmd, cmd_get_args, cmd_get_source, cmd_list_copy, cmd_list_print, cmd_log_argv,
     template_replace, template_replace_cstring,
 };
-use crate::cmd_parse::cmd_parse_from_string;
+use crate::cmd_parse::{CmdParseInput, CmdParseResult, cmd_parse_from_string};
 use crate::compat::VisFlags;
 use crate::ffi::{_s, function_name};
 use crate::format::format_single_from_target;
 use crate::options::CmdList;
 use crate::server_client::client_to_id;
 use crate::utf8::utf8_stravis;
-use crate::{ArgsParse, ArgsParseType, ArgsValue, CmdParseInput, CmdParseResult};
 
 const ARGS_ENTRY_OPTIONAL_VALUE: i32 = 1;
 pub struct ArgsEntry {

@@ -17,8 +17,9 @@
 
 use std::time::UNIX_EPOCH;
 
+use crate::arguments::ArgsParse;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatScope, FormatValue};
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 
 /// How each message is shown.
 const SHOW_MESSAGES_TEMPLATE: &[u8] = b"#{t/p:message_time}: #{message_text}";

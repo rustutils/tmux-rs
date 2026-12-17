@@ -20,7 +20,7 @@ use tmux_types::Colour;
 
 use crate::arguments::{Args, args_get, args_has};
 use crate::client_mouse::MouseEvent;
-use crate::cmd::cmd_find::cmd_find_valid_state;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::cmd_list_print;
 use crate::cmd::options_access::{OptionAccess, OptionTree};
 use crate::cmd_parse::cmd_parse_from_string;
@@ -70,7 +70,7 @@ use crate::window::{
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, window_pane_find_by_id, window_pane_index,
     window_pane_reset_mode, winlink_of,
 };
-use crate::{Client, CmdFindFlags, CmdFindState, PromptFlags, spawn};
+use crate::{Client, PromptFlags, spawn};
 
 mod answer;
 mod ask;

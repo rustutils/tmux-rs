@@ -18,6 +18,7 @@ use tmux_protocol::MsgType;
 
 use crate::arguments::{Args, args_has};
 use crate::client_mouse::MouseEvent;
+use crate::cmd::cmd_find::CmdFindState;
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,
     format_expand, format_single, format_true,
@@ -50,7 +51,7 @@ use crate::window::{
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_pane_ptr,
     window_pane_reset_mode, winlink_window,
 };
-use crate::{CLIENT_UNATTACHEDFLAGS, Client, CmdFindState, tree_preview};
+use crate::{CLIENT_UNATTACHEDFLAGS, Client, tree_preview};
 
 mod state;
 use self::state::{Away, Clients, KeyAction, Layout, Line};

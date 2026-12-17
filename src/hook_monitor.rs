@@ -34,6 +34,7 @@ use std::time::Duration;
 
 use tmux_event::{TimerHandle, timer_add};
 
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
 use crate::cmd::cmd_queue::cmdq_running;
 use crate::events::{
     Payload, PayloadValue, Sink, SinkId, events_add_sink, events_fire, events_remove_sink,
@@ -52,7 +53,6 @@ use crate::window::{
     WindowPane, pane_from_id, window_from_id, window_pane_find_by_id, window_pane_window,
     winlink_find_by_index, winlink_window,
 };
-use crate::{CmdFindFlags, CmdFindState};
 
 /// The tree a hook option is in, by IDs.
 pub type HookTree = crate::cmd::options_access::OptionTree;

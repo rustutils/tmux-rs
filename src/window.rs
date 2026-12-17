@@ -30,6 +30,7 @@ use tmux_types::Colour;
 use crate::alerts::alerts_queue;
 use crate::arguments::{Args, args_has};
 use crate::client_mouse::MouseEvent;
+use crate::cmd::cmd_find::CmdFindState;
 use crate::cmd::cmd_queue::{CmdqItem, ItemId, cmdq_continue, cmdq_get_client};
 use crate::colour::{
     colour_palette_free, colour_palette_from_option, colour_palette_get, colour_palette_init,
@@ -80,9 +81,8 @@ use crate::window_border::{
 };
 use crate::window_state::{Direction, PaneSpot, WindowEvent, WindowState};
 use crate::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, CmdFindState, SPAWN_BEFORE,
-    SPAWN_FLOATING, SPAWN_FULLSIZE, SpawnFlags, clean_name, colour, libc, pane_prompt,
-    window_visible,
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, SPAWN_BEFORE, SPAWN_FLOATING,
+    SPAWN_FULLSIZE, SpawnFlags, clean_name, colour, libc, pane_prompt, window_visible,
 };
 
 bitflags::bitflags! {

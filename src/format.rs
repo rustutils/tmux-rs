@@ -23,6 +23,7 @@ use tmux_style::StyleRange;
 
 use crate::cfg::CFG_FILES;
 use crate::client_mouse::MouseEvent;
+use crate::cmd::cmd_find::CmdFindState;
 use crate::cmd::cmd_queue::{
     CmdqItem, ItemId, cmdq_get_client, cmdq_get_event, cmdq_get_target, cmdq_get_target_client,
     cmdq_merge_formats, item_from_id,
@@ -57,7 +58,7 @@ use crate::window::{
     window_active_pane, window_from_id, window_linked_anywhere, window_linked_sessions,
     window_pane_window, winlink_get, winlink_window,
 };
-use crate::{Client, ClientFlag, ClientId, CmdFindState, format_vars, libc, window_copy};
+use crate::{Client, ClientFlag, ClientId, format_vars, libc, window_copy};
 
 bitflags::bitflags! {
     #[repr(transparent)]

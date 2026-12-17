@@ -21,14 +21,29 @@ use std::sync::atomic;
 use tmux_event::Evbuffer;
 use tmux_log::{fatalx, log_get_level};
 
+bitflags::bitflags! {
+    /// Command queue flags.
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Eq, PartialEq)]
+    pub struct CmdqStateFlags: i32 {
+        const CMDQ_STATE_REPEAT = 0x1;
+        const CMDQ_STATE_CONTROL = 0x2;
+        const CMDQ_STATE_NOHOOKS = 0x4;
+    }
+}
+
 use crate::arguments::{
-    args_count, args_entry_list, args_flag_values, args_get, args_print, args_string,
+    ArgsValue, args_count, args_entry_list, args_flag_values, args_get, args_print, args_string,
 };
 use crate::cfg::{CFG_FINISHED, cfg_add_cause};
 use crate::cmd::cmd_find::{
-    cmd_find_client, cmd_find_copy_state, cmd_find_target, cmd_find_valid_state,
+    CmdFindFlags, CmdFindState, cmd_find_client, cmd_find_copy_state, cmd_find_target,
+    cmd_find_valid_state,
 };
-use crate::cmd::{Cmd, CmdList, cmd_get_args, cmd_get_entry, cmd_get_source, cmd_print};
+use crate::cmd::{
+    Cmd, CmdEntryFlag, CmdFlag, CmdList, CmdRetval, cmd_get_args, cmd_get_entry, cmd_get_source,
+    cmd_print,
+};
 use crate::control::{control_write, control_write_guard};
 use crate::ffi::function_name;
 use crate::file::file_error;
@@ -49,10 +64,7 @@ use crate::session::{Session, session_from_id};
 use crate::status::status_message_set;
 use crate::text_bytes::ByteText;
 use crate::utf8::utf8_sanitize;
-use crate::{
-    ArgsValue, Client, ClientFlag, ClientId, CmdEntryFlag, CmdFindFlags, CmdFindState, CmdFlag,
-    CmdRetval, CmdqStateFlags, libc,
-};
+use crate::{Client, ClientFlag, ClientId, libc};
 
 
 

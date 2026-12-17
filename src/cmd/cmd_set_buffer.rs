@@ -17,10 +17,11 @@
 
 use std::rc::Rc;
 
+use crate::arguments::ArgsParse;
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::paste::PasteBuffer;
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_SET_BUFFER_ENTRY: CmdEntry = CmdEntry {
     name: "set-buffer",

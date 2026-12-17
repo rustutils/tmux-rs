@@ -16,10 +16,12 @@
 
 #![forbid(unsafe_code)]
 
+use crate::arguments::ArgsParse;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, MessageLook};
+use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::compat::strtonum_;
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 /// The message without -F or an argument.
 const DISPLAY_MESSAGE_TEMPLATE: &[u8] =

@@ -21,6 +21,7 @@ use tmux_grid::Grid;
 
 use crate::arguments::string_percentage;
 use crate::client_mouse::{MouseDrag, MouseEvent};
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
 use crate::cmd::cmd_queue::{
     CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_get_event, cmdq_insert_hook, cmdq_print_bytes,
 };
@@ -79,9 +80,9 @@ use crate::window::{
 };
 use crate::window_border::{PaneLines, PaneStatus, window_set_fill_cells};
 use crate::{
-    Client, ClientFlag, CmdFindFlags, CmdFindState, SPAWN_BEFORE, SPAWN_DETACHED, SPAWN_EMPTY,
-    SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_KILL,
-    SPAWN_RESPAWN, SPAWN_SPLIT, SPAWN_ZOOM, SpawnContext, SpawnFlags, layout,
+    Client, ClientFlag, SPAWN_BEFORE, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING,
+    SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_KILL, SPAWN_RESPAWN, SPAWN_SPLIT,
+    SPAWN_ZOOM, SpawnContext, SpawnFlags, layout,
 };
 
 /// The spawn context for `req` from the command of `item`, with

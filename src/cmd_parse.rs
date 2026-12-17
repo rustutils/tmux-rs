@@ -16,16 +16,83 @@ use std::io::Read as _;
 use std::ops::{BitAndAssign as _, BitOrAssign as _};
 use std::ptr::{NonNull, null};
 use std::sync::atomic;
+use std::sync::atomic::AtomicU32;
 
 use tmux_log::fatalx;
 
-use crate::cmd::cmd_queue::{SharedCmdqState, cmdq_append, cmdq_get_command, cmdq_print};
+use crate::arguments::ArgsValue;
+use crate::cmd::cmd_find::CmdFindState;
+use crate::cmd::cmd_queue::{CmdqItem, SharedCmdqState, cmdq_append, cmdq_get_command, cmdq_print};
 use crate::cmd::{CmdList, CmdListInner, cmd_get_alias, cmd_list_print, cmd_parse};
 use crate::environ::global_environ_value;
 use crate::ffi::{_s, c, function_name};
 use crate::libc::{strlen, wchar_t, wctomb};
 use crate::text_bytes::ByteText;
-use crate::{ArgsValue, Client, CmdParseInput, CmdParseInputFlags, CmdParseResult, libc};
+use crate::{Client, ClientId, libc};
+
+pub type CmdParseResult = Result<crate::cmd::CmdList, CString>;
+
+bitflags::bitflags! {
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Eq, PartialEq)]
+    pub struct CmdParseInputFlags: i32 {
+        const CMD_PARSE_QUIET = 0x1;
+        const CMD_PARSE_PARSEONLY = 0x2;
+        const CMD_PARSE_NOALIAS = 0x4;
+        const CMD_PARSE_VERBOSE = 0x8;
+        const CMD_PARSE_ONEGROUP = 0x10;
+    }
+}
+
+#[repr(transparent)]
+#[derive(Default)]
+pub struct AtomicCmdParseInputFlags(pub std::sync::atomic::AtomicI32);
+impl From<CmdParseInputFlags> for AtomicCmdParseInputFlags {
+    fn from(value: CmdParseInputFlags) -> Self {
+        Self(std::sync::atomic::AtomicI32::new(value.bits()))
+    }
+}
+impl AtomicCmdParseInputFlags {
+    /// The flags as they are now.
+    pub fn get(&self) -> CmdParseInputFlags {
+        CmdParseInputFlags::from_bits_retain(self.0.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    pub fn intersects(&self, rhs: CmdParseInputFlags) -> bool {
+        CmdParseInputFlags::from_bits(self.0.load(std::sync::atomic::Ordering::SeqCst))
+            .unwrap()
+            .intersects(rhs)
+    }
+}
+impl std::ops::BitOrAssign<CmdParseInputFlags> for &AtomicCmdParseInputFlags {
+    fn bitor_assign(&mut self, rhs: CmdParseInputFlags) {
+        self.0
+            .fetch_or(rhs.bits(), std::sync::atomic::Ordering::SeqCst);
+    }
+}
+impl std::ops::BitAndAssign<CmdParseInputFlags> for &AtomicCmdParseInputFlags {
+    fn bitand_assign(&mut self, rhs: CmdParseInputFlags) {
+        self.0
+            .fetch_and(rhs.bits(), std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[derive(Default)]
+pub struct CmdParseInput<'a> {
+    pub flags: AtomicCmdParseInputFlags,
+
+    pub file: Option<&'a str>,
+    pub line: AtomicU32, // work around borrow checker
+
+    /// The item the commands are parsed for: %if expands its formats in
+    /// a tree with it and source-file -v prints to it. Set only for the
+    /// call that parses, null otherwise (a prepared command keeps only
+    /// whether it parses for its item, `args_command_state.wait`).
+    pub item: *mut CmdqItem,
+    /// The client the commands come from, by ID.
+    pub c: Option<ClientId>,
+    pub fs: CmdFindState,
+}
 
 #[expect(unused_imports)]
 #[allow(clippy::all)]

@@ -19,6 +19,8 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 
 use crate::arguments::{Args, args_has};
 use crate::client_mouse::MouseEvent;
+use crate::cmd::CmdRetval;
+use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
 use crate::cmd::cmd_queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
 use crate::ffi::{cstring_concat, opt_as_ptr};
 use crate::format::{
@@ -67,7 +69,7 @@ use crate::window::{
     window_pane_window, window_panes, winlink_find_by_index, winlink_of, winlink_swap_windows,
     winlink_window,
 };
-use crate::{Client, CmdFindFlags, CmdFindState, CmdRetval, PromptFlags, tree_preview};
+use crate::{Client, PromptFlags, tree_preview};
 
 mod state;
 use self::state::{
