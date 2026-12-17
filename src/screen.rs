@@ -443,14 +443,11 @@ impl Screen {
     /// `cursor` keeps the cursor on its text through a reflow, without
     /// it the cursor ends at the start of the first visible line. The
     /// images are freed (`screen_resize_cursor`).
-    pub fn resize_cursor(&mut self, sx: u32, sy: u32, mut reflow: bool, eat_empty: bool, cursor: bool) {
+    pub fn resize_cursor(&mut self, sx: u32, sy: u32, reflow: bool, eat_empty: bool, cursor: bool) {
         let mut cx = self.cx;
         let mut cy = self.grid.hsize + self.cy;
 
-        let had_write_list = self.write_list.is_some();
-        if had_write_list {
-            self.write_list = None;
-        }
+        let had_write_list = self.write_list.take().is_some();
 
         log_debug!(
             "{}: new size {}{}, now {}x{} (cursor {},{} = {},{})",
@@ -465,14 +462,13 @@ impl Screen {
             cy,
         );
 
-        let sx = if sx < 1 { 1 } else { sx };
-        let sy = if sy < 1 { 1 } else { sy };
+        let sx = sx.max(1);
+        let sy = sy.max(1);
 
+        let reflow = reflow && sx != self.grid.sx;
         if sx != self.grid.sx {
             self.grid.sx = sx;
             self.reset_tabs();
-        } else {
-            reflow = false;
         }
 
         if sy != self.grid.sy {
