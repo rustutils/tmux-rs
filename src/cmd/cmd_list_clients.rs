@@ -77,7 +77,8 @@ mod tests {
     use crate::cmd::context::SessionInfo;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed};
     use crate::environ::Environ;
-    use crate::{ClientId, SessionId};
+    use crate::ClientId;
+    use crate::session::SessionId;
 
     fn host() -> TestHost {
         TestHost {

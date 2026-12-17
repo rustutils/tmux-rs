@@ -71,6 +71,7 @@ use crate::key_codes::{
 };
 use crate::key_string::key_string_lookup_key;
 use crate::libc::_PATH_TTY;
+use crate::links::WINLINK_ALERTFLAGS;
 use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
 use crate::names::check_window_name;
 use crate::options::{
@@ -94,7 +95,8 @@ use crate::server_fn::{
     server_status_window,
 };
 use crate::session::{
-    session_find_by_id, session_from_id, session_theme_changed, session_update_activity,
+    Session, SessionId, session_find_by_id, session_from_id, session_theme_changed,
+    session_update_activity,
 };
 use crate::status::{
     status_at_line, status_free, status_line_size, status_message_clear, status_prompt_clear,
@@ -111,7 +113,8 @@ use crate::tty::{
 use crate::tty_term::{TtyCodeCode, tty_term_create, tty_term_has};
 use crate::utf8::{utf8_sanitize, utf8_stravis};
 use crate::window::{
-    ALL_WINDOW_PANES, pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
+    ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowModeEntry, WindowPane, WindowPaneFlags,
+    pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
     window_pane_arm_read, window_pane_find_by_id, window_pane_get_pane_lines,
     window_pane_get_pane_status, window_pane_is_floating, window_pane_key, window_pane_paste,
     window_pane_ptr, window_pane_send_resize, window_pane_send_theme_update, window_pane_visible,
@@ -122,12 +125,11 @@ use crate::window_border::PaneLines;
 use crate::window_copy::{
     window_copy_add, window_copy_drag_release, window_copy_drag_update, window_copy_view_mode,
 };
+use crate::window_size::WindowSizeOption;
 use crate::{
     CLIENT_ALLREDRAWFLAGS, CLIENT_NODETACHFLAGS, CLIENT_UNATTACHEDFLAGS, Client, ClientFlag,
-    ClientId, ClientWindow, CmdFindFlags, CmdFindState, CmdFlag, CmdRetval, ExitType, PaneId,
-    Session, SessionId, WINLINK_ALERTFLAGS, Window, WindowId, WindowModeEntry, WindowPane,
-    WindowPaneFlags, WindowSizeOption, colour, libc, pane_prompt, status_line, tty, tty_features,
-    tty_out, tty_term,
+    ClientId, ClientWindow, CmdFindFlags, CmdFindState, CmdFlag, CmdRetval, ExitType, colour, libc,
+    pane_prompt, status_line, tty, tty_features, tty_out, tty_term,
 };
 
 /// Number of attached clients.

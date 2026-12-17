@@ -47,14 +47,12 @@ use crate::control_notify::control_notify_event;
 use crate::global::with_events;
 use crate::hooks::hooks_event;
 use crate::links::Winlink;
-use crate::session::{session_alive, session_from_id};
+use crate::session::{Session, SessionId, session_alive, session_from_id};
 use crate::window::{
-    pane_from_id, window_from_id, window_has_pane, winlink_find_by_index, winlink_get,
-    winlink_window,
+    PaneId, Window, WindowId, WindowPane, pane_from_id, window_from_id, window_has_pane,
+    winlink_find_by_index, winlink_get, winlink_window,
 };
-use crate::{
-    Client, CmdFindFlags, CmdFindState, PaneId, Session, SessionId, Window, WindowId, WindowPane,
-};
+use crate::{Client, CmdFindFlags, CmdFindState};
 
 /// Registers a sink for events called `name`.
 pub fn events_add_sink(name: &str, sink: Sink) -> SinkId {

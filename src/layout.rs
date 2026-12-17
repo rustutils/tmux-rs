@@ -32,15 +32,15 @@ use crate::resize::recalculate_sizes;
 use crate::screen_redraw::redraw_invalidate_scene;
 use crate::server_fn::server_redraw_window;
 use crate::window::{
-    ALL_WINDOW_PANES, pane_ptr_from_id, window_active_pane_is_over_zoom, window_apply,
-    window_get_pane_status, window_pane_get_pane_status, window_pane_has_border,
-    window_pane_is_floating, window_pane_ptr, window_pane_resize, window_pane_window, window_panes,
-    window_push_zoom, window_resize,
+    ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowPane, pane_ptr_from_id,
+    window_active_pane_is_over_zoom, window_apply, window_get_pane_status,
+    window_pane_get_pane_status, window_pane_has_border, window_pane_is_floating, window_pane_ptr,
+    window_pane_resize, window_pane_window, window_panes, window_push_zoom, window_resize,
 };
 use crate::window_border::PaneLines;
 use crate::{
-    Client, ClientFlag, LayoutType, PaneId, SPAWN_BEFORE, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE,
-    SPAWN_HORIZONTAL, SPAWN_SPLIT, SPAWN_ZOOM, SpawnFlags, Window, WindowId, WindowPane, layout,
+    Client, ClientFlag, SPAWN_BEFORE, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL,
+    SPAWN_SPLIT, SPAWN_ZOOM, SpawnFlags, layout,
 };
 
 pub mod custom;
@@ -55,6 +55,20 @@ mod cases38;
 mod tests;
 
 pub use tree::{Layout, LayoutCellId, LayoutEvent};
+
+/// Minimum layout cell size, NOT including border lines.
+pub const PANE_MINIMUM: u32 = 1;
+/// The largest size of a pane a command takes (3.8).
+pub const PANE_MAXIMUM: u32 = 10000;
+
+/// Layout direction.
+#[repr(i32)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, num_enum::TryFromPrimitive)]
+pub enum LayoutType {
+    LeftRight,
+    TopBottom,
+    WindowPane,
+}
 
 /// Carries out what a change of `w`'s layout asks for, in order.
 ///

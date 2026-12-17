@@ -30,17 +30,16 @@ use crate::key_bindings::ModeKey;
 use crate::paste::{paste_add, paste_get_top, paste_set};
 use crate::screen::Screen;
 use crate::screen_write::{TargetSink, WriteTarget};
+use crate::session::Session;
 use crate::status::status_message_set;
 use crate::style::style_apply;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::window::{
+    PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, screen_set_default_cursor,
     window_pane_reset_mode, window_pane_set_mode, window_pane_window,
 };
-use crate::{
-    Client, ClientFlag, CmdFindState, JobFlag, PaneId, Session, WindowMode, WindowModeEntry,
-    WindowModeFlags, WindowPane, WindowPaneFlags,
-};
+use crate::{Client, ClientFlag, CmdFindState, JobFlag};
 
 mod command;
 mod copy;

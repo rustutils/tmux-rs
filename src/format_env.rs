@@ -51,7 +51,7 @@ use crate::options::{ArrayKey, Options, OptionsEntry, options_parse_get};
 use crate::server::clients_iter;
 use crate::server_client::{client_from_id, client_get_session, server_client_get_cwd};
 use crate::server_fn::server_status_client;
-use crate::session::{session_from_id, sessions_iter};
+use crate::session::{Session, SessionId, session_from_id, sessions_iter};
 use crate::sort::{SortCriteria, SortOrder, loop_list_store};
 use crate::sort_get::{
     sort_get_clients, sort_get_panes_window, sort_get_sessions, sort_get_winlinks_session,
@@ -61,12 +61,10 @@ use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer}
 use crate::tty::TtyFlags;
 use crate::tty_term::{TermFlags, tty_feature_present, tty_term_has_name};
 use crate::window::{
-    pane_from_id, window_active_pane, window_from_id, window_pane_search, winlink_get,
+    PaneId, pane_from_id, window_active_pane, window_from_id, window_pane_search, winlink_get,
     winlink_window,
 };
-use crate::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, JobFlag, PaneId, Session, SessionId,
-};
+use crate::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, JobFlag};
 
 /// The client with ID `id`, null for none or a client that is gone.
 /// For one call only.

@@ -320,7 +320,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::SessionId;
+    use crate::session::SessionId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed};
     use crate::cmd::context::{CmdResult, SessionInfo};
     use crate::cmd::options_access::{MonitorView, TestOptions};

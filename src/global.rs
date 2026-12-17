@@ -38,6 +38,7 @@ use std::cell::RefCell;
 
 use tmux_style::StyleLinks;
 
+use crate::ClientId;
 use crate::cmd::CmdList;
 use crate::environ::Environ;
 use crate::events::EventBus;
@@ -50,10 +51,11 @@ use crate::message_log::MessageLog;
 use crate::paste::PasteStore;
 use crate::prompt_history::PromptHistory;
 use crate::server_acl::ServerAcl;
+use crate::session::SessionId;
 use crate::sort::LoopLists;
 use crate::tty_store::TtyStore;
 use crate::wait_channel::{EventWaiters, WaitChannels, Waiter};
-use crate::{ClientId, PaneId, SessionId};
+use crate::window::PaneId;
 
 thread_local! {
     /// All paste buffers of this server.

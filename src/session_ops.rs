@@ -35,6 +35,7 @@ use crate::ffi::path_from_bytes;
 use crate::format::format_single;
 use crate::global::with_links;
 use crate::key_bindings::{KeyTableRef, key_bindings_has_table};
+use crate::links::WINLINK_ALERTFLAGS;
 use crate::options::{
     options_create, options_get_number_as, options_get_string, options_set_string,
 };
@@ -50,8 +51,8 @@ use crate::server_fn::{
     server_destroy_session, server_redraw_session, server_redraw_window, server_status_session,
 };
 use crate::session::{
-    SESSIONS, session_alive, session_create, session_destroy, session_find, session_from_id,
-    session_group_add, session_group_contains, session_group_sessions,
+    SESSIONS, SessionId, session_alive, session_create, session_destroy, session_find,
+    session_from_id, session_group_add, session_group_contains, session_group_sessions,
     session_group_synchronize_to, session_next_session, session_previous_session, session_select,
     session_set_current, sessions_iter,
 };
@@ -60,14 +61,11 @@ use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::tty_fd::TtyFd;
 use crate::window::{
-    pane_from_id, window_active_pane, window_pane_window, window_pop_zoom, window_push_zoom,
-    window_redraw_active_switch, window_set_active_pane, winlink_get, winlink_remove_flags,
-    winlink_window,
+    PaneId, WINDOW_ALERTFLAGS, pane_from_id, window_active_pane, window_pane_window,
+    window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_set_active_pane,
+    winlink_get, winlink_remove_flags, winlink_window,
 };
-use crate::{
-    ClientFlag, CmdFindFlags, CmdFindState, CmdqStateFlags, PaneId, SessionId, SpawnFlags,
-    WINDOW_ALERTFLAGS, WINLINK_ALERTFLAGS, libc,
-};
+use crate::{ClientFlag, CmdFindFlags, CmdFindState, CmdqStateFlags, SpawnFlags, libc};
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a

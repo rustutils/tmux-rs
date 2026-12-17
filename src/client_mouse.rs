@@ -39,8 +39,9 @@ use crate::key_codes::{
     KEYC_CTRL, KEYC_META, KEYC_SHIFT, KEYC_UNKNOWN, KeyCode, KeyType, Keyc, MouseLocation,
     mouse_key_at,
 };
+use crate::session::SessionId;
+use crate::window::{PaneId, WindowId};
 use crate::window_border::PaneStatus;
-use crate::{PaneId, SessionId, WindowId};
 
 pub const MOUSE_MASK_BUTTONS: u32 = 195;
 pub const MOUSE_MASK_SHIFT: u32 = 4;

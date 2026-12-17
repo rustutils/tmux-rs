@@ -39,9 +39,10 @@ use crate::format::{
 };
 use crate::input::input_fire_pane_title_changed;
 use crate::layout::{
-    LayoutCellId, layout_fix_offsets, layout_fix_panes, layout_floating_args_parse,
-    layout_get_floating_cell, layout_get_tiled_cell, layout_init, layout_resize_layout,
-    layout_resize_pane, layout_resize_pane_to, layout_search_by_border, pane_layout_cell,
+    LayoutCellId, LayoutType, PANE_MAXIMUM, PANE_MINIMUM, layout_fix_offsets, layout_fix_panes,
+    layout_floating_args_parse, layout_get_floating_cell, layout_get_tiled_cell, layout_init,
+    layout_resize_layout, layout_resize_pane, layout_resize_pane_to, layout_search_by_border,
+    pane_layout_cell,
 };
 use crate::links::WinlinkId;
 use crate::names::default_window_name;
@@ -62,25 +63,25 @@ use crate::server_fn::{
     server_status_session, server_status_session_group, server_status_window, server_unlink_window,
     server_unzoom_window,
 };
-use crate::session::{session_attach, session_from_id, session_has, session_select};
+use crate::session::{Session, session_attach, session_from_id, session_has, session_select};
 use crate::spawn::spawn_pane;
 use crate::tty::tty_window_bigger;
 use crate::window::{
-    pane_from_id, window_active_pane, window_active_pane_is_over_zoom, window_apply,
-    window_count_panes, window_create, window_fire_pane_moved, window_get_pane_lines,
-    window_get_pane_status, window_pane_find, window_pane_find_by_id, window_pane_has_border,
-    window_pane_is_floating, window_pane_ptr, window_pane_set_window, window_pane_stack_remove,
-    window_pane_start_input, window_pane_visible, window_pane_window, window_panes,
-    window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_remove_pane,
-    window_set_active_pane, window_set_name, window_take_pane, window_unzoom, window_zoom,
-    winlink_find_by_index, winlink_find_by_window, winlink_of, winlink_shuffle_up, winlink_window,
+    PaneId, Window, WindowId, WindowPane, WindowPaneFlags, pane_from_id, window_active_pane,
+    window_active_pane_is_over_zoom, window_apply, window_count_panes, window_create,
+    window_fire_pane_moved, window_get_pane_lines, window_get_pane_status, window_pane_find,
+    window_pane_find_by_id, window_pane_has_border, window_pane_is_floating, window_pane_ptr,
+    window_pane_set_window, window_pane_stack_remove, window_pane_start_input, window_pane_visible,
+    window_pane_window, window_panes, window_pop_zoom, window_push_zoom,
+    window_redraw_active_switch, window_remove_pane, window_set_active_pane, window_set_name,
+    window_take_pane, window_unzoom, window_zoom, winlink_find_by_index, winlink_find_by_window,
+    winlink_of, winlink_shuffle_up, winlink_window,
 };
 use crate::window_border::{PaneLines, PaneStatus, window_set_fill_cells};
 use crate::{
-    Client, ClientFlag, CmdFindFlags, CmdFindState, LayoutType, PANE_MAXIMUM, PANE_MINIMUM, PaneId,
-    SPAWN_BEFORE, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE,
-    SPAWN_HORIZONTAL, SPAWN_KILL, SPAWN_RESPAWN, SPAWN_SPLIT, SPAWN_ZOOM, Session, SpawnContext,
-    SpawnFlags, Window, WindowId, WindowPane, WindowPaneFlags, layout,
+    Client, ClientFlag, CmdFindFlags, CmdFindState, SPAWN_BEFORE, SPAWN_DETACHED, SPAWN_EMPTY,
+    SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_KILL,
+    SPAWN_RESPAWN, SPAWN_SPLIT, SPAWN_ZOOM, SpawnContext, SpawnFlags, layout,
 };
 
 /// The spawn context for `req` from the command of `item`, with

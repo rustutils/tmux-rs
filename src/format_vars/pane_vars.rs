@@ -12,9 +12,11 @@ use crate::format::FormatType;
 use crate::layout::LayoutCellId;
 use crate::screen::{EXTENDED_KEY_MODES, ModeFlag, ProgressBarState};
 use crate::timestamp::Timestamp;
-use crate::window::{floating_pane_status, window_pane_is_floating};
+use crate::window::{
+    PaneId, Window, WindowModeFlags, WindowPane, WindowPaneFlags, floating_pane_status,
+    window_pane_is_floating,
+};
 use crate::window_border::{PaneLines, PaneStatus};
-use crate::{PaneId, Window, WindowModeFlags, WindowPane, WindowPaneFlags};
 
 /// A value of the lookup's pane.
 pub(super) fn of_pane(v: &Vars<'_>, f: impl FnOnce(&WindowPane) -> VarValue) -> VarValue {

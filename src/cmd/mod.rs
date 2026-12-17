@@ -18,14 +18,14 @@ use std::rc::Rc;
 use crate::arguments::{Args, args_copy, args_escape, args_parse, args_print};
 use crate::client_mouse::MouseEvent;
 use crate::links::Winlink;
-use crate::session::session_find_by_id;
+use crate::session::{Session, session_find_by_id};
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::window::{
-    window_active_pane, window_find_by_id, window_has_pane, window_pane_find_by_id,
-    winlink_find_by_window, winlink_window,
+    WindowId, WindowPane, window_active_pane, window_find_by_id, window_has_pane,
+    window_pane_find_by_id, winlink_find_by_window, winlink_window,
 };
-use crate::{ArgsValue, CmdEntry, CmdFlag, CmdParseInputFlags, Session, WindowId, WindowPane};
+use crate::{ArgsValue, CmdEntry, CmdFlag, CmdParseInputFlags};
 
 pub mod cmd_attach_session;
 pub mod cmd_bind_key;

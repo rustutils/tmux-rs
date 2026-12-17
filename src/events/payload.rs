@@ -37,7 +37,9 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::{ClientId, PaneId, SessionId, WindowId};
+use crate::ClientId;
+use crate::session::SessionId;
+use crate::window::{PaneId, WindowId};
 
 /// One value in a payload.
 #[derive(Clone, Debug, PartialEq, Eq)]

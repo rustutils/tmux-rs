@@ -127,7 +127,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::SessionId;
+    use crate::session::SessionId;
     use crate::cmd::context::testing::{args, ctx, parts};
     use crate::cmd::context::{CmdEffect, SessionInfo};
     use crate::environ::{Environ, EnvironFlags};

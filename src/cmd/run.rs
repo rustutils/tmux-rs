@@ -112,7 +112,7 @@ use crate::server_fn::{
     server_lock, server_lock_client, server_lock_session, server_redraw_client,
     server_status_client,
 };
-use crate::session::{session_alive, session_find, session_from_id};
+use crate::session::{SessionId, session_alive, session_find, session_from_id};
 use crate::sort::SortCriteria;
 use crate::sort_get::{
     sort_get_clients, sort_get_key_bindings, sort_get_key_bindings_table, sort_get_panes_window,
@@ -125,15 +125,14 @@ use crate::tty::{tty_clipboard_query, tty_set_selection, tty_set_size, tty_updat
 use crate::tty_term::tty_term_print_summary;
 use crate::wait_channel::{EventWaiter, WaitOutcome, Waiter, wait_channel_start, wait_event_start};
 use crate::window::{
-    pane_from_id, window_active_pane, window_from_id, window_pane_exited, window_pane_find_by_id,
-    window_pane_key, window_pane_start_input, window_pane_write_to_pty, window_panes, winlink_get,
-    winlink_window,
+    PaneId, WindowId, WindowPaneFlags, pane_from_id, window_active_pane, window_from_id,
+    window_pane_exited, window_pane_find_by_id, window_pane_key, window_pane_start_input,
+    window_pane_write_to_pty, window_panes, winlink_get, winlink_window,
 };
 use crate::window_copy::{window_copy_add, window_copy_view_mode};
 use crate::{
     ArgsValue, Client, ClientFlag, ClientId, CmdFindFlags, CmdFindState, CmdFindType,
-    CmdParseInputFlags, CmdRetval, JobFlag, PaneId, SessionId, WindowId, WindowPaneFlags, libc,
-    pane_prompt,
+    CmdParseInputFlags, CmdRetval, JobFlag, libc, pane_prompt,
 };
 
 /// Where a command or its continuation runs: for a queue item, or

@@ -30,14 +30,14 @@ use std::ptr::{NonNull, null_mut};
 pub use self::store::{
     MonitorChange, MonitorFlags, MonitorKey, MonitorSet, MonitorTarget, Observation, monitor_parse,
 };
-use crate::format::{
-    FormatFlags, FormatTree, format_create, format_defaults, format_expand,
-};
+use crate::Client;
+use crate::format::{FormatFlags, FormatTree, format_create, format_defaults, format_expand};
 use crate::links::WinlinkId;
+use crate::session::{Session, SessionId};
 use crate::window::{
-    window_find_by_id, window_pane_find_by_id, window_pane_window, window_panes, winlink_window,
+    WindowPane, window_find_by_id, window_pane_find_by_id, window_pane_window, window_panes,
+    winlink_window,
 };
-use crate::{Client, Session, SessionId, WindowPane};
 
 /// An item of a set, copied out so the set is not borrowed while formats
 /// are expanded.

@@ -40,9 +40,10 @@ use crate::prompt::{Align, Fire, Layout, Prompt, PromptEnv, PromptLook, PromptSe
 use crate::prompt_history::{HistoryPositions, PromptType, prompt_history_down, prompt_history_up};
 use crate::screen::{ModeFlag, ScreenCursorStyle};
 use crate::screen_writer::{ScreenWriter, WriterSink};
+use crate::session::Session;
 use crate::style::{style_apply, style_parse};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS};
-use crate::{ClientId, CmdFindState, PromptFlags, Session};
+use crate::{ClientId, CmdFindState, PromptFlags};
 
 /// What a prompt reads from the rest of tmux while it handles a key, see
 /// [`PromptEnv`]: the history and paste buffer through their bridges,

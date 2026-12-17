@@ -16,7 +16,7 @@
 use crate::colour::ColourPalette;
 use crate::input_parser::InputParser;
 use crate::screen::{ModeFlag, Screen};
-use crate::{WindowPane, WindowPaneFlags};
+use crate::window::{WindowPane, WindowPaneFlags};
 
 /// What the pane's program changes.
 pub struct PaneTerminal {

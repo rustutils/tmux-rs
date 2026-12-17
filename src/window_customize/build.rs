@@ -460,7 +460,8 @@ mod tests {
     use crate::links::WinlinkId;
     use crate::mode_tree::Preview;
     use crate::sort::SortCriteria;
-    use crate::{PaneId, SessionId, WindowId};
+    use crate::window::{PaneId, WindowId};
+    use crate::session::SessionId;
 
     /// A server of maps. A template or filter expands each `#{name}` to
     /// the variable, or to nothing without one.

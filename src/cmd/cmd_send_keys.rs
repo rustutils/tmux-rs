@@ -282,7 +282,9 @@ mod tests {
     };
     use crate::cmd::options_access::{OptionView, TestOptions};
     use crate::environ::Environ;
-    use crate::{ClientId, PaneId, SessionId};
+    use crate::ClientId;
+    use crate::window::PaneId;
+    use crate::session::SessionId;
     use crate::key_codes::KEYC_CTRL;
 
     fn client(id: u64, read_only: bool) -> ClientInfo {

@@ -15,14 +15,16 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_int, c_void};
 use std::mem::{size_of, zeroed};
+use std::path::PathBuf;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 use std::sync::atomic;
 use std::sync::atomic::AtomicU32;
 
-use tmux_event::{EV_READ, EV_WRITE, Evbuffer, io_register};
+use tmux_event::{EV_READ, EV_WRITE, Evbuffer, IoHandle, TimerHandle, io_register};
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell, grid_cells_look_equal};
 use tmux_log::{fatal, fatalx};
+use tmux_style::StyleRange;
 use tmux_types::Colour;
 
 use crate::alerts::alerts_queue;
@@ -37,18 +39,20 @@ use crate::control::control_write_output;
 use crate::events::{events_fire_pane, events_fire_window};
 use crate::ffi::{_s, ptr_to_ref};
 use crate::file::{FileCb, FileEvent, FileKey, file_cancel, file_read};
+use crate::format::FormatTree;
 use crate::global::with_links;
 use crate::input::{input_free_pane, input_init_pane, input_parse_buffer, input_parse_pane};
 use crate::input_keys::input_key_pane;
 use crate::input_parser::InputParser;
 use crate::key_codes::{KEYC_IS_MOUSE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KeyCode, Keyc};
-use crate::layout::{Layout, layout_apply};
+use crate::layout::{Layout, PANE_MINIMUM, layout_apply};
 use crate::libc::{
     FIONREAD, FNM_CASEFOLD, REG_EXTENDED, REG_ICASE, TIOCSWINSZ, TTY_NAME_MAX, close, fnmatch,
-    gethostname, ioctl, isspace, memset, regcomp, regex_t, regexec, regfree, winsize,
+    gethostname, ioctl, isspace, memset, pid_t, regcomp, regex_t, regexec, regfree, time_t,
+    winsize,
 };
-use crate::links::{Winlink, WinlinkId};
-use crate::menu::{menu_destroy, menu_resize};
+use crate::links::{Winlink, WinlinkFlags, WinlinkId};
+use crate::menu::{MenuData, menu_destroy, menu_resize};
 use crate::options::{
     Options, option_id, options_create, options_free, options_get_number_as, options_get_number_id,
 };
@@ -63,7 +67,7 @@ use crate::server_fn::{
     server_destroy_pane, server_kill_pane, server_redraw_window, server_redraw_window_borders,
     server_status_window,
 };
-use crate::session::session_has;
+use crate::session::{Session, SessionId, session_has};
 use crate::style::style_apply;
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, setblocking};
@@ -76,12 +80,343 @@ use crate::window_border::{
 };
 use crate::window_state::{Direction, PaneSpot, WindowEvent, WindowState};
 use crate::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, CmdFindState, PaneId, SPAWN_BEFORE, SPAWN_FLOATING,
-    SPAWN_FULLSIZE, Session, SessionId, SpawnFlags, Window, WindowFlag, WindowId, WindowMode,
-    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, WindowPaneOffset,
-    WindowPaneResize, WindowPaneTree, Windows, WinlinkFlags, clean_name, colour, libc, pane_prompt,
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, CmdFindState, SPAWN_BEFORE,
+    SPAWN_FLOATING, SPAWN_FULLSIZE, SpawnFlags, clean_name, colour, libc, pane_prompt,
     window_visible,
 };
+
+bitflags::bitflags! {
+    /// What a mode asks of the pane and window it is in (3.8's
+    /// WINDOW_MODE_* flags).
+    #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+    pub struct WindowModeFlags: u32 {
+        /// A zoomed pane in the mode shows no pane status line.
+        const HIDE_PANE_STATUS = 0x1;
+        /// Another mode replaces the mode instead of stacking on it.
+        const NO_STACK = 0x2;
+        /// Never read in 3.8.
+        const FILL_WINDOW = 0x4;
+        /// A zoomed active pane in the mode hides the window's
+        /// scrollbars. Scrollbars are not ported.
+        const HIDE_SCROLLBARS = 0x8;
+    }
+}
+
+#[expect(clippy::type_complexity)]
+/// Window mode. Windows can be in several modes and this is used to call the
+/// right function to handle input and output.
+pub struct WindowMode {
+    pub name: &'static str,
+    pub flags: WindowModeFlags,
+    pub default_format: Option<&'static str>,
+
+    pub init: unsafe fn(NonNull<WindowModeEntry>, *mut CmdFindState, Option<&Args>) -> *mut Screen,
+    pub free: unsafe fn(NonNull<WindowModeEntry>),
+    pub resize: unsafe fn(NonNull<WindowModeEntry>, u32, u32),
+    pub update: Option<unsafe fn(NonNull<WindowModeEntry>)>,
+    /// Called when the pane's styles may have changed, so the mode can
+    /// redraw what it drew with them.
+    pub style_changed: Option<unsafe fn(NonNull<WindowModeEntry>)>,
+    pub key: Option<
+        unsafe fn(
+            NonNull<WindowModeEntry>,
+            *mut Client,
+            *mut Session,
+            Option<WinlinkId>,
+            KeyCode,
+            Option<&MouseEvent>,
+        ),
+    >,
+
+    pub key_table: Option<unsafe fn(*mut WindowModeEntry) -> *const u8>,
+    pub command: Option<
+        unsafe fn(
+            NonNull<WindowModeEntry>,
+            *mut Client,
+            *mut Session,
+            Option<WinlinkId>,
+            Option<&Args>,
+            Option<&MouseEvent>,
+        ),
+    >,
+    pub formats: Option<unsafe fn(*mut WindowModeEntry, &mut FormatTree)>,
+}
+
+// Active window mode.
+pub struct WindowModeEntry {
+    pub wp: Option<PaneId>,
+    pub swp: Option<PaneId>,
+
+    pub mode: *const WindowMode,
+    pub data: *mut c_void,
+
+    pub screen: *mut Screen,
+    pub prefix: u32,
+    /// -k: the pane is killed when the mode exits (3.8).
+    pub kill: bool,
+    /// What the command worked out for the mode's start, taken by its
+    /// init (panes-mode's PanesStart): 3.8's inits read the queue item,
+    /// which a mode here never sees.
+    pub start: Option<Box<dyn std::any::Any>>,
+}
+
+/// Offsets into pane buffer.
+
+#[derive(Copy, Clone)]
+pub struct WindowPaneOffset {
+    pub used: usize,
+}
+
+/// Queued pane resize.
+#[derive(Copy, Clone)]
+pub struct WindowPaneResize {
+    pub sx: u32,
+    pub sy: u32,
+    pub osx: u32,
+    pub osy: u32,
+}
+pub type WindowPaneResizes = Vec<WindowPaneResize>;
+
+bitflags::bitflags! {
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Eq, PartialEq)]
+    pub struct WindowPaneFlags : i32 {
+        const PANE_REDRAW = 0x1;
+        const PANE_DROP = 0x2;
+        const PANE_FOCUSED = 0x4;
+        /// The pane its window is zoomed on (`pane_zoomed_flag`).
+        const PANE_ZOOMED = 0x10;
+        /// The pane's status line changed and has to be drawn.
+        const PANE_NEWSTATUS = 0x20;
+        const PANE_INPUTOFF = 0x40;
+        const PANE_CHANGED = 0x80;
+        const PANE_EXITED = 0x100;
+        const PANE_STATUSREADY = 0x200;
+        const PANE_STATUSDRAWN = 0x400;
+        const PANE_EMPTY = 0x800;
+        const PANE_STYLECHANGED = 0x1000;
+        const PANE_UNSEENCHANGES = 0x2000;
+        /// The colours behind the pane may have changed, so a program
+        /// that asked for theme updates (mode 2031) may need one.
+        const PANE_THEMECHANGED = 0x80000;
+        /// A command runs in the pane's shell: OSC 133 C came and D has
+        /// not yet.
+        const PANE_CMDRUNNING = 0x100000;
+        /// pane-activity fired since the last redraw loop.
+        const PANE_ACTIVITY = 0x40000;
+        /// The pane floats over a zoom of its window (new-pane -A).
+        const PANE_FLOATOVERZOOM = 0x200000;
+        /// A modal pane a click outside closes (new-pane -O -C).
+        const PANE_CLOSEONCLICK = 0x4000;
+        /// The pane gets every key, the key tables are not looked at
+        /// (new-pane -O -K).
+        const PANE_CAPTUREALLKEYS = 0x8000;
+        /// A modal pane Escape or C-c closes (new-pane -O -D).
+        const PANE_CLOSEONCANCEL = 0x400000;
+    }
+}
+
+/// Child window structure.
+pub struct WindowPane {
+    pub id: u32,
+    pub active_point: u32,
+
+    pub window: Option<WindowId>,
+    pub options: *mut Options,
+
+    pub sx: u32,
+    pub sy: u32,
+
+    pub xoff: i32,
+    pub yoff: i32,
+
+    pub flags: WindowPaneFlags,
+
+    /// The command the pane runs, empty for the default shell.
+    pub argv: Vec<CString>,
+    pub shell: Option<PathBuf>,
+    pub cwd: Option<PathBuf>,
+
+    pub pid: pid_t,
+    pub tty: [u8; TTY_NAME_MAX],
+    pub status: i32,
+    pub dead_time: Timestamp,
+
+    pub fd: i32,
+    /// Buffered data read from the PTY fd.
+    pub event_input: tmux_event::Evbuffer,
+    /// Buffered data to write to the PTY fd.
+    pub event_output: tmux_event::Evbuffer,
+    /// Calloop read registration for the PTY fd.
+    pub event_read: Option<IoHandle>,
+    /// Calloop write registration for the PTY fd.
+    pub event_write: Option<IoHandle>,
+
+    pub offset: WindowPaneOffset,
+    pub base_offset: usize,
+
+    pub resize_queue: WindowPaneResizes,
+    pub resize_timer: Option<TimerHandle>,
+    /// Ends synchronized output (`MODE_SYNC`) a second after the
+    /// program turned it on.
+    pub sync_timer: Option<TimerHandle>,
+    /// The theme the pane's program was last told (mode 2031, DSR 996).
+    pub last_theme: crate::colour::ClientTheme,
+    /// When the shell last showed a prompt (OSC 133 A), 0 before.
+    pub last_prompt_time: time_t,
+    /// When the last command started (OSC 133 C) and ended (D), 0 when
+    /// it has not.
+    pub cmd_start_time: time_t,
+    pub cmd_end_time: time_t,
+    /// The exit status of the last command (OSC 133 D), -1 when none
+    /// is known.
+    pub cmd_status: i32,
+    /// Gives up on a string (OSC, DCS, APC) the program has not ended
+    /// after five seconds, and resets the parser.
+    pub input_timer: Option<TimerHandle>,
+    /// Runs ten times a second while the parser has requests to an
+    /// outside terminal, and gives up those that are too old.
+    pub request_timer: Option<TimerHandle>,
+
+    /// Counts the reads of the pane's output that reached the parser
+    /// (`pane_output_generation`).
+    pub output_generation: u64,
+    /// When the pane's program last wrote, 0 before it has
+    /// (`pane_last_output_time`).
+    pub last_output_time: time_t,
+
+    pub cached_gc: GridCell,
+    pub cached_active_gc: GridCell,
+    /// The `dim=` of window-style and window-active-style, cached with
+    /// their cells.
+    pub cached_dim: u32,
+    pub cached_active_dim: u32,
+
+    pub pipe_fd: i32,
+    /// The process pipe-pane started, valid while `pipe_fd` is not -1
+    /// (`pane_pipe_pid`).
+    pub pipe_pid: pid_t,
+    /// Buffered data to write to the pipe fd (pane output → pipe process).
+    pub pipe_output: tmux_event::Evbuffer,
+    /// Buffered data read from the pipe fd (pipe process → pane input).
+    pub pipe_input: tmux_event::Evbuffer,
+    /// Calloop read registration for the pipe fd.
+    pub pipe_read: Option<IoHandle>,
+    /// Calloop write registration for the pipe fd.
+    pub pipe_write: Option<IoHandle>,
+    pub pipe_offset: WindowPaneOffset,
+
+    pub screen: *mut Screen,
+    /// What the pane's program changes: its screen and palette
+    /// (`pane_terminal.rs`).
+    pub term: crate::pane_terminal::PaneTerminal,
+
+    pub status_screen: Screen,
+    pub status_size: usize,
+    /// The ranges of the pane's status line, from the start of its
+    /// format (two cells in). The mouse finds control ranges with them.
+    pub status_ranges: Vec<StyleRange>,
+
+    pub modes: Vec<*mut WindowModeEntry>,
+
+    pub searchstr: Option<String>,
+    pub searchregex: i32,
+
+    pub border_gc_set: i32,
+    /// The border style of the pane while it is the active one, kept
+    /// for one redraw (`active_border_gc_set` says whether it is set).
+    pub active_border_gc: GridCell,
+    pub active_border_gc_set: i32,
+    pub border_gc: GridCell,
+
+    pub control_bg: i32,
+    pub control_fg: i32,
+
+    /// The pane's prompt (command-prompt -P), drawn over its last line.
+    pub prompt: Option<Box<crate::pane_prompt::PanePrompt>>,
+    /// The column of the pane prompt's cursor, set when it is drawn.
+    pub prompt_cx: u32,
+    /// The editor running in the pane (3.8's `wp->editor`).
+    pub editor: Option<Box<crate::spawn::EditorState>>,
+    /// The item that split-window -W blocked until the pane's command
+    /// exits, and its client (3.8's `wp->wait_item`).
+    pub wait_item: Option<(ItemId, Option<ClientId>)>,
+}
+pub type WindowPaneTree = BTreeMap<u32, *mut WindowPane>;
+
+bitflags::bitflags! {
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Eq, PartialEq)]
+    pub struct WindowFlag: i32 {
+        const BELL = 0x1;
+        const ACTIVITY = 0x2;
+        const SILENCE = 0x4;
+    }
+}
+pub const WINDOW_ALERTFLAGS: WindowFlag = WindowFlag::BELL
+    .union(WindowFlag::ACTIVITY)
+    .union(WindowFlag::SILENCE);
+
+/// Window structure.
+pub struct Window {
+    pub id: u32,
+    /// The client that used the window last, for window-size latest.
+    pub latest: Option<ClientId>,
+
+    pub name: Option<String>,
+    pub name_event: Option<TimerHandle>,
+    pub name_time: Timestamp,
+
+    pub alerts_timer: Option<TimerHandle>,
+    pub offset_timer: Option<TimerHandle>,
+
+    pub activity_time: Timestamp,
+    pub creation_time: Timestamp,
+
+    /// What decides: sizes, panes, active pane, layout, zoom
+    /// (`src/window_state.rs`).
+    pub state: WindowState,
+
+    /// Raised when the layout changes in a way a client's redraw scene
+    /// depends on. A scene built for another number is out of date.
+    pub redraw_scene_generation: std::cell::Cell<u64>,
+    /// The window's open menu (3.8): every client that shows the window
+    /// sees it.
+    pub menu: Option<Box<MenuData>>,
+    /// Where the last menu was placed, for display-menu -x L and -y L.
+    pub menu_last_px: u32,
+    pub menu_last_py: u32,
+    /// The cell that fills unused space inside the window, from
+    /// fill-character.
+    pub inside_cell: GridCell,
+    /// The cell that fills what a client shows outside the window.
+    pub outside_cell: GridCell,
+    pub flags: WindowFlag,
+
+    pub alerts_queued: i32,
+
+    pub options: *mut Options,
+
+    pub references: u32,
+}
+pub type Windows = BTreeMap<u32, *mut Window>;
+
+/// Stable identifier for a window allocation.
+///
+/// Monotonically increasing via `NEXT_WINDOW_ID`, never reused.
+/// Used as the key into `WINDOW_REGISTRY` for ID-based ownership.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WindowId(pub u32);
+
+/// Stable identifier for a `window_pane` allocation.
+///
+/// Monotonically increasing via `NEXT_WINDOW_PANE_ID`, never reused.
+/// Used as the key into `PANE_REGISTRY` for ID-based ownership.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PaneId(pub u32);
+
+pub const WINDOW_MINIMUM: u32 = PANE_MINIMUM;
+pub const WINDOW_MAXIMUM: u32 = 10_000;
 
 /// Default pixel cell sizes.
 pub const DEFAULT_XPIXEL: u32 = 16;

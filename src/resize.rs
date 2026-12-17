@@ -23,19 +23,19 @@ use crate::options::{options_get_number, options_get_string};
 use crate::server::clients_iter;
 use crate::server_client::{client_get_session, server_client_get_client_window};
 use crate::server_fn::server_redraw_window;
-use crate::session::{session_has, sessions_iter};
+use crate::session::{Session, session_has, sessions_iter};
 use crate::status::{status_line_size, status_update_cache};
 use crate::tmux::GLOBAL_W_OPTIONS;
 use crate::tty::tty_update_window_offset;
 use crate::window::{
-    window_pane_ptr, window_resize, window_unzoom, window_zoom, windows_iter, winlink_window,
+    WINDOW_MAXIMUM, WINDOW_MINIMUM, Window, window_pane_ptr, window_resize, window_unzoom,
+    window_zoom, windows_iter, winlink_window,
 };
-use crate::window_size::{Size, SizeClient, calculate_size, default_size, ignores_size};
+use crate::window_size::{
+    Size, SizeClient, WindowSizeOption, calculate_size, default_size, ignores_size,
+};
 use crate::window_state::SizeChange;
-use crate::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, Session, WINDOW_MAXIMUM, WINDOW_MINIMUM, Window,
-    WindowSizeOption,
-};
+use crate::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag};
 
 pub unsafe fn resize_window(w: *mut Window, mut sx: u32, mut sy: u32, xpixel: i32, ypixel: i32) {
     unsafe {

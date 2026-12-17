@@ -49,18 +49,17 @@ use crate::server_client::{
     client_get_session, clients_moved, server_client_create, server_client_loop, server_client_lost,
 };
 use crate::server_fn::server_destroy_pane;
-use crate::session::{SESSIONS, session_destroy, session_from_id, sessions_iter};
+use crate::session::{
+    SESSIONS, Session, SessionId, session_destroy, session_from_id, sessions_iter,
+};
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, START_TIME, get_timer, setblocking, socket_path};
 use crate::tty::tty_create_log;
 use crate::window::{
-    ALL_WINDOW_PANES, WINDOWS, pane_from_id, window_pane_destroy_ready, window_pane_wait_finish,
-    window_panes, windows_iter, winlink_get,
+    ALL_WINDOW_PANES, PaneId, WINDOWS, WindowPane, WindowPaneFlags, pane_from_id,
+    window_pane_destroy_ready, window_pane_wait_finish, window_panes, windows_iter, winlink_get,
 };
-use crate::{
-    Client, ClientFlag, ClientId, CmdFindFlags, CmdFindState, ExitType, PaneId, Session, SessionId,
-    WindowPane, WindowPaneFlags, libc, spawn,
-};
+use crate::{Client, ClientFlag, ClientId, CmdFindFlags, CmdFindState, ExitType, libc, spawn};
 
 /// The registry owns every client, by ID. `Box<Client>` gives a stable
 /// heap address, so a `*mut Client` from it is valid while the entry is

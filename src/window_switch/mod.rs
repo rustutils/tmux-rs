@@ -47,18 +47,15 @@ use crate::prompt_history::{PromptType, prompt_history_add};
 use crate::screen::{ModeFlag, Screen};
 use crate::screen_write::{ScreenPen, WriteTarget};
 use crate::server_fn::{server_redraw_window, server_unzoom_window};
-use crate::session::session_from_id;
+use crate::session::{Session, SessionId, session_from_id};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::{sort_get_sessions, sort_get_winlinks};
 use crate::style::{style_apply, style_parse};
 use crate::window::{
-    pane_ptr_from_id, window_pane_reset_mode, window_pane_window, window_zoom,
-    winlink_find_by_index,
+    PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, pane_ptr_from_id,
+    window_pane_reset_mode, window_pane_window, window_zoom, winlink_find_by_index,
 };
-use crate::{
-    Client, CmdFindFlags, CmdFindState, PaneId, PromptFlags, Session, SessionId, WindowMode,
-    WindowModeEntry, WindowModeFlags, WindowPaneFlags,
-};
+use crate::{Client, CmdFindFlags, CmdFindState, PromptFlags};
 
 const WINDOW_SWITCH_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";
 

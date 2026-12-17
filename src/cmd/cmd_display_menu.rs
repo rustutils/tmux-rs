@@ -489,7 +489,8 @@ mod popup_tests {
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::context::{ClientInfo, CmdEffect, SessionInfo};
     use crate::placement::PlaceView;
-    use crate::{ClientId, SessionId};
+    use crate::ClientId;
+    use crate::session::SessionId;
 
     fn view() -> PlaceView {
         PlaceView {

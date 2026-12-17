@@ -124,7 +124,7 @@ fn cmd_suspend_client_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SessionId;
+    use crate::session::SessionId;
     use crate::cmd::context::testing::{TestHost, args, ctx, ctx_with, parts};
     use crate::cmd::context::{ClientInfo, CmdCtxParts, CmdEffect};
 

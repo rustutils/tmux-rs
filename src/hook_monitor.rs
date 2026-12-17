@@ -46,13 +46,13 @@ use crate::monitor::{
     monitor_observe,
 };
 use crate::options::{Options, OptionsEntry};
-use crate::session::{session_from_id, sessions_iter};
+use crate::session::{Session, SessionId, session_from_id, sessions_iter};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 use crate::window::{
-    pane_from_id, window_from_id, window_pane_find_by_id, window_pane_window,
+    WindowPane, pane_from_id, window_from_id, window_pane_find_by_id, window_pane_window,
     winlink_find_by_index, winlink_window,
 };
-use crate::{CmdFindFlags, CmdFindState, Session, SessionId, WindowPane};
+use crate::{CmdFindFlags, CmdFindState};
 
 /// The tree a hook option is in, by IDs.
 pub type HookTree = crate::cmd::options_access::OptionTree;

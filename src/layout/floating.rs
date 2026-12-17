@@ -22,7 +22,7 @@
 #![forbid(unsafe_code)]
 
 use super::tree::Geometry;
-use crate::{PANE_MAXIMUM, PANE_MINIMUM};
+use crate::layout::{PANE_MAXIMUM, PANE_MINIMUM};
 
 /// What a floating geometry is worked out in: the window's size,
 /// whether the pane has a border, and where the last new floating pane

@@ -20,7 +20,8 @@ use std::sync::atomic;
 use std::sync::atomic::AtomicU32;
 use std::time::Duration;
 
-use tmux_event::{defer, timer_add};
+use tmux_event::{TimerHandle, defer, timer_add};
+
 
 use crate::compat::strtonum_;
 use crate::environ::Environ;
@@ -41,13 +42,50 @@ use crate::timestamp::Timestamp;
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::tty::tty_update_window_offset;
 use crate::window::{
-    window_add_ref, window_panes, window_remove_ref, window_update_activity, window_update_focus,
-    winlink_add, winlink_find_by_index, winlink_get, winlink_remove, winlink_window,
+    WINDOW_ALERTFLAGS, Window, WindowId, WindowPaneFlags, window_add_ref, window_panes,
+    window_remove_ref, window_update_activity, window_update_focus, winlink_add,
+    winlink_find_by_index, winlink_get, winlink_remove, winlink_window,
 };
-use crate::{
-    CmdFindFlags, CmdFindState, Session, SessionId, Sessions, WINDOW_ALERTFLAGS, Window, WindowId,
-    WindowPaneFlags,
-};
+use crate::{CmdFindFlags, CmdFindState};
+
+pub const SESSION_ALERTED: i32 = 0x2;
+
+/// Unique session identifier, wrapping the existing tmux session `id` field.
+///
+/// Monotonically increasing via `NEXT_SESSION_ID`, never reused.
+/// Used as the key into `SESSION_REGISTRY` for ID-based ownership.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SessionId(pub u32);
+
+pub struct Session {
+    pub id: u32,
+    pub name: Cow<'static, str>,
+    pub cwd: Option<PathBuf>,
+
+    pub creation_time: Timestamp,
+    pub last_attached_time: Timestamp,
+    pub activity_time: Timestamp,
+
+    pub lock_timer: Option<TimerHandle>,
+
+    pub statusat: i32,
+    pub statuslines: u32,
+
+    pub options: *mut Options,
+
+    pub flags: i32,
+
+    pub attached: u32,
+
+    /// The modes of the terminal that made the session, whose control
+    /// characters its panes start with.
+    pub tio: Option<Box<rustix::termios::Termios>>,
+
+    /// Shared, so a command can take a snapshot cheaply. Changed with
+    /// `Rc::make_mut`.
+    pub environ: Rc<Environ>,
+}
+pub type Sessions = BTreeMap<String, *mut Session>;
 
 pub static mut SESSIONS: Sessions = BTreeMap::new();
 

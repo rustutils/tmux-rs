@@ -661,13 +661,13 @@ pub(super) mod tests {
 
     #[test]
     fn resetting_an_option_unsets_it_in_every_tree_above() {
-        let pane = OptionTree::Pane(crate::PaneId(1));
-        let window = OptionTree::Window(crate::WindowId(1));
+        let pane = OptionTree::Pane(crate::window::PaneId(1));
+        let window = OptionTree::Window(crate::window::WindowId(1));
         let mut options = TestOptions::default()
             .with(pane, plain("remain-on-exit", "on"))
             .with(window, plain("remain-on-exit", "off"))
             .with(OptionTree::GlobalWindow, plain("remain-on-exit", "on"));
-        options.pane_windows.push((crate::PaneId(1), crate::WindowId(1)));
+        options.pane_windows.push((crate::window::PaneId(1), crate::window::WindowId(1)));
         let mut h = Host { options, ..Host::default() };
         let item = Item::option(Scope::Pane, Listed::Options, Some(pane), "remain-on-exit", None);
         assert!(!change(&mut h, &item, Change::Reset, true));

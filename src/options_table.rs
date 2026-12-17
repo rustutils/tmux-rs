@@ -11,7 +11,8 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use crate::alerts::AlertOption;
+use crate::OptionsTableEntry;
+use crate::alerts::{AlertOption, VisualOption};
 use crate::key_bindings::ModeKey;
 use crate::key_codes::{KEYC_CTRL, KEYC_NONE};
 use crate::libc::{_PATH_BSHELL_STR, _PATH_VI};
@@ -23,7 +24,7 @@ use crate::options::store::{
 use crate::screen_write::BoxLines;
 use crate::tmux::{TMUX_LOCK_CMD, TMUX_TERM};
 use crate::window_border::{PaneBorderIndicator, PaneLines, PaneStatus};
-use crate::{OptionsTableEntry, VisualOption, WindowSizeOption};
+use crate::window_size::WindowSizeOption;
 
 // This file has a tables with all the server, session and window
 // options. These tables are the master copy of the options with their real

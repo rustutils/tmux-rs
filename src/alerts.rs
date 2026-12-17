@@ -19,24 +19,30 @@ use std::time::Duration;
 
 use tmux_event::{defer, timer_add};
 
+use crate::ClientFlag;
 use crate::events::events_fire_winlink;
-use crate::links::Winlink;
+use crate::links::{Winlink, WinlinkFlags};
 use crate::options::options_get_number_as;
 use crate::server::clients_iter;
 use crate::server_client::client_get_session;
 use crate::server_fn::server_status_session;
-use crate::session::session_from_id;
+use crate::session::{SESSION_ALERTED, Session, session_from_id};
 use crate::status::status_message_set;
 use crate::tty::tty_putcode;
 use crate::tty_term::TtyCodeCode;
 use crate::window::{
-    window_add_ref, window_from_id, window_remove_ref, windows_iter, winlink_add_flags,
-    winlink_window,
+    WINDOW_ALERTFLAGS, Window, WindowFlag, WindowId, window_add_ref, window_from_id,
+    window_remove_ref, windows_iter, winlink_add_flags, winlink_window,
 };
-use crate::{
-    ClientFlag, SESSION_ALERTED, Session, VisualOption, WINDOW_ALERTFLAGS, Window, WindowFlag,
-    WindowId, WinlinkFlags,
-};
+
+/// Visual option values
+#[repr(i32)]
+#[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
+pub enum VisualOption {
+    Off,
+    On,
+    Both,
+}
 
 /// Alert option values
 #[repr(i32)]

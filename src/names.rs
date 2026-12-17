@@ -42,8 +42,12 @@ use crate::libc::basename_bytes;
 use crate::options::{options_get_number, options_get_string};
 use crate::server_fn::{server_redraw_window_borders, server_status_window};
 use crate::timestamp::Timestamp;
-use crate::window::{window_active_pane, window_from_id, window_set_name};
-use crate::{NAME_INTERVAL, Window, WindowId, WindowPaneFlags};
+use crate::window::{
+    Window, WindowId, WindowPaneFlags, window_active_pane, window_from_id, window_set_name,
+};
+
+/// Automatic name refresh interval. Must be less than a second.
+pub const NAME_INTERVAL: std::time::Duration = std::time::Duration::from_micros(500000);
 
 /// How long until a window may be renamed again: zero once
 /// `NAME_INTERVAL` has passed since `name_time`, its last rename, else

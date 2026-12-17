@@ -29,12 +29,13 @@ use crate::links::WinlinkId;
 use crate::options::options_get_number;
 use crate::screen::{ModeFlag, Screen, screen_placeholder};
 use crate::screen_write::{ScreenPen, WriteTarget};
+use crate::session::Session;
 use crate::style::style_apply;
-use crate::window::{pane_ptr_from_id, window_pane_reset_mode, window_pane_window};
-use crate::{
-    Client, CmdFindState, PaneId, Session, WindowMode, WindowModeEntry, WindowModeFlags,
-    WindowPane, WindowPaneFlags, libc,
+use crate::window::{
+    PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
+    pane_ptr_from_id, window_pane_reset_mode, window_pane_window,
 };
+use crate::{Client, CmdFindState, libc};
 
 pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
     name: "clock-mode",

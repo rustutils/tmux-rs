@@ -19,8 +19,9 @@
 
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, FormatEntities, FormatScope, FormatValue};
 use crate::links::WinlinkId;
+use crate::session::SessionId;
 use crate::sort::SortCriteria;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, SessionId};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_LIST_PANES_ENTRY: CmdEntry = CmdEntry {
     name: "list-panes",
@@ -149,7 +150,8 @@ mod tests {
     use crate::cmd::context::{CmdCtxParts, SessionInfo};
     use crate::environ::Environ;
     use crate::links::Winlink;
-    use crate::{PaneId, WindowId, WinlinkFlags};
+    use crate::window::{PaneId, WindowId};
+    use crate::links::WinlinkFlags;
 
     fn winlink(id: u32, session: u32) -> Winlink {
         Winlink {

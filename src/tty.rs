@@ -54,12 +54,12 @@ use crate::tty_term::{
     TermFlags, TtyCodeCode, tty_term_apply_client_features, tty_term_has, tty_term_string,
     tty_term_string_i, tty_term_string_ii,
 };
-use crate::window::{pane_ptr_from_id, window_active_pane, window_pane_window, winlink_window};
-use crate::window_visible::VisibleRanges;
-use crate::{
-    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, Window, WindowId, WindowPane,
-    WindowPaneFlags, libc, tty_keys, tty_term,
+use crate::window::{
+    Window, WindowId, WindowPane, WindowPaneFlags, pane_ptr_from_id, window_active_pane,
+    window_pane_window, winlink_window,
 };
+use crate::window_visible::VisibleRanges;
+use crate::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, libc, tty_keys, tty_term};
 
 bitflags::bitflags! {
     #[repr(transparent)]

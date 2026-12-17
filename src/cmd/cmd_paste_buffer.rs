@@ -129,7 +129,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::PaneId;
+    use crate::window::PaneId;
     use crate::cmd::context::testing::{args, ctx, parts, paste_events};
     use crate::cmd::context::{CmdCtxParts, CmdEffect, PaneInfo};
     use crate::paste::PasteEvent;

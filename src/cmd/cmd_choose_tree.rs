@@ -149,7 +149,7 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::PaneId;
+    use crate::window::PaneId;
     use crate::cmd::context::PaneInfo;
     use crate::cmd::context::testing::{args, ctx, parts};
     use crate::cmd::mode_op::testing::mode_ops;

@@ -61,13 +61,13 @@ use crate::monitor::store::{MonitorFlags, MonitorTarget};
 use crate::paste::{PasteBuffer, PasteError, PasteEvent};
 use crate::prompt_history::PromptType;
 use crate::server_acl::AclId;
+use crate::session::SessionId;
 use crate::sort::{SortCriteria, SortError};
 use crate::sort_get::sort_buffers;
 use crate::text_bytes::ByteText;
 use crate::wait_channel::{NotLocked, Waiter};
-use crate::{
-    ArgsValue, ClientId, CmdFindFlags, CmdFindType, CmdParseInputFlags, PaneId, SessionId, WindowId,
-};
+use crate::window::{PaneId, WindowId};
+use crate::{ArgsValue, ClientId, CmdFindFlags, CmdFindType, CmdParseInputFlags};
 
 /// What a command returns.
 pub type CmdResult = Result<CmdFlow, Box<dyn std::error::Error>>;
@@ -1517,10 +1517,9 @@ pub(crate) mod testing {
     use crate::links::{Winlink, WinlinkId};
     use crate::paste::PasteEvent;
     use crate::sort::SortCriteria;
-    use crate::{
-        ArgsValue, ClientId, CmdFindFlags, CmdFindType, CmdParseInputFlags, PaneId, SessionId,
-        WindowId,
-    };
+    use crate::{ArgsValue, ClientId, CmdFindFlags, CmdFindType, CmdParseInputFlags};
+    use crate::window::{PaneId, WindowId};
+    use crate::session::SessionId;
     use crate::key_codes::KeyCode;
 
     /// A host that answers from tables. An expansion is the template

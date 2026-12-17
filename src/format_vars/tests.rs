@@ -7,10 +7,11 @@ use tmux_types::Colour;
 use super::*;
 use crate::environ::Environ;
 use crate::format::FormatType;
-use crate::links::WinlinkId;
+use crate::links::{WinlinkFlags, WinlinkId};
 use crate::paste::store::PasteStore;
 use crate::tty::TtyFlags;
-use crate::{ClientFlag, ClientId, WindowId, WinlinkFlags};
+use crate::window::WindowId;
+use crate::{ClientFlag, ClientId};
 
 /// A host that answers from its fields.
 #[derive(Default)]
@@ -465,7 +466,7 @@ fn window(name: &str, zoomed: bool) -> Window {
         menu_last_py: 0,
         inside_cell: GRID_DEFAULT_CELL,
         outside_cell: GRID_DEFAULT_CELL,
-        flags: crate::WindowFlag::empty(),
+        flags: crate::window::WindowFlag::empty(),
         alerts_queued: 0,
         options: std::ptr::null_mut(),
         references: 0,
@@ -494,7 +495,7 @@ fn get_window(name: &str, w: &Window, wl: Option<Winlink>, host: &TestHost) -> O
 fn window_variables() {
     let w = window("editor", true);
     let host = TestHost {
-        window_size: crate::WindowSizeOption::Manual as i64,
+        window_size: crate::window_size::WindowSizeOption::Manual as i64,
         ..TestHost::default()
     };
     let cases = [
@@ -590,7 +591,7 @@ fn pane() -> WindowPane {
         sy: 4,
         xoff: 2,
         yoff: 1,
-        flags: crate::WindowPaneFlags::empty(),
+        flags: crate::window::WindowPaneFlags::empty(),
         argv: Vec::new(),
         shell: None,
         cwd: Some("/work".into()),
@@ -603,7 +604,7 @@ fn pane() -> WindowPane {
         event_output: tmux_event::Evbuffer::new(),
         event_read: None,
         event_write: None,
-        offset: crate::WindowPaneOffset { used: 0 },
+        offset: crate::window::WindowPaneOffset { used: 0 },
         base_offset: 0,
         resize_queue: Vec::new(),
         resize_timer: None,
@@ -627,7 +628,7 @@ fn pane() -> WindowPane {
         pipe_input: tmux_event::Evbuffer::new(),
         pipe_read: None,
         pipe_write: None,
-        pipe_offset: crate::WindowPaneOffset { used: 0 },
+        pipe_offset: crate::window::WindowPaneOffset { used: 0 },
         screen: std::ptr::null_mut(),
         term: crate::pane_terminal::PaneTerminal {
             base,
@@ -781,7 +782,7 @@ fn pane_variables_of_a_finished_pane() {
     let mut wp = pane();
     wp.fd = -1;
     wp.status = 3 << 8;
-    wp.flags = crate::WindowPaneFlags::PANE_STATUSREADY | crate::WindowPaneFlags::PANE_STATUSDRAWN;
+    wp.flags = crate::window::WindowPaneFlags::PANE_STATUSREADY | crate::window::WindowPaneFlags::PANE_STATUSDRAWN;
     wp.cmd_start_time = 100;
     wp.cmd_end_time = 130;
     wp.cmd_status = 2;
@@ -808,7 +809,7 @@ fn pane_variables_of_a_finished_pane() {
         assert_eq!(get_pane(name, &wp, &host).as_deref(), want, "{name}");
     }
     // A command still running counts up to now.
-    wp.flags |= crate::WindowPaneFlags::PANE_CMDRUNNING;
+    wp.flags |= crate::window::WindowPaneFlags::PANE_CMDRUNNING;
     assert_eq!(get_pane("pane_command_duration", &wp, &host).as_deref(), Some("900"));
     assert_eq!(get_pane("pane_command_running", &wp, &host).as_deref(), Some("1"));
 }

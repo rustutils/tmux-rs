@@ -51,7 +51,7 @@ use crate::libc::{
     target_os = "dragonfly"
 ))]
 use crate::libc::{VDSUSP, VSTATUS};
-use crate::links::WinlinkId;
+use crate::links::{WINLINK_ALERTFLAGS, WinlinkId};
 use crate::names::default_window_name;
 use crate::options::{options_get_number, options_get_string};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
@@ -66,18 +66,18 @@ use crate::tmux::{GLOBAL_OPTIONS, find_home, ptm_fd, shell_argv0, shell_or_defau
 #[cfg(feature = "utempter")]
 use crate::utempter::utempter_add_record;
 use crate::window::{
-    pane_id_from_ptr, pane_ptr_from_id, window_add_pane, window_create, window_destroy_panes,
-    window_from_id, window_pane_clear_modes, window_pane_index, window_pane_ptr,
-    window_pane_resize, window_pane_set_event, window_panes, window_pop_zoom, window_push_zoom,
-    window_redraw_active_switch, window_remove_pane, window_set_active_pane, winlink_add,
-    winlink_find_by_index, winlink_free_index, winlink_get, winlink_of, winlink_remove,
-    winlink_remove_flags, winlink_window,
+    PaneId, Window, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,
+    window_add_pane, window_create, window_destroy_panes, window_from_id, window_pane_clear_modes,
+    window_pane_index, window_pane_ptr, window_pane_resize, window_pane_set_event, window_panes,
+    window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_remove_pane,
+    window_set_active_pane, winlink_add, winlink_find_by_index, winlink_free_index, winlink_get,
+    winlink_of, winlink_remove, winlink_remove_flags, winlink_window,
 };
 use crate::window_border::window_set_fill_cells;
 use crate::{
-    Client, CmdFindFlags, CmdFindState, PaneId, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING,
+    Client, CmdFindFlags, CmdFindState, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING,
     SPAWN_FLOATOVERZOOM, SPAWN_KILL, SPAWN_NONOTIFY, SPAWN_RESPAWN, SPAWN_ZOOM, SpawnContext,
-    SpawnFlags, WINLINK_ALERTFLAGS, Window, WindowPane, WindowPaneFlags, layout, libc,
+    SpawnFlags, layout, libc,
 };
 
 pub unsafe fn spawn_log(from: &str, sc: &SpawnContext) {

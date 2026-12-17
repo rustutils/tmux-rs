@@ -109,7 +109,9 @@ mod tests {
     use crate::cmd::session_op::testing::session_ops;
     use crate::links::WinlinkId;
     use crate::sort::SortError;
-    use crate::{ClientId, PaneId, SessionId};
+    use crate::ClientId;
+    use crate::window::PaneId;
+    use crate::session::SessionId;
 
     fn client(id: u64, read_only: bool) -> ClientInfo {
         ClientInfo {

@@ -30,12 +30,12 @@ use crate::key_codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode, Keyc};
 use crate::key_string::key_string_lookup_string;
 use crate::links::{Winlink, WinlinkId};
 use crate::mode_tree::{
-    ChooseMode, ModePromptCallback, ModeTree, ModeTreeCallbacks, TreeItemId, mode_tree_add,
-    mode_tree_arg, mode_tree_build, mode_tree_count_tagged, mode_tree_draw, mode_tree_each_tagged,
-    mode_tree_enter, mode_tree_expand, mode_tree_expand_current, mode_tree_free,
-    mode_tree_get_current, mode_tree_key, mode_tree_leave, mode_tree_of, mode_tree_resize,
-    mode_tree_run_command, mode_tree_set_current, mode_tree_set_prompt, mode_tree_start,
-    mode_tree_template, mode_tree_view_name, mode_tree_zoom, search_contains,
+    ChooseMode, ModeMenuItem, ModePromptCallback, ModeTree, ModeTreeCallbacks, TreeItemId,
+    mode_tree_add, mode_tree_arg, mode_tree_build, mode_tree_count_tagged, mode_tree_draw,
+    mode_tree_each_tagged, mode_tree_enter, mode_tree_expand, mode_tree_expand_current,
+    mode_tree_free, mode_tree_get_current, mode_tree_key, mode_tree_leave, mode_tree_of,
+    mode_tree_resize, mode_tree_run_command, mode_tree_set_current, mode_tree_set_prompt,
+    mode_tree_start, mode_tree_template, mode_tree_view_name, mode_tree_zoom, search_contains,
 };
 use crate::options::{Options, options_get_string};
 use crate::osdep::osdep_get_name;
@@ -50,8 +50,9 @@ use crate::server_fn::{
     server_renumber_all,
 };
 use crate::session::{
-    session_destroy, session_find_by_id, session_from_id, session_group_contains,
-    session_group_sessions, session_group_synchronize_from, session_set_current,
+    Session, SessionId, session_destroy, session_find_by_id, session_from_id,
+    session_group_contains, session_group_sessions, session_group_synchronize_from,
+    session_set_current,
 };
 use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::{
@@ -60,16 +61,13 @@ use crate::sort_get::{
 };
 use crate::style::style_apply;
 use crate::window::{
+    PaneId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_count_panes, window_has_pane,
     window_pane_find_by_id, window_pane_index, window_pane_ptr, window_pane_reset_mode,
     window_pane_window, window_panes, winlink_find_by_index, winlink_of, winlink_swap_windows,
     winlink_window,
 };
-use crate::{
-    Client, CmdFindFlags, CmdFindState, CmdRetval, ModeMenuItem, PaneId, PromptFlags, Session,
-    SessionId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
-    tree_preview,
-};
+use crate::{Client, CmdFindFlags, CmdFindState, CmdRetval, PromptFlags, tree_preview};
 
 mod state;
 use self::state::{

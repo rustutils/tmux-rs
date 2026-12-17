@@ -75,13 +75,14 @@ use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::tty::{TtyFlags, tty_default_colours, tty_putcode_ss, tty_puts, tty_set_selection};
 use crate::tty_term::TtyCodeCode;
 use crate::window::{
-    pane_id_from_ptr, pane_ptr_from_id, window_pane_arm_write, window_pane_get_bg,
-    window_pane_get_fg, window_pane_get_fg_control_client, window_pane_get_theme,
-    window_pane_window, window_set_name, window_update_activity, winlink_get,
+    PaneId, WindowFlag, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,
+    window_pane_arm_write, window_pane_get_bg, window_pane_get_fg,
+    window_pane_get_fg_control_client, window_pane_get_theme, window_pane_window, window_set_name,
+    window_update_activity, winlink_get,
 };
 use crate::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, CmdFindFlags, CmdFindState,
-    PaneId, WindowFlag, WindowPane, WindowPaneFlags, colour, libc,
+    colour, libc,
 };
 
 /// The parser of a screen that is not a pane's: a popup's, or the one

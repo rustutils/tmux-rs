@@ -231,7 +231,8 @@ mod tests {
     use crate::links::WinlinkId;
     use crate::options::store::ArrayKey;
     use crate::window_customize::answer::tests::{Host, array, option, plain};
-    use crate::{PaneId, SessionId, WindowId};
+    use crate::window::{PaneId, WindowId};
+    use crate::session::SessionId;
     use crate::key_codes::KeyCode;
 
     const TARGET: Target = Target {

@@ -45,13 +45,13 @@ use crate::server_client::{
     client_from_id, client_get_session, client_to_id, server_client_key_callback,
     server_client_print,
 };
-use crate::session::session_from_id;
+use crate::session::{Session, session_from_id};
 use crate::status::status_message_set;
 use crate::text_bytes::ByteText;
 use crate::utf8::utf8_sanitize;
 use crate::{
     ArgsValue, Client, ClientFlag, ClientId, CmdEntryFlag, CmdFindFlags, CmdFindState, CmdFlag,
-    CmdRetval, CmdqStateFlags, Session, libc,
+    CmdRetval, CmdqStateFlags, libc,
 };
 
 

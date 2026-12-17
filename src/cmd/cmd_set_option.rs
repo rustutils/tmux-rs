@@ -343,7 +343,8 @@ mod tests {
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::options_access::{OptionView, TestOptions};
     use crate::options::store::ArrayKey;
-    use crate::{PaneId, SessionId, WindowId};
+    use crate::window::{PaneId, WindowId};
+    use crate::session::SessionId;
 
     const S: OptionTree = OptionTree::Session(SessionId(1));
     const G: OptionTree = OptionTree::GlobalSession;

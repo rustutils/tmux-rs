@@ -19,9 +19,11 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ClientId;
 use crate::cmd::pane_op::SpawnRequest;
 use crate::links::{LastTarget, Links, WinlinkId};
-use crate::{ClientId, SessionId, WindowId};
+use crate::session::SessionId;
+use crate::window::WindowId;
 
 /// Where next-window, previous-window and last-window (and select-window
 /// -n, -p and -l) move a session.
@@ -259,7 +261,7 @@ pub enum WindowOp {
     /// layout string that does not fit, and the kept layout stays.
     Layout {
         window: WindowId,
-        pane: Option<crate::PaneId>,
+        pane: Option<crate::window::PaneId>,
         /// The target client, whose flags say which format the layout
         /// kept for -o is in.
         client: Option<crate::ClientId>,
@@ -290,7 +292,8 @@ pub mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{SessionId, WindowId};
+    use crate::session::SessionId;
+    use crate::window::WindowId;
     #[test]
     fn resize_window_sizes_then_moves_an_edge() {
         let op = |width, height, edge| ResizeWindow {
@@ -331,7 +334,7 @@ mod tests {
 
         // With alert only windows with an alert count.
         assert_eq!(Step::Next { alert: true }.target(&links, s), None);
-        links.add_flags(c, crate::WinlinkFlags::WINLINK_BELL);
+        links.add_flags(c, crate::links::WinlinkFlags::WINLINK_BELL);
         assert_eq!(Step::Next { alert: true }.target(&links, s), Some(c));
         assert_eq!(Step::Previous { alert: true }.target(&links, s), Some(c));
 

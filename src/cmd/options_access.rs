@@ -33,7 +33,8 @@ use crate::options::store::{
     ArrayKey, OPTIONS_TABLE_PANE, OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
 };
 use crate::options_table::OPTIONS_TABLE;
-use crate::{PaneId, SessionId, WindowId};
+use crate::session::SessionId;
+use crate::window::{PaneId, WindowId};
 
 /// An option tree, by the ID of what holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

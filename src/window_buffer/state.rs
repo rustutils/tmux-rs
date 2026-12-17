@@ -10,8 +10,9 @@
 
 use std::ffi::CString;
 
+use crate::CmdFindState;
 use crate::key_codes::KeyCode;
-use crate::{CmdFindState, PaneId};
+use crate::window::PaneId;
 
 /// A line of the buffer mode: a paste buffer by its name, and its order
 /// number, which tells a buffer from a later one of the same name.

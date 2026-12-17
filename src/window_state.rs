@@ -13,12 +13,12 @@
 
 use std::ffi::CString;
 
-use crate::PaneId;
 use crate::layout::custom::{PaneFacts, PaneOrder};
 use crate::layout::set::LAYOUT_SETS;
 use crate::layout::tree::Geometry;
 use crate::layout::{Layout, LayoutCellId, LayoutEvent};
 use crate::pane_list::PaneList;
+use crate::window::PaneId;
 use crate::window_border::PaneStatus;
 use crate::window_size::Size;
 
@@ -1179,7 +1179,7 @@ mod tests {
         for i in 1..n {
             let lc = s
                 .layout
-                .split_pane(PaneId(i - 1), crate::LayoutType::LeftRight, -1, false, false, PaneStatus::Off)
+                .split_pane(PaneId(i - 1), crate::layout::LayoutType::LeftRight, -1, false, false, PaneStatus::Off)
                 .expect("room");
             let _ = s.layout.assign_pane(lc, PaneId(i), false);
             s.add_pane(PaneId(i), Some(PaneId(i - 1)), false, false, false);
@@ -1430,7 +1430,7 @@ mod tests {
     /// A cell split off `at` for a pane to join.
     fn cell_next_to(s: &mut WindowState, at: u32) -> LayoutCellId {
         s.layout
-            .split_pane(PaneId(at), crate::LayoutType::TopBottom, -1, false, false, PaneStatus::Off)
+            .split_pane(PaneId(at), crate::layout::LayoutType::TopBottom, -1, false, false, PaneStatus::Off)
             .expect("room")
     }
 
@@ -1681,9 +1681,9 @@ mod tests {
                         let _ = s.unzoom(true);
                         let at = pick(&mut rng, &s);
                         let type_ = if rng.below(2) == 0 {
-                            crate::LayoutType::LeftRight
+                            crate::layout::LayoutType::LeftRight
                         } else {
-                            crate::LayoutType::TopBottom
+                            crate::layout::LayoutType::TopBottom
                         };
                         let (before, full) = (rng.below(3) == 0, rng.below(5) == 0);
                         if let Some(lc) = s.layout.split_pane(at, type_, -1, before, full, PaneStatus::Off) {
@@ -1736,9 +1736,9 @@ mod tests {
                         let (a, b) = (pick(&mut rng, &s), pick(&mut rng, &s));
                         if a != b {
                             let type_ = if rng.below(2) == 0 {
-                                crate::LayoutType::LeftRight
+                                crate::layout::LayoutType::LeftRight
                             } else {
-                                crate::LayoutType::TopBottom
+                                crate::layout::LayoutType::TopBottom
                             };
                             let before = rng.below(2) == 0;
                             if let Some(lc) = s.layout.split_pane(b, type_, -1, before, false, PaneStatus::Off) {

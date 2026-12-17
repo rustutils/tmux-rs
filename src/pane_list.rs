@@ -29,7 +29,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::PaneId;
+use crate::window::PaneId;
 
 /// The panes of one window in order, and the panes that were active
 /// before, newest first.

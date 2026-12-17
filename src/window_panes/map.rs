@@ -23,8 +23,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::PaneId;
 use crate::key_codes::KeyCode;
+use crate::window::PaneId;
 use crate::window_border::CellType;
 
 /// A cell of the window's layout, as the map reads it.

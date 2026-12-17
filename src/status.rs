@@ -40,12 +40,12 @@ use crate::screen::Screen;
 use crate::screen_write::{ScreenPen, WriteTarget};
 use crate::server::clients_iter;
 use crate::server_client::{client_from_id, client_get_session, server_client_clear_overlay};
+use crate::session::Session;
 use crate::style::style_apply;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::tty::TtyFlags;
 use crate::{
-    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, CmdFindState, PromptFlags, Session,
-    status_line,
+    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, CmdFindState, PromptFlags, status_line,
 };
 
 

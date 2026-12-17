@@ -27,10 +27,10 @@ use crate::key_codes::{KEYC_NONE, KeyCode};
 use crate::key_string::key_string_lookup_string;
 use crate::links::WinlinkId;
 use crate::mode_tree::{
-    ChooseMode, ModeTree, ModeTreeCallbacks, mode_tree_add, mode_tree_arg, mode_tree_build,
-    mode_tree_current_line, mode_tree_down, mode_tree_draw, mode_tree_each_tagged, mode_tree_enter,
-    mode_tree_free, mode_tree_is_current, mode_tree_key, mode_tree_leave, mode_tree_of,
-    mode_tree_resize, mode_tree_run_command, mode_tree_start, mode_tree_template,
+    ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, mode_tree_add, mode_tree_arg,
+    mode_tree_build, mode_tree_current_line, mode_tree_down, mode_tree_draw, mode_tree_each_tagged,
+    mode_tree_enter, mode_tree_free, mode_tree_is_current, mode_tree_key, mode_tree_leave,
+    mode_tree_of, mode_tree_resize, mode_tree_run_command, mode_tree_start, mode_tree_template,
     mode_tree_view_name, mode_tree_zoom,
 };
 use crate::screen::Screen;
@@ -39,19 +39,18 @@ use crate::server_client::{
     client_from_id, client_get_session, server_client_detach, server_client_how_many,
     server_client_suspend,
 };
+use crate::session::Session;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::sort_get_clients;
 use crate::status::{status_at_line, status_line_size};
 use crate::style::style_apply;
 use crate::tty_term::TermFlags;
 use crate::window::{
+    PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_pane_ptr,
     window_pane_reset_mode, winlink_window,
 };
-use crate::{
-    CLIENT_UNATTACHEDFLAGS, Client, CmdFindState, ModeMenuItem, PaneId, Session, WindowMode,
-    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, tree_preview,
-};
+use crate::{CLIENT_UNATTACHEDFLAGS, Client, CmdFindState, tree_preview};
 
 mod state;
 use self::state::{Away, Clients, KeyAction, Layout, Line};

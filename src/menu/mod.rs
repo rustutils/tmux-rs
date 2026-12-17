@@ -30,6 +30,7 @@ use crate::cmd_parse::cmd_parse_and_append;
 use crate::format::{FormatTree, format_create_defaults, format_single, format_single_from_state};
 use crate::format_draw::format_width;
 use crate::key_codes::{KEYC_NONE, KeyCode, KeyEvent};
+use crate::mode_tree::ModeMenuItem;
 use crate::options::{Options, options_get_number};
 use crate::screen::{ModeFlag, Screen};
 use crate::screen_redraw::redraw_invalidate_scene;
@@ -38,8 +39,10 @@ use crate::server_client::client_get_session;
 use crate::server_fn::server_redraw_window;
 use crate::session::session_from_id;
 use crate::style::{style_apply, style_take_colours};
-use crate::window::{pane_from_id, window_from_id, window_update_focus, winlink_window};
-use crate::{Client, CmdFindFlags, CmdFindState, CmdqStateFlags, ModeMenuItem, Window, WindowId};
+use crate::window::{
+    Window, WindowId, pane_from_id, window_from_id, window_update_focus, winlink_window,
+};
+use crate::{Client, CmdFindFlags, CmdFindState, CmdqStateFlags};
 
 pub mod state;
 #[cfg(test)]

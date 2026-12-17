@@ -107,7 +107,8 @@ mod tests {
     use crate::cmd::window_op::testing::window_ops;
     use crate::environ::Environ;
     use crate::links::WinlinkId;
-    use crate::{SessionId, WindowId};
+    use crate::session::SessionId;
+    use crate::window::WindowId;
 
     /// Runs `exec` with `flags` on winlink 4 (window @2) of session $1.
     fn run(exec: fn(&mut CmdCtx<'_>) -> CmdResult, flags: &[(char, Option<&str>)]) -> Vec<WindowOp> {

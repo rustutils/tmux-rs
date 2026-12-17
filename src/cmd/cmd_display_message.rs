@@ -180,7 +180,9 @@ mod tests {
     use crate::cmd::context::{ClientInfo, CmdCtxParts, CmdEffect, PaneInfo, SessionInfo};
     use crate::environ::Environ;
     use crate::links::WinlinkId;
-    use crate::{ClientId, PaneId, SessionId};
+    use crate::ClientId;
+    use crate::window::PaneId;
+    use crate::session::SessionId;
 
     fn client(id: u64, control: bool) -> ClientInfo {
         ClientInfo {

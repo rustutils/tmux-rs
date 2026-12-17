@@ -42,7 +42,7 @@ use crate::key_codes::{KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc};
 use crate::key_string::{key_string_lookup_key, key_string_lookup_string};
 use crate::links::WinlinkId;
 use crate::mode_tree::{
-    ChooseMode, ModeTree, ModeTreeCallbacks, mode_tree_build, mode_tree_count_tagged,
+    ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, mode_tree_build, mode_tree_count_tagged,
     mode_tree_current_line, mode_tree_draw, mode_tree_each_tagged, mode_tree_enter, mode_tree_free,
     mode_tree_key, mode_tree_leave, mode_tree_of, mode_tree_resize, mode_tree_set_prompt,
     mode_tree_start, mode_tree_up, mode_tree_zoom,
@@ -61,18 +61,16 @@ use crate::prompt::{CallbackResult, answered_yes};
 use crate::prompt_history::PromptType;
 use crate::screen::Screen;
 use crate::screen_write::PenWriter;
-use crate::session::session_from_id;
+use crate::session::{Session, session_from_id};
 use crate::sort::SortCriteria;
 use crate::status::status_message_set;
 use crate::style::style_apply;
 use crate::window::{
+    PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, window_pane_find_by_id, window_pane_index,
     window_pane_reset_mode, winlink_of,
 };
-use crate::{
-    Client, CmdFindFlags, CmdFindState, ModeMenuItem, PaneId, PromptFlags, Session, WindowMode,
-    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, spawn,
-};
+use crate::{Client, CmdFindFlags, CmdFindState, PromptFlags, spawn};
 
 mod answer;
 mod ask;

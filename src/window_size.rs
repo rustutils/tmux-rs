@@ -11,7 +11,18 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{CLIENT_NOSIZEFLAGS, ClientFlag, WINDOW_MAXIMUM, WINDOW_MINIMUM, WindowSizeOption};
+use crate::window::{WINDOW_MAXIMUM, WINDOW_MINIMUM};
+use crate::{CLIENT_NOSIZEFLAGS, ClientFlag};
+
+/// Window size option.
+#[repr(i32)]
+#[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
+pub enum WindowSizeOption {
+    Largest,
+    Smallest,
+    Manual,
+    Latest,
+}
 
 /// What sizing needs to know of one client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

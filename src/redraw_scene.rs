@@ -21,7 +21,7 @@
 //! panes are numbers.
 #![forbid(unsafe_code)]
 
-use crate::LayoutType;
+use crate::layout::LayoutType;
 use crate::window_border::{CellType, PaneBorderIndicator, PaneLines, PaneStatus};
 use crate::window_visible::PaneRect;
 

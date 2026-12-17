@@ -45,12 +45,13 @@ use crate::server_client::{
     client_from_id, client_get_session, server_client_clear_overlay, server_client_set_overlay,
 };
 use crate::server_fn::server_redraw_client;
+use crate::session::Session;
 use crate::style::{style_apply, style_take_colours};
 use crate::tmux::GLOBAL_W_OPTIONS;
 use crate::tty::tty_resize;
 use crate::tty_draw::{tty_draw_line_cut, tty_style_of};
 use crate::window::{screen_set_default_cursor, winlink_window};
-use crate::{Client, ClientFlag, ClientId, JobFlag, Session};
+use crate::{Client, ClientFlag, ClientId, JobFlag};
 
 pub mod geometry;
 use geometry::{Border, DragOutcome, Dragging, PopupGeometry};

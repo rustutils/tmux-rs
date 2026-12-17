@@ -27,11 +27,11 @@ use crate::key_codes::{
     KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META, KEYC_SHIFT, KeyCode, Keyc,
 };
 use crate::key_string::key_string_lookup_key;
+use crate::libc;
 use crate::options::{option_id, options_get_number_id};
 use crate::screen::{ALL_MOUSE_MODES, EXTENDED_KEY_MODES, MOTION_MOUSE_MODES, ModeFlag, Screen};
 use crate::tmux::GLOBAL_OPTIONS;
-use crate::window::{window_pane_arm_write, window_pane_visible};
-use crate::{PaneId, WindowPane, libc};
+use crate::window::{PaneId, WindowPane, window_pane_arm_write, window_pane_visible};
 
 // Mouse protocol constants.
 pub const MOUSE_PARAM_MAX: u32 = 0xff;

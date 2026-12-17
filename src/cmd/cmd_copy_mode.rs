@@ -51,7 +51,7 @@ pub static CMD_CLOCK_MODE_ENTRY: CmdEntry = CmdEntry {
 /// The pane the command works on: the target, or with -M the pane
 /// under the mouse when it is in the session of the command's client.
 /// None when -M finds no such pane, and the command does nothing.
-fn mode_pane(ctx: &mut CmdCtx<'_>) -> Option<crate::PaneId> {
+fn mode_pane(ctx: &mut CmdCtx<'_>) -> Option<crate::window::PaneId> {
     // A pane target without CANFAIL: the queue found one.
     let target = ctx.target_pane().map(|p| p.id);
     debug_assert!(target.is_some(), "a mode command without a target pane");
@@ -112,7 +112,9 @@ mod tests {
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::context::{ClientInfo, PaneInfo};
     use crate::cmd::mode_op::testing::mode_ops;
-    use crate::{ClientId, PaneId, SessionId};
+    use crate::ClientId;
+    use crate::window::PaneId;
+    use crate::session::SessionId;
 
     fn pane(id: u32) -> PaneInfo {
         PaneInfo {

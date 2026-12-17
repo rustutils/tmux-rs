@@ -4,9 +4,9 @@
 
 use super::{VarValue, Vars};
 use crate::layout::{layout_dump, layout_old_format};
-use crate::links::Winlink;
-use crate::window::window_count_panes;
-use crate::{Window, WindowId, WindowSizeOption, WinlinkFlags};
+use crate::links::{Winlink, WinlinkFlags};
+use crate::window::{Window, WindowId, window_count_panes};
+use crate::window_size::WindowSizeOption;
 
 /// A value of the lookup's window.
 fn of_window(v: &Vars<'_>, f: impl FnOnce(&Window) -> VarValue) -> VarValue {

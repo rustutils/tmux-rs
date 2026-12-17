@@ -9,6 +9,7 @@ use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::{GRID_DEFAULT_CELL, Grid, GridAttr, GridCell};
 
+use crate::Client;
 use crate::format::{
     FORMAT_PANE, FORMAT_WINDOW, FormatFlags, format_add, format_create, format_create_defaults,
     format_defaults, format_expand, format_expand_time,
@@ -20,10 +21,9 @@ use crate::screen_write::{ScreenPen, WriteTarget};
 use crate::server_client::client_get_session;
 use crate::style::style_apply;
 use crate::window::{
-    window_active_pane, window_pane_get_pane_lines, window_pane_index, window_pane_window,
-    winlink_window,
+    Window, WindowPane, window_active_pane, window_pane_get_pane_lines, window_pane_index,
+    window_pane_window, winlink_window,
 };
-use crate::{Client, Window, WindowPane};
 
 /// Cell positions.
 #[repr(i32)]

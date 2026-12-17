@@ -41,12 +41,10 @@ use crate::style::style_apply;
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::window::{
-    pane_from_id, pane_id_from_ptr, pane_ptr_from_id, window_pane_window, window_zoom,
+    PaneId, WindowModeEntry, WindowPane, WindowPaneFlags, pane_from_id, pane_id_from_ptr,
+    pane_ptr_from_id, window_pane_window, window_zoom,
 };
-use crate::{
-    Client, ClientId, CmdFindState, CmdRetval, CmdqStateFlags, ModeMenuItem, PaneId, PromptFlags,
-    WindowModeEntry, WindowPane, WindowPaneFlags,
-};
+use crate::{Client, ClientId, CmdFindState, CmdRetval, CmdqStateFlags, PromptFlags};
 
 mod draw;
 mod tree;
@@ -63,6 +61,18 @@ use self::draw::{TreeHost, TreeLook, draw_help};
 pub use self::tree::{ModeTree, Preview, TreeItemId, TreeKey, contains as search_contains};
 use crate::format_draw::format_layout;
 use crate::format_env::format_engine_expand;
+
+/// An item of a choose mode's menu: a name, or empty for a separator,
+/// and the key it sends to the mode.
+pub struct ModeMenuItem {
+    pub name: &'static str,
+    pub key: KeyCode,
+}
+impl ModeMenuItem {
+    pub const fn new(name: &'static str, key: KeyCode) -> Self {
+        Self { name, key }
+    }
+}
 
 /// What a mode gives its tree: callbacks that get the mode, with its
 /// data `D`, and its item values `I`.

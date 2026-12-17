@@ -43,7 +43,7 @@ use crate::cmd::wait::PreparedCommands;
 use crate::format::{format_create_defaults, format_single};
 use crate::format_draw::format_draw;
 use crate::key_codes::{KEYC_IS_MOUSE, KeyCode};
-use crate::layout::{Layout, LayoutCellId, pane_layout_cell, pane_saved_layout_cell};
+use crate::layout::{Layout, LayoutCellId, LayoutType, pane_layout_cell, pane_saved_layout_cell};
 use crate::links::WinlinkId;
 use crate::options::options_get_string;
 use crate::screen::{ModeFlag, Screen};
@@ -51,18 +51,16 @@ use crate::screen_write::{PenWriter, ScreenPen, WriteTarget};
 use crate::server_fn::{
     server_redraw_window, server_redraw_window_borders, server_status_window, server_unzoom_window,
 };
-use crate::session::session_from_id;
+use crate::session::{Session, SessionId, session_from_id};
 use crate::style::style_apply;
 use crate::window::{
-    pane_from_id, pane_ptr_from_id, window_from_id, window_get_pane_status, window_pane_at_index,
-    window_pane_index, window_pane_reset_mode, window_pane_visible, window_pane_window,
-    window_panes, window_unzoom, window_zoom, winlink_find_by_window,
+    PaneId, Window, WindowId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
+    WindowPaneFlags, pane_from_id, pane_ptr_from_id, window_from_id, window_get_pane_status,
+    window_pane_at_index, window_pane_index, window_pane_reset_mode, window_pane_visible,
+    window_pane_window, window_panes, window_unzoom, window_zoom, winlink_find_by_window,
 };
 use crate::window_border::{CELL_BORDERS, PaneStatus};
-use crate::{
-    Client, CmdFindState, LayoutType, PaneId, Session, SessionId, Window, WindowId, WindowMode,
-    WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
-};
+use crate::{Client, CmdFindState};
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
     name: "panes-mode",

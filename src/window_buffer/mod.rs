@@ -28,7 +28,7 @@ use crate::key_codes::{KEYC_NONE, KeyCode};
 use crate::key_string::key_string_lookup_string;
 use crate::links::WinlinkId;
 use crate::mode_tree::{
-    ChooseMode, ModeTree, ModeTreeCallbacks, SearchFn, mode_tree_add, mode_tree_arg,
+    ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, SearchFn, mode_tree_add, mode_tree_arg,
     mode_tree_build, mode_tree_down, mode_tree_draw, mode_tree_each_tagged, mode_tree_enter,
     mode_tree_free, mode_tree_get_current, mode_tree_is_current, mode_tree_key, mode_tree_leave,
     mode_tree_of, mode_tree_resize, mode_tree_run_command, mode_tree_start, mode_tree_template,
@@ -37,17 +37,15 @@ use crate::mode_tree::{
 use crate::paste::{paste_free, paste_get_name, paste_is_empty, paste_list, paste_replace};
 use crate::screen::Screen;
 use crate::screen_write::PenWriter;
-use crate::session::session_from_id;
+use crate::session::{Session, session_from_id};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::sort_buffers;
 use crate::utf8::utf8_stravis;
 use crate::window::{
-    pane_from_id, pane_ptr_from_id, window_pane_find_by_id, window_pane_reset_mode,
+    WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id,
+    pane_ptr_from_id, window_pane_find_by_id, window_pane_reset_mode,
 };
-use crate::{
-    Client, CmdFindState, ModeMenuItem, Session, WindowMode, WindowModeEntry, WindowModeFlags,
-    WindowPane, WindowPaneFlags, spawn,
-};
+use crate::{Client, CmdFindState, spawn};
 
 mod state;
 use self::state::{Buffers, Edit, KeyAction, Line};

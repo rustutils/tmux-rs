@@ -109,7 +109,7 @@ fn cmd_link_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SessionId;
+    use crate::session::SessionId;
     use crate::cmd::context::FoundTarget;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::window_op::testing::window_ops;

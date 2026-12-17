@@ -17,7 +17,22 @@
 
 use std::collections::BTreeMap;
 
-use crate::{SessionId, WINLINK_ALERTFLAGS, WindowId, WinlinkFlags};
+use crate::session::SessionId;
+use crate::window::WindowId;
+
+bitflags::bitflags! {
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+    pub struct WinlinkFlags: i32 {
+        const WINLINK_BELL = 0x1;
+        const WINLINK_ACTIVITY = 0x2;
+        const WINLINK_SILENCE = 0x4;
+        const WINLINK_VISITED = 0x8;
+    }
+}
+pub const WINLINK_ALERTFLAGS: WinlinkFlags = WinlinkFlags::WINLINK_BELL
+    .union(WinlinkFlags::WINLINK_ACTIVITY)
+    .union(WinlinkFlags::WINLINK_SILENCE);
 
 /// Identifies a winlink. Never reused.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

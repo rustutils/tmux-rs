@@ -16,10 +16,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::SessionId;
 use crate::bitstr::BitStr;
 use crate::fuzzy::FuzzyMatch;
 use crate::key_codes::{KEYC_CTRL, KeyCode, Keyc};
+use crate::session::SessionId;
 
 /// What the mode lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

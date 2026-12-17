@@ -23,13 +23,13 @@ use crate::key_codes::KEYC_MASK_MODIFIERS;
 use crate::links::Winlink;
 use crate::paste::PasteBuffer;
 use crate::server::clients_iter;
-use crate::session::sessions_iter;
+use crate::session::{Session, sessions_iter};
 use crate::sort::{
     BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria, WinlinkKey, sort_by,
     would_window_tree_swap,
 };
-use crate::window::{window_panes, winlink_window};
-use crate::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, Session, Window, WindowPane};
+use crate::window::{Window, WindowPane, window_panes, winlink_window};
+use crate::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag};
 
 /// Paste buffers, given newest first, sorted by `criteria`.
 pub fn sort_buffers(buffers: Vec<PasteBuffer>, criteria: &SortCriteria) -> Vec<PasteBuffer> {

@@ -45,19 +45,19 @@ use crate::server_client::{
     client_from_id, client_get_last_session, client_get_session, client_to_id,
     server_client_is_default_key_table,
 };
-use crate::session::{NEXT_SESSION_ID, SESSIONS, session_alive, session_from_id};
+use crate::session::{
+    NEXT_SESSION_ID, SESSIONS, Session, SessionId, session_alive, session_from_id,
+};
 use crate::status::status_get_range;
 use crate::style::style_add;
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_S_OPTIONS, START_TIME, getversion, socket_path};
 use crate::window::{
-    pane_from_id, window_active_pane, window_from_id, window_linked_anywhere,
-    window_linked_sessions, window_pane_window, winlink_get, winlink_window,
+    PaneId, Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, pane_from_id,
+    window_active_pane, window_from_id, window_linked_anywhere, window_linked_sessions,
+    window_pane_window, winlink_get, winlink_window,
 };
-use crate::{
-    Client, ClientFlag, ClientId, CmdFindState, PaneId, Session, SessionId, Window, WindowId,
-    WindowMode, WindowPane, WindowPaneFlags, format_vars, libc, window_copy,
-};
+use crate::{Client, ClientFlag, ClientId, CmdFindState, format_vars, libc, window_copy};
 
 bitflags::bitflags! {
     #[repr(transparent)]

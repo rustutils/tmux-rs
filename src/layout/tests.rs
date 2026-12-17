@@ -3,8 +3,9 @@
 
 use super::set::{LAYOUT_SETS, SetInput};
 use super::tree::{Geometry, Layout, LayoutCellId, LayoutEvent};
+use crate::layout::LayoutType;
+use crate::window::PaneId;
 use crate::window_border::PaneStatus;
-use crate::{LayoutType, PaneId};
 
 const OFF: PaneStatus = PaneStatus::Off;
 const LR: LayoutType = LayoutType::LeftRight;

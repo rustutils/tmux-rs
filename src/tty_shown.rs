@@ -14,7 +14,8 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::{ClientId, WindowId};
+use crate::ClientId;
+use crate::window::WindowId;
 
 /// The two generation numbers the answer was worked out at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

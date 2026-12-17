@@ -38,10 +38,11 @@ use crate::libc::{
 };
 use crate::options::{Options, options_get_string};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
+use crate::session::Session;
 use crate::tmux::{
     GLOBAL_S_OPTIONS, find_home, ptm_fd, setblocking, shell_argv0, shell_or_default,
 };
-use crate::{JobFlag, Session, libc};
+use crate::{JobFlag, libc};
 
 mod info;
 pub use self::info::{JobId, JobInfo, JobStep};

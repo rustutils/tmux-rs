@@ -39,11 +39,8 @@ use crate::server_client::client_get_session;
 use crate::status::{status_at_line, status_line_size};
 use crate::tty::ClientView;
 use crate::tty_draw::{tty_draw_line_visible, tty_style_plain};
-use crate::window::pane_from_id;
-use crate::{
-    Client, ClientId, CmdFindState, PaneId, PromptFlags, WindowPane, WindowPaneFlags, prompt,
-    screen_redraw,
-};
+use crate::window::{PaneId, WindowPane, WindowPaneFlags, pane_from_id};
+use crate::{Client, ClientId, CmdFindState, PromptFlags, prompt, screen_redraw};
 
 /// The callback of a pane's prompt: gets the ID of the client that
 /// answered (none after the key), the answer (`None` when the prompt was

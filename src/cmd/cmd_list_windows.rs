@@ -85,7 +85,9 @@ mod tests {
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed};
     use crate::environ::Environ;
     use crate::links::{Winlink, WinlinkId};
-    use crate::{SessionId, WindowId, WinlinkFlags};
+    use crate::session::SessionId;
+    use crate::window::WindowId;
+    use crate::links::WinlinkFlags;
 
     fn winlink(id: u32, session: u32) -> Winlink {
         Winlink {

@@ -21,7 +21,8 @@ use crate::cmd::context::{
 use crate::compat::strtonum_;
 use crate::monitor::monitor_parse;
 use crate::tty_keys::tty_keys_colours;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag, PaneId, WINDOW_MAXIMUM, WINDOW_MINIMUM};
+use crate::window::{PaneId, WINDOW_MAXIMUM, WINDOW_MINIMUM};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFlag};
 
 pub static CMD_REFRESH_CLIENT_ENTRY: CmdEntry = CmdEntry {
     name: "refresh-client",

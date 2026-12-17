@@ -115,7 +115,8 @@ mod tests {
     use crate::cmd::options_access::{OptionView, TestOptions};
     use crate::cmd::wait::PreparedCommands;
     use crate::environ::Environ;
-    use crate::{PaneId, SessionId, WindowId};
+    use crate::window::{PaneId, WindowId};
+    use crate::session::SessionId;
 
     /// Runs display-panes with `flags` and `values` on target pane %1
     /// of window @4 in session $2 (source $3 and @5), whose window's

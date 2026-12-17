@@ -16,8 +16,9 @@
 #![forbid(unsafe_code)]
 
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult, EnvironChange};
+use crate::session::SessionId;
 use crate::text_bytes::ByteText;
-use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag, SessionId};
+use crate::{ArgsParse, CmdEntry, CmdEntryFlag, CmdFindFlags, CmdFindType, CmdFlag};
 
 pub static CMD_SET_ENVIRONMENT_ENTRY: CmdEntry = CmdEntry {
     name: "set-environment",

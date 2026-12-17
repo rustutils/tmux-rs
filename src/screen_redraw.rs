@@ -31,7 +31,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_utf8::Utf8Data;
 
 use crate::format::format_create_defaults;
-use crate::layout::pane_layout_cell;
+use crate::layout::{LayoutType, pane_layout_cell};
 use crate::menu::{client_menu, window_menu};
 use crate::options::options_get_number;
 use crate::redraw_scene::{Border, Scene, SceneInput, ScenePane, Span, SpanData, SpanType};
@@ -48,9 +48,9 @@ use crate::tty::{
 use crate::tty_draw::{tty_draw_line, tty_draw_line_visible, tty_style_of, tty_style_plain};
 use crate::tty_term::{TtyCodeCode, tty_term_has};
 use crate::window::{
-    pane_from_id, window_active_pane, window_geometry, window_pane_get_pane_lines,
-    window_pane_get_pane_status, window_pane_is_floating, window_pane_ptr, window_pane_visible,
-    window_panes, windows_iter, winlink_window,
+    PaneId, Window, WindowPane, WindowPaneFlags, pane_from_id, window_active_pane, window_geometry,
+    window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_is_floating,
+    window_pane_ptr, window_pane_visible, window_panes, windows_iter, winlink_window,
 };
 use crate::window_border::{
     CellType, PaneBorderIndicator, PaneLines, PaneStatus, window_get_border_cell,
@@ -58,10 +58,7 @@ use crate::window_border::{
     window_pane_get_border_style,
 };
 use crate::window_visible::VisibleRanges;
-use crate::{
-    Client, ClientFlag, LayoutType, PaneId, Window, WindowPane, WindowPaneFlags, pane_prompt,
-    tty_out,
-};
+use crate::{Client, ClientFlag, pane_prompt, tty_out};
 
 /// Set before a border character that could be taken for part of
 /// right to left text.

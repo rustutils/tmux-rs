@@ -2,7 +2,7 @@
 //! session (`active_window_index`, `last_window_index`).
 
 use super::{VarValue, Vars};
-use crate::WinlinkFlags;
+use crate::links::WinlinkFlags;
 
 /// The alert flags of a winlink, in the order C prints them.
 const ALERTS: [(WinlinkFlags, char); 3] = [
@@ -142,7 +142,7 @@ pub fn alerts(v: &Vars<'_>) -> VarValue {
     };
     let mut out = String::new();
     for wl in v.host.session_windows(s.sid()) {
-        if !wl.flags.intersects(crate::WINLINK_ALERTFLAGS) {
+        if !wl.flags.intersects(crate::links::WINLINK_ALERTFLAGS) {
             continue;
         }
         if !out.is_empty() {

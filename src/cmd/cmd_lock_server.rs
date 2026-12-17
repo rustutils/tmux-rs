@@ -96,7 +96,8 @@ mod tests {
     use crate::cmd::context::testing::{args, ctx, parts};
     use crate::cmd::context::{ClientInfo, CmdEffect, SessionInfo};
     use crate::environ::Environ;
-    use crate::{ClientId, SessionId};
+    use crate::ClientId;
+    use crate::session::SessionId;
 
     fn locked(exec: fn(&mut CmdCtx<'_>) -> CmdResult) -> Vec<LockTarget> {
         let a = args(&[], &[]);

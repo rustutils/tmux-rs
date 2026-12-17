@@ -22,9 +22,10 @@ use std::os::unix::ffi::OsStrExt;
 
 pub use self::store::{Environ, EnvironEntry, EnvironFlags, ProcessVars};
 use crate::global::with_global_environ;
+use crate::libc;
 use crate::options::{Options, options_get, options_get_string};
+use crate::session::Session;
 use crate::tmux::{GLOBAL_OPTIONS, getversion, socket_path};
-use crate::{Session, libc};
 
 /// The value of `name` in the global environment, None when it is missing
 /// or removed.

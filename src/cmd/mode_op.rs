@@ -19,8 +19,10 @@
 
 #![forbid(unsafe_code)]
 
+use crate::ClientId;
 use crate::cmd::wait::PreparedCommands;
-use crate::{ClientId, PaneId, SessionId, WindowId};
+use crate::session::SessionId;
+use crate::window::{PaneId, WindowId};
 
 /// The modes the commands start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

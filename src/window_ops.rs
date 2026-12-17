@@ -42,18 +42,20 @@ use crate::server_fn::{
     server_status_session_group, server_status_window, server_unlink_window, server_unzoom_window,
 };
 use crate::session::{
-    session_from_id, session_group_synchronize_from, session_is_linked, session_renumber_windows,
-    session_select, session_set_current, session_step,
+    Session, SessionId, session_from_id, session_group_synchronize_from, session_is_linked,
+    session_renumber_windows, session_select, session_set_current, session_step,
 };
 use crate::spawn::spawn_window;
 use crate::window::{
-    pane_from_id, window_active_pane, window_from_id, window_set_name, winlink_count,
-    winlink_find_by_index, winlink_of, winlink_shuffle_up, winlink_swap_windows, winlink_window,
+    PaneId, Window, WindowId, pane_from_id, window_active_pane, window_from_id, window_set_name,
+    winlink_count, winlink_find_by_index, winlink_of, winlink_shuffle_up, winlink_swap_windows,
+    winlink_window,
 };
+use crate::window_size::WindowSizeOption;
 use crate::window_state::LayoutPick;
 use crate::{
-    ClientId, CmdFindFlags, CmdFindState, PaneId, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_KILL,
-    SPAWN_RESPAWN, Session, SessionId, SpawnFlags, Window, WindowId, WindowSizeOption,
+    ClientId, CmdFindFlags, CmdFindState, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_KILL, SPAWN_RESPAWN,
+    SpawnFlags,
 };
 
 /// Carries out `op` for the queue item `item`. An error is the

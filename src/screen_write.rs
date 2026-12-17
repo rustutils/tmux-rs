@@ -16,6 +16,7 @@ use std::time::Duration;
 use tmux_event::timer_add;
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
+use crate::ClientId;
 use crate::format_draw::format_drawer;
 #[cfg(feature = "sixel")]
 use crate::image_sixel::SixelImage;
@@ -29,11 +30,10 @@ use crate::screen_writer::{
 use crate::server::CURRENT_TIME;
 use crate::tty::{tty_target_redraw, tty_update_window_offset, tty_write, tty_write_sync};
 use crate::window::{
-    pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_from_id, window_geometry,
-    window_pane_window,
+    PaneId, WindowId, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,
+    window_active_pane, window_from_id, window_geometry, window_pane_window,
 };
 use crate::window_visible::{PaneFrame, VisibleRanges, WindowGeometry};
-use crate::{ClientId, PaneId, WindowId, WindowPane, WindowPaneFlags};
 
 /// What a screen writer draws on: whose terminals show the screen as
 /// it is written, and where. This is what tmux's `tty_ctx` had as two
