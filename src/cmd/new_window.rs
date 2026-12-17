@@ -82,9 +82,6 @@ fn cmd_new_window_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
                 pane: None,
             });
             let expanded = ctx.host().expand(&scope, &[], None, template).unwrap_or_default();
-            if !clean_name::check_name(&expanded) {
-                return Err(NewWindowError::InvalidName(expanded.into()).into());
-            }
             let Some(cleaned) = clean_name::clean_name(&expanded, false) else {
                 return Err(NewWindowError::InvalidName(expanded.into()).into());
             };
