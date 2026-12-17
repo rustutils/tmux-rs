@@ -27,7 +27,7 @@ use crate::compat::S_ISDIR;
 use crate::compat::fdforkpty::getptmfd;
 use crate::compat::getprogname::getprogname;
 use crate::environ::{EnvironFlags, global_environ_put, global_environ_set, global_environ_value};
-use crate::ffi::{c, cstr_to_str};
+use crate::ffi::c;
 use crate::keys::bindings::ModeKey;
 use crate::libc::{
     CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE,
@@ -317,10 +317,12 @@ pub fn find_home() -> Option<&'static CStr> {
     // OnceLock runs the lookup only once.
     unsafe {
         static HOME: OnceLock<Option<CString>> = OnceLock::new();
-        HOME.get_or_init(|| match std::env::var("HOME") {
-            Ok(home) if !home.is_empty() => Some(CString::new(home).unwrap()),
+        HOME.get_or_init(|| match std::env::var_os("HOME") {
+            Some(home) if !home.is_empty() => CString::new(home.into_vec()).ok(),
             _ => NonNull::new(getpwuid(getuid()))
-                .map(|pw| CString::new(cstr_to_str((*pw.as_ptr()).pw_dir.cast())).unwrap()),
+                .map(|pw| (*pw.as_ptr()).pw_dir)
+                .filter(|dir| !dir.is_null())
+                .map(|dir| CStr::from_ptr(dir).to_owned()),
         })
         .as_deref()
     }
