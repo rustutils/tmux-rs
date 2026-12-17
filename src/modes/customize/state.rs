@@ -284,14 +284,8 @@ impl Customize {
             KeyAction::Confirm { prompt, tagged }
         };
         match u8::try_from(key).unwrap_or(0) {
-            b'e' => match item {
-                Some(item) => KeyAction::Edit(item.clone()),
-                None => KeyAction::None,
-            },
-            b'a' => match option {
-                Some(item) => KeyAction::SetArrayKey(item.clone()),
-                None => KeyAction::None,
-            },
+            b'e' => item.map_or(KeyAction::None, |item| KeyAction::Edit(item.clone())),
+            b'a' => option.map_or(KeyAction::None, |item| KeyAction::SetArrayKey(item.clone())),
             b'\r' | b's' => match (item, line) {
                 (None, Some((_, name))) => KeyAction::AddTo(name.to_string()),
                 (None, None) => KeyAction::None,
