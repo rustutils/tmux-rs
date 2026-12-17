@@ -17,7 +17,7 @@ use std::time::Duration;
 use tmux_event::timer_add;
 
 use crate::colour::colour_parse_x11;
-use crate::compat::b64::b64_pton;
+use crate::compat::b64::b64_decode;
 use crate::events::events_fire_client;
 use crate::input::{InputRequestData, input_request_reply};
 use crate::keys::bytes::KeyBytes;
@@ -303,13 +303,11 @@ unsafe fn tty_keys_answer(c: *mut Client, answer: Answer) {
                 // C's string ends at a NUL byte.
                 let needed = base64.len().div_ceil(4) * 3;
                 let text = base64.split(|&b| b == 0).next().unwrap_or_default();
-                let Ok(text) = CString::new(text) else { return };
                 let mut out = vec![0u8; needed];
-                let outlen = b64_pton(text.as_ptr().cast(), out.as_mut_ptr(), needed);
-                if outlen == -1 {
+                let Some(outlen) = b64_decode(text, &mut out) else {
                     return;
-                }
-                let data = &out[..outlen as usize];
+                };
+                let data = &out[..outlen];
 
                 // Set reply if any: a pane's program may have asked.
                 input_request_reply(c, &InputRequestData::Clipboard { buf: data, clip });
