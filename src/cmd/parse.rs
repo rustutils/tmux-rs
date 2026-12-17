@@ -150,9 +150,9 @@ pub struct CmdParseState<'a> {
     pub buf: Option<&'a [u8]>,
     pub off: usize,
 
-    pub condition: i32,
-    pub eol: i32,
-    pub eof: i32,
+    pub condition: bool,
+    pub eol: bool,
+    pub eof: bool,
     pub input: Option<&'a CmdParseInput<'a>>,
     pub escapes: u32,
 
@@ -281,9 +281,9 @@ fn new_cmd_parse_state<'a>() -> Box<CmdParseState<'a>> {
         unget_buf: None,
         buf: None,
         off: 0,
-        condition: 0,
-        eol: 0,
-        eof: 0,
+        condition: false,
+        eol: false,
+        eof: false,
         input: None,
         escapes: 0,
         error: None,
@@ -812,17 +812,16 @@ use lexer::Tok;
 #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn yylex_(ps: &mut CmdParseState) -> Option<Tok> {
     unsafe {
-        if ps.eol != 0 {
+        if ps.eol {
             ps.input
                 .as_mut()
                 .unwrap()
                 .line
                 .fetch_add(1, atomic::Ordering::SeqCst);
         }
-        ps.eol = 0;
+        ps.eol = false;
 
-        let condition = ps.condition;
-        ps.condition = 0;
+        let condition = std::mem::take(&mut ps.condition);
 
         loop {
             let mut ch = yylex_getc(ps);
@@ -831,10 +830,10 @@ unsafe fn yylex_(ps: &mut CmdParseState) -> Option<Tok> {
                 // Ensure every file or string is terminated by a
                 // newline. This keeps the parser simpler and avoids
                 // having to add a newline to each string.
-                if ps.eof != 0 {
+                if ps.eof {
                     break;
                 }
-                ps.eof = 1;
+                ps.eof = true;
                 return Some(Tok::Newline);
             }
 
@@ -853,7 +852,7 @@ unsafe fn yylex_(ps: &mut CmdParseState) -> Option<Tok> {
             }
             if ch == '\n' as i32 {
                 // End of line. Update the line number.
-                ps.eol = 1;
+                ps.eol = true;
                 return Some(Tok::Newline);
             }
 
@@ -871,7 +870,7 @@ unsafe fn yylex_(ps: &mut CmdParseState) -> Option<Tok> {
                 // #{ after a condition opens a format; anything else
                 // is a comment, ignore up to the end of the line.
                 let mut next = yylex_getc(ps);
-                if condition != 0 && next == '{' as i32 {
+                if condition && next == '{' as i32 {
                     match yylex_format(ps) {
                         None => return Some(Tok::Error),
                         Some(yylval_token) => return Some(Tok::Format(yylval_token)),
@@ -901,7 +900,7 @@ unsafe fn yylex_(ps: &mut CmdParseState) -> Option<Tok> {
                 if all_pct_or_digit {
                     return Some(Tok::Token(yylval_token));
                 }
-                ps.condition = 1;
+                ps.condition = true;
                 if yylval_token.as_slice() == b"%hidden\0" {
                     return Some(Tok::Hidden);
                 }
