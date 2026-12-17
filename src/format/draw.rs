@@ -152,6 +152,7 @@ pub fn format_width(expanded: &str) -> u32 {
 #[cfg(test)]
 mod tests {
     use tmux_grid::GRID_DEFAULT_CELL;
+    use crate::screen::tests::init_globals;
 
     use super::*;
     use crate::screen::Screen;
@@ -171,7 +172,7 @@ mod tests {
     fn draw_status_cost() {
         let n = 20_000u32;
         // SAFETY: nothing else runs in this test.
-        unsafe { crate::screen::tests::init_globals() };
+        unsafe { init_globals() };
         let mut s = Screen::new(120, 1, 0);
         let mut ranges: Vec<StyleRange> = Vec::new();
         let start = std::time::Instant::now();

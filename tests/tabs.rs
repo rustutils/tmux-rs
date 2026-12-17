@@ -11,6 +11,7 @@
 //! build.
 
 use std::path::Path;
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use super::harness::{self, PtyClient, TmuxTestHarness};
@@ -501,7 +502,7 @@ fn a_search_for_a_tab_in_copy_mode_ends() {
         b"one\ttwo\r\n\x1b[41m\x1b[K\ta\x1b[0m\r\nlast\t\r\n",
     );
     let pid: i32 = h.query("#{pid}").parse().expect("the server's pid");
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = channel();
     std::thread::scope(|scope| {
         scope.spawn(|| {
             for step in [

@@ -118,13 +118,14 @@ fn cmd_set_environment_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
+    use crate::cmd::context::CmdCtxParts;
 
     use super::*;
     use crate::cmd::context::testing::{args, ctx, parts};
     use crate::cmd::context::{CmdEffect, SessionInfo};
     use crate::environ::Environ;
 
-    fn session_parts() -> crate::cmd::context::CmdCtxParts {
+    fn session_parts() -> CmdCtxParts {
         let mut p = parts();
         p.target_session = Some(SessionInfo {
             id: SessionId(3),
@@ -136,7 +137,7 @@ mod tests {
     fn run(
         flags: &[(char, Option<&str>)],
         values: &[&str],
-        p: crate::cmd::context::CmdCtxParts,
+        p: CmdCtxParts,
     ) -> Result<(Option<SessionId>, EnvironChange), String> {
         let a = args(flags, values);
         let mut c = ctx(&a, p);

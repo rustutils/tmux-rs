@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -263,7 +263,7 @@ impl Tty {
 /// on, and saves the terminal's modes to put back when it stops. Fails
 /// when the fd is not a terminal or its modes cannot be read; the fd is
 /// closed then.
-pub fn tty_init(tty: &mut Tty, fd: std::os::fd::OwnedFd) -> std::io::Result<()> {
+pub fn tty_init(tty: &mut Tty, fd: OwnedFd) -> std::io::Result<()> {
     let fd = TtyFd::new(fd)?;
     let tio = fd.termios();
 

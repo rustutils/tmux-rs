@@ -32,7 +32,11 @@
 #![forbid(unsafe_code)]
 
 use crate::keys::bindings::KeyTableRef;
-use crate::keys::codes::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KeyCode, Keyc};
+use crate::keys::codes::{
+    KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_MOUSEMOVE_BORDER, KEYC_MOUSEMOVE_PANE,
+    KEYC_MOUSEMOVE_STATUS, KEYC_MOUSEMOVE_STATUS_DEFAULT, KEYC_MOUSEMOVE_STATUS_LEFT,
+    KEYC_MOUSEMOVE_STATUS_RIGHT, KeyCode, Keyc,
+};
 
 /// What a client remembers between keys.
 #[derive(Debug)]
@@ -130,12 +134,12 @@ pub fn repeat_time(
 /// so binding them is useless and they do not leave a table.
 fn is_mouse_move(key: KeyCode) -> bool {
     [
-        crate::keys::codes::KEYC_MOUSEMOVE_PANE,
-        crate::keys::codes::KEYC_MOUSEMOVE_STATUS,
-        crate::keys::codes::KEYC_MOUSEMOVE_STATUS_LEFT,
-        crate::keys::codes::KEYC_MOUSEMOVE_STATUS_RIGHT,
-        crate::keys::codes::KEYC_MOUSEMOVE_STATUS_DEFAULT,
-        crate::keys::codes::KEYC_MOUSEMOVE_BORDER,
+        KEYC_MOUSEMOVE_PANE,
+        KEYC_MOUSEMOVE_STATUS,
+        KEYC_MOUSEMOVE_STATUS_LEFT,
+        KEYC_MOUSEMOVE_STATUS_RIGHT,
+        KEYC_MOUSEMOVE_STATUS_DEFAULT,
+        KEYC_MOUSEMOVE_BORDER,
     ]
     .contains(&key)
 }
@@ -301,6 +305,7 @@ impl ClientKeys {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use crate::keys::codes::KEYC_MOUSEMOVE_PANE;
 
     use super::*;
     use crate::keys::bindings::KeyTableId;
@@ -519,7 +524,7 @@ mod tests {
     fn mouse_moves_do_not_leave_a_table() {
         let (mut env, mut keys) = setup();
         key(&mut env, &mut keys, C_B);
-        let mv = crate::keys::codes::KEYC_MOUSEMOVE_PANE;
+        let mv = KEYC_MOUSEMOVE_PANE;
         assert_eq!(key(&mut env, &mut keys, mv), KeyAction::Forward);
         assert!(keys.table.is(b"prefix"));
     }

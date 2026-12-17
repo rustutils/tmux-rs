@@ -55,6 +55,7 @@ use crate::style::style_add;
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_S_OPTIONS, START_TIME, getversion, socket_path};
 use crate::window::names::parse_window_name;
+use crate::window::state::WindowState;
 use crate::window::{
     PaneId, Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, pane_from_id,
     window_active_pane, window_from_id, window_linked_anywhere, window_linked_sessions,
@@ -971,7 +972,7 @@ pub fn fuzz_format_expand(input: &[u8]) {
 }
 
 /// Whether window `w` is there and its state has `what`.
-fn window_state_has(w: WindowId, what: impl FnOnce(&crate::window::state::WindowState) -> bool) -> bool {
+fn window_state_has(w: WindowId, what: impl FnOnce(&WindowState) -> bool) -> bool {
     // SAFETY: the registry holds valid windows.
     unsafe { window_from_id(w).is_some_and(|w| what(&(*w).state)) }
 }

@@ -2,6 +2,9 @@
 //! configuration files and the default formats of the modes.
 
 use super::{VarValue, Vars};
+use crate::modes::buffer::WINDOW_BUFFER_MODE;
+use crate::modes::client::WINDOW_CLIENT_MODE;
+use crate::modes::tree::WINDOW_TREE_MODE;
 
 /// `host`: the host name, empty when it cannot be read.
 pub fn host(v: &Vars<'_>) -> VarValue {
@@ -69,15 +72,15 @@ pub fn sixel_support(_v: &Vars<'_>) -> VarValue {
 
 /// `buffer_mode_format`: the buffer mode's default line format.
 pub fn buffer_mode_format(_v: &Vars<'_>) -> VarValue {
-    crate::modes::buffer::WINDOW_BUFFER_MODE.default_format.unwrap_or_default().into()
+    WINDOW_BUFFER_MODE.default_format.unwrap_or_default().into()
 }
 
 /// `client_mode_format`: the client mode's default line format.
 pub fn client_mode_format(_v: &Vars<'_>) -> VarValue {
-    crate::modes::client::WINDOW_CLIENT_MODE.default_format.unwrap_or_default().into()
+    WINDOW_CLIENT_MODE.default_format.unwrap_or_default().into()
 }
 
 /// `tree_mode_format`: the tree mode's default line format.
 pub fn tree_mode_format(_v: &Vars<'_>) -> VarValue {
-    crate::modes::tree::WINDOW_TREE_MODE.default_format.unwrap_or_default().into()
+    WINDOW_TREE_MODE.default_format.unwrap_or_default().into()
 }

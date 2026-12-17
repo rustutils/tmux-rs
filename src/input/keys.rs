@@ -669,13 +669,14 @@ pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: &MouseEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tty::keys::parser::MouseReport;
     use crate::screen::screen_placeholder;
 
     fn mouse(mode: ModeFlag, b: u32, sgr_type: u8, x: u32, y: u32) -> Option<Vec<u8>> {
         let mut s = screen_placeholder();
         s.mode = mode;
         let m = MouseEvent {
-            report: crate::tty::keys::parser::MouseReport {
+            report: MouseReport {
                 b,
                 sgr_b: b,
                 sgr_type,

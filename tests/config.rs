@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::os::unix::fs::symlink;
 use std::time::Duration;
 
 use harness::TmuxTestHarness;
@@ -377,7 +378,7 @@ fn user_config_with_theme_and_plugins() {
     // Plugins call a bare tmux, which finds the server through TMUX.
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
-    std::os::unix::fs::symlink(harness::client_bin(), bin.join("tmux")).unwrap();
+    symlink(harness::client_bin(), bin.join("tmux")).unwrap();
     let path = format!(
         "{}:{}",
         bin.display(),

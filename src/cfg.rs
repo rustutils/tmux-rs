@@ -29,6 +29,7 @@ use crate::cmd::queue::{
 use crate::control::control_notify_write;
 use crate::modes::copy::{window_copy_add, window_copy_view_mode};
 use crate::options::CmdList;
+use crate::prompt::history::prompt_history_load;
 use crate::server::client::{
     Client, ClientFlag, ClientId, client_from_id, client_get_session, client_to_id,
 };
@@ -75,7 +76,7 @@ unsafe fn cfg_done(_item: *mut CmdqItem) -> CmdRetval {
             cmdq_continue(id);
         }
 
-        crate::prompt::history::prompt_history_load();
+        prompt_history_load();
 
         CmdRetval::Normal
     }

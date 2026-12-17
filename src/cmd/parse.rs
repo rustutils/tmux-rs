@@ -96,7 +96,7 @@ pub struct CmdParseInput<'a> {
 }
 
 #[expect(unused_imports)]
-#[expect(unused_qualifications, reason = "lalrpop writes full paths in the code it generates")]
+#[allow(unused_qualifications)] // lalrpop writes full paths; only clippy builds report them
 #[allow(clippy::all)]
 #[allow(clippy::pedantic)]
 #[allow(clippy::restriction)]

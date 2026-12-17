@@ -27,6 +27,7 @@ use crate::keys::codes::{KEYC_NONE, KeyCode};
 use crate::keys::mouse::MouseEvent;
 use crate::keys::string::key_string_lookup_string;
 use crate::links::WinlinkId;
+use crate::modes::mode_tree::help::BUFFER;
 use crate::modes::mode_tree::{
     ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, SearchFn, mode_tree_add, mode_tree_arg,
     mode_tree_build, mode_tree_down, mode_tree_draw, mode_tree_each_tagged, mode_tree_enter,
@@ -261,7 +262,7 @@ pub unsafe fn window_buffer_init(
                 height: None,
                 key: Some(window_buffer_get_key),
                 swap: None,
-                help: Some(&crate::modes::mode_tree::help::BUFFER),
+                help: Some(&BUFFER),
             },
             data,
             WINDOW_BUFFER_MENU_ITEMS.as_slice(),

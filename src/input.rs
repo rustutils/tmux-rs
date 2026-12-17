@@ -57,6 +57,8 @@ use crate::colour::{
 };
 use crate::compat::b64::b64_encode;
 use crate::events::events_fire_pane;
+#[cfg(feature = "sixel")]
+use crate::image::sixel::SixelImage;
 use crate::input::parser::{
     InputConfig, InputEffect, InputEnd, InputHost, InputOption, InputParser, Released, RequestKind,
     ShellMark, ThemeRequest, osc_colour_reply,
@@ -506,7 +508,7 @@ unsafe fn input_effect(
                 if !wp.is_null() {
                     let w = window_pane_window(wp);
                     let (xpixel, ypixel) = ((*w).state.xpixel, (*w).state.ypixel);
-                    if let Some(si) = crate::image::sixel::SixelImage::parse(&data, p2, xpixel, ypixel) {
+                    if let Some(si) = SixelImage::parse(&data, p2, xpixel, ypixel) {
                         pen.sixel_image(&mut *s, si, bg);
                     }
                 }
@@ -1024,6 +1026,7 @@ mod tests {
         OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW,
     };
     use crate::options::table::OPTIONS_TABLE;
+    use crate::screen::write::test_utf8_locale;
 
     /// The option globals and the writer's free list are not thread
     /// safe, so these tests run one at a time.
@@ -1036,7 +1039,7 @@ mod tests {
             use crate::options::options_create;
             use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 
-            crate::screen::write::test_utf8_locale();
+            test_utf8_locale();
             GLOBAL_OPTIONS = options_create(null_mut());
             GLOBAL_S_OPTIONS = options_create(null_mut());
             GLOBAL_W_OPTIONS = options_create(null_mut());

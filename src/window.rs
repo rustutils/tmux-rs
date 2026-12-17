@@ -58,13 +58,15 @@ use crate::options::{
     Options, option_id, options_create, options_free, options_get_number_as, options_get_number_id,
 };
 use crate::overlay::ClientOverlay;
+use crate::pane::pipe::pane_pipe_write_fire;
 use crate::pane::prompt;
 use crate::pane::terminal::{PaneTerminal, SyncDirty};
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::screen::write::screen_write_stop_sync;
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_get_session,
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
+    server_client_remove_pane,
 };
 use crate::server::fns::{
     server_destroy_pane, server_kill_pane, server_redraw_window, server_redraw_window_borders,
@@ -1548,7 +1550,7 @@ pub unsafe fn window_take_pane(w: *mut Window, wp: *mut WindowPane, lose: bool) 
     unsafe {
         let pane = PaneId((*wp).id);
         log_debug!("{}: @{} pane %%{}", "window_take_pane", (*w).id, pane.0);
-        crate::server::client::server_client_remove_pane(pane.0);
+        server_client_remove_pane(pane.0);
         if lose && MARKED_PANE.wp == Some(pane) {
             server_clear_marked();
         }
@@ -1767,7 +1769,7 @@ pub fn window_pane_wait_finish(wp: &mut WindowPane) {
     }
     // SAFETY: a client the registry finds is live.
     unsafe {
-        if let Some(c) = client.and_then(|id| crate::server::client::client_from_id(id))
+        if let Some(c) = client.and_then(|id| client_from_id(id))
             && (*c).session.is_none()
         {
             (*c).retval = retval;
@@ -1861,7 +1863,7 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
                         (*wp).pipe_fd,
                         EV_WRITE,
                         Box::new(move |_fd, _events| {
-                            crate::pane::pipe::pane_pipe_write_fire(pipe_pid);
+                            pane_pipe_write_fire(pipe_pid);
                         }),
                     );
                 }

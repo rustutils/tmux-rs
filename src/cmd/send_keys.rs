@@ -28,7 +28,7 @@ use crate::cmd::find::{CmdFindFlags, CmdFindType};
 use crate::cmd::options_access::OptionTree;
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::compat::strtonum_;
-use crate::keys::codes::{KEYC_LITERAL, KeyCode};
+use crate::keys::codes::{KEYC_LITERAL, KEYC_NONE, KeyCode};
 use crate::keys::string::{key_string_lookup_bytes, key_string_lookup_name};
 use crate::utf8::utf8_decode;
 
@@ -267,7 +267,7 @@ fn cmd_send_prefix_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     let key = ctx
         .options()
         .get(OptionTree::Session(session), name)
-        .map_or(crate::keys::codes::KEYC_NONE, |view| key_string_lookup_name(&view.value));
+        .map_or(KEYC_NONE, |view| key_string_lookup_name(&view.value));
     let tc = ctx.target_client().map(|tc| tc.id);
     ctx.send_keys(pane.id, tc, false, vec![SentKey::Key(key)], 1, true);
     Ok(CmdFlow::Done)
@@ -276,6 +276,7 @@ fn cmd_send_prefix_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
+    use crate::screen::write::test_utf8_locale;
 
     use super::*;
     use crate::cmd::context::testing::{TestHost, args, ctx, ctx_with, parts};
@@ -374,7 +375,7 @@ mod tests {
 
     #[test]
     fn literal_keys_split_characters_as_utf8_fromcstr() {
-        crate::screen::write::test_utf8_locale();
+        test_utf8_locale();
         let one = |bytes: &[u8]| {
             let ud = utf8_decode(bytes);
             assert_eq!(ud.len(), 1, "{bytes:?}");

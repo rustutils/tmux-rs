@@ -25,7 +25,10 @@ use crate::cmd::queue::{
 use crate::cmd::{CmdRetval, cmd_mouse_at, cmd_template_replace};
 use crate::format::{FormatTree, format_add_bytes, format_create_defaults};
 use crate::hyperlinks::HyperlinksRef;
-use crate::keys::codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode};
+use crate::keys::codes::{
+    KEYC_DOUBLECLICK1_PANE, KEYC_IS_MOUSE, KEYC_MOUSEDOWN1_PANE, KEYC_MOUSEDOWN3_PANE, KEYC_NONE,
+    KeyCode,
+};
 use crate::keys::mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::menu::{MenuFlags, MenuOutcome, MenuOwner, menu_add_items, menu_create, menu_display};
 use crate::options::options_get_number;
@@ -1143,7 +1146,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                 (x > tree.width || y > tree.height, tree.preview)
             };
             if outside {
-                if *key == crate::keys::codes::KEYC_MOUSEDOWN3_PANE {
+                if *key == KEYC_MOUSEDOWN3_PANE {
                     mode_tree_display_menu(mode, c, x, y, 1);
                 }
                 if preview == Preview::Off {
@@ -1155,18 +1158,18 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                 let mut tree = mode.tree.borrow_mut();
                 let on_line = tree.offset + y < tree.lines.len() as u32;
                 if on_line
-                    && (*key == crate::keys::codes::KEYC_MOUSEDOWN1_PANE
-                        || *key == crate::keys::codes::KEYC_MOUSEDOWN3_PANE
-                        || *key == crate::keys::codes::KEYC_DOUBLECLICK1_PANE)
+                    && (*key == KEYC_MOUSEDOWN1_PANE
+                        || *key == KEYC_MOUSEDOWN3_PANE
+                        || *key == KEYC_DOUBLECLICK1_PANE)
                 {
                     tree.current = tree.offset + y;
                 }
                 on_line
             };
-            if on_line && *key == crate::keys::codes::KEYC_DOUBLECLICK1_PANE {
+            if on_line && *key == KEYC_DOUBLECLICK1_PANE {
                 *key = b'\r' as u64;
             } else {
-                if *key == crate::keys::codes::KEYC_MOUSEDOWN3_PANE {
+                if *key == KEYC_MOUSEDOWN3_PANE {
                     mode_tree_display_menu(mode, c, x, y, 0);
                 }
                 *key = KEYC_NONE;

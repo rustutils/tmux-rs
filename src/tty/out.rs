@@ -1700,6 +1700,8 @@ impl TtyState {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::tty::features::Features;
+    use crate::tty::features::apply;
 
     /// A sink that keeps what was written.
     #[derive(Default)]
@@ -2530,9 +2532,9 @@ pub(crate) mod tests {
         // With the 256 colour feature the bright colours are written as
         // SGR 90 to 107.
         let mut feature = term(&[], "");
-        let mut feat = crate::tty::features::Features::empty();
+        let mut feat = Features::empty();
         feat.add("256", b",");
-        crate::tty::features::apply(&mut feature, feat);
+        apply(&mut feature, feat);
         let mut st = state();
         assert_eq!(style_of(&mut st, &feature, &styled(none, 91, 92)), "^[[91m^[[102m");
 

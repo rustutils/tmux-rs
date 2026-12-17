@@ -31,6 +31,7 @@ use crate::modes::copy::{
     window_copy_start_drag,
 };
 use crate::modes::customize::WINDOW_CUSTOMIZE_MODE;
+use crate::modes::panes::WINDOW_PANES_MODE;
 use crate::modes::switch::WINDOW_SWITCH_MODE;
 use crate::modes::tree::WINDOW_TREE_MODE;
 use crate::server::client::{client_from_id, server_client_how_many};
@@ -104,7 +105,7 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                 window_pane_set_mode_with(
                     wp,
                     null_mut(),
-                    &raw const crate::modes::panes::WINDOW_PANES_MODE,
+                    &raw const WINDOW_PANES_MODE,
                     cmdq_get_target(item),
                     Some(args),
                     Some(Box::new(start)),

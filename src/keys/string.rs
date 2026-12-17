@@ -19,7 +19,8 @@ use tmux_utf8::{Utf8Data, Utf8State};
 use crate::keys::codes::{
     C0, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR, KEYC_IMPLIED_META, KEYC_IS_UNICODE,
     KEYC_KEYPAD, KEYC_LITERAL, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_META, KEYC_NONE, KEYC_NUSER,
-    KEYC_SENT, KEYC_SHIFT, KEYC_UNKNOWN, KEYC_USER, KEYC_USER_END, KeyCode, Keyc,
+    KEYC_SENT, KEYC_SHIFT, KEYC_UNKNOWN, KEYC_USER, KEYC_USER_END, KeyCode, Keyc, mouse_key_lookup,
+    mouse_key_name,
 };
 use crate::libc::{sscanf, strlen, wchar_t, wctomb};
 use crate::utf8::utf8_decode;
@@ -144,7 +145,7 @@ pub unsafe fn key_string_search_table(string: *const u8) -> KeyCode {
                 return key_string.key;
             }
         }
-        if let Some(key) = crate::keys::codes::mouse_key_lookup(CStr::from_ptr(string.cast()).to_bytes()) {
+        if let Some(key) = mouse_key_lookup(CStr::from_ptr(string.cast()).to_bytes()) {
             return key;
         }
 
@@ -356,7 +357,7 @@ fn key_string_name(mut key: KeyCode) -> String {
     }
 
     // Mouse keys, from their type, button and location.
-    if let Some(name) = crate::keys::codes::mouse_key_name(key) {
+    if let Some(name) = mouse_key_name(key) {
         out.push_str(&name);
         return out;
     }
@@ -422,6 +423,7 @@ pub fn key_string_lookup_key(key: KeyCode, with_flags: i32) -> String {
 #[cfg(test)]
 mod tests {
     use tmux_utf8::Utf8Data;
+    use crate::screen::write::test_utf8_locale;
 
     use super::*;
 
@@ -674,7 +676,7 @@ mod tests {
     /// prints as the character it packs.
     #[test]
     fn unicode_keys_print_as_their_character() {
-        crate::screen::write::test_utf8_locale();
+        test_utf8_locale();
         for name in ["\u{e9}", "\u{20ac}", "\u{1f600}"] {
             // What key_string_lookup_string and the terminal make of it.
             let mut ud = Utf8Data::empty();

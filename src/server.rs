@@ -22,6 +22,7 @@ use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
+use crate::compat::systemd::systemd_create_socket;
 use crate::compat::{ACCESSPERMS, strlcpy};
 use crate::control::notify::control_build_events;
 use crate::ffi::{_s, cstr_to_string_lossy};
@@ -44,6 +45,7 @@ use crate::proc::{
     proc_clear_signals, proc_fork_and_daemon, proc_loop, proc_set_signals, proc_start,
     proc_toggle_log,
 };
+use crate::prompt::history::prompt_history_save;
 use crate::server::acl::{server_acl_init, server_acl_join};
 use crate::server::client::{
     Client, ClientFlag, ClientId, ExitType, client_get_session, clients_moved,
@@ -331,7 +333,7 @@ pub unsafe fn server_start(
         if cfg!(feature = "systemd") {
             // TODO we could be truncating important bits
             let mut systemd_cause: *mut u8 = null_mut();
-            SERVER_FD = crate::compat::systemd::systemd_create_socket(
+            SERVER_FD = systemd_create_socket(
                 flags.bits() as i32,
                 &raw mut systemd_cause,
             );
@@ -387,7 +389,7 @@ pub unsafe fn server_start(
         proc_loop(Some(server_loop));
 
         job_kill_all();
-        crate::prompt::history::prompt_history_save();
+        prompt_history_save();
 
         libc::exit(0)
     }

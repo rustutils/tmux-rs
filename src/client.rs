@@ -13,8 +13,9 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 use std::borrow::Cow;
-use std::ffi::{CStr, CString, c_void};
+use std::ffi::{CStr, CString, OsStr, c_void};
 use std::mem::{size_of, zeroed};
+use std::os::unix::ffi::OsStrExt as _;
 use std::ptr::{null, null_mut};
 
 use tmux_log::{fatal, fatalx};
@@ -616,7 +617,7 @@ unsafe fn client_exec(shell: &CStr, shellcmd: Option<&CStr>) {
             (*&raw const CLIENT_FLAGS).intersects(ClientFlag::LOGIN),
         );
 
-        std::env::set_var("SHELL", <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(shell.to_bytes()));
+        std::env::set_var("SHELL", OsStr::from_bytes(shell.to_bytes()));
 
         proc_clear_signals(true);
         proc_unblock_signals();

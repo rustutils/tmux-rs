@@ -14,7 +14,7 @@
 use std::borrow::Cow;
 use std::ffi::{CStr, CString, c_int};
 use std::mem::zeroed;
-use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+use std::os::unix::ffi::{OsStrExt, OsStringExt as _};
 use std::path::PathBuf;
 use std::ptr::{NonNull, null_mut};
 use std::sync::{OnceLock, atomic};
@@ -395,7 +395,7 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
         if let Some(cwd) = find_cwd() {
             global_environ_set(
                 b"PWD",
-                std::os::unix::ffi::OsStrExt::as_bytes(cwd.as_os_str()),
+                OsStrExt::as_bytes(cwd.as_os_str()),
                 EnvironFlags::empty(),
             );
         }
@@ -406,7 +406,7 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
             println!("tmux-rs {}", getversion());
             std::process::exit(0);
         }
-        let bytes = |s: &std::ffi::OsString| std::os::unix::ffi::OsStrExt::as_bytes(s.as_os_str()).to_vec();
+        let bytes = |s: &std::ffi::OsString| OsStrExt::as_bytes(s.as_os_str()).to_vec();
         // The arguments come from C strings, so they hold no NUL.
         let cstring = |s: &std::ffi::OsString| CString::new(bytes(s)).expect("argument contains NUL");
         if cli.colours_256 {
@@ -573,6 +573,7 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
 
     #[test]
     fn expand_path_replaces_a_leading_home() {
@@ -602,7 +603,7 @@ mod tests {
         let real = base.join("real");
         let link = base.join("link");
         std::fs::create_dir(&real).unwrap();
-        std::os::unix::fs::symlink(&real, &link).unwrap();
+        symlink(&real, &link).unwrap();
         (dir, real, link)
     }
 

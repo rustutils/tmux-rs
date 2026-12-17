@@ -60,6 +60,8 @@ use crate::keys::codes::KeyCode;
 use crate::links::{Winlink, WinlinkId};
 use crate::message_log::Message;
 use crate::monitor::store::{MonitorFlags, MonitorTarget};
+use crate::overlay::placement::PlaceView;
+use crate::pane::capture::CaptureRequest;
 use crate::paste::{PasteBuffer, PasteError, PasteEvent};
 use crate::prompt::history::PromptType;
 use crate::server::acl::AclId;
@@ -557,7 +559,7 @@ pub trait CmdHost {
     /// What placing a menu or popup on the target client reads, for the
     /// command's target and mouse event. None without a target client
     /// in a session.
-    fn place_view(&mut self) -> Option<crate::overlay::placement::PlaceView>;
+    fn place_view(&mut self) -> Option<PlaceView>;
 
     /// What `client` shows over its panes.
     fn client_overlay(&mut self, client: ClientId) -> super::overlay_op::OverlayState;
@@ -565,7 +567,7 @@ pub trait CmdHost {
     /// The lines of `pane` that `request` asks for, as text
     /// (`crate::pane::capture::capture`). None when it asks for the saved
     /// screen and the alternate screen is not on.
-    fn capture(&mut self, pane: PaneId, request: &crate::pane::capture::CaptureRequest) -> Option<Vec<u8>>;
+    fn capture(&mut self, pane: PaneId, request: &CaptureRequest) -> Option<Vec<u8>>;
 
     /// The input `pane` has received and not parsed yet.
     fn pending_input(&mut self, pane: PaneId) -> Vec<u8>;
@@ -1507,6 +1509,10 @@ impl PasteAccess<'_> {
 #[cfg(test)]
 pub(crate) mod testing {
     use std::collections::BTreeMap;
+    use crate::cmd::overlay_op::OverlayState;
+    use crate::keys::codes::KEYC_NONE;
+    use crate::overlay::placement::PlaceView;
+    use crate::pane::capture::CaptureRequest;
     use std::ffi::CString;
 
     use super::{
@@ -1564,13 +1570,13 @@ pub(crate) mod testing {
         pub mouse_pane: Option<PaneId>,
         pub mouse_session: Option<SessionId>,
         /// What `place_view` answers.
-        pub place_view: Option<crate::overlay::placement::PlaceView>,
+        pub place_view: Option<PlaceView>,
         /// What every client shows over its panes (None when unset).
-        pub overlay: Option<crate::cmd::overlay_op::OverlayState>,
+        pub overlay: Option<OverlayState>,
         /// What `capture` returns, whatever it is asked, and the
         /// requests it was asked.
         pub captured: Option<Vec<u8>>,
-        pub capture_requests: std::rc::Rc<std::cell::RefCell<Vec<(PaneId, crate::pane::capture::CaptureRequest)>>>,
+        pub capture_requests: std::rc::Rc<std::cell::RefCell<Vec<(PaneId, CaptureRequest)>>>,
         /// What `pending_input` returns.
         pub pending: Vec<u8>,
         /// What `dump_grid` returns.
@@ -1665,15 +1671,15 @@ pub(crate) mod testing {
             self.mouse_session
         }
 
-        fn place_view(&mut self) -> Option<crate::overlay::placement::PlaceView> {
+        fn place_view(&mut self) -> Option<PlaceView> {
             self.place_view
         }
 
-        fn client_overlay(&mut self, _client: ClientId) -> crate::cmd::overlay_op::OverlayState {
-            self.overlay.unwrap_or(crate::cmd::overlay_op::OverlayState::None)
+        fn client_overlay(&mut self, _client: ClientId) -> OverlayState {
+            self.overlay.unwrap_or(OverlayState::None)
         }
 
-        fn capture(&mut self, pane: PaneId, request: &crate::pane::capture::CaptureRequest) -> Option<Vec<u8>> {
+        fn capture(&mut self, pane: PaneId, request: &CaptureRequest) -> Option<Vec<u8>> {
             self.capture_requests.borrow_mut().push((pane, *request));
             self.captured.clone()
         }
@@ -1915,7 +1921,7 @@ pub(crate) mod testing {
             now: 1000,
             buffer_limit: 50,
             parse_flags: CmdParseInputFlags::empty(),
-            event_key: crate::keys::codes::KEYC_NONE,
+            event_key: KEYC_NONE,
             in_global_queue: false,
         }
     }

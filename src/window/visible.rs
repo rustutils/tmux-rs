@@ -16,6 +16,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::window::border::PaneStatus;
+
+
 /// A stretch of a line that can be seen: `nx` columns from column `px`.
 /// A range of no columns is left in place where one was covered, as in C.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -290,7 +293,7 @@ impl WindowGeometry {
     /// come first. With the status lines at the top, a pane's status
     /// line counts before the bottom border of the pane above it. With a
     /// modal pane, see [`Self::modal_at`] instead.
-    pub fn active_at(&self, x: u32, y: u32, status: crate::window::border::PaneStatus) -> Option<u32> {
+    pub fn active_at(&self, x: u32, y: u32, status: PaneStatus) -> Option<u32> {
         let left = self.scrollbars_left;
         if let Some(wp) = self.panes.iter().find(|wp| wp.floating && wp.contains(x, y, left)) {
             return Some(wp.id);
@@ -298,7 +301,7 @@ impl WindowGeometry {
 
         let past = |v: u32, off: i32, size: u32| v > (off as u32).wrapping_add(size);
         let (xi, yi) = (x as i32, y as i32);
-        let top = status == crate::window::border::PaneStatus::Top;
+        let top = status == PaneStatus::Top;
         if top {
             // A pane's own status line first.
             for wp in &self.panes {
@@ -536,6 +539,7 @@ fn floating_overlaps(fwp: &PaneRect, wp: &PaneRect) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::window::border::PaneStatus;
 
     /// A floating pane with a border.
     fn floating(id: u32, xoff: i32, yoff: i32, sx: u32, sy: u32) -> PaneRect {
@@ -584,8 +588,8 @@ mod tests {
 
     #[test]
     fn the_pane_at_a_place_is_the_top_one() {
-        let top = crate::window::border::PaneStatus::Top;
-        let off = crate::window::border::PaneStatus::Off;
+        let top = PaneStatus::Top;
+        let off = PaneStatus::Off;
         // Two tiled panes above each other, the border at row 12.
         let mut w = WindowGeometry {
             sx: 80,

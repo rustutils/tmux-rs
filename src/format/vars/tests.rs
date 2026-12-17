@@ -7,11 +7,16 @@ use tmux_types::Colour;
 use super::*;
 use crate::environ::Environ;
 use crate::format::FormatType;
+use crate::input::parser::InputParser;
 use crate::links::{WinlinkFlags, WinlinkId};
+use crate::modes::copy::WINDOW_COPY_MODE;
+use crate::pane::terminal::{PaneTerminal, SyncDirty};
 use crate::paste::store::PasteStore;
 use crate::server::client::{ClientFlag, ClientId};
 use crate::tty::TtyFlags;
 use crate::window::WindowId;
+use crate::window::size::WindowSizeOption;
+use crate::window::state::WindowState;
 
 /// A host that answers from its fields.
 #[derive(Default)]
@@ -445,7 +450,7 @@ fn mouse_variables_need_a_valid_event() {
 /// A window with ID 7 and two panes' worth of nothing: only its size,
 /// name and zoom matter here.
 fn window(name: &str, zoomed: bool) -> Window {
-    let mut state = crate::window::state::WindowState::new(120, 40, 8, 16);
+    let mut state = WindowState::new(120, 40, 8, 16);
     state.zoomed = zoomed;
     state.manual_sx = 90;
     state.manual_sy = 30;
@@ -495,7 +500,7 @@ fn get_window(name: &str, w: &Window, wl: Option<Winlink>, host: &TestHost) -> O
 fn window_variables() {
     let w = window("editor", true);
     let host = TestHost {
-        window_size: crate::window::size::WindowSizeOption::Manual as i64,
+        window_size: WindowSizeOption::Manual as i64,
         ..TestHost::default()
     };
     let cases = [
@@ -630,11 +635,11 @@ fn pane() -> WindowPane {
         pipe_write: None,
         pipe_offset: crate::window::WindowPaneOffset { used: 0 },
         screen: std::ptr::null_mut(),
-        term: crate::pane::terminal::PaneTerminal {
+        term: PaneTerminal {
             base,
             palette: crate::colour::colour_palette_init(),
-            parser: crate::input::parser::InputParser::new(),
-            sync_dirty: crate::pane::terminal::SyncDirty::default(),
+            parser: InputParser::new(),
+            sync_dirty: SyncDirty::default(),
         },
         status_screen: Screen::new(1, 1, 0),
         status_size: 0,
@@ -676,7 +681,7 @@ fn get_pane(name: &str, wp: &WindowPane, host: &TestHost) -> Option<String> {
 /// A window of 12 by 6 whose only pane is pane 3, with its layout.
 fn pane_window() -> Window {
     let mut w = window("editor", false);
-    w.state = crate::window::state::WindowState::new(12, 6, 8, 16);
+    w.state = WindowState::new(12, 6, 8, 16);
     w.state.panes.push_back(PaneId(3));
     w.state.panes.z_push_back(PaneId(3));
     w.state.active = Some(PaneId(3));
@@ -825,7 +830,7 @@ fn pane_colours_and_mode() {
     let mut host = TestHost {
         pane_window: Some(pane_window()),
         pane_styles: Some((active, normal)),
-        pane_mode: Some(&crate::modes::copy::WINDOW_COPY_MODE),
+        pane_mode: Some(&WINDOW_COPY_MODE),
         pane_option: 1,
         marked_pane: Some(PaneId(3)),
         ..TestHost::default()

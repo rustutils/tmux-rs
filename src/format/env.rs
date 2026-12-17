@@ -38,6 +38,7 @@ use crate::cmd::queue::{CmdqItem, ItemId, cmdq_print, item_from_id};
 use crate::colour::colour_toescape;
 use crate::environ::{Environ, EnvironEntry, global_environ_change, global_environ_value};
 use crate::format::jobs::FormatJobs;
+use crate::format::vars::find;
 use crate::format::{
     FORMAT_NONE, FORMAT_PANE, FORMAT_WINDOW, FormatEntry, FormatFlags, FormatTree, format_add,
     format_add_bytes, format_create, format_defaults, format_logging, format_table_type,
@@ -408,7 +409,7 @@ unsafe fn format_lookup(ft: &FormatTree, key: &[u8], for_time: bool) -> Option<V
             }
         }
 
-        if let Some(var) = crate::format::vars::find(key) {
+        if let Some(var) = find(key) {
             return match format_var_value(ft, var.get) {
                 format_table_type::Time(tv) => Some(Value::Time(tv.sec)),
                 format_table_type::Bytes(s) => Some(Value::Bytes(s.into_owned())),

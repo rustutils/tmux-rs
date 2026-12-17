@@ -52,7 +52,9 @@ use crate::options::{
     options_set_string,
 };
 use crate::screen::redraw::redraw_invalidate_scene;
-use crate::server::client::{Client, ClientFlag, client_from_id, client_get_session, client_to_id};
+use crate::server::client::{
+    Client, ClientFlag, client_from_id, client_get_session, client_to_id, server_client_remove_pane,
+};
 use crate::server::fns::{
     server_kill_pane, server_kill_window, server_link_window, server_redraw_client,
     server_redraw_session, server_redraw_window, server_redraw_window_borders,
@@ -212,8 +214,8 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 }
 
                 if src_wp != dst_wp {
-                    crate::server::client::server_client_remove_pane((*src_wp).id);
-                    crate::server::client::server_client_remove_pane((*dst_wp).id);
+                    server_client_remove_pane((*src_wp).id);
+                    server_client_remove_pane((*dst_wp).id);
 
                     // The order, the cells and the places.
                     let (src_id, dst_id) = (PaneId((*src_wp).id), PaneId((*dst_wp).id));
@@ -1241,7 +1243,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         // neighbours through the links the removed pane keeps. break_out
         // looks while it is still in the list, which finds the same panes.
         let pane = PaneId((*wp).id);
-        crate::server::client::server_client_remove_pane(pane.0);
+        server_client_remove_pane(pane.0);
         if MARKED_PANE.wp == Some(pane) {
             server_clear_marked();
         }

@@ -29,6 +29,7 @@ use crate::cmd::find::{
     CmdFindFlags, CmdFindState, cmd_find_client, cmd_find_copy_state, cmd_find_target,
     cmd_find_valid_state,
 };
+use crate::cmd::run::cmd_run;
 use crate::cmd::{
     Cmd, CmdEntryFlag, CmdFlag, CmdList, CmdRetval, cmd_get_args, cmd_get_entry, cmd_get_source,
     cmd_print,
@@ -859,7 +860,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
 
         // log_debug_!("entry_name: {}", PercentS((*entry).name));
 
-        let retval = crate::cmd::run::cmd_run(item, entry.exec);
+        let retval = cmd_run(item, entry.exec);
         if retval == CmdRetval::Error {
             return finish(retval);
         }
@@ -1139,6 +1140,7 @@ pub unsafe fn cmdq_error_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cmd::parse::tests::init_globals;
     use crate::cmd::parse::cmd_parse_from_string;
 
     /// A callback item that is in the registry but in no queue.
@@ -1192,7 +1194,7 @@ mod tests {
         // SAFETY: the parsed list and its items are dropped in this test,
         // and nothing queues them.
         unsafe {
-            crate::cmd::parse::tests::init_globals();
+            init_globals();
             let cmdlist = cmd_parse_from_string("list-keys; list-buffers", None).unwrap();
             let state = cmdq_new_state(null_mut(), None, CmdqStateFlags::CMDQ_STATE_NOHOOKS);
             let items = cmdq_get_command(&cmdlist, Some(&state));

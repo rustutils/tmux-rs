@@ -16,6 +16,7 @@
 
 use crate::keys::codes::KeyCode;
 use crate::session::SessionId;
+use crate::tty::keys::parser::MouseReport;
 use crate::window::{PaneId, WindowId};
 
 pub const MOUSE_MASK_BUTTONS: u32 = 195;
@@ -77,7 +78,7 @@ pub struct MouseEvent {
     pub key: KeyCode,
 
     /// The report: where and which buttons, and the report before it.
-    pub report: crate::tty::keys::parser::MouseReport,
+    pub report: MouseReport,
 
     /// Where the status line was: its first row (-1 for none) and how
     /// many rows it has.

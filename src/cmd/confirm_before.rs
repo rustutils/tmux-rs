@@ -131,6 +131,7 @@ fn cmd_confirm_before_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cmd::context::CmdCtxParts;
     use crate::server::client::ClientId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, queued};
     use crate::cmd::context::{ClientInfo, CmdEffect};
@@ -144,7 +145,7 @@ mod tests {
         }
     }
 
-    fn with_client() -> crate::cmd::context::CmdCtxParts {
+    fn with_client() -> CmdCtxParts {
         let mut p = parts();
         p.target_client = Some(ClientInfo {
             id: ClientId(7),

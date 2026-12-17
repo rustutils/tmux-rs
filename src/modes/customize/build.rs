@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use super::state::{Customize, Item, Listed, Scope, Target};
@@ -124,7 +125,7 @@ fn environ_tag(global: bool, name: &[u8]) -> u64 {
 }
 
 fn hash(value: &(impl Hash + ?Sized)) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);
     hasher.finish()
 }

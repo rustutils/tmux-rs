@@ -3,7 +3,9 @@
 use tmux_types::Colour;
 
 use super::tree::{ModeTree, Preview, SearchDir, TreeItemId, TreeKey, swap_partner};
-use crate::keys::codes::{KEYC_CTRL, KEYC_META, KEYC_NONE, KeyCode, Keyc};
+use crate::keys::codes::{
+    KEYC_CTRL, KEYC_META, KEYC_MOUSEDOWN1_PANE, KEYC_NONE, KEYC_UNKNOWN, KeyCode, Keyc,
+};
 use crate::sort::SortCriteria;
 
 /// An item to build: its name, tag and children.
@@ -153,7 +155,7 @@ fn a_mode_may_choose_its_keys() {
     tree.begin_build();
     tree.add(None, "x", 1, "one", None, None);
     tree.add(None, "y", 2, "two", None, None);
-    let mut keys = |data: &&str, _line: u32| if *data == "x" { ch('x') } else { crate::keys::codes::KEYC_UNKNOWN };
+    let mut keys = |data: &&str, _line: u32| if *data == "x" { ch('x') } else { KEYC_UNKNOWN };
     tree.build_lines(Some(&mut keys));
     assert_eq!(tree.item(tree.lines[0].item).key, ch('x'));
     assert_eq!(tree.item(tree.lines[1].item).key, KEYC_NONE);
@@ -516,7 +518,7 @@ fn the_help_opens_with_f1_and_c_h_and_any_other_key_closes_it() {
         assert!(tree.help);
         // Mouse and focus keys leave it open.
         for ignored in [
-            crate::keys::codes::KEYC_MOUSEDOWN1_PANE,
+            KEYC_MOUSEDOWN1_PANE,
             Keyc::FocusIn as KeyCode,
             Keyc::FocusOut as KeyCode,
         ] {
@@ -749,6 +751,7 @@ fn random_keys_keep_the_tree_whole() {
 /// out with the server's style parser.
 mod drawing {
     use std::collections::HashMap;
+    use crate::screen::writer::testing::screen;
 
     use tmux_format::draw::Drawn;
     use tmux_format::{Engine, ExpandFlags, FormatEnv, LoopChild, LoopKind, LoopSort, Value};
@@ -811,7 +814,7 @@ mod drawing {
     /// Draws `tree` on a screen of `sx` by `sy` and returns the screen
     /// and the preview's place.
     fn draw(tree: &ModeTree<&'static str>, look: &TreeLook, sx: u32, sy: u32) -> (Screen, Option<PreviewArea>) {
-        let mut s = crate::screen::writer::testing::screen(sx, sy);
+        let mut s = screen(sx, sy);
         let mut st = WriterState::new();
         let mut sink = Recorder::default();
         let preview = {
@@ -1004,7 +1007,7 @@ mod drawing {
         let mut tree = tree();
         tree.width = sx;
         tree.help = true;
-        let mut s = crate::screen::writer::testing::screen(sx, sy);
+        let mut s = screen(sx, sy);
         let mut st = WriterState::new();
         let mut sink = Recorder::default();
         let mut host = host();

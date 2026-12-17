@@ -595,6 +595,7 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
 #[cfg(test)]
 mod tests {
     use super::super::testing::*;
+    use crate::screen::write::test_utf8_locale;
     use super::super::*;
     use super::*;
 
@@ -665,7 +666,7 @@ mod tests {
 
     #[test]
     fn width_counts_printable_and_complete_characters() {
-        crate::screen::write::test_utf8_locale();
+        test_utf8_locale();
         assert_eq!(text_width(b"abc"), 3);
         assert_eq!(text_width("a\u{4e2d}b".as_bytes()), 4);
         assert_eq!(text_width(b"a\x01\nb"), 2);
@@ -678,7 +679,7 @@ mod tests {
 
     #[test]
     fn nputs_limits_columns_and_pads_a_wide_character_that_does_not_fit() {
-        crate::screen::write::test_utf8_locale();
+        test_utf8_locale();
         let mut s = screen(10, 2);
         let mut st = WriterState::new();
         let mut sink = Recorder::default();

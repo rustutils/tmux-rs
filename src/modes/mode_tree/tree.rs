@@ -20,7 +20,8 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 
 use crate::keys::codes::{
-    KEYC_META, KEYC_NONE, KEYC_UNKNOWN, KEYC_WHEELDOWN_PANE, KEYC_WHEELUP_PANE, KeyCode,
+    KEYC_IS_MOUSE, KEYC_META, KEYC_NONE, KEYC_UNKNOWN, KEYC_WHEELDOWN_PANE, KEYC_WHEELUP_PANE,
+    KeyCode, Keyc,
 };
 use crate::keys::string::key_string_lookup_key;
 use crate::sort::SortCriteria;
@@ -708,9 +709,9 @@ impl<T> ModeTree<T> {
     /// up. Returns whether the help closed.
     pub fn help_key(&mut self, key: KeyCode) -> bool {
         debug_assert!(self.help);
-        if crate::keys::codes::KEYC_IS_MOUSE(key)
-            || key == crate::keys::codes::Keyc::FocusIn as KeyCode
-            || key == crate::keys::codes::Keyc::FocusOut as KeyCode
+        if KEYC_IS_MOUSE(key)
+            || key == Keyc::FocusIn as KeyCode
+            || key == Keyc::FocusOut as KeyCode
         {
             return false;
         }

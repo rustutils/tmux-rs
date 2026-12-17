@@ -23,14 +23,16 @@ use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
 use crate::ffi::{cstring_concat, opt_as_ptr};
 use crate::format::draw::format_draw;
+use crate::format::env::format_engine_expand;
 use crate::format::{
     FORMAT_NONE, FORMAT_PANE, FORMAT_WINDOW, FormatFlags, FormatTree, format_add, format_create,
     format_defaults, format_expand, format_single, format_true,
 };
-use crate::keys::codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode, Keyc};
+use crate::keys::codes::{KEYC_IS_MOUSE, KEYC_MOUSEDOWN1_PANE, KEYC_NONE, KeyCode, Keyc};
 use crate::keys::mouse::MouseEvent;
 use crate::keys::string::key_string_lookup_string;
 use crate::links::{Winlink, WinlinkId};
+use crate::modes::mode_tree::help::TREE;
 use crate::modes::mode_tree::{
     ChooseMode, ModeMenuItem, ModePromptCallback, ModeTree, ModeTreeCallbacks, TreeItemId,
     mode_tree_add, mode_tree_arg, mode_tree_build, mode_tree_count_tagged, mode_tree_draw,
@@ -669,7 +671,7 @@ unsafe fn window_tree_draw_info(
                     }
                 }
                 preview::InfoRow::Line(line) => {
-                    let expanded = crate::format::env::format_engine_expand(&ft, line.as_bytes(), false);
+                    let expanded = format_engine_expand(&ft, line.as_bytes(), false);
                     w.cursor_to(cx, y);
                     format_draw(w, &GRID_DEFAULT_CELL, sx, &expanded, None, false);
                 }
@@ -893,7 +895,7 @@ unsafe fn window_tree_init(
                 height: None,
                 key: Some(window_tree_get_key),
                 swap: Some(window_tree_swap),
-                help: Some(&crate::modes::mode_tree::help::TREE),
+                help: Some(&TREE),
             },
             data,
             WINDOW_TREE_MENU_ITEMS.as_slice(),
@@ -1170,7 +1172,7 @@ unsafe fn window_tree_key(
             mode.data_mut().moved();
         }
         if KEYC_IS_MOUSE(key) && m.is_some() {
-            key = match mode.data().click(key == crate::keys::codes::KEYC_MOUSEDOWN1_PANE, x) {
+            key = match mode.data().click(key == KEYC_MOUSEDOWN1_PANE, x) {
                 Click::None => KEYC_NONE,
                 Click::Left => '<' as KeyCode,
                 Click::Right => '>' as KeyCode,

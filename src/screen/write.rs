@@ -16,7 +16,7 @@ use std::time::Duration;
 use tmux_event::timer_add;
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
-use crate::format::draw::format_drawer;
+use crate::format::draw::{format_drawer, variation_selector_always_wide};
 #[cfg(feature = "sixel")]
 use crate::image::sixel::SixelImage;
 use crate::menu::Menu;
@@ -347,7 +347,7 @@ impl WriterSink for TargetSink {
     }
 
     fn vs_always_wide(&mut self) -> bool {
-        crate::format::draw::variation_selector_always_wide()
+        variation_selector_always_wide()
     }
 
     fn scroll_on_clear(&mut self) -> bool {

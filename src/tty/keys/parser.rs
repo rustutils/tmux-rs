@@ -1057,6 +1057,7 @@ impl KeyParser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screen::write::test_utf8_locale;
     use crate::tty::term::desc::Term;
     use crate::keys::codes::{KEYC_CURSOR, KEYC_USER};
 
@@ -1087,7 +1088,7 @@ mod tests {
     /// A parser for a small terminal. Decoding a character needs a
     /// UTF-8 locale, as the server has.
     fn parser() -> KeyParser {
-        crate::screen::write::test_utf8_locale();
+        test_utf8_locale();
         let term = Term::from_caps(
             b"xterm",
             &[b"kcuu1=\x1bOA", b"kf1=\x1bOP", b"kdch1=\x1b[3~", b"kLFT5=\x1b[1;5D"],

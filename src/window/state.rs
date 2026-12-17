@@ -14,7 +14,7 @@
 use std::ffi::CString;
 
 use crate::layout::custom::{PaneFacts, PaneOrder};
-use crate::layout::set::LAYOUT_SETS;
+use crate::layout::set::{LAYOUT_SETS, lookup};
 use crate::layout::tree::Geometry;
 use crate::layout::{Layout, LayoutCellId, LayoutEvent};
 use crate::pane::list::PaneList;
@@ -882,7 +882,7 @@ impl WindowState {
         if !undo {
             let preset = match &name {
                 None => usize::try_from(self.lastlayout).ok(),
-                Some(name) => crate::layout::set::lookup(name.as_bytes()),
+                Some(name) => lookup(name.as_bytes()),
             };
             if let Some(preset) = preset {
                 return LayoutPick::Preset(preset);
@@ -986,6 +986,7 @@ impl WindowState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::set::lookup;
 
     #[test]
     fn a_new_window_has_its_size_and_nothing_else() {
@@ -1541,7 +1542,7 @@ mod tests {
     #[test]
     fn select_layout_picks_a_preset_a_string_or_nothing() {
         let mut s = laid_out(2);
-        let tiled = crate::layout::set::lookup(b"tiled").expect("a preset");
+        let tiled = lookup(b"tiled").expect("a preset");
         assert_eq!(s.pick_layout(Some(b"tiled"), false, None), LayoutPick::Preset(tiled));
         let text = CString::new("bb62,80x24,0,0,0").unwrap();
         assert_eq!(s.pick_layout(Some(text.as_bytes()), false, None), LayoutPick::Parse(text.clone()));

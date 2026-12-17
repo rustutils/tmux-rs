@@ -806,6 +806,7 @@ impl CopyMode {
 #[cfg(test)]
 mod tests {
     use super::super::state::testing::{TestHost, look, mode};
+    use crate::screen::write::test_utf8_locale;
     use super::*;
     use crate::screen::writer::testing::Recorder;
 
@@ -864,7 +865,7 @@ mod tests {
     #[test]
     fn the_first_character_is_a_whole_utf8_one_or_a_byte() {
         // A character's width comes from the locale.
-        crate::screen::write::test_utf8_locale();
+        test_utf8_locale();
         let first = |b: &[u8]| {
             let ud = first_character(b);
             (ud.data[..ud.size as usize].to_vec(), ud.width)

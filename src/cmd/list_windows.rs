@@ -81,6 +81,7 @@ fn cmd_list_windows_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
+    use crate::cmd::context::CmdCtxParts;
 
     use super::*;
     use crate::cmd::context::SessionInfo;
@@ -108,7 +109,7 @@ mod tests {
         }
     }
 
-    fn in_session(id: u32) -> crate::cmd::context::CmdCtxParts {
+    fn in_session(id: u32) -> CmdCtxParts {
         let mut p = parts();
         p.target_session = Some(SessionInfo {
             id: SessionId(id),

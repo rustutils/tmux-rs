@@ -6,6 +6,7 @@ use tmux_types::{COLOUR_FLAG_256, Colour};
 
 use super::csi::{CsiSlice, csi};
 use super::*;
+use crate::screen::write::test_utf8_locale;
 use crate::screen::writer::testing::{Rec, Recorder, cell, screen};
 use crate::screen::writer::{ScreenWriter, WriterState};
 use crate::screen::{ModeFlag, Screen};
@@ -144,7 +145,7 @@ struct Term {
 impl Term {
     /// A screen without a pane, as a popup has.
     fn new(cols: u32, rows: u32) -> Self {
-        crate::screen::write::test_utf8_locale();
+        test_utf8_locale();
         let mut s = screen(cols, rows);
         s.reset_tabs();
         Self {

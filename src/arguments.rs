@@ -35,6 +35,7 @@ use std::sync::atomic;
 
 use tmux_log::fatalx;
 
+use crate::cmd::context::CmdArgs;
 use crate::cmd::find::cmd_find_copy_state;
 use crate::cmd::parse::{CmdParseInput, CmdParseResult, cmd_parse_from_string};
 use crate::cmd::queue::{CmdqItem, cmdq_get_target, cmdq_get_target_client};
@@ -96,7 +97,7 @@ pub enum ArgsParseType {
 /// A command's argument parse callback: given the arguments parsed so far
 /// (the flags and the values before this one) and the index of the value,
 /// says what kind of value it may be.
-pub type ArgsParseCb = Option<fn(crate::cmd::context::CmdArgs<'_>, u32) -> ArgsParseType>;
+pub type ArgsParseCb = Option<fn(CmdArgs<'_>, u32) -> ArgsParseType>;
 
 pub struct ArgsParse {
     pub template: &'static str,
@@ -331,7 +332,7 @@ pub unsafe fn args_parse(
                 );
 
                 if let Some(cb) = (*parse).cb {
-                    type_ = cb(crate::cmd::context::CmdArgs::new(&args), args.values.len() as u32);
+                    type_ = cb(CmdArgs::new(&args), args.values.len() as u32);
                     if type_ == ArgsParseType::Invalid {
                         return Err(None);
                     }
@@ -870,7 +871,7 @@ mod tests {
         args_set(&mut args, b'v', None, 0);
         args_set(&mut args, b'v', None, 0);
         args_set(&mut args, b'v', None, 0);
-        assert_eq!(crate::cmd::context::CmdArgs::new(&args).times('v'), 3);
+        assert_eq!(CmdArgs::new(&args).times('v'), 3);
     }
 
     #[test]

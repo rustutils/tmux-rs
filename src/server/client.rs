@@ -14,7 +14,8 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
-use std::mem::size_of;
+use std::mem::{self, size_of};
+use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::path::PathBuf;
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::atomic;
@@ -36,6 +37,7 @@ use crate::cmd::queue::{
     CmdqItem, CmdqList, cmdq_append, cmdq_error, cmdq_get_client, cmdq_get_closure,
     cmdq_get_command, cmdq_get_error, cmdq_get_key, cmdq_insert_after, cmdq_next,
 };
+use crate::cmd::run::PromptWait;
 use crate::cmd::{CmdFlag, CmdRetval, cmd_unpack_argv};
 use crate::compat::VisFlags;
 use crate::compat::imsg::Message;
@@ -52,11 +54,13 @@ use crate::file::{
     file_read_data, file_read_done, file_write_done, file_write_ready,
 };
 use crate::format::env::format_lost_client;
+use crate::format::jobs::FormatJobs;
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_expand_time,
 };
 use crate::global::with_ttys;
 use crate::input::input_cancel_requests;
+use crate::input::parser::RequestKind;
 use crate::job::JobId;
 use crate::keys::bindings::{
     KeyBinding, KeyTableRef, key_bindings_dispatch, key_bindings_get, key_table_activity,
@@ -80,12 +84,16 @@ use crate::options::{
     options_get_string_id,
 };
 use crate::overlay::ClientOverlay;
+use crate::pane::ops::{
+    move_floating_mouse_update, new_pane_mouse_update, resize_floating_mouse_update,
+    resize_pane_mouse_update,
+};
 use crate::pane::prompt;
 use crate::proc::{
     PeerHandler, PeerId, proc_add_peer, proc_kill_peer, proc_remove_peer, proc_send,
 };
 use crate::prompt::KeyResult;
-use crate::screen::redraw::{redraw_pane, redraw_screen};
+use crate::screen::redraw::{ClientScene, redraw_pane, redraw_screen};
 use crate::screen::{ALL_MOUSE_MODES, CURSOR_MODES, ModeFlag, ProgressBar, Screen};
 use crate::server::client::keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
 use crate::server::client::mouse::{
@@ -227,7 +235,7 @@ pub struct ClientInputRequest {
     /// The request's number in the pane's parser.
     pub id: u64,
     /// What was asked for.
-    pub kind: crate::input::parser::RequestKind,
+    pub kind: RequestKind,
     /// The palette entry.
     pub idx: i32,
 }
@@ -242,7 +250,7 @@ pub struct Client {
     pub source_file_depth: u32,
     /// The redraw scene of what this client shows, kept until the
     /// window, its layout or the visible part changes.
-    pub redraw_scene: Option<std::rc::Rc<crate::screen::redraw::ClientScene>>,
+    pub redraw_scene: Option<std::rc::Rc<ClientScene>>,
     /// The client's name: its terminal's path, or client-PID when it has
     /// none (control clients and clients without a terminal). Empty until
     /// the client is identified.
@@ -271,7 +279,7 @@ pub struct Client {
     pub last_activity_time: Timestamp,
 
     pub environ: Box<Environ>,
-    pub jobs: Option<Box<crate::format::jobs::FormatJobs<JobId>>>,
+    pub jobs: Option<Box<FormatJobs<JobId>>>,
     /// Redraws the status line while an animation of the A format modifier
     /// runs.
     pub cycle_timer: Option<TimerHandle>,
@@ -336,7 +344,7 @@ pub struct Client {
     /// The target the prompt was opened with, for expanding its message.
     pub prompt_state: CmdFindState,
     /// The command waiting for the answers of the status line prompt.
-    pub prompt_wait: Option<Box<crate::cmd::run::PromptWait>>,
+    pub prompt_wait: Option<Box<PromptWait>>,
 
     pub session: Option<SessionId>,
     pub last_session: Option<SessionId>,
@@ -1529,14 +1537,14 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
             if (key & KEYC_MASK_KEY) == Keyc::Dragging as u64 {
                 match (*c).mouse.drag_update {
                     Some(MouseDrag::ResizePane) => {
-                        crate::pane::ops::resize_pane_mouse_update(c, &*m);
+                        resize_pane_mouse_update(c, &*m);
                     }
                     Some(MouseDrag::CopySelection) => window_copy_drag_update(c, &*m),
                     Some(MouseDrag::ResizeFloating) => {
-                        crate::pane::ops::resize_floating_mouse_update(c, &*m);
+                        resize_floating_mouse_update(c, &*m);
                     }
-                    Some(MouseDrag::MoveFloating) => crate::pane::ops::move_floating_mouse_update(c, &*m),
-                    Some(MouseDrag::NewPane) => crate::pane::ops::new_pane_mouse_update(c, &*m),
+                    Some(MouseDrag::MoveFloating) => move_floating_mouse_update(c, &*m),
+                    Some(MouseDrag::NewPane) => new_pane_mouse_update(c, &*m),
                     None => unreachable!("a drag in progress has an update"),
                 }
                 return finish(key);
@@ -3022,7 +3030,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
             // be used.
             // SAFETY: the fd came with MSG_IDENTIFY_STDIN and nothing
             // else owns it; the client gives it up here.
-            let fd = <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(std::mem::replace(&mut (*c).fd, -1));
+            let fd = OwnedFd::from_raw_fd(mem::replace(&mut (*c).fd, -1));
             if (*c).with_tty(|tty| tty_init(tty, fd)).is_ok() {
                 (*c).with_tty(tty_resize);
                 (*c).flags |= ClientFlag::TERMINAL;

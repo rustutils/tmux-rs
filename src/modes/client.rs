@@ -19,6 +19,7 @@ use tmux_protocol::MsgType;
 use crate::arguments::{Args, args_has};
 use crate::cmd::find::CmdFindState;
 use crate::format::draw::format_draw;
+use crate::format::env::format_engine_expand;
 use crate::format::{
     FORMAT_NONE, FormatFlags, format_add, format_create, format_create_defaults, format_defaults,
     format_expand, format_single, format_true,
@@ -27,6 +28,7 @@ use crate::keys::codes::{KEYC_NONE, KeyCode};
 use crate::keys::mouse::MouseEvent;
 use crate::keys::string::key_string_lookup_string;
 use crate::links::WinlinkId;
+use crate::modes::mode_tree::help::CLIENT;
 use crate::modes::mode_tree::{
     ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, mode_tree_add, mode_tree_arg,
     mode_tree_build, mode_tree_current_line, mode_tree_down, mode_tree_draw, mode_tree_each_tagged,
@@ -173,7 +175,7 @@ unsafe fn window_client_draw_info(c: *mut Client, w: &mut PenWriter<'_>, sx: u32
 
         let mut i = 0;
         for line in preview::info::CLIENT.iter().take(sy as usize) {
-            let expanded = crate::format::env::format_engine_expand(&ft, line.as_bytes(), false);
+            let expanded = format_engine_expand(&ft, line.as_bytes(), false);
             w.cursor_to(cx, cy + i);
             format_draw(w, &GRID_DEFAULT_CELL, sx, &expanded, None, false);
             i += 1;
@@ -287,7 +289,7 @@ pub unsafe fn window_client_init(
                 height: None,
                 key: Some(window_client_get_key),
                 swap: None,
-                help: Some(&crate::modes::mode_tree::help::CLIENT),
+                help: Some(&CLIENT),
             },
             data,
             WINDOW_CLIENT_MENU_ITEMS.as_slice(),

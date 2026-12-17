@@ -20,6 +20,7 @@
 
 use std::ptr::null_mut;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_style::Style;
@@ -388,7 +389,7 @@ pub struct OwnedPrompt<F: ?Sized> {
 }
 
 /// The serial of the next prompt.
-static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static NEXT_SERIAL: AtomicU64 = AtomicU64::new(1);
 
 impl<F: ?Sized> OwnedPrompt<F> {
     /// A prompt for the client with ID `client` and target `fs` (null for
@@ -404,7 +405,7 @@ impl<F: ?Sized> OwnedPrompt<F> {
             state: if fs.is_null() { CmdFindState::default() } else { unsafe { *fs } },
             client,
             ty,
-            serial: NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            serial: NEXT_SERIAL.fetch_add(1, Ordering::Relaxed),
             callback: Some(callback),
         }
     }

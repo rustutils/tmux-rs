@@ -12,6 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use crate::alerts::{AlertOption, VisualOption};
+use crate::input::parser::INPUT_BUF_DEFAULT_SIZE;
 use crate::keys::bindings::ModeKey;
 use crate::keys::codes::{KEYC_CTRL, KEYC_NONE};
 use crate::libc::{_PATH_BSHELL_STR, _PATH_VI};
@@ -444,9 +445,9 @@ pub static OPTIONS_TABLE: [OptionsTableEntry; 267] = [
         name: "input-buffer-size",
         type_: OptionType::Number,
         scope: OPTIONS_TABLE_SERVER,
-        minimum: crate::input::parser::INPUT_BUF_DEFAULT_SIZE as u32,
+        minimum: INPUT_BUF_DEFAULT_SIZE as u32,
         maximum: u32::MAX,
-        default_num: crate::input::parser::INPUT_BUF_DEFAULT_SIZE as i64,
+        default_num: INPUT_BUF_DEFAULT_SIZE as i64,
         text: Some("Number of bytes accepted in a single input before dropping."),
         ..OptionsTableEntry::const_default()
     },

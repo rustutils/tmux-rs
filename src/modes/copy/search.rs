@@ -25,7 +25,7 @@ use super::draw::Offline;
 use super::state::{CopyHost, CopyLook, CopyMode, WindowCopy, window_copy_mark};
 use crate::keys::bindings::ModeKey;
 use crate::screen::Screen;
-use crate::screen::writer::{ScreenWriter, WriterSink, WriterState, make_collect_list};
+use crate::screen::writer::{ScreenWriter, WriterSink, WriterState, make_collect_list, text_width};
 
 /// How long a search may take in all, in milliseconds.
 const SEARCH_TIMEOUT: u64 = 10000;
@@ -501,7 +501,7 @@ fn compile(sgd: &Grid, cis: bool) -> Option<Regex> {
 /// (`screen_write_nputs` on a screen of `screen_write_strlen` columns),
 /// written without a terminal over `sink`.
 fn text_screen<S: WriterSink>(sink: &mut S, text: &str) -> Screen {
-    let width = crate::screen::writer::text_width(text.as_bytes()) as u32;
+    let width = text_width(text.as_bytes()) as u32;
     let mut ss = Screen::new(width, 1, 0);
     ss.write_list = Some(make_collect_list(1));
     let mut st = WriterState::new();

@@ -22,6 +22,8 @@ use std::time::Duration;
 
 use tmux_event::{TimerHandle, defer, timer_add};
 
+use crate::cmd::window_op::Step;
+
 
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::compat::strtonum_;
@@ -545,7 +547,7 @@ pub unsafe fn links_apply(events: Vec<LinkEvent>) {
 ///
 /// # Safety
 /// `s` must be a valid live session.
-pub unsafe fn session_step(s: *mut Session, step: crate::cmd::window_op::Step) -> bool {
+pub unsafe fn session_step(s: *mut Session, step: Step) -> bool {
     unsafe {
         let sid = (*s).sid();
         match with_links(|l| step.target(l, sid)) {

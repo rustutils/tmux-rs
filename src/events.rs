@@ -46,6 +46,7 @@ use crate::cmd::queue::CmdqItem;
 use crate::control::notify::control_notify_event;
 use crate::global::with_events;
 use crate::hooks::hooks_event;
+use crate::hooks::monitor::hooks_monitor_event;
 use crate::links::Winlink;
 use crate::server::client::Client;
 use crate::session::{Session, SessionId, session_alive, session_from_id};
@@ -259,7 +260,7 @@ pub unsafe fn events_fire(name: &str, mut payload: Payload, item: *mut CmdqItem)
                 Sink::Hooks => hooks_event(name, &payload, item),
                 Sink::WaitFor(waiter) => crate::wait_channel::wait_event_fired(waiter, &payload),
                 Sink::HookMonitor(id) => {
-                    crate::hooks::monitor::hooks_monitor_event(id, name, &payload);
+                    hooks_monitor_event(id, name, &payload);
                 }
             }
         }

@@ -14,6 +14,7 @@
 use std::ffi::CString;
 use std::ptr::NonNull;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::arguments::{
     Args, ArgsParse, ArgsValue, args_copy, args_escape, args_parse, args_print,
@@ -340,7 +341,7 @@ pub struct Cmd {
 }
 
 /// Next group number for new command list.
-static CMD_LIST_NEXT_GROUP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+static CMD_LIST_NEXT_GROUP: AtomicU32 = AtomicU32::new(1);
 
 macro_rules! cmd_log_argv {
    ($argv:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
@@ -547,7 +548,7 @@ pub struct CmdListInner {
 
 /// A new command group number.
 fn cmd_list_next_group() -> u32 {
-    CMD_LIST_NEXT_GROUP.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    CMD_LIST_NEXT_GROUP.fetch_add(1, Ordering::SeqCst)
 }
 
 impl CmdListInner {

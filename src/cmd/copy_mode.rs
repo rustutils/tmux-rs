@@ -21,6 +21,7 @@ use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::find::{CmdFindFlags, CmdFindType};
 use crate::cmd::mode_op::{CopyMode, Mode, ModeOp};
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::keys::codes::KEYC_IS_MOUSE;
 
 pub static CMD_COPY_MODE_ENTRY: CmdEntry = CmdEntry {
     name: "copy-mode",
@@ -103,7 +104,7 @@ fn cmd_copy_mode_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
         page_up: args.has('u'),
         page_down: args.has('d'),
         exit_at_bottom: args.has('e'),
-        line_numbers: !crate::keys::codes::KEYC_IS_MOUSE(ctx.event_key()),
+        line_numbers: !KEYC_IS_MOUSE(ctx.event_key()),
     }));
     Ok(CmdFlow::Done)
 }

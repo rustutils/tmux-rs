@@ -13,7 +13,7 @@ use crate::overlay::overlay_cut;
 use crate::screen::Screen;
 use crate::server::client::{Client, ClientId};
 use crate::tty::cmd::Overlay;
-use crate::tty::out::OutStyle;
+use crate::tty::out::{OutStyle, TtyLinks};
 use crate::tty::{try_with_tty, tty_out};
 
 /// What screen `s` is drawn against: `defaults` for its default
@@ -26,7 +26,7 @@ pub fn tty_style_of<'a>(
     OutStyle {
         defaults,
         palette,
-        links: s.hyperlinks().map(|hl| hl as &dyn crate::tty::out::TtyLinks),
+        links: s.hyperlinks().map(|hl| hl as &dyn TtyLinks),
         dim: 0,
     }
 }

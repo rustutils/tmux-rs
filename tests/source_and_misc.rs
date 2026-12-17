@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::os::unix::fs::symlink;
 use std::time::Duration;
 
 use harness::{PtyClient, TmuxTestHarness};
@@ -489,7 +490,7 @@ fn run_shell_sets_pwd() {
     let base = std::env::temp_dir().join(format!("tmux-pwd-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(base.join("real")).unwrap();
-    std::os::unix::fs::symlink(base.join("real"), base.join("link")).unwrap();
+    symlink(base.join("real"), base.join("link")).unwrap();
     let link = base.join("link");
     let out = tmux
         .cmd()

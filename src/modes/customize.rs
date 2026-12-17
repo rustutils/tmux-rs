@@ -29,7 +29,7 @@ use crate::format::{
     format_create_from_state, format_expand,
 };
 use crate::hooks::hooks_add_event;
-use crate::hooks::monitor::option_tree_ptr;
+use crate::hooks::monitor::{hooks_monitor_fired, hooks_monitor_to_string, option_tree_ptr};
 use crate::keys::bindings::{
     KeyBinding, key_bindings_add, key_bindings_get_by_name, key_bindings_get_default,
     key_bindings_list, key_bindings_remove, key_bindings_reset, key_bindings_set_commands,
@@ -41,6 +41,7 @@ use crate::keys::string::{key_string_lookup_key, key_string_lookup_string};
 use crate::links::WinlinkId;
 use crate::modes::customize::input::{BindingLook, binding_is_changed};
 use crate::modes::customize::preview::{EnvironFacts, KeyFacts, OptionFacts, OptionKind, Para};
+use crate::modes::mode_tree::help::CUSTOMIZE;
 use crate::modes::mode_tree::{
     ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, mode_tree_build, mode_tree_count_tagged,
     mode_tree_current_line, mode_tree_draw, mode_tree_each_tagged, mode_tree_enter, mode_tree_free,
@@ -373,7 +374,7 @@ fn window_customize_option_line(o: &OptionsEntry, depth: usize) -> OptionLine {
         array,
         unit: oe.and_then(|oe| oe.unit),
         monitor: (kind == OptionKind::Monitor)
-            .then(|| crate::hooks::monitor::hooks_monitor_to_string(o).unwrap_or_default()),
+            .then(|| hooks_monitor_to_string(o).unwrap_or_default()),
         value: o.to_bytes(None, false),
         changed: window_customize_option_is_changed(o, None),
         items,
@@ -596,9 +597,9 @@ unsafe fn window_customize_draw_option(
         let kind = window_customize_option_kind(o);
         let owner = o.owner();
         let value_bytes = o.to_bytes(key.as_ref(), false);
-        let monitor = crate::hooks::monitor::hooks_monitor_to_string(o);
+        let monitor = hooks_monitor_to_string(o);
         let fired = if kind == OptionKind::Monitor {
-            crate::hooks::monitor::hooks_monitor_fired(o)
+            hooks_monitor_fired(o)
         } else {
             (o.fire_count(), o.fire_time())
         };
@@ -810,7 +811,7 @@ pub unsafe fn window_customize_init(
                 height: Some(window_customize_height),
                 key: None,
                 swap: None,
-                help: Some(&crate::modes::mode_tree::help::CUSTOMIZE),
+                help: Some(&CUSTOMIZE),
             },
             state,
             WINDOW_CUSTOMIZE_MENU_ITEMS.as_slice(),

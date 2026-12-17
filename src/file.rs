@@ -15,6 +15,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_void};
 use std::mem::{MaybeUninit, size_of};
+use std::os::unix::ffi::OsStringExt;
 use std::ptr::null_mut;
 use std::sync::atomic;
 
@@ -247,7 +248,7 @@ pub unsafe fn file_get_path(c: *mut Client, file: &CStr) -> CString {
         if file.to_bytes().starts_with(b"/") {
             file.to_owned()
         } else {
-            let mut path = std::os::unix::ffi::OsStringExt::into_vec(server_client_get_cwd(c, null_mut()).into_os_string());
+            let mut path = OsStringExt::into_vec(server_client_get_cwd(c, null_mut()).into_os_string());
             path.push(b'/');
             path.extend_from_slice(file.to_bytes());
             CString::new(path).unwrap()

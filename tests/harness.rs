@@ -6,6 +6,8 @@ use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use nix::sys::termios::{SetArg, SpecialCharacterIndices, tcgetattr, tcsetattr};
+
 static SOCKET_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Returns the path to the tmux server binary.
@@ -671,10 +673,9 @@ impl PtyClient {
 
         let slave_fd = pty.slave;
         if let Some(erase) = erase {
-            let mut tio = nix::sys::termios::tcgetattr(&slave_fd).expect("tcgetattr");
-            tio.control_chars[nix::sys::termios::SpecialCharacterIndices::VERASE as usize] = erase;
-            nix::sys::termios::tcsetattr(&slave_fd, nix::sys::termios::SetArg::TCSANOW, &tio)
-                .expect("tcsetattr");
+            let mut tio = tcgetattr(&slave_fd).expect("tcgetattr");
+            tio.control_chars[SpecialCharacterIndices::VERASE as usize] = erase;
+            tcsetattr(&slave_fd, SetArg::TCSANOW, &tio).expect("tcsetattr");
         }
 
         // Make the master non-blocking so reads don't hang

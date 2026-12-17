@@ -39,6 +39,7 @@ pub use self::store::{
 use crate::cmd::cmd_list_print;
 use crate::cmd::parse::cmd_parse_from_string;
 use crate::format::{FormatTree, format_expand};
+use crate::hooks::monitor::HookMonitor;
 use crate::keys::string::{key_string_lookup_key, key_string_lookup_string};
 use crate::options::table::OPTIONS_TABLE;
 use crate::style::{style_parse, style_parse_colour};
@@ -84,7 +85,7 @@ impl OptionsExt for COptions {
     type Command = CmdList;
     type Style = Style;
     type Owner = *mut Options;
-    type Monitor = crate::hooks::monitor::HookMonitor;
+    type Monitor = HookMonitor;
 
     fn parse_command(s: &str) -> Result<CmdList, String> {
         // SAFETY: parsing a string does not touch option trees.

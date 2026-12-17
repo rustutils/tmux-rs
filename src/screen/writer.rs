@@ -1856,6 +1856,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
 #[cfg(test)]
 pub(crate) mod testing {
     use tmux_grid::Grid;
+    use crate::pane::terminal::SyncDirty;
 
     use super::*;
     use crate::screen::screen_placeholder;
@@ -1909,7 +1910,7 @@ pub(crate) mod testing {
         /// Whether drawing is off (a pane waiting for a redraw).
         pub(crate) stopped: bool,
         /// The rows marked during synchronized output.
-        pub(crate) dirty: crate::pane::terminal::SyncDirty,
+        pub(crate) dirty: SyncDirty,
     }
 
     impl WriterSink for Recorder {

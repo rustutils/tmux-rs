@@ -28,6 +28,7 @@ use std::ffi::{CStr, CString};
 use std::os::unix::ffi::OsStrExt;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
 
 use tmux_event::{Evbuffer, TimerHandle, timer_add};
 use tmux_grid::{Grid, HyperlinkLookup};
@@ -51,12 +52,14 @@ use crate::cmd::find::{
     CmdFindFlags, CmdFindState, CmdFindType, cmd_find_best_client, cmd_find_target,
 };
 use crate::cmd::options_access::OptionAccess;
+use crate::cmd::overlay_op::OverlayState;
 use crate::cmd::parse::{CmdParseInputFlags, cmd_parse_from_arguments, cmd_parse_from_string};
 use crate::cmd::queue::{
     CmdqItem, ItemId, cmdq_append, cmdq_continue, cmdq_error, cmdq_get_client, cmdq_get_command,
     cmdq_get_error, cmdq_get_event, cmdq_get_source, cmdq_get_state, cmdq_get_target,
     cmdq_get_target_client, cmdq_insert_after, cmdq_print_bytes, cmdq_running, waiter_item,
 };
+use crate::cmd::refresh_client::pan_offset;
 use crate::cmd::wait::{
     DelayThen, JobDone, JobSpec, JobThen, ParsedCommands, PreparedCommands, PromptAnswer,
     PromptReply, PromptSpec, PromptThen, WaitOn,
@@ -95,9 +98,16 @@ use crate::libc::{
     getpwnam, getpwuid, getuid, glob_paths, strerror,
 };
 use crate::links::{Winlink, WinlinkId};
-use crate::modes::copy::{window_copy_add, window_copy_view_mode};
+use crate::modes::copy::{window_copy_add, window_copy_get_screen, window_copy_view_mode};
+use crate::modes::ops::mode_op_apply;
+use crate::options::access::ServerOptions;
 use crate::options::{option_id, options_get_number_id, options_push_changes};
 use crate::overlay::ClientOverlay;
+use crate::overlay::ops::{overlay_op_apply, place_view, popup_open};
+use crate::overlay::placement::PlaceView;
+use crate::pane::capture::{CaptureRequest, capture, dump_grid};
+use crate::pane::ops::{Applied, pane_op_apply};
+use crate::pane::pipe::pane_pipe_open;
 use crate::pane::prompt;
 use crate::paste::{buffer_limit, now, paste_notify};
 use crate::prompt::{CallbackResult, KeyResult};
@@ -117,6 +127,7 @@ use crate::server::fns::{
     server_lock, server_lock_client, server_lock_session, server_redraw_client,
     server_status_client,
 };
+use crate::session::ops::session_op_apply;
 use crate::session::{SessionId, session_alive, session_find, session_from_id};
 use crate::sort::SortCriteria;
 use crate::sort::get::{
@@ -129,6 +140,7 @@ use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::tty::term::tty_term_print_summary;
 use crate::tty::{tty_clipboard_query, tty_set_selection, tty_set_size, tty_update_client_offset};
 use crate::wait_channel::{EventWaiter, WaitOutcome, Waiter, wait_channel_start, wait_event_start};
+use crate::window::ops::window_op_apply;
 use crate::window::resize::{recalculate_sizes, recalculate_sizes_now};
 use crate::window::{
     PaneId, WindowId, WindowPaneFlags, pane_from_id, window_active_pane, window_from_id,
@@ -256,7 +268,7 @@ unsafe fn cmd_with_ctx<R>(
                 item,
                 client,
                 after: place.after,
-                options: crate::options::access::ServerOptions,
+                options: ServerOptions,
             }));
             let result = f(&mut ctx);
             (result, ctx.take_effects())
@@ -374,7 +386,7 @@ struct ItemHost {
     /// pointer.
     after: Option<ItemId>,
     /// The option trees, which the command changes as it runs.
-    options: crate::options::access::ServerOptions,
+    options: ServerOptions,
 }
 
 impl ItemHost {
@@ -547,7 +559,7 @@ impl CmdHost for ItemHost {
         }
     }
 
-    fn client_overlay(&mut self, client: ClientId) -> crate::cmd::overlay_op::OverlayState {
+    fn client_overlay(&mut self, client: ClientId) -> OverlayState {
         use crate::cmd::overlay_op::OverlayState;
         // SAFETY: the registry holds valid clients while a command runs.
         unsafe {
@@ -558,7 +570,7 @@ impl CmdHost for ItemHost {
         }
     }
 
-    fn place_view(&mut self) -> Option<crate::overlay::placement::PlaceView> {
+    fn place_view(&mut self) -> Option<PlaceView> {
         if self.item.is_null() {
             return None;
         }
@@ -571,11 +583,11 @@ impl CmdHost for ItemHost {
             if tc.is_null() || client_get_session(tc).is_null() {
                 return None;
             }
-            Some(crate::overlay::ops::place_view(tc, self.item))
+            Some(place_view(tc, self.item))
         }
     }
 
-    fn capture(&mut self, pane: PaneId, request: &crate::pane::capture::CaptureRequest) -> Option<Vec<u8>> {
+    fn capture(&mut self, pane: PaneId, request: &CaptureRequest) -> Option<Vec<u8>> {
         use crate::pane::capture::CaptureScreen;
         // SAFETY: the registry holds valid panes while a command runs,
         // and a copy mode's screen lives as long as the mode. The grid
@@ -589,7 +601,7 @@ impl CmdHost for ItemHost {
                 CaptureScreen::Mode => (*wp)
                     .modes
                     .first()
-                    .and_then(|&wme| crate::modes::copy::window_copy_get_screen(wme))
+                    .and_then(|&wme| window_copy_get_screen(wme))
                     .unwrap_or(base),
                 CaptureScreen::Base | CaptureScreen::Alternate => base,
             };
@@ -600,7 +612,7 @@ impl CmdHost for ItemHost {
             } else {
                 &mut (*s).grid
             };
-            Some(crate::pane::capture::capture(grid, sx, request, links))
+            Some(capture(grid, sx, request, links))
         }
     }
 
@@ -618,7 +630,7 @@ impl CmdHost for ItemHost {
             };
             let base = &(*wp).term.base;
             let links = base.hyperlinks();
-            crate::pane::capture::dump_grid(&base.grid, links.map(|h| h as &dyn HyperlinkLookup))
+            dump_grid(&base.grid, links.map(|h| h as &dyn HyperlinkLookup))
         }
     }
 
@@ -842,7 +854,7 @@ impl CmdHost for ItemHost {
     }
 
     fn config_loaded(&mut self) -> bool {
-        CFG_FINISHED.load(std::sync::atomic::Ordering::Acquire)
+        CFG_FINISHED.load(Ordering::Acquire)
     }
 
     fn parse_arguments(&mut self, from: usize) -> Result<ParsedCommands, String> {
@@ -1170,28 +1182,28 @@ unsafe fn cmd_apply_effects(
                 }
                 CmdEffect::PipePane { pane, start } => {
                     if let Some(wp) = pane_from_id(pane)
-                        && let Err(error) = crate::pane::pipe::pane_pipe_open(wp, start)
+                        && let Err(error) = pane_pipe_open(wp, start)
                     {
                         debug_assert!(failed.is_ok(), "two effects failed");
                         failed = Err(error.into());
                     }
                 }
-                CmdEffect::Pane(op) => match crate::pane::ops::pane_op_apply(item, op) {
-                    Ok(crate::pane::ops::Applied::Done) => (),
-                    Ok(crate::pane::ops::Applied::Wait) => place.waits = true,
+                CmdEffect::Pane(op) => match pane_op_apply(item, op) {
+                    Ok(Applied::Done) => (),
+                    Ok(Applied::Wait) => place.waits = true,
                     Err(error) => {
                         debug_assert!(failed.is_ok(), "two effects failed");
                         failed = Err(error);
                     }
                 },
                 CmdEffect::Window(op) => {
-                    if let Err(error) = crate::window::ops::window_op_apply(item, op) {
+                    if let Err(error) = window_op_apply(item, op) {
                         debug_assert!(failed.is_ok(), "two effects failed");
                         failed = Err(error);
                     }
                 }
-                CmdEffect::Mode(op) => crate::modes::ops::mode_op_apply(item, op),
-                CmdEffect::Overlay(op) => crate::overlay::ops::overlay_op_apply(item, op),
+                CmdEffect::Mode(op) => mode_op_apply(item, op),
+                CmdEffect::Overlay(op) => overlay_op_apply(item, op),
                 CmdEffect::ClientOutput { client, data } => {
                     if let Some(c) = client_from_id(client) {
                         if (*c).flags.intersects(ClientFlag::CONTROL) {
@@ -1203,7 +1215,7 @@ unsafe fn cmd_apply_effects(
                     }
                 }
                 CmdEffect::Session(op) => {
-                    if let Err(error) = crate::session::ops::session_op_apply(item, op) {
+                    if let Err(error) = session_op_apply(item, op) {
                         debug_assert!(failed.is_ok(), "two effects failed");
                         failed = Err(error);
                     }
@@ -1528,7 +1540,7 @@ unsafe fn cmd_start_wait(place: Place, target: *mut CmdFindState, on: WaitOn) ->
                 // The popup runs this when it closes, when the item of a
                 // waiting place is valid or gone, as cmd_resume wants.
                 let done = Box::new(move |status: i32| cmd_resume(place, |ctx| then(ctx, status)));
-                Ok(crate::overlay::ops::popup_open(popup, done))
+                Ok(popup_open(popup, done))
             }
         }
     }
@@ -1840,7 +1852,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
                         (*tc).pan_ox = view.ox;
                         (*tc).pan_oy = view.oy;
                     }
-                    ((*tc).pan_ox, (*tc).pan_oy) = crate::cmd::refresh_client::pan_offset(
+                    ((*tc).pan_ox, (*tc).pan_oy) = pan_offset(
                         direction,
                         adjust,
                         ((*tc).pan_ox, (*tc).pan_oy),
