@@ -27,10 +27,10 @@ use crate::compat::S_ISDIR;
 use crate::compat::fdforkpty::getptmfd;
 use crate::compat::getprogname::getprogname;
 use crate::environ::{EnvironFlags, global_environ_put, global_environ_set, global_environ_value};
-use crate::ffi::{_s, c, cstr_to_str};
+use crate::ffi::{c, cstr_to_str};
 use crate::keys::bindings::ModeKey;
 use crate::libc::{
-    _PATH_BSHELL, CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE,
+    CLOCK_MONOTONIC, CLOCK_REALTIME, CODESET, EEXIST, F_GETFL, F_SETFL, LC_CTYPE,
     LC_TIME, O_NONBLOCK, S_IRWXO, S_IRWXU, X_OK, access, clock_gettime, environ, errno, fcntl,
     getpwuid, getuid, lstat, mkdir, nl_langinfo, setlocale, stat, strerror, timespec,
     tzset,
@@ -110,10 +110,10 @@ unsafe fn getshell() -> Cow<'static, CStr> {
             && !(*pw.as_ptr()).pw_shell.is_null()
             && checkshell(Some(CStr::from_ptr((*pw.as_ptr()).pw_shell)))
         {
-            return Cow::Owned(CString::new(cstr_to_str((*pw.as_ptr()).pw_shell.cast())).unwrap());
+            return Cow::Owned(CStr::from_ptr((*pw.as_ptr()).pw_shell).to_owned());
         }
 
-        Cow::Borrowed(CStr::from_ptr(_PATH_BSHELL.cast()))
+        Cow::Borrowed(c"/bin/sh")
     }
 }
 
@@ -364,9 +364,9 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
                 eprintln!("invalid LC_ALL, LC_CTYPE or LANG");
                 std::process::exit(1);
             }
-            let s: *mut u8 = nl_langinfo(CODESET).cast();
-            if !CStr::from_ptr(s.cast()).to_bytes().eq_ignore_ascii_case("UTF-8".as_bytes()) && !CStr::from_ptr(s.cast()).to_bytes().eq_ignore_ascii_case("UTF8".as_bytes()) {
-                eprintln!("need UTF-8 locale (LC_CTYPE) but have {}", _s(s));
+            let codeset = CStr::from_ptr(nl_langinfo(CODESET)).to_bytes();
+            if !codeset.eq_ignore_ascii_case(b"UTF-8") && !codeset.eq_ignore_ascii_case(b"UTF8") {
+                eprintln!("need UTF-8 locale (LC_CTYPE) but have {}", String::from_utf8_lossy(codeset));
                 std::process::exit(1);
             }
         }
