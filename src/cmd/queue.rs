@@ -210,7 +210,7 @@ fn item_register(item: CmdqItem) -> ItemId {
 /// The item with this ID, if it is still there. The pointer is valid
 /// until the item is removed: use it within one call.
 pub fn item_from_id(id: ItemId) -> Option<*mut CmdqItem> {
-    ITEMS.with_borrow_mut(|items| items.get_mut(&id).map(|b| &mut **b as *mut CmdqItem))
+    ITEMS.with_borrow_mut(|items| items.get_mut(&id).map(|b| &raw mut **b))
 }
 
 /// Takes an item out of the registry.
