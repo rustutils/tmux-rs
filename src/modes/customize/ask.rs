@@ -85,7 +85,7 @@ pub fn set_option(host: &mut dyn CustomizeHost, target: Target, item: &Item, glo
         Some((OptionType::Choice, choices)) => {
             let now = host.options().get(tree, name).map(|v| v.value).unwrap_or_default();
             let i = choices.iter().position(|c| c.as_bytes() == now).unwrap_or(0);
-            let next = if i + 1 >= choices.len() { 0 } else { i + 1 };
+            let next = (i + 1) % choices.len();
             _ = host.options().set_from_string(tree, name, Some(choices[next].as_bytes()), false);
             Asked::Changed
         }
