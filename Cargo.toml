@@ -128,25 +128,16 @@ codegen-units = 1
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
+unused_qualifications = "warn"
 
 [lints.clippy]
-
-# Enabled by Default: disabled
 too_many_arguments                  = "allow" # match upstream code
 deref_addrof                        = "allow" # (*(&raw mut STATIC)) is how statics are reached until Track 2 removes them
 missing_safety_doc                  = "allow" # most unsafe fns go away in Track 2, new ones need a Safety section
-
-# Disabled by Default (nursery): enabled
-# nursery     = { level = "warn", priority = -1 }
 literal_string_with_formatting_args = "warn"
 needless_pass_by_ref_mut            = "warn"
 too_long_first_doc_paragraph        = "warn"
-
-# Disabled by Default (restriction): enabled
-# restriction = { level = "warn", priority = -1 }
 allow_attributes                    = "warn"
-# allow_attributes_without_reason     = "warn"
-# as_conversions                      = "warn"
 shadow_same                         = "warn"
 unused_result_ok                    = "warn"
 assigning_clones                    = "warn"
@@ -171,3 +162,39 @@ trivially_copy_pass_by_ref          = "warn"
 uninlined_format_args               = "warn"
 unnecessary_semicolon               = "warn"
 used_underscore_binding             = "warn"
+
+absolute_paths = "warn"
+mod_module_files = "warn"
+#too_long_first_doc_paragraph = "warn"
+too_many_lines = "warn"
+#used_underscore_items = "warn"
+
+# Consistency: one way to write the same thing.
+#manual_assert_eq = "warn"
+#match_same_arms = "allow"
+#redundant_closure_for_method_calls = "warn"
+#semicolon_if_nothing_returned = "warn"
+#use_self = "allow"
+
+# Performance.
+#large_futures = "warn"
+#large_stack_arrays = "warn"
+#needless_pass_by_value = "warn"
+#perf = { level = "warn", priority = -1 }
+
+# Determinism: the libraries do no I/O, never read the clock and never
+# depend on the order of a hash map.
+#disallowed_methods = "warn"
+#iter_over_hash_type = "warn"
+#print_stderr = "warn"
+#print_stdout = "warn"
+
+# Never silently wrong: no unfinished paths, no enum variants swallowed by
+# a wildcard.
+#todo = "warn"
+#unimplemented = "warn"
+#wildcard_enum_match_arm = "allow"
+
+# Every exception to a lint is an expect with its reason.
+#allow_attributes = "warn"
+#allow_attributes_without_reason = "warn"

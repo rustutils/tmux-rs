@@ -1,6 +1,3 @@
-# https://doc.rust-lang.org/stable/clippy/lint_configuration.html
-# https://rust-lang.github.io/rust-clippy/master/index.html
-
 avoid-breaking-exported-api = false
 
 disallowed-types = [
@@ -13,11 +10,5 @@ disallowed-methods = [
     { path = "str::as_ptr", reason = "likely an error from refactoring" },
 ]
 
-# Only Windows builds windows-sys and windows-link, which tmux-rs never
-# targets. Crates between pick different versions (polling 3.12 wants
-# windows-sys 0.101, others 0.61), so several appear in Cargo.lock.
-#
-# syn runs only at compile time, in proc macros: thiserror 2.0.21 uses
-# syn 3, num_enum_derive still syn 2. Drop it from the list once
-# num_enum moves to syn 3.
 allowed-duplicate-crates = ["windows-sys", "windows-link", "syn"]
+absolute-paths-max-segments = 3
