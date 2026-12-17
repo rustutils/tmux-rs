@@ -23,8 +23,8 @@
 //!
 //! Lookups return a copy of the buffer ([`PasteBuffer`] shares its data,
 //! so this is cheap). Callers keep the name or the copy, never a pointer.
-//! The functions that raise notifications are unsafe until notify.rs is
-//! converted.
+//! The functions that raise notifications are unsafe as long as
+//! [`events_fire`] is.
 
 pub mod store;
 
