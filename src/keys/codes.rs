@@ -509,8 +509,8 @@ fn location_lookup(name: &[u8]) -> Option<MouseLocation> {
 
 /// `name` without `prefix` at its start, case ignored.
 fn strip_prefix_ignore_case<'a>(name: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
-    let head = name.get(..prefix.len())?;
-    head.eq_ignore_ascii_case(prefix).then(|| &name[prefix.len()..])
+    let (head, rest) = name.split_at_checked(prefix.len())?;
+    head.eq_ignore_ascii_case(prefix).then_some(rest)
 }
 
 // The mouse keys code asks for by name (3.8 has a constant for each).
