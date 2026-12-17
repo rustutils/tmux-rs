@@ -43,6 +43,14 @@ struct ScreenHost {
     logging: bool,
 }
 
+impl ScreenHost {
+    /// A host for a screen with these `hyperlinks`, logging when the
+    /// server does.
+    fn new(hyperlinks: Option<HyperlinksRef>) -> Self {
+        Self { hyperlinks, logging: log_get_level() != 0 }
+    }
+}
+
 impl DrawHost for ScreenHost {
     fn parse_style(&mut self, sy: &mut Style, base: &GridCell, text: &[u8]) -> bool {
         if style_parse(sy, base, text).is_err() {
@@ -95,10 +103,7 @@ pub fn format_draw<S: WriterSink>(
     srs: Option<&mut Vec<StyleRange>>,
     default_colours: bool,
 ) {
-    let mut host = ScreenHost {
-        hyperlinks: w.screen().hyperlinks().cloned(),
-        logging: log_get_level() != 0,
-    };
+    let mut host = ScreenHost::new(w.screen().hyperlinks().cloned());
     let drawn = draw::draw(&mut host, base, available, expanded, srs.is_some(), default_colours);
 
     // The fill, each run at its column, and the cursor back where it was.
@@ -116,10 +121,7 @@ pub fn format_draw<S: WriterSink>(
 pub(crate) fn format_drawer(
     hyperlinks: Option<HyperlinksRef>,
 ) -> impl FnMut(&GridCell, u32, &str) -> Drawn {
-    let mut host = ScreenHost {
-        hyperlinks,
-        logging: log_get_level() != 0,
-    };
+    let mut host = ScreenHost::new(hyperlinks);
     move |base, available, expanded| {
         draw::draw(&mut host, base, available, expanded.as_bytes(), false, false)
     }
@@ -135,10 +137,7 @@ pub(crate) fn format_layout(
     expanded: &[u8],
     default_colours: bool,
 ) -> Drawn {
-    let mut host = ScreenHost {
-        hyperlinks,
-        logging: log_get_level() != 0,
-    };
+    let mut host = ScreenHost::new(hyperlinks);
     draw::draw(&mut host, base, available, expanded, false, default_colours)
 }
 
