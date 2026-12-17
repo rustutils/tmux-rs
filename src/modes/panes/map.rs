@@ -126,7 +126,7 @@ pub fn pane_area(cell: (u32, u32, u32, u32), status_border: bool, status: Status
         return None;
     }
     let (xoff, yoff, csx, csy) = cell;
-    let (x, y, mut x2, mut y2) = if scale.fits() {
+    let (x, y, x2, y2) = if scale.fits() {
         (xoff, yoff, xoff + csx, yoff + csy)
     } else {
         // The products are in u64: u_int arithmetic in C, which a
@@ -142,13 +142,8 @@ pub fn pane_area(cell: (u32, u32, u32, u32), status_border: bool, status: Status
     if x >= dsx || y >= dsy {
         return None;
     }
-    if x2 <= x {
-        x2 = x + 1;
-    }
-    if y2 <= y {
-        y2 = y + 1;
-    }
-    let (x2, y2) = (x2.min(dsx), y2.min(dsy));
+    // At least one cell each way, within the map.
+    let (x2, y2) = (x2.max(x + 1).min(dsx), y2.max(y + 1).min(dsy));
     let (mut y, sx, mut sy) = (y, x2 - x, y2 - y);
     if sx == 0 || sy == 0 {
         return None;
