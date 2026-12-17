@@ -15,7 +15,7 @@
 use std::borrow::Cow;
 use std::ffi::{CStr, CString, OsStr, c_void};
 use std::mem::{size_of, zeroed};
-use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::ptr::{null, null_mut};
 
 use tmux_log::{fatal, fatalx};
@@ -301,15 +301,14 @@ pub unsafe fn client_main(
         }
         CLIENT_PEER = proc_add_peer(fd, PeerHandler::Client);
 
-        let cwd =
-            find_cwd().map(|e| CString::new(e.into_os_string().into_string().unwrap()).unwrap());
+        let cwd = find_cwd().and_then(|e| CString::new(e.into_os_string().into_vec()).ok());
         let cwd = cwd.as_deref().or_else(|| find_home()).unwrap_or(c"/");
 
         let ttynam = ttyname(STDIN_FILENO);
         let ttynam = if ttynam.is_null() { c"" } else { CStr::from_ptr(ttynam.cast()) };
 
-        let termname = std::env::var("TERM")
-            .map(|s| CString::new(s).unwrap())
+        let termname = std::env::var_os("TERM")
+            .and_then(|s| CString::new(s.into_vec()).ok())
             .unwrap_or_default();
 
         /*
