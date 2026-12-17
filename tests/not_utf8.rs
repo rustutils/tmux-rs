@@ -187,6 +187,40 @@ fn new_session_directory_like_3_8() {
     assert!(out.asked[0].ends_with(b"\xff\n"), "{:?}", out.asked);
 }
 
+/// A client started in a directory whose name is not UTF-8 gives the
+/// server that directory, so a new session and a new window start there,
+/// not in the home directory (ENG-1035).
+#[test]
+fn client_directory_like_3_8() {
+    let Some((dir, _)) = byte_dir("cwd") else {
+        return;
+    };
+    let ask = |bin: PathBuf| {
+        let mut h = TmuxTestHarness::with_bin(bin);
+        h.new_session()
+            .args(["-x", "80", "-y", "24", "sleep 1000"])
+            .current_dir(&dir)
+            .run()
+            .assert_success();
+        h.cmd()
+            .args(["new-window", "-d", "sleep 1000"])
+            .current_dir(&dir)
+            .run()
+            .assert_success();
+        [":0", ":1"].map(|t| {
+            h.cmd()
+                .args(["display-message", "-p", "-t", t, "#{pane_current_path}"])
+                .run()
+                .output
+                .stdout
+        })
+    };
+    let (want, got) = (ask(reference_bin()), ask(cargo_bin()));
+    let _ = std::fs::remove_dir(&dir);
+    assert!(want[0].ends_with(b"\xff\n"), "{want:?}");
+    assert_eq!(got, want);
+}
+
 #[test]
 fn a_relative_directory_like_3_8() {
     // A relative directory is joined to the directory of the client that

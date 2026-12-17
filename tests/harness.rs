@@ -344,6 +344,7 @@ impl TmuxTestHarness {
             env_vars: Vec::new(),
             env_removed: Vec::new(),
             stdin_data: None,
+            current_dir: None,
         }
     }
 
@@ -356,6 +357,7 @@ impl TmuxTestHarness {
             env_vars: Vec::new(),
             env_removed: Vec::new(),
             stdin_data: None,
+            current_dir: None,
         }
     }
 
@@ -425,6 +427,7 @@ pub struct TmuxCommandBuilder<'a> {
     env_vars: Vec<(std::ffi::OsString, std::ffi::OsString)>,
     env_removed: Vec<std::ffi::OsString>,
     stdin_data: Option<String>,
+    current_dir: Option<PathBuf>,
 }
 
 impl<'a> TmuxCommandBuilder<'a> {
@@ -451,6 +454,12 @@ impl<'a> TmuxCommandBuilder<'a> {
     /// Removes a variable from the environment of this command.
     pub fn env_remove(mut self, key: impl Into<std::ffi::OsString>) -> Self {
         self.env_removed.push(key.into());
+        self
+    }
+
+    /// Runs this command in `dir`, the client's working directory.
+    pub fn current_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.current_dir = Some(dir.into());
         self
     }
 
@@ -510,6 +519,9 @@ impl<'a> TmuxCommandBuilder<'a> {
         }
         for k in &self.env_removed {
             cmd.env_remove(k);
+        }
+        if let Some(dir) = &self.current_dir {
+            cmd.current_dir(dir);
         }
 
         if let Some(ref data) = self.stdin_data {

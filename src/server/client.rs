@@ -13,7 +13,8 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString};
+use std::ffi::{CStr, CString, OsStr};
+use std::os::unix::ffi::OsStrExt as _;
 use std::mem::{self, size_of};
 use std::os::fd::{AsFd as _, BorrowedFd, FromRawFd as _, OwnedFd};
 use std::path::PathBuf;
@@ -2955,14 +2956,16 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
                 let Some(cwd) = msg.string() else {
                     return -1;
                 };
-                if libc::access(cwd.as_ptr().cast(), libc::X_OK) == 0 {
-                    let bytes = cwd.to_string_lossy().into_owned();
-                    (*c).cwd = Some(PathBuf::from(bytes));
+                // The directory is kept as its bytes, which need not be
+                // UTF-8.
+                let path = |p: &CStr| PathBuf::from(OsStr::from_bytes(p.to_bytes()));
+                (*c).cwd = Some(if rustix::fs::access(cwd, rustix::fs::Access::EXEC_OK).is_ok() {
+                    path(cwd)
                 } else if let Some(home) = find_home() {
-                    (*c).cwd = Some(PathBuf::from(home.to_string_lossy().into_owned()));
+                    path(home)
                 } else {
-                    (*c).cwd = Some(PathBuf::from("/"));
-                }
+                    PathBuf::from("/")
+                });
                 // log_debug("client %p IDENTIFY_CWD %s", c, data);
             }
             MsgType::IdentifyStdin => {
