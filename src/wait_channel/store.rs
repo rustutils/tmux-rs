@@ -92,9 +92,7 @@ impl EventWaiters {
 
     /// Takes the waiters matching `f` out of the list.
     pub fn take(&mut self, f: impl Fn(&EventWaiter) -> bool) -> Vec<EventWaiter> {
-        let (taken, kept) = std::mem::take(&mut self.list).into_iter().partition(|w| f(w));
-        self.list = kept;
-        taken
+        self.list.extract_if(.., |w| f(w)).collect()
     }
 }
 
@@ -259,9 +257,7 @@ impl<W: Clone> WaitChannels<W> {
         for name in names {
             let c = self.channels.get_mut(&name).expect("collected above");
             for list in [&mut c.waiters, &mut c.lockers] {
-                let (theirs, kept) = std::mem::take(list).into_iter().partition(&is_its);
-                *list = kept;
-                woken.extend::<Vec<W>>(theirs);
+                woken.extend(list.extract_if(.., |w| is_its(w)));
             }
             self.remove_empty(&name);
         }
