@@ -86,13 +86,17 @@ pub static WINDOW_COPY_MODE: WindowMode = WindowMode {
     key: None,
 };
 
+/// Whether `mode` is copy mode or view mode, which share their data.
+fn is_copy_or_view(mode: *const WindowMode) -> bool {
+    std::ptr::eq(mode, &WINDOW_COPY_MODE) || std::ptr::eq(mode, &WINDOW_VIEW_MODE)
+}
+
 /// The screen copy or view mode shows a part of (3.8's `get_screen` of
 /// the two modes): the clone of the pane's screen it was started on.
 /// None for a mode that is neither.
 pub unsafe fn window_copy_get_screen(wme: *mut WindowModeEntry) -> Option<*mut Screen> {
     unsafe {
-        let mode = (*wme).mode;
-        if !std::ptr::eq(mode, &WINDOW_COPY_MODE) && !std::ptr::eq(mode, &WINDOW_VIEW_MODE) {
+        if !is_copy_or_view((*wme).mode) {
             return None;
         }
         Some(&raw mut *(*(*wme).data.cast::<WindowCopyModeData>()).mode.backing)
@@ -504,8 +508,7 @@ pub unsafe fn window_copy_mode_of(wp: &WindowPane) -> Option<&CopyMode> {
     let wme = *wp.modes.first()?;
     // SAFETY: the caller keeps the entry and its data valid.
     unsafe {
-        let mode = (*wme).mode;
-        if !std::ptr::eq(mode, &WINDOW_COPY_MODE) && !std::ptr::eq(mode, &WINDOW_VIEW_MODE) {
+        if !is_copy_or_view((*wme).mode) {
             return None;
         }
         Some(&(*(*wme).data.cast::<WindowCopyModeData>()).mode)
