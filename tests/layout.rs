@@ -42,7 +42,8 @@ fn list_panes(tmux: &TmuxTestHarness) -> Vec<PaneInfo> {
         .collect()
 }
 
-/// Create a harness with a session of the given size and the given number of panes.
+/// Create a harness with a session of the given size and the given number of
+/// panes.
 fn setup(cols: u32, rows: u32, num_panes: u32) -> TmuxTestHarness {
     let mut tmux = TmuxTestHarness::new();
     tmux.new_session()
@@ -70,7 +71,8 @@ fn layout_even_horizontal() {
     let panes = list_panes(&tmux);
     assert_eq!(panes.len(), 4);
 
-    // All panes should have equal width (within 1 cell due to rounding and separators).
+    // All panes should have equal width (within 1 cell due to rounding and
+    // separators).
     let widths: Vec<u32> = panes.iter().map(|p| p.width).collect();
     let min = *widths.iter().min().unwrap();
     let max = *widths.iter().max().unwrap();
@@ -79,7 +81,8 @@ fn layout_even_horizontal() {
         "even-horizontal widths should be equal (within 1), got {widths:?}"
     );
 
-    // All panes should have the same height (full window height minus status line).
+    // All panes should have the same height (full window height minus status
+    // line).
     let heights: Vec<u32> = panes.iter().map(|p| p.height).collect();
     let h0 = heights[0];
     for h in &heights {
@@ -237,7 +240,8 @@ fn layout_tiled_5_panes() {
     let min_w = *widths.iter().min().unwrap();
     let max_h = *heights.iter().max().unwrap();
     let min_h = *heights.iter().min().unwrap();
-    // Width ratio should be reasonable (max is at most 2x min + 1 for rounding).
+    // Width ratio should be reasonable (max is at most 2x min + 1 for
+    // rounding).
     assert!(
         max_w <= min_w * 2 + 2,
         "tiled 5: width spread too large: {widths:?}"
@@ -259,8 +263,8 @@ fn layout_tiled_6_panes() {
     let panes = list_panes(&tmux);
     assert_eq!(panes.len(), 6);
 
-    // With 6 panes in a 200x200 window, tiled should produce a roughly 3x2 or 2x3 Grid.
-    // Check that no two panes overlap.
+    // With 6 panes in a 200x200 window, tiled should produce a roughly 3x2 or
+    // 2x3 Grid. Check that no two panes overlap.
     for i in 0..panes.len() {
         for j in (i + 1)..panes.len() {
             let a = &panes[i];
@@ -379,7 +383,8 @@ fn layout_nested_splits() {
         "right-side panes should have left > 0"
     );
 
-    // The two right panes should be stacked vertically (same left, different top).
+    // The two right panes should be stacked vertically (same left, different
+    // top).
     assert_eq!(
         panes[1].left, panes[2].left,
         "right-side panes should have same left coordinate"

@@ -47,7 +47,8 @@ fn unbind_key_removes_binding() {
     tmux.cmd().args(["unbind-key", "Y"]).run().assert_success();
 
     // Verify it's gone -- filter to prefix table bindings for 'Y'
-    // We look specifically for " Y " to avoid matching other keys that contain Y
+    // We look specifically for " Y " to avoid matching other keys that contain
+    // Y
     let result = tmux.cmd().args(["list-keys", "-T", "prefix"]).run();
     let output = result.stdout_str();
     // Check that there's no line binding the bare key Y in the prefix table

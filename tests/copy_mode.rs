@@ -248,7 +248,8 @@ fn copy_selection_with_send_keys() {
 
     std::thread::sleep(Duration::from_millis(200));
     let buf = show_buffer(&tmux);
-    // Should have captured at least the first word-like content from the top of scrollback
+    // Should have captured at least the first word-like content from the top of
+    // scrollback
     assert!(
         !buf.is_empty(),
         "buffer should not be empty after copy-selection"
@@ -317,8 +318,8 @@ fn page_up_down() {
     std::thread::sleep(Duration::from_millis(200));
     let _y_after_pgup = tmux.query("#{copy_cursor_y}");
 
-    // After page-up, the cursor_y in the scrollback coordinate system should change
-    // (the cursor y stays in the viewport but the scroll offset changes)
+    // After page-up, the cursor_y in the scrollback coordinate system should
+    // change (the cursor y stays in the viewport but the scroll offset changes)
     // We can also check scroll_position
     let scroll_pos = tmux.query("#{scroll_position}");
     let scroll_num: i32 = scroll_pos.parse().unwrap_or(0);
@@ -774,7 +775,8 @@ fn jump_again_vi() {
     send_copy_cmd(&tmux, "cursor-up");
     send_copy_cmd(&tmux, "start-of-line");
 
-    // jump-forward to 'a' -- from col 0 which is 'a', should find next 'a' at col 3
+    // jump-forward to 'a' -- from col 0 which is 'a', should find next 'a' at
+    // col 3
     send_copy_cmd_with_args(&tmux, &["jump-forward", "a"]);
     let x1 = tmux.query("#{copy_cursor_x}");
     assert_eq!(x1, "3", "first jump-forward 'a' should land at col 3");

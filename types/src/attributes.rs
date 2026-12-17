@@ -14,8 +14,8 @@
 //! Terminal text attribute parsing and formatting.
 //!
 //! Converts between [`GridAttr`] bitflags and their string representation.
-//! Supports 14 attributes (bright or bold, dim, underscore variants, blink, reverse,
-//! hidden, italics, strikethrough, overline, acs or charset).
+//! Supports 14 attributes (bright or bold, dim, underscore variants, blink,
+//! reverse, hidden, italics, strikethrough, overline, acs or charset).
 //!
 //! String format uses comma-separated names (e.g. `"bold,italics,underline"`).
 //! Delimiters can be commas, spaces, or pipes. Parsing is case-insensitive.
@@ -34,8 +34,8 @@ struct TableEntry {
 
 /// Maps `GridAttr` to attribute names.
 ///
-/// May contain duplicates (aliases). When converting to string, the first one is used. When
-/// parsing, either one is accepted.
+/// May contain duplicates (aliases). When converting to string, the first one
+/// is used. When parsing, either one is accepted.
 const TABLE: [TableEntry; 15] = [
     TableEntry {
         name: "acs",
@@ -344,7 +344,8 @@ mod tests {
     #[test]
     fn round_trip_single_attributes() {
         // Each attribute should survive a round-trip (parse then format).
-        // Note: "bold" → BRIGHT → "bright," (alias doesn't round-trip to same name).
+        // Note: "bold" → BRIGHT → "bright," (alias doesn't round-trip to same
+        // name).
         let names = [
             "bright",
             "dim",

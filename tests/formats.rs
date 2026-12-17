@@ -6,8 +6,8 @@
 //! (`#{l:...}`) returns before most other modifiers run.
 //!
 //! The expected values were checked against tmux 3.8 (`TMUX_SERVER_BIN` and
-//! `TMUX_CLIENT_BIN` set to the reference tmux 3.8). Cases that 3.8 passes and tmux-rs
-//! does not are in the ignored tests at the end, grouped by what is
+//! `TMUX_CLIENT_BIN` set to the reference tmux 3.8). Cases that 3.8 passes and
+//! tmux-rs does not are in the ignored tests at the end, grouped by what is
 //! missing, so `--ignored` shows what is left to port.
 //!
 //! display-message -p passes the format through strftime first, so a `%`
@@ -1120,8 +1120,8 @@ fn wait_at(tmux: &TmuxTestHarness, target: &str, format: &str, expected: &str) {
 
 /// 3.8's variables for the modes and cursor of the screen a pane shows,
 /// set by escape sequences the pane's program writes: `bracket_paste_flag`,
-/// `cursor_blinking`, `cursor_very_visible`, `cursor_shape`, `cursor_colour` and
-/// `pane_private_modes` (the DECSET numbers, 12 only when the application
+/// `cursor_blinking`, `cursor_very_visible`, `cursor_shape`, `cursor_colour`
+/// and `pane_private_modes` (the DECSET numbers, 12 only when the application
 /// set blinking).
 #[test]
 fn screen_mode_variables() {
@@ -1351,8 +1351,8 @@ fn pane_command_and_pipe() {
 }
 
 /// 3.8's session alert variables: `session_alert` gives each kind of alert
-/// once, `session_bell_flag`, `session_activity_flag` and `session_silence_flag`
-/// whether any window has it.
+/// once, `session_bell_flag`, `session_activity_flag` and
+/// `session_silence_flag` whether any window has it.
 #[test]
 fn session_alert_variables() {
     let tmux = server();

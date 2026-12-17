@@ -14,8 +14,8 @@
 //! Grid reader: cursor navigation over a terminal Grid.
 //!
 //! A `GridReader` provides stateful cursor movement over a `Grid`, used
-//! primarily by copy mode for word and character jumping, selection, and search.
-//! The reader tracks a `(cx, cy)` position and the Grid it operates on.
+//! primarily by copy mode for word and character jumping, selection, and
+//! search. The reader tracks a `(cx, cy)` position and the Grid it operates on.
 //!
 //! ## Coordinate system
 //! - `cx`: column (0-based, left to right)
@@ -27,7 +27,8 @@
 //! ## Word boundaries
 //! Word movement functions classify characters into three categories:
 //! 1. **Whitespace**: space characters (matched by `WHITESPACE`)
-//! 2. **Separators**: configurable set (e.g. `-_@.`), from `word-separators` option
+//! 2. **Separators**: configurable set (e.g. `-_@.`), from `word-separators`
+//!    option
 //! 3. **Word characters**: everything else (letters, digits, etc.)
 //!
 //! Word boundaries occur between adjacent characters of different categories.
@@ -71,15 +72,16 @@ impl<'a> GridReader<'a> {
         (self.cx, self.cy)
     }
 
-    /// Return the length of the current line (number of non-default cells from the left).
+    /// Return the length of the current line (number of non-default cells from
+    /// the left).
     pub fn line_length(&self) -> u32 {
         self.gd.line_length(self.cy)
     }
 
     /// Move cursor right by one character, skipping PADDING cells.
     /// If `wrap` is set and the cursor is at the end of the line, wraps to the
-    /// start of the next line. If `all` is set, uses the full Grid width instead
-    /// of the line content length as the right boundary.
+    /// start of the next line. If `all` is set, uses the full Grid width
+    /// instead of the line content length as the right boundary.
     pub fn cursor_right(&mut self, wrap: u32, all: i32, onemore: bool) {
         let px = if all != 0 {
             self.gd.sx
@@ -106,7 +108,8 @@ impl<'a> GridReader<'a> {
 
     /// Move cursor left by one character, skipping PADDING cells.
     /// If `wrap` is set, wraps from column 0 to the end of the previous line.
-    /// Also wraps across wrapped lines (WRAPPED flag) regardless of the `wrap` parameter.
+    /// Also wraps across wrapped lines (WRAPPED flag) regardless of the `wrap`
+    /// parameter.
     pub fn cursor_left(&mut self, wrap: i32) {
         while self.cx > 0 {
             let gc = self.gd.get_cell(self.cx, self.cy);
@@ -131,7 +134,8 @@ impl<'a> GridReader<'a> {
         }
     }
 
-    /// Move cursor down one row. Adjusts cx leftward if it lands on a PADDING cell.
+    /// Move cursor down one row. Adjusts cx leftward if it lands on a PADDING
+    /// cell.
     pub fn cursor_down(&mut self) {
         if self.cy < self.gd.hsize + self.gd.sy - 1 {
             self.cy += 1;
@@ -145,7 +149,8 @@ impl<'a> GridReader<'a> {
         }
     }
 
-    /// Move cursor up one row. Adjusts cx leftward if it lands on a PADDING cell.
+    /// Move cursor up one row. Adjusts cx leftward if it lands on a PADDING
+    /// cell.
     pub fn cursor_up(&mut self) {
         if self.cy > 0 {
             self.cy -= 1;
@@ -179,7 +184,8 @@ impl<'a> GridReader<'a> {
 
     /// Move cursor to the end of the current line. If `wrap` is set, follows
     /// wrapped lines downward to find the true end of the logical line.
-    /// If `all` is set, moves to the full Grid width rather than content length.
+    /// If `all` is set, moves to the full Grid width rather than content
+    /// length.
     pub fn cursor_end_of_line(&mut self, wrap: i32, all: i32) {
         if wrap != 0 {
             let yy = self.gd.hsize + self.gd.sy - 1;
@@ -200,13 +206,13 @@ impl<'a> GridReader<'a> {
         }
     }
 
-    /// Handle line wrapping during forward iteration. If the cursor has moved past
-    /// the end of the current line (`cx > *xx`), advances to the next line (following
-    /// WRAPPED flags). Updates `*xx` and `*yy` to reflect the new line boundaries.
-    /// Returns 0 if the cursor cannot advance further (reached the last line).
-    /// The cursor then stays one past `*xx`, but never past the column after
-    /// the last one: on a last line as wide as the grid 3.8 leaves it at
-    /// `sx + 1`, which no caller can show.
+    /// Handle line wrapping during forward iteration. If the cursor has moved
+    /// past the end of the current line (`cx > *xx`), advances to the next line
+    /// (following WRAPPED flags). Updates `*xx` and `*yy` to reflect the new
+    /// line boundaries. Returns 0 if the cursor cannot advance further (reached
+    /// the last line). The cursor then stays one past `*xx`, but never past the
+    /// column after the last one: on a last line as wide as the grid 3.8 leaves
+    /// it at `sx + 1`, which no caller can show.
     pub fn handle_wrap(&mut self, xx: &mut u32, yy: &mut u32) -> i32 {
         while self.cx > *xx {
             if self.cy == *yy {
@@ -230,9 +236,10 @@ impl<'a> GridReader<'a> {
         1
     }
 
-    /// Check whether the character at the current cursor position is in the given
-    /// character set. Returns false for PADDING cells. Used to classify characters
-    /// as whitespace, separators, or word characters during word movement.
+    /// Check whether the character at the current cursor position is in the
+    /// given character set. Returns false for PADDING cells. Used to classify
+    /// characters as whitespace, separators, or word characters during word
+    /// movement.
     pub fn in_set(&self, set: &CStr) -> bool {
         self.in_set_width(set) != 0
     }
@@ -246,8 +253,9 @@ impl<'a> GridReader<'a> {
 
     /// Move cursor forward to the start of the next word (vi `w` behavior).
     ///
-    /// Skips over the current token (word or separator run), then skips whitespace,
-    /// landing on the first character of the next word. Handles line wrapping.
+    /// Skips over the current token (word or separator run), then skips
+    /// whitespace, landing on the first character of the next word. Handles
+    /// line wrapping.
     pub fn cursor_next_word(&mut self, separators: &CStr) {
         // Do not break up wrapped words.
         let mut xx = if self
@@ -301,11 +309,12 @@ impl<'a> GridReader<'a> {
         }
     }
 
-    /// Move cursor forward to the end of the current or next word (vi `e` behavior).
+    /// Move cursor forward to the end of the current or next word (vi `e`
+    /// behavior).
     ///
-    /// If on whitespace, skips to the next non-whitespace token and advances to its
-    /// end. If inside a word, advances to the end of that word. If on a separator,
-    /// advances to the end of the separator run.
+    /// If on whitespace, skips to the next non-whitespace token and advances to
+    /// its end. If inside a word, advances to the end of that word. If on a
+    /// separator, advances to the end of the separator run.
     pub fn cursor_next_word_end(&mut self, separators: &CStr) {
         // Do not break up wrapped words.
         let mut xx = if self
@@ -350,13 +359,16 @@ impl<'a> GridReader<'a> {
         }
     }
 
-    /// Move cursor backward to the start of the previous word (vi `b` behavior).
+    /// Move cursor backward to the start of the previous word (vi `b`
+    /// behavior).
     ///
-    /// If `already` is set (the normal case from copy mode), first skips backward
-    /// past whitespace to find a word, then scans backward through that word to
-    /// find its start. The cursor lands on the first character of the word.
+    /// If `already` is set (the normal case from copy mode), first skips
+    /// backward past whitespace to find a word, then scans backward through
+    /// that word to find its start. The cursor lands on the first character of
+    /// the word.
     ///
-    /// If `stop_at_eol` is true, stops at line boundaries rather than crossing them.
+    /// If `stop_at_eol` is true, stops at line boundaries rather than crossing
+    /// them.
     pub fn cursor_previous_word(&mut self, separators: &CStr, already: i32, stop_at_eol: bool) {
         let mut oldx: i32;
         let word_is_letters;
@@ -422,8 +434,8 @@ impl<'a> GridReader<'a> {
         self.cy = oldy;
     }
 
-    /// Jump forward to the next occurrence of character `jc` on the current logical
-    /// line (vi `f` behavior). Returns `true` if found. Does not cross
+    /// Jump forward to the next occurrence of character `jc` on the current
+    /// logical line (vi `f` behavior). Returns `true` if found. Does not cross
     /// non-wrapped line boundaries.
     pub fn cursor_jump(&mut self, jc: &Utf8Data) -> bool {
         let mut px = self.cx;
@@ -451,9 +463,9 @@ impl<'a> GridReader<'a> {
         false
     }
 
-    /// Jump backward to the previous occurrence of character `jc` on the current
-    /// logical line (vi `F` behavior). Returns `true` if found. Does not
-    /// cross non-wrapped line boundaries.
+    /// Jump backward to the previous occurrence of character `jc` on the
+    /// current logical line (vi `F` behavior). Returns `true` if found. Does
+    /// not cross non-wrapped line boundaries.
     pub fn cursor_jump_back(&mut self, jc: &Utf8Data) -> bool {
         let mut xx = self.cx + 1;
 
@@ -480,7 +492,8 @@ impl<'a> GridReader<'a> {
         false
     }
 
-    /// Move the cursor to the first non-space character on the current logical line.
+    /// Move the cursor to the first non-space character on the current logical
+    /// line.
     pub fn cursor_back_to_indentation(&mut self) {
         let yy = self.gd.hsize + self.gd.sy - 1;
         let oldx = self.cx;

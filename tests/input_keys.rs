@@ -265,8 +265,8 @@ fn input_keys_control_punct() {
 // Ported from the second half of regress/input-keys.sh (the
 // `assert_extended_key` block after `set -g extended-keys always`). With
 // extended-keys enabled, modifier combinations on F-keys, arrows, and the
-// Home, End, PageUp, PageDown, Insert and Delete cluster encode as `^[[<base>;<mods>~`
-// or `^[[1;<mods><letter>` where the modifier digit is:
+// Home, End, PageUp, PageDown, Insert and Delete cluster encode as
+// `^[[<base>;<mods>~` or `^[[1;<mods><letter>` where the modifier digit is:
 //   2 = S-, 3 = M-, 4 = S-M-, 5 = C-, 6 = S-C-, 7 = C-M-, 8 = S-C-M-.
 fn enable_extended_keys(tmux: &TmuxTestHarness) {
     tmux.cmd()

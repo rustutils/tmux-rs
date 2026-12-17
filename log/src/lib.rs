@@ -36,7 +36,8 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use tmux_compat::vis::{VisFlags, stravis_bytes};
 
 /// Log a debug message with the calling `file:line`. Formatted via
-/// `format_args!`, sanitized via `stravis_bytes(VIS_OCTAL|VIS_CSTYLE|VIS_TAB|VIS_NL)`.
+/// `format_args!`, sanitized via
+/// `stravis_bytes(VIS_OCTAL|VIS_CSTYLE|VIS_TAB|VIS_NL)`.
 ///
 /// Writes nothing if no log file is currently open.
 #[macro_export]
@@ -60,7 +61,8 @@ macro_rules! fatalx_ {
     };
 }
 
-// can't use File because it's open before fork which causes issues with how file works
+// can't use File because it's open before fork which causes issues with how
+// file works
 static LOG_FILE: Mutex<Option<LineWriter<File>>> = Mutex::new(None);
 static LOG_LEVEL: AtomicI32 = AtomicI32::new(0);
 
@@ -170,9 +172,9 @@ fn log_write_at(args: std::fmt::Arguments, prefix: &str, file: &str, line: u32) 
 }
 
 /// Adapter that routes `log` crate records into our existing log pipeline
-/// (stravis sanitization and the custom timestamp and file:line format). Installed
-/// once at startup by [`log_install_logger`] and remains registered across
-/// fork (child inherits it, file handle is re-opened by `log_open`).
+/// (stravis sanitization and the custom timestamp and file:line format).
+/// Installed once at startup by [`log_install_logger`] and remains registered
+/// across fork (child inherits it, file handle is re-opened by `log_open`).
 struct TmuxLogger;
 
 impl ::log::Log for TmuxLogger {
@@ -242,7 +244,8 @@ mod tests {
 
     use super::*;
 
-    /// Serialize tests because they mutate process-wide `LOG_FILE` and `LOG_LEVEL`.
+    /// Serialize tests because they mutate process-wide `LOG_FILE` and
+    /// `LOG_LEVEL`.
     static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     /// Swap `LOG_FILE` to a tempfile, raise `LOG_LEVEL`, return a guard that
@@ -323,7 +326,8 @@ mod tests {
     #[test]
     fn stravis_sanitizes_control_chars() {
         let mut cap = LogCapture::new();
-        // Embed a newline and a tab. stravis with VIS_NL|VIS_TAB must escape them.
+        // Embed a newline and a tab. stravis with VIS_NL|VIS_TAB must escape
+        // them.
         log_debug!("a\nb\tc");
         let contents = cap.read_contents();
         // stravis VIS_CSTYLE emits \n and \t literal backslash-escapes.

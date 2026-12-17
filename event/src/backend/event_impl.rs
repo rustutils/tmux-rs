@@ -119,8 +119,8 @@ pub fn io_register(
                 Some(IoHandle { id })
             }
             Err(_) => {
-                // Non-epolable fd (regular file, etc.), so treat it as always ready.
-                // The callback fires on every event_loop iteration.
+                // Non-epolable fd (regular file, etc.), so treat it as always
+                // ready. The callback fires on every event_loop iteration.
                 base.fallback_io.insert(id, (fd, fallback_events));
                 base.io_callbacks.insert(id, callback);
                 Some(IoHandle { id })

@@ -55,7 +55,8 @@ pub struct Ibuf {
     pub fd: c_int,
 }
 
-/// Output message queue. Holds ibuf messages waiting to be written to the socket.
+/// Output message queue. Holds ibuf messages waiting to be written to the
+/// socket.
 #[repr(C)]
 #[derive(Debug)]
 pub struct MsgBuf {
@@ -222,8 +223,8 @@ pub unsafe fn imsg_read(imsgbuf: *mut ImsgBuf) -> isize {
         }
 
         let mut n: isize;
-        // this extra labeled block isn't necessary, but makes the breaks more semantic
-        // goto fail => break 'fail
+        // this extra labeled block isn't necessary, but makes the breaks more
+        // semantic goto fail => break 'fail
         // goto again => continue 'again
         'fail: {
             'again: loop {

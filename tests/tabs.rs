@@ -7,7 +7,8 @@
 //! `steps_like_3_8` runs a pane whose program writes the input (as
 //! `tests/input_parser.rs` does, in raw mode and with a query at the end
 //! that shows all of it was parsed), then runs commands and wants the
-//! same output of every command from the reference tmux 3.8 and from this build.
+//! same output of every command from the reference tmux 3.8 and from this
+//! build.
 
 use std::path::Path;
 use std::time::{Duration, Instant};

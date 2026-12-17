@@ -13,9 +13,9 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! Regex-based string substitution (like `sed s/pattern/replacement/`).
 //!
-//! Used by tmux's format system (`#{s/pat/repl/:value}`) and window-copy search.
-//! Built on POSIX `regcomp` and `regexec`. Supports extended regex syntax and
-//! backreferences `\0`–`\9` in the replacement string.
+//! Used by tmux's format system (`#{s/pat/repl/:value}`) and window-copy
+//! search. Built on POSIX `regcomp` and `regexec`. Supports extended regex
+//! syntax and backreferences `\0`–`\9` in the replacement string.
 //!
 //! The main entry point is [`regsub`], which compiles a pattern, finds all
 //! non-overlapping matches in the input text, and replaces each with the
@@ -68,9 +68,9 @@ pub fn regsub(pattern: &CStr, with: &CStr, text: &CStr, flags: c_int) -> Option<
     let end = text_bytes.len();
 
     while start <= end {
-        // SAFETY: `text` is a NUL-terminated CStr, and `start <= end == strlen(text)`.
-        // `text.as_ptr().add(start)` therefore points at a NUL-terminated
-        // substring that `regexec` can read.
+        // SAFETY: `text` is a NUL-terminated CStr, and `start <= end ==
+        // strlen(text)`. `text.as_ptr().add(start)` therefore points at a
+        // NUL-terminated substring that `regexec` can read.
         let rc = unsafe {
             regexec(
                 &raw mut r,
@@ -89,7 +89,8 @@ pub fn regsub(pattern: &CStr, with: &CStr, text: &CStr, flags: c_int) -> Option<
         let match_start = m[0].rm_so as usize;
         let match_end = m[0].rm_eo as usize;
 
-        // Append any text not part of this match (from the end of the last match).
+        // Append any text not part of this match (from the end of the last
+        // match).
         buf.extend_from_slice(&text_bytes[last..start + match_start]);
 
         // For anchored patterns, replace the first match only.

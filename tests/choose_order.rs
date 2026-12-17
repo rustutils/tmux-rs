@@ -208,8 +208,9 @@ const TREE_FORMAT: &str = "[#{?pane_format,P:#{session_name}.#{window_index}.#{p
 /// differ. The first session ("0", window main) gets a window "b"; then
 /// "zed" (windows "y" and "a") and "alpha" (window "m"). Every window
 /// has two panes with titles in reverse order of their index, so the
-/// pane orders differ from the window orders. The first pane's output (which sets its window's
-/// activity) is let through before the other windows are made.
+/// pane orders differ from the window orders. The first pane's output (which
+/// sets its window's activity) is let through before the other windows are
+/// made.
 const TREE: &[&[&str]] = &[
     &["run-shell", "sleep 0.3"],
     &["new-window", "-d", "-n", "b", "sleep 1000"],

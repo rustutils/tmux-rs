@@ -1,6 +1,7 @@
 #![allow(clippy::disallowed_types)]
 
-// reexport everything in libc from this module, then override things we want to change the interface for
+// reexport everything in libc from this module, then override things we want to
+// change the interface for
 pub use ::libc::*;
 
 use crate::ffi::c;

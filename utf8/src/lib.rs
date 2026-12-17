@@ -28,8 +28,9 @@ use std::cell::RefCell;
 
 use libc::wchar_t;
 
-// The libc crate doesn't expose these on Linux, so declare the externs directly.
-// (Not widely a portability issue: tmux-rs already ships for Linux, macOS and BSD.)
+// The libc crate doesn't expose these on Linux, so declare the externs
+// directly. (Not widely a portability issue: tmux-rs already ships for Linux,
+// macOS and BSD.)
 unsafe extern "C" {
     fn mbtowc(pwc: *mut wchar_t, s: *const u8, n: usize) -> i32;
     fn wctomb(s: *mut u8, wc: wchar_t) -> i32;

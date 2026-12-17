@@ -2,8 +2,8 @@
 //!
 //! Ported from regress/cursor-test{1,2,3,4}.sh. The original scripts compare
 //! captured pane output byte-for-byte against .result files. We do the same:
-//! build up a string of "`cursor_x` `cursor_y` `cursor_character\n`<numbered lines>"
-//! and compare against the reference.
+//! build up a string of "`cursor_x` `cursor_y` `cursor_character\n`<numbered
+//! lines>" and compare against the reference.
 
 use std::path::PathBuf;
 use std::time::Duration;

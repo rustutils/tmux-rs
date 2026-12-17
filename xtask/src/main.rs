@@ -3,8 +3,7 @@
 //! Commands:
 //!
 //! - `metrics`: unsafe code totals and the 30 files with the most.
-//! - `false-safe`: lists functions with a safe signature that hide unsafe
-//!   code.
+//! - `false-safe`: lists functions with a safe signature that hide unsafe code.
 //! - `limits [--allow-raise]`: rewrites xtask/unsafe-limits.txt from the
 //!   current counts. Refuses to raise a limit unless told to.
 //! - `format-diff [options]`: expands formats on tmux-rs and tmux 3.8 and

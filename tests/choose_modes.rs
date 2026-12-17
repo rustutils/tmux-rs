@@ -1,6 +1,6 @@
 //! The net for the drawn choose modes (choose-tree, choose-client,
-//! choose-buffer and customize-mode) against tmux 3.8, for the choose modes series (the
-//! Linear document "Choose modes design").
+//! choose-buffer and customize-mode) against tmux 3.8, for the choose modes
+//! series (the Linear document "Choose modes design").
 //!
 //! Every case runs through the overlays net: a server of 3.8 and one of
 //! this build with the same setup, each with a client attached in a pane

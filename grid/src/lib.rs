@@ -40,12 +40,12 @@
 //!
 //! Two coordinate flavors are used throughout the code:
 //!
-//! - **Grid (absolute) coordinates**: `y` spans `0 .. hsize + sy`. This is
-//!   what the [`Grid`] methods `get_cell`, `set_cell`, `get_line`, etc. take.
-//! - **View (screen-relative) coordinates**: `y` spans `0 .. sy`, with
-//!   `y = 0` being the top of the visible screen. The `view_*` family
-//!   (`view_get_cell`, `view_set_cell`, `view_clear`, …) translates by
-//!   adding `hsize` before delegating to the absolute variant.
+//! - **Grid (absolute) coordinates**: `y` spans `0 .. hsize + sy`. This is what
+//!   the [`Grid`] methods `get_cell`, `set_cell`, `get_line`, etc. take.
+//! - **View (screen-relative) coordinates**: `y` spans `0 .. sy`, with `y = 0`
+//!   being the top of the visible screen. The `view_*` family (`view_get_cell`,
+//!   `view_set_cell`, `view_clear`, …) translates by adding `hsize` before
+//!   delegating to the absolute variant.
 //!
 //! # Line and cell encoding
 //!
@@ -135,8 +135,8 @@ pub struct GridReader<'a> {
 }
 
 // UTF-8 interop: grid pulls its codec straight from `tmux-utf8`. The
-// previous Utf8Codec trait and OnceLock registration are gone. They were an earlier
-// necessity of the circular-dep workaround, now unnecessary since
+// previous Utf8Codec trait and OnceLock registration are gone. They were an
+// earlier necessity of the circular-dep workaround, now unnecessary since
 // `tmux-utf8` is a sibling crate.
 use tmux_utf8::{utf8_build_one, utf8_set, utf8_to_data};
 
@@ -755,10 +755,10 @@ impl Grid {
 
         grid_expand_line(self, py, px + slen as u32, 8);
 
-        // SAFETY: grid_need_extended_cell, grid_extended_cell and grid_store_cell
-        // are translated-from-C helpers that still take raw pointers. They do
-        // not escape references beyond the call, and indices are in bounds after
-        // grid_expand_line above.
+        // SAFETY: grid_need_extended_cell, grid_extended_cell and
+        // grid_store_cell are translated-from-C helpers that still take raw
+        // pointers. They do not escape references beyond the call, and indices
+        // are in bounds after grid_expand_line above.
         unsafe {
             let gl = self.linedata.as_mut_ptr().add(py as usize);
             if px + slen as u32 > (*gl).cellused {
@@ -778,7 +778,8 @@ impl Grid {
         }
     }
 
-    /// Collect lines from the history if at the limit. Free the top (oldest) 10% and shift up.
+    /// Collect lines from the history if at the limit. Free the top (oldest)
+    /// 10% and shift up.
     pub fn collect_history(&mut self) {
         if self.hsize == 0 || self.hsize < self.hlimit {
             return;
@@ -881,14 +882,17 @@ impl Grid {
         debug_assert!(hsize <= upper_abs && upper_abs < lower_abs);
         debug_assert!(lower_abs < self.linedata.len());
 
-        // Remove the upper line from its position (this shifts everything above down).
+        // Remove the upper line from its position (this shifts everything above
+        // down).
         let upper_line = self.linedata.remove(upper_abs);
 
-        // Insert it at the history position (hsize), pushing visible lines down.
+        // Insert it at the history position (hsize), pushing visible lines
+        // down.
         self.linedata.insert(hsize, upper_line);
         self.linedata[hsize].time = now;
 
-        // The region shifted up by one. Insert a new empty line at the lower position.
+        // The region shifted up by one. Insert a new empty line at the lower
+        // position.
         self.linedata.insert(lower_abs + 1, GridLine::new());
         if !Colour::from_raw(bg as i32).is_default() {
             let sx = self.sx;
@@ -1083,8 +1087,8 @@ impl Grid {
     /// Behavior is controlled by `flags` ([`GridStringFlags`]):
     /// - `WITH_SEQUENCES`: emit SGR and CSI escape sequences for style changes.
     /// - `ESCAPE_SEQUENCES`: backslash-escape control characters in output.
-    /// - `EMPTY_CELLS`: include trailing blank cells rather than stopping
-    ///   at `cellused`.
+    /// - `EMPTY_CELLS`: include trailing blank cells rather than stopping at
+    ///   `cellused`.
     ///
     /// `lastgc` is a caller-owned "previous style" slot used across calls
     /// so sequential `string_cells` invocations emit minimal diffs. Pass a
@@ -1338,8 +1342,8 @@ impl Grid {
                 continue;
             }
 
-            // Work out width of this line. at is point where available width is hit,
-            // width is full line width
+            // Work out width of this line. at is point where available width is
+            // hit, width is full line width
             let mut at = 0;
             let mut width = 0;
             if !gl.flags.intersects(GridLineFlag::EXTENDED) {
@@ -1368,7 +1372,8 @@ impl Grid {
                 continue;
             }
 
-            // If line was previously wrapped, join as much as possible of next line
+            // If line was previously wrapped, join as much as possible of next
+            // line
             if wrapped {
                 reflow_join(&mut target, self, sx, yy, width, false);
             } else {
@@ -1541,7 +1546,8 @@ impl Grid {
         }
     }
 
-    /// Scroll a region downward: contents of `[rupper, rlower]` move down by one line.
+    /// Scroll a region downward: contents of `[rupper, rlower]` move down by
+    /// one line.
     pub fn view_scroll_region_down(&mut self, rupper: u32, rlower: u32, bg: u32) {
         let rupper_abs = self.hsize + rupper;
         let rlower_abs = self.hsize + rlower;
@@ -1558,7 +1564,8 @@ impl Grid {
         self.move_lines(py_abs + ny, py_abs, sy - py_abs - ny, bg);
     }
 
-    /// Insert `ny` blank lines at view row `py` inside scroll region bounded by `rlower`.
+    /// Insert `ny` blank lines at view row `py` inside scroll region bounded by
+    /// `rlower`.
     pub fn view_insert_lines_region(&mut self, rlower: u32, py: u32, ny: u32, bg: u32) {
         let rlower_abs = self.hsize + rlower;
         let py_abs = self.hsize + py;
@@ -1581,7 +1588,8 @@ impl Grid {
         self.clear(0, sy.saturating_sub(ny), self.sx, ny, bg);
     }
 
-    /// Delete `ny` lines at view row `py` inside scroll region bounded by `rlower`.
+    /// Delete `ny` lines at view row `py` inside scroll region bounded by
+    /// `rlower`.
     pub fn view_delete_lines_region(&mut self, rlower: u32, py: u32, ny: u32, bg: u32) {
         let rlower_abs = self.hsize + rlower;
         let py_abs = self.hsize + py;
@@ -1755,8 +1763,8 @@ fn grid_string_cells_add_code(
 /// NUL-terminated C strings from the hyperlinks registry. Pass empty
 /// slices to emit the *close* sequence.
 ///
-/// Returns `false` when the id and uri would be absurdly long (> ~1MB combined),
-/// which matches the original defensive check.
+/// Returns `false` when the id and uri would be absurdly long (> ~1MB
+/// combined), which matches the original defensive check.
 fn grid_string_cells_add_hyperlink(
     buf: &mut Vec<u8>,
     id: &[u8],
@@ -2113,8 +2121,8 @@ fn reflow_split(target: &mut Grid, gd: &mut Grid, sx: u32, yy: u32, at: u32) {
         gd.hscrolled += lines - 1;
     }
 
-    // If original line had wrapped flag and there is still space in last new line,
-    // try to join with next lines
+    // If original line had wrapped flag and there is still space in last new
+    // line, try to join with next lines
     if width < sx && flags.intersects(GridLineFlag::WRAPPED) {
         reflow_join(target, gd, sx, yy, width, true);
     }
@@ -3471,7 +3479,8 @@ mod tests {
         let cell = make_cell(b'A', 8, 8);
 
         gd.set_cell(0, 0, &cell);
-        // Trailing spaces (even with color) count as spaces for length trimming.
+        // Trailing spaces (even with color) count as spaces for length
+        // trimming.
         gd.set_cell(1, 0, &extended);
 
         let len = gd.line_length(0);

@@ -25,8 +25,8 @@ pub const UTF8_SIZE: usize = 21;
 ///
 /// - `data`: raw UTF-8 bytes. Only the first `size` are meaningful.
 /// - `have`: bytes filled so far during streaming decode.
-/// - `size`: complete byte count once decoding finishes; `0` is a
-///   sentinel meaning "no character" (empty cell).
+/// - `size`: complete byte count once decoding finishes; `0` is a sentinel
+///   meaning "no character" (empty cell).
 /// - `width`: display columns (0, 1, or 2). `0xff` indicates invalid.
 #[derive(Copy, Clone)]
 pub struct Utf8Data {
@@ -41,8 +41,8 @@ impl Utf8Data {
     pub const ZERO: Utf8Data = Utf8Data::new([], 0, 0, 0);
 
     /// Const constructor: pad `data` to `UTF8_SIZE` bytes with zeros so
-    /// `Utf8Data` can appear in `static` initializers (e.g. `GRID_DEFAULT_CELL`).
-    /// Panics at compile time if `N >= UTF8_SIZE`.
+    /// `Utf8Data` can appear in `static` initializers (e.g.
+    /// `GRID_DEFAULT_CELL`). Panics at compile time if `N >= UTF8_SIZE`.
     pub const fn new<const N: usize>(data: [u8; N], have: u8, size: u8, width: u8) -> Self {
         if N >= UTF8_SIZE {
             panic!("invalid size");

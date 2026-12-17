@@ -77,8 +77,8 @@ fn send_and_collect(
     read_until(reader, timeout, predicate)
 }
 
-/// Helper to set up a harness with a detached session and a control mode client.
-/// Returns (harness, child, stdin, `stdout_reader`).
+/// Helper to set up a harness with a detached session and a control mode
+/// client. Returns (harness, child, stdin, `stdout_reader`).
 fn setup_control() -> (
     TmuxTestHarness,
     std::process::Child,

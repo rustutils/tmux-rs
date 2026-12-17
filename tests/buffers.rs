@@ -102,8 +102,8 @@ fn set_buffer_empty_string() {
     tmux.new_session().run().assert_success();
     tmux.wait_ready(Duration::from_secs(5));
 
-    // Setting an empty buffer: tmux accepts it but show-buffer may report "no buffers"
-    // since empty content effectively means no buffer was stored
+    // Setting an empty buffer: tmux accepts it but show-buffer may report "no
+    // buffers" since empty content effectively means no buffer was stored
     let result = tmux.cmd().args(["set-buffer", ""]).run();
     // Just verify it doesn't crash, since behavior varies by version
     let _ = result;

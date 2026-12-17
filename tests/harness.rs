@@ -189,7 +189,8 @@ impl Default for TmuxTestHarness {
 }
 
 impl TmuxTestHarness {
-    /// Create a new harness with a unique socket path. Does not start a server yet.
+    /// Create a new harness with a unique socket path. Does not start a server
+    /// yet.
     pub fn new() -> Self {
         let id = SOCKET_COUNTER.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
@@ -221,7 +222,8 @@ impl TmuxTestHarness {
         self.server_cmd().args(["-f/dev/null", "new-session", "-d"])
     }
 
-    /// Run a tmux command using the *client* binary against this harness's server.
+    /// Run a tmux command using the *client* binary against this harness's
+    /// server.
     ///
     /// A command that starts the server, because nothing listens on the
     /// socket yet, uses the server binary instead, so `TMUX_SERVER_BIN` also
@@ -234,7 +236,8 @@ impl TmuxTestHarness {
         }
     }
 
-    /// Run `display-message -p` with the given format string and return the output.
+    /// Run `display-message -p` with the given format string and return the
+    /// output.
     pub fn query(&self, format: &str) -> String {
         self.cmd()
             .args(["display-message", "-p", format])
@@ -569,8 +572,9 @@ impl TmuxResult {
 /// An attached tmux client backed by a real PTY.
 ///
 /// Spawns `tmux attach` (or `new-session`) with its stdio connected to a
-/// pseudo-terminal we control. The test harness reads and writes the master side
-/// to interact with the full terminal output (status bar, pane contents, etc.).
+/// pseudo-terminal we control. The test harness reads and writes the master
+/// side to interact with the full terminal output (status bar, pane contents,
+/// etc.).
 ///
 /// ```text
 /// ┌─────────────┐     ┌──────────┐     ┌──────────────┐
@@ -680,7 +684,8 @@ impl PtyClient {
             libc::fcntl(master_raw, libc::F_SETFL, flags | libc::O_NONBLOCK);
         }
 
-        // Dup the slave fd for each stdio stream because from_raw_fd takes ownership
+        // Dup the slave fd for each stdio stream because from_raw_fd takes
+        // ownership
         let slave_stdin = slave_fd.try_clone().expect("dup slave for stdin");
         let slave_stdout = slave_fd.try_clone().expect("dup slave for stdout");
         let slave_stderr = slave_fd.try_clone().expect("dup slave for stderr");

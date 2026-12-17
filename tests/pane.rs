@@ -306,13 +306,14 @@ fn split_window_fullsize_vertical_twice() {
     assert_eq!(panes.len(), 3, "should have 3 panes");
 
     // With -f (full-size), each split takes half the WHOLE window.
-    // First split: [40, 39]. Second: existing panes squeezed to 40 → [20, 19], new pane 39.
-    // The active pane should be the newly created one (rightmost).
+    // First split: [40, 39]. Second: existing panes squeezed to 40 → [20, 19],
+    // new pane 39. The active pane should be the newly created one (rightmost).
     let active = panes.iter().find(|p| p.2).unwrap();
     let widths: Vec<u32> = panes.iter().map(|p| p.1).collect();
     eprintln!("Active pane: idx={} width={}", active.0, active.1);
 
-    // New pane (rightmost) gets ~half the window, existing panes share the other half
+    // New pane (rightmost) gets ~half the window, existing panes share the
+    // other half
     assert_eq!(
         widths,
         vec![20, 19, 39],

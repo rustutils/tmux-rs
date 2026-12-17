@@ -1410,10 +1410,10 @@ mod tests {
 
     #[test]
     fn test_colour_find_rgb_grey_region() {
-        // A grey-ish color that is closer to a greyscale entry than a cube entry
-        // 128,128,128 => average=128, grey_idx=(128-3)/10=12, grey=8+120=128
-        // Cube: qr=qg=qb=colour_to_6cube(128)=(128-35)/40=2 => cr=cg=cb=0x87=135
-        // dist_cube = 3*(135-128)^2 = 3*49 = 147
+        // A grey-ish color that is closer to a greyscale entry than a cube
+        // entry 128,128,128 => average=128, grey_idx=(128-3)/10=12,
+        // grey=8+120=128 Cube: qr=qg=qb=colour_to_6cube(128)=(128-35)/40=2 =>
+        // cr=cg=cb=0x87=135 dist_cube = 3*(135-128)^2 = 3*49 = 147
         // dist_grey = 0 (exact match at grey 128)
         // So should pick grey: 232 + 12 = 244
         let c = colour_find_rgb(128, 128, 128);

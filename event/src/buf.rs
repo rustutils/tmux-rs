@@ -94,7 +94,8 @@ impl Evbuffer {
         self.maybe_compact();
     }
 
-    /// Read and remove one line from the buffer, using LF as the line terminator.
+    /// Read and remove one line from the buffer, using LF as the line
+    /// terminator.
     ///
     /// Returns `None` if no complete line is available. The returned bytes
     /// do NOT include the trailing newline.

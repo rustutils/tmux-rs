@@ -31,8 +31,8 @@ pub struct GridCellEntryData {
 }
 
 /// Tagged union discriminated by `GridCellEntry::flags`:
-/// - `GridFlag::EXTENDED` set → `offset` is an index into the line's
-///   `extddata: Vec<GridExtdEntry>`.
+/// - `GridFlag::EXTENDED` set → `offset` is an index into the line's `extddata:
+///   Vec<GridExtdEntry>`.
 /// - otherwise → `data` holds the packed-form cell directly.
 #[derive(Copy, Clone)]
 pub union GridCellEntryUnion {

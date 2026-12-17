@@ -10,50 +10,49 @@
 //! The engine has no global state and reads nothing from the server
 //! itself. What it needs comes through two traits:
 //!
-//! - [`Host`], one per server: the clock, local time and strftime,
-//!   regular expressions (POSIX, through tmux-regsub in tmux-rs), fnmatch,
-//!   colour names and the fuzzy matcher.
-//! - [`FormatEnv`], one per expansion (C's format_tree): variables by
-//!   name, the items of a loop, `#()` job output, the pane search and the
-//!   attached client's terminal.
+//! - [`Host`], one per server: the clock, local time and strftime, regular
+//!   expressions (POSIX, through tmux-regsub in tmux-rs), fnmatch, colour names
+//!   and the fuzzy matcher.
+//! - [`FormatEnv`], one per expansion (C's format_tree): variables by name, the
+//!   items of a loop, `#()` job output, the pane search and the attached
+//!   client's terminal.
 //!
 //! # Where C's semantics shape the tree
 //!
-//! - Arguments of modifiers are unescaped and expanded before anything
-//!   else (format_build_modifiers). The tree stores each argument parsed
-//!   and expands all of them first, in order.
-//! - What a modifier does can depend on what its argument expands to:
-//!   `N/x` and `I` without `f`, `c` or `e` are no modifier at all, and
-//!   `t`, `q`, `=`, `p` and the loop sort flags read the expanded
-//!   argument. So the evaluator ports C's switch over the expanded
-//!   arguments, and the text after the modifiers is kept raw. Each way of
-//!   reading it (whole, split at the first comma, split at every comma,
-//!   the conditional, unescaped for `l`) is parsed the first time it is
-//!   needed and kept in the node.
-//! - `E:` re-expands a value, `s///` expands its already expanded
-//!   arguments again, and job output is expanded. These parse at run
-//!   time, through the cache.
-//! - Expanding with time (`T:`, status lines, display -p) runs strftime
-//!   over the raw text of every expansion level before it is scanned, so
-//!   `%%` inside a conditional branch is formatted twice. In that mode
-//!   each level formats its node's raw text and parses the result (cached).
-//! - The conditional looks up the raw condition text as a name first and
-//!   only expands it when that finds nothing.
-//! - `#{` or `#(` without an end, and a replacement that fails (a loop
-//!   without a session, a comparison without a comma), stop the whole
-//!   expansion with what was output so far.
-//! - The time limit (100 milliseconds of [`Host::timer_ms`]) is checked
-//!   where C checks it: at each expansion level and wherever C scans for
-//!   the end of something at run time (a `#{`, a comma of a choice, a
-//!   condition or an operator). The tree was scanned when it was parsed,
-//!   so the evaluator checks at the same points instead. Past the limit
-//!   each level expands to nothing and the next `#{` stops the output.
-//!   Before each argument of a modifier C checks again, and past the
-//!   limit it gives the modifiers up and reads the whole key as a name.
-//!   Its loops over text (the `l` text, the format of `t/f`) check once
-//!   per 10000 characters and give nothing past the limit.
-//! - With [`FormatEnv::logging`] on, the engine logs the lines C's
-//!   format_log does (display -v), through [`FormatEnv::log`].
+//! - Arguments of modifiers are unescaped and expanded before anything else
+//!   (format_build_modifiers). The tree stores each argument parsed and expands
+//!   all of them first, in order.
+//! - What a modifier does can depend on what its argument expands to: `N/x` and
+//!   `I` without `f`, `c` or `e` are no modifier at all, and `t`, `q`, `=`, `p`
+//!   and the loop sort flags read the expanded argument. So the evaluator ports
+//!   C's switch over the expanded arguments, and the text after the modifiers
+//!   is kept raw. Each way of reading it (whole, split at the first comma,
+//!   split at every comma, the conditional, unescaped for `l`) is parsed the
+//!   first time it is needed and kept in the node.
+//! - `E:` re-expands a value, `s///` expands its already expanded arguments
+//!   again, and job output is expanded. These parse at run time, through the
+//!   cache.
+//! - Expanding with time (`T:`, status lines, display -p) runs strftime over
+//!   the raw text of every expansion level before it is scanned, so `%%` inside
+//!   a conditional branch is formatted twice. In that mode each level formats
+//!   its node's raw text and parses the result (cached).
+//! - The conditional looks up the raw condition text as a name first and only
+//!   expands it when that finds nothing.
+//! - `#{` or `#(` without an end, and a replacement that fails (a loop without
+//!   a session, a comparison without a comma), stop the whole expansion with
+//!   what was output so far.
+//! - The time limit (100 milliseconds of [`Host::timer_ms`]) is checked where C
+//!   checks it: at each expansion level and wherever C scans for the end of
+//!   something at run time (a `#{`, a comma of a choice, a condition or an
+//!   operator). The tree was scanned when it was parsed, so the evaluator
+//!   checks at the same points instead. Past the limit each level expands to
+//!   nothing and the next `#{` stops the output. Before each argument of a
+//!   modifier C checks again, and past the limit it gives the modifiers up and
+//!   reads the whole key as a name. Its loops over text (the `l` text, the
+//!   format of `t/f`) check once per 10000 characters and give nothing past the
+//!   limit.
+//! - With [`FormatEnv::logging`] on, the engine logs the lines C's format_log
+//!   does (display -v), through [`FormatEnv::log`].
 //!
 //! # Drawing
 //!

@@ -175,7 +175,8 @@ fn lock_server_smoke_test() {
     tmux.wait_ready(Duration::from_secs(5));
 
     // lock-server should not crash.
-    // With no clients attached, it may fail or succeed depending on implementation.
+    // With no clients attached, it may fail or succeed depending on
+    // implementation.
     let result = tmux.cmd().args(["lock-server"]).run();
     // Just verify the process completed without crashing
     let _ = result.success();
@@ -201,8 +202,8 @@ fn server_access_show() {
     tmux.new_session().run().assert_success();
     tmux.wait_ready(Duration::from_secs(5));
 
-    // server-access without arguments or with invalid args should produce an error
-    // (it requires subcommands like allow and deny)
+    // server-access without arguments or with invalid args should produce an
+    // error (it requires subcommands like allow and deny)
     let result = tmux.cmd().args(["server-access"]).run();
     // Just verify it doesn't crash - it may error due to missing arguments
     let _ = result.success();

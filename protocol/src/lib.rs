@@ -2,20 +2,18 @@
 //!
 //! Three concerns live here:
 //!
-//! 1. **Message vocabulary**: the [`MsgType`] enum of recognized
-//!    message kinds, the `msg_*` payload structs that accompany them,
-//!    and the [`PROTOCOL_VERSION`] constant that gates handshake
-//!    compatibility.
-//! 2. **Wire framing**: the [`imsg`] module owns `ImsgBuf`, the
-//!    per-connection state (read buffer, write queue and received-fd
-//!    queue) and the `imsg_read`, `imsg_get`, `imsg_compose*` and
-//!    `imsg_flush` lifecycle. Messages are length-prefixed with an
-//!    `imsg_hdr`, optionally carry a file descriptor via `SCM_RIGHTS`,
-//!    and are capped at `MAX_IMSGSIZE` bytes.
-//! 3. **Buffer primitives**: the [`imsg_buffer`] module holds the
-//!    `ibuf` byte-buffer and `msgbuf` output-queue types, plus the
-//!    `ibuf_add_*` and `ibuf_get_*` accessors used to marshal
-//!    fixed-width integers with explicit endianness.
+//! 1. **Message vocabulary**: the [`MsgType`] enum of recognized message kinds,
+//!    the `msg_*` payload structs that accompany them, and the
+//!    [`PROTOCOL_VERSION`] constant that gates handshake compatibility.
+//! 2. **Wire framing**: the [`imsg`] module owns `ImsgBuf`, the per-connection
+//!    state (read buffer, write queue and received-fd queue) and the
+//!    `imsg_read`, `imsg_get`, `imsg_compose*` and `imsg_flush` lifecycle.
+//!    Messages are length-prefixed with an `imsg_hdr`, optionally carry a file
+//!    descriptor via `SCM_RIGHTS`, and are capped at `MAX_IMSGSIZE` bytes.
+//! 3. **Buffer primitives**: the [`imsg_buffer`] module holds the `ibuf`
+//!    byte-buffer and `msgbuf` output-queue types, plus the `ibuf_add_*` and
+//!    `ibuf_get_*` accessors used to marshal fixed-width integers with explicit
+//!    endianness.
 //!
 //! The current surface is C-shaped (free functions over raw pointers)
 //! to keep the call sites in `src/proc.rs` and the former
@@ -36,10 +34,10 @@ pub const PROTOCOL_VERSION: i32 = 8;
 ///
 /// The three numeric ranges group messages by lifecycle:
 /// - `100..=112`: client identification (sent during the handshake).
-/// - `200..=218`: runtime commands and lifecycle events (attach,
-///   detach, resize, shutdown, etc.).
-/// - `300..=307`: file read and write streaming for commands that proxy
-///   I/O between client and server (`load-buffer`, `save-buffer`, ...).
+/// - `200..=218`: runtime commands and lifecycle events (attach, detach,
+///   resize, shutdown, etc.).
+/// - `300..=307`: file read and write streaming for commands that proxy I/O
+///   between client and server (`load-buffer`, `save-buffer`, ...).
 ///
 /// Zero is reserved so a zero-initialized `msgtype` isn't undefined
 /// behavior (Rust forbids out-of-range enum values).
