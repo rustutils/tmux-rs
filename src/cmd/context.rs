@@ -44,7 +44,6 @@
 
 use std::rc::Rc;
 
-use crate::ClientId;
 use crate::arguments::{Args, ArgsValue};
 use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
 use crate::cmd::cmd_queue::ItemId;
@@ -64,6 +63,7 @@ use crate::monitor::store::{MonitorFlags, MonitorTarget};
 use crate::paste::{PasteBuffer, PasteError, PasteEvent};
 use crate::prompt_history::PromptType;
 use crate::server_acl::AclId;
+use crate::server_client::ClientId;
 use crate::session::SessionId;
 use crate::sort::{SortCriteria, SortError};
 use crate::sort_get::sort_buffers;
@@ -1519,7 +1519,7 @@ pub(crate) mod testing {
     use crate::links::{Winlink, WinlinkId};
     use crate::paste::PasteEvent;
     use crate::sort::SortCriteria;
-    use crate::ClientId;
+    use crate::server_client::ClientId;
     use crate::arguments::ArgsValue;
     use crate::cmd::cmd_find::{CmdFindFlags, CmdFindType};
     use crate::cmd_parse::CmdParseInputFlags;

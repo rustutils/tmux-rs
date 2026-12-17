@@ -129,7 +129,7 @@ fn cmd_set_buffer_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ClientId;
+    use crate::server_client::ClientId;
     use crate::cmd::context::testing::{args, ctx, parts, paste_events};
     use crate::cmd::context::{ClientInfo, CmdEffect};
     use crate::paste::PasteEvent;

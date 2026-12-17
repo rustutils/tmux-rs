@@ -82,7 +82,7 @@ use crate::format_env::format_engine_expand;
 use crate::hook_monitor::{hooks_monitor_add, hooks_monitor_remove, option_tree_ptr};
 use crate::hooks::{hooks_add_event, hooks_run};
 use crate::input::{input_pending, input_reset_pane};
-use crate::job::{JobId, job_get_status, job_print_summary, job_run, job_with_input};
+use crate::job::{JobFlag, JobId, job_get_status, job_print_summary, job_run, job_with_input};
 use crate::key_bindings::{
     KeyTableRef, key_bindings_add, key_bindings_dispatch, key_bindings_get,
     key_bindings_remove_table,
@@ -105,11 +105,11 @@ use crate::server_acl::{
     server_acl_allow, server_acl_allow_write, server_acl_deny, server_acl_deny_write,
 };
 use crate::server_client::{
-    client_from_id, client_get_session, server_client_add_client_window,
-    server_client_check_nested, server_client_detach, server_client_exec,
-    server_client_get_client_window, server_client_get_cwd, server_client_handle_key,
-    server_client_handle_key_after, server_client_print, server_client_set_flags,
-    server_client_suspend,
+    Client, ClientFlag, ClientId, client_from_id, client_get_session,
+    server_client_add_client_window, server_client_check_nested, server_client_detach,
+    server_client_exec, server_client_get_client_window, server_client_get_cwd,
+    server_client_handle_key, server_client_handle_key_after, server_client_print,
+    server_client_set_flags, server_client_suspend,
 };
 use crate::server_fn::{
     server_lock, server_lock_client, server_lock_session, server_redraw_client,
@@ -133,7 +133,7 @@ use crate::window::{
     window_pane_write_to_pty, window_panes, winlink_get, winlink_window,
 };
 use crate::window_copy::{window_copy_add, window_copy_view_mode};
-use crate::{Client, ClientFlag, ClientId, JobFlag, libc, pane_prompt};
+use crate::{libc, pane_prompt};
 
 /// Where a command or its continuation runs: for a queue item, or
 /// detached for a client (a command run in the background).

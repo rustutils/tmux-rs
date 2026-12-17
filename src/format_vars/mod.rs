@@ -36,12 +36,12 @@ pub use table::TABLE;
 use tmux_grid::GridCell;
 use tmux_style::StyleRange;
 
-use crate::Client;
 use crate::client_mouse::MouseEvent;
 use crate::format::FormatType;
 use crate::links::{Winlink, WinlinkId};
 use crate::paste::PasteBuffer;
 use crate::screen::Screen;
+use crate::server_client::Client;
 use crate::session::{Session, SessionId};
 use crate::timestamp::Timestamp;
 use crate::window::{PaneId, Window, WindowId, WindowMode, WindowPane};

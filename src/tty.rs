@@ -36,8 +36,8 @@ use crate::screen_write::WriteTarget;
 use crate::screen_writer::{TtyCmd, TtyPos};
 use crate::server::clients_iter;
 use crate::server_client::{
-    client_from_id, client_get_session, clients_generation, server_client_get_pane,
-    server_client_lost,
+    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
+    clients_generation, server_client_get_pane, server_client_lost,
 };
 use crate::server_fn::server_redraw_client;
 use crate::session::session_has;
@@ -59,7 +59,7 @@ use crate::window::{
     window_pane_window, winlink_window,
 };
 use crate::window_visible::VisibleRanges;
-use crate::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, libc, tty_keys, tty_term};
+use crate::{libc, tty_keys, tty_term};
 
 bitflags::bitflags! {
     #[repr(transparent)]

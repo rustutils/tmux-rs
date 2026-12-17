@@ -34,9 +34,9 @@ use crate::libc::{
 };
 use crate::proc::{PeerId, proc_send};
 use crate::server_client::{
-    client_from_id, client_to_id, server_client_free_when_done, server_client_get_cwd,
+    Client, ClientFlag, ClientId, client_from_id, client_to_id, server_client_free_when_done,
+    server_client_get_cwd,
 };
-use crate::{Client, ClientFlag, ClientId};
 
 pub static FILE_NEXT_STREAM: atomic::AtomicI32 = atomic::AtomicI32::new(3);
 

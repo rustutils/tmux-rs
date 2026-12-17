@@ -30,6 +30,7 @@ use crate::file::{
     file_read_cancel, file_read_open, file_write_close, file_write_data, file_write_left,
     file_write_open,
 };
+use crate::libc;
 use crate::libc::{
     AF_UNIX, CREAD, CS8, EAGAIN, ECHILD, ECONNREFUSED, EINTR, ENAMETOOLONG, ENOENT, HUPCL, ICRNL,
     IXANY, LOCK_EX, LOCK_NB, O_CREAT, O_WRONLY, ONLCR, OPOST, SA_RESTART, SIG_DFL, SIG_IGN,
@@ -45,12 +46,12 @@ use crate::proc::{
     proc_send, proc_set_signals, proc_start, proc_unblock_signals,
 };
 use crate::server::server_start;
+use crate::server_client::ClientFlag;
 use crate::tmux::{
     GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, find_cwd, find_home, ptm_fd, setblocking,
     shell_argv0, shell_command, socket_path,
 };
 use crate::tty_term::tty_term_read_list;
-use crate::{ClientFlag, libc};
 
 pub static mut CLIENT_PEER: PeerId = PeerId(0);
 pub static mut CLIENT_FLAGS: ClientFlag = ClientFlag::empty();

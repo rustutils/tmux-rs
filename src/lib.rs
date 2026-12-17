@@ -19,27 +19,21 @@
         reason = "we use the fuzzing config flag to mark modules public which otherwise wouldn't be in order to fuzz internal implementations"
     )
 )]
-use std::collections::BTreeMap;
 
-use tmux_event::TimerHandle;
-use tmux_protocol::MsgType;
+#[macro_use] // log_debug!, fatalx_!
+extern crate tmux_log;
 
-use crate::cmd::cmd_find::CmdFindState;
-use crate::cmd::cmd_queue::{CmdqItem, CmdqList};
-use crate::control::ControlState;
-use crate::environ::Environ;
-use crate::job::JobId;
-use crate::layout::LayoutCellId;
-use crate::libc::pid_t;
-use crate::proc::PeerId;
-use crate::screen::ProgressBar;
-use crate::screen::Screen;
-use crate::session::SessionId;
-use crate::tty::ClientView;
-use crate::window::PaneId;
-use crate::window::WindowId;
+pub use crate::tmux::tmux_main;
 
 mod libc;
+
+#[cfg(feature = "sixel")]
+mod image;
+#[cfg(feature = "sixel")]
+mod image_sixel;
+
+#[cfg(feature = "utempter")]
+mod utempter;
 
 macro_rules! cfg_pub_mods {
     ($( mod $mod_name:ident; )*) => {
@@ -57,59 +51,70 @@ cfg_pub_mods! {
     mod alerts;
     mod arguments;
     mod bitstr;
-    mod cfg;
     mod capture;
-    mod placement;
+    mod cfg;
     mod clean_name;
     mod cli;
     mod client;
+    mod client_keys;
+    mod client_mouse;
     mod cmd;
     mod cmd_parse;
     mod colour;
     mod compat;
     mod control;
     mod control_notify;
+    mod customize_input;
+    mod customize_preview;
     mod environ;
     mod events;
-    mod file;
     mod ffi;
+    mod file;
     mod format;
     mod format_draw;
     mod format_env;
     mod format_jobs;
     mod format_vars;
     mod fuzzy;
+    mod global;
     mod hook_monitor;
     mod hooks;
-    mod global;
     mod hyperlinks;
     mod input;
-    mod input_parser;
     mod input_keys;
+    mod input_parser;
     mod job;
     mod json;
     mod key_bindings;
+    mod key_bytes;
+    mod key_codes;
     mod key_string;
     mod layout;
-    mod message_log;
-    mod monitor;
+    mod links;
     mod menu;
+    mod message_log;
+    mod mode_ops;
     mod mode_tree;
+    mod monitor;
     mod names;
     mod options;
     mod options_table;
     mod osdep;
+    mod overlay;
+    mod overlay_ops;
+    mod pane_list;
     mod pane_ops;
     mod pane_pipe;
     mod pane_prompt;
     mod pane_terminal;
     mod paste;
+    mod placement;
+    mod popup;
+    mod proc;
     mod prompt;
     mod prompt_draw;
     mod prompt_history;
-    mod overlay;
-    mod popup;
-    mod proc;
+    mod redraw_scene;
     mod resize;
     mod screen;
     mod screen_redraw;
@@ -120,45 +125,32 @@ cfg_pub_mods! {
     mod server_client;
     mod server_fn;
     mod session;
-    mod mode_ops;
-    mod overlay_ops;
     mod session_ops;
-    mod links;
     mod sort;
-    mod timestamp;
-    mod customize_input;
-    mod customize_preview;
-    mod tree_preview;
-    mod pane_list;
-    mod window_state;
-    mod window_size;
-    mod wait_channel;
     mod sort_get;
     mod spawn;
     mod status;
+    mod status_line;
     mod style;
-    mod tmux;
     mod text_bytes;
+    mod timestamp;
+    mod tmux;
+    mod tree_preview;
     mod tty;
     mod tty_acs;
     mod tty_cmd;
+    mod tty_draw;
+    mod tty_fd;
+    mod tty_features;
+    mod tty_keys;
     mod tty_out;
     mod tty_shown;
     mod tty_store;
-    mod tty_fd;
-    mod redraw_scene;
-    mod tty_draw;
-    mod window_border;
-    mod tty_features;
-    mod client_keys;
-    mod key_bytes;
-    mod client_mouse;
-    mod status_line;
-    mod key_codes;
-    mod tty_keys;
     mod tty_term;
     mod utf8;
+    mod wait_channel;
     mod window;
+    mod window_border;
     mod window_buffer;
     mod window_client;
     mod window_clock;
@@ -166,385 +158,9 @@ cfg_pub_mods! {
     mod window_customize;
     mod window_ops;
     mod window_panes;
+    mod window_size;
+    mod window_state;
     mod window_switch;
     mod window_tree;
     mod window_visible;
-}
-
-#[macro_use] // log_debug!, fatalx_!
-extern crate tmux_log;
-
-use std::ffi::CString;
-use std::path::PathBuf;
-use std::ptr::null_mut;
-
-use crate::links::WinlinkId;
-use crate::overlay::ClientOverlay;
-use crate::timestamp::Timestamp;
-pub use crate::tmux::tmux_main;
-use crate::window_clock::WINDOW_CLOCK_TABLE;
-#[cfg(feature = "sixel")]
-mod image;
-#[cfg(feature = "sixel")]
-mod image_sixel;
-#[cfg(feature = "sixel")]
-use image_sixel::SixelImage;
-
-#[cfg(feature = "utempter")]
-mod utempter;
-
-// discriminant structs
-
-// skipped C0 control characters
-
-// Screen redraw context.
-
-// A winlink (a window in a session at an index) is links::Winlink, kept in
-// the Links store and named by WinlinkId.
-
-// Command definition flag.
-
-// Command definition.
-
-// Client window.
-struct ClientWindow {
-    sx: u32,
-    sy: u32,
-}
-type ClientWindows = BTreeMap<u32, ClientWindow>;
-
-bitflags::bitflags! {
-    /// Client state flags. The whole word is exchanged with the peer in
-    /// MSG_IDENTIFY_FLAGS, MSG_IDENTIFY_LONGFLAGS and MSG_FLAGS, so the
-    /// values must match C tmux 3.8. Bits we do not know are kept as they
-    /// are, like C does.
-    #[repr(transparent)]
-    #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-    struct ClientFlag: u64 {
-        const TERMINAL           = 0x0000000001u64;
-        const LOGIN              = 0x0000000002u64;
-        const EXIT               = 0x0000000004u64;
-        const REDRAWWINDOW       = 0x0000000008u64;
-        const REDRAWSTATUS       = 0x0000000010u64;
-        /// C's CLIENT_REPEAT. Kept for the bit, the repeat is
-        /// ClientKeys::repeating now.
-        const REPEAT             = 0x0000000020u64;
-        const SUSPENDED          = 0x0000000040u64;
-        const ATTACHED           = 0x0000000080u64;
-        const EXITED             = 0x0000000100u64;
-        const DEAD               = 0x0000000200u64;
-        const REDRAWBORDERS      = 0x0000000400u64;
-        const READONLY           = 0x0000000800u64;
-        const NOSTARTSERVER      = 0x0000001000u64;
-        const CONTROL            = 0x0000002000u64;
-        const CONTROLCONTROL     = 0x0000004000u64;
-        const FOCUSED            = 0x0000008000u64;
-        const UTF8               = 0x0000010000u64;
-        const IGNORESIZE         = 0x0000020000u64;
-        const IDENTIFIED         = 0x0000040000u64;
-        const STATUSFORCE        = 0x0000080000u64;
-        const DOUBLECLICK        = 0x0000100000u64;
-        const TRIPLECLICK        = 0x0000200000u64;
-        const SIZECHANGED        = 0x0000400000u64;
-        const STATUSOFF          = 0x0000800000u64;
-        const REDRAWSTATUSALWAYS = 0x0001000000u64;
-        const REDRAWOVERLAY      = 0x0002000000u64;
-        const CONTROL_NOOUTPUT   = 0x0004000000u64;
-        const DEFAULTSOCKET      = 0x0008000000u64;
-        const STARTSERVER        = 0x0010000000u64;
-        const REDRAWMENU         = 0x0020000000u64;
-        const NOFORK             = 0x0040000000u64;
-        const REDRAWSCROLLBARS   = 0x0080000000u64;
-        const CONTROL_PAUSEAFTER = 0x0100000000u64;
-        const CONTROL_WAITEXIT   = 0x0200000000u64;
-        const WINDOWSIZECHANGED  = 0x0400000000u64;
-        const CONTROL_NEWLAYOUTS = 0x0800000000u64;
-        const BRACKETPASTING     = 0x1000000000u64;
-        const ASSUMEPASTING      = 0x2000000000u64;
-        const WRITE_ACK          = 0x4000000000u64;
-        const NO_DETACH_ON_DESTROY = 0x8000000000u64;
-        const CONTROL_DISCARD    = 0x10000000000u64;
-    }
-}
-
-const CLIENT_ALLREDRAWFLAGS: ClientFlag = ClientFlag::REDRAWWINDOW
-    .union(ClientFlag::REDRAWSTATUS)
-    .union(ClientFlag::REDRAWSTATUSALWAYS)
-    .union(ClientFlag::REDRAWBORDERS)
-    .union(ClientFlag::REDRAWOVERLAY)
-    .union(ClientFlag::REDRAWMENU);
-const CLIENT_UNATTACHEDFLAGS: ClientFlag = ClientFlag::DEAD
-    .union(ClientFlag::SUSPENDED)
-    .union(ClientFlag::EXIT);
-const CLIENT_NODETACHFLAGS: ClientFlag = ClientFlag::DEAD.union(ClientFlag::EXIT);
-const CLIENT_NOSIZEFLAGS: ClientFlag = ClientFlag::DEAD
-    .union(ClientFlag::SUSPENDED)
-    .union(ClientFlag::EXIT);
-
-bitflags::bitflags! {
-    #[repr(transparent)]
-    #[derive(Copy, Clone, Default, Eq, PartialEq)]
-    struct PromptFlags: u32 {
-        const PROMPT_SINGLE = 0x1;
-        const PROMPT_NUMERIC = 0x2;
-        const PROMPT_INCREMENTAL = 0x4;
-        const PROMPT_NOFORMAT = 0x8;
-        const PROMPT_KEY = 0x10;
-        const PROMPT_ACCEPT = 0x20;
-        const PROMPT_BSPACE_EXIT = 0x80;
-        const PROMPT_NOFREEZE = 0x100;
-        const PROMPT_ISPANE = 0x400;
-        const PROMPT_ISMODE = 0x800;
-        const PROMPT_EDITARROWS = 0x1000;
-    }
-}
-
-/// Unique, monotonically increasing client identifier.
-///
-/// IDs are never reused (monotonic `u64`), eliminating ABA problems.
-/// Used as the key into `CLIENT_REGISTRY` for ID-based ownership.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ClientId(pub u64);
-
-/// A request a pane's parser sent to a client's terminal (input.rs):
-/// a palette entry or the clipboard. The terminal's answer finds the
-/// pane and the request in its parser through this.
-#[derive(Copy, Clone)]
-struct ClientInputRequest {
-    /// The pane whose program asked.
-    pane: PaneId,
-    /// The request's number in the pane's parser.
-    id: u64,
-    /// What was asked for.
-    kind: input_parser::RequestKind,
-    /// The palette entry.
-    idx: i32,
-}
-
-struct Client {
-    /// Unique identifier for this client in the global registry.
-    id: ClientId,
-    /// The requests of panes this client's terminal has not answered,
-    /// oldest first.
-    input_requests: Vec<ClientInputRequest>,
-    /// How deep the client's source-file commands are nested.
-    source_file_depth: u32,
-    /// The redraw scene of what this client shows, kept until the
-    /// window, its layout or the visible part changes.
-    redraw_scene: Option<std::rc::Rc<screen_redraw::ClientScene>>,
-    /// The client's name: its terminal's path, or client-PID when it has
-    /// none (control clients and clients without a terminal). Empty until
-    /// the client is identified.
-    name: String,
-    peer: PeerId,
-    /// The client's command queue.
-    queue: CmdqList,
-
-    windows: ClientWindows,
-
-    control_state: Option<Box<ControlState>>,
-    pause_age: u32,
-
-    pid: pid_t,
-    fd: i32,
-    out_fd: i32,
-    retval: i32,
-    /// The theme the client's terminal reported (DSR 997), Unknown
-    /// until it reports one.
-    theme: colour::ClientTheme,
-
-    creation_time: Timestamp,
-    activity_time: Timestamp,
-    /// The activity time before the latest key, to guess at pastes from
-    /// how quickly keys arrive.
-    last_activity_time: Timestamp,
-
-    environ: Box<Environ>,
-    jobs: Option<Box<format_jobs::FormatJobs<JobId>>>,
-    /// Redraws the status line while an animation of the A format modifier
-    /// runs.
-    cycle_timer: Option<TimerHandle>,
-
-    title: Option<String>,
-    path: Option<String>,
-    /// The progress bar the client's terminal was sent last (3.8).
-    progress_bar: ProgressBar,
-    cwd: Option<PathBuf>,
-
-    term_name: Option<String>,
-    term_features: tty_features::Features,
-    /// The features that a name with `@` in terminal-features took out
-    /// for this client (3.8).
-    term_nofeatures: tty_features::Features,
-    term_type: Option<String>,
-    /// The terminfo capabilities the client sent, one
-    /// `MSG_IDENTIFY_TERMINFO` each, as name=value bytes without the NUL.
-    term_caps: Vec<Vec<u8>>,
-
-    ttyname: Option<String>,
-    /// The name of the client's user, looked up once (getpwuid can be
-    /// slow), for `#{client_user}`. A cell, so the format variable can
-    /// fill it through a shared reference.
-    user: std::cell::OnceCell<Vec<u8>>,
-    /// The part of the current window the client shows
-    /// (`tty_update_client_offset`).
-    view: ClientView,
-
-    repeat_timer: Option<TimerHandle>,
-
-    /// Runs while a click waits for the next one (300 ms), see
-    /// `client_mouse.rs`.
-    click_timer: Option<TimerHandle>,
-    /// The click sequence and the drag in progress.
-    mouse: client_mouse::ClientMouse,
-    /// Gives up on a client that does not finish exiting, see
-    /// `server_client_check_exit`.
-    exit_timer: Option<TimerHandle>,
-
-    /// The status line: its screens, lines, ranges and message.
-    status: status_line::StatusLine<Screen>,
-    /// Redraws the status line every status-interval seconds.
-    status_timer: Option<TimerHandle>,
-
-    flags: ClientFlag,
-
-    exit_type: ExitType,
-    exit_msgtype: MsgType,
-    exit_session: Option<String>,
-    exit_message: Option<String>,
-
-    /// The key table the next key is looked up in, and the repeat.
-    keys: client_keys::ClientKeys,
-
-    /// Clears the message on the status line after its delay.
-    message_timer: Option<TimerHandle>,
-
-    /// The status line prompt, if one is open. The command waiting for
-    /// its answers is `prompt_wait`.
-    prompt: Option<Box<prompt::Prompt>>,
-    /// The target the prompt was opened with, for expanding its message.
-    prompt_state: CmdFindState,
-    /// The command waiting for the answers of the status line prompt.
-    prompt_wait: Option<Box<cmd::run::PromptWait>>,
-
-    session: Option<SessionId>,
-    last_session: Option<SessionId>,
-
-    /// The window refresh-client -L, -R, -U and -D panned, with the
-    /// offset into it. Panning ends when another window is shown or the
-    /// window fits the client again.
-    pan_window: Option<WindowId>,
-    pan_ox: u32,
-    pan_oy: u32,
-
-    /// What lies over the client's windows (a popup, a menu, the pane
-    /// numbers), set with `server_client_set_overlay`.
-    overlay: Option<ClientOverlay>,
-    overlay_timer: Option<TimerHandle>,
-}
-
-// Option table entries, defined in options/store.rs.
-type OptionsTableEntry = options::OptionTableEntry;
-
-bitflags::bitflags! {
-    #[repr(transparent)]
-    #[derive(Copy, Clone, Eq, PartialEq)]
-    struct SpawnFlags: i32 {
-        const SPAWN_KILL = 0x1;
-        const SPAWN_DETACHED = 0x2;
-        const SPAWN_RESPAWN = 0x4;
-        const SPAWN_BEFORE = 0x8;
-        const SPAWN_NONOTIFY = 0x10;
-        const SPAWN_FULLSIZE = 0x20;
-        const SPAWN_EMPTY = 0x40;
-        const SPAWN_ZOOM = 0x80;
-        const SPAWN_FLOATING = 0x100;
-        const SPAWN_HORIZONTAL = 0x200;
-        const SPAWN_SPLIT = 0x400;
-        /// The new pane floats over a zoom (new-pane -A).
-        const SPAWN_FLOATOVERZOOM = 0x1000;
-        /// The new pane is its window's modal pane (new-pane -O).
-        const SPAWN_MODAL = 0x800;
-    }
-}
-
-// TODO inline these and remove the definitions
-const SPAWN_KILL: SpawnFlags = SpawnFlags::SPAWN_KILL;
-const SPAWN_DETACHED: SpawnFlags = SpawnFlags::SPAWN_DETACHED;
-const SPAWN_RESPAWN: SpawnFlags = SpawnFlags::SPAWN_RESPAWN;
-const SPAWN_BEFORE: SpawnFlags = SpawnFlags::SPAWN_BEFORE;
-const SPAWN_NONOTIFY: SpawnFlags = SpawnFlags::SPAWN_NONOTIFY;
-const SPAWN_FULLSIZE: SpawnFlags = SpawnFlags::SPAWN_FULLSIZE;
-const SPAWN_EMPTY: SpawnFlags = SpawnFlags::SPAWN_EMPTY;
-const SPAWN_ZOOM: SpawnFlags = SpawnFlags::SPAWN_ZOOM;
-const SPAWN_FLOATING: SpawnFlags = SpawnFlags::SPAWN_FLOATING;
-const SPAWN_HORIZONTAL: SpawnFlags = SpawnFlags::SPAWN_HORIZONTAL;
-const SPAWN_SPLIT: SpawnFlags = SpawnFlags::SPAWN_SPLIT;
-const SPAWN_FLOATOVERZOOM: SpawnFlags = SpawnFlags::SPAWN_FLOATOVERZOOM;
-
-/// Spawn common context.
-struct SpawnContext {
-    item: *mut CmdqItem,
-
-    s: Option<SessionId>,
-    wl: Option<WinlinkId>,
-    /// The client the command came from, by ID.
-    tc: Option<ClientId>,
-
-    wp0: Option<PaneId>,
-    /// The cell a new pane goes in, made by `layout_get_tiled_cell`.
-    lc: Option<LayoutCellId>,
-
-    /// The name of a new window, None for the default.
-    name: Option<String>,
-    argv: Vec<CString>,
-    /// The -e variables, None when there are none.
-    environ: Option<Environ>,
-
-    idx: i32,
-    /// The directory, a format when there is an item. None for the
-    /// default.
-    cwd: Option<CString>,
-
-    flags: SpawnFlags,
-}
-
-impl SpawnContext {
-    /// A context with nothing set.
-    fn new() -> Self {
-        Self {
-            item: null_mut(),
-            s: None,
-            wl: None,
-            tc: None,
-            wp0: None,
-            lc: None,
-            name: None,
-            argv: Vec::new(),
-            environ: None,
-            idx: 0,
-            cwd: None,
-            flags: SpawnFlags::empty(),
-        }
-    }
-}
-
-#[repr(i32)]
-enum ExitType {
-    Return,
-    Shutdown,
-    Detach,
-}
-
-bitflags::bitflags! {
-    #[repr(transparent)]
-    #[derive(Copy, Clone, Default, Eq, PartialEq)]
-    struct JobFlag: i32 {
-        const JOB_NOWAIT = 1;
-        const JOB_KEEPWRITE = 2;
-        const JOB_PTY = 4;
-        const JOB_DEFAULTSHELL = 8;
-        /// The command's standard error goes to the job too (run-shell -E).
-        const JOB_SHOWSTDERR = 0x10;
-    }
 }

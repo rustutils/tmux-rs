@@ -39,6 +39,7 @@ use crate::format::{
     format_single_from_target, format_true,
 };
 use crate::input::input_fire_pane_title_changed;
+use crate::layout;
 use crate::layout::{
     LayoutCellId, LayoutType, PANE_MAXIMUM, PANE_MINIMUM, layout_fix_offsets, layout_fix_panes,
     layout_floating_args_parse, layout_get_floating_cell, layout_get_tiled_cell, layout_init,
@@ -57,7 +58,7 @@ use crate::server::{
     MARKED_PANE, clients_iter, server_check_marked, server_clear_marked, server_is_marked,
     server_set_marked,
 };
-use crate::server_client::{client_from_id, client_get_session, client_to_id};
+use crate::server_client::{Client, ClientFlag, client_from_id, client_get_session, client_to_id};
 use crate::server_fn::{
     server_kill_pane, server_kill_window, server_link_window, server_redraw_client,
     server_redraw_session, server_redraw_window, server_redraw_window_borders,
@@ -65,7 +66,11 @@ use crate::server_fn::{
     server_unzoom_window,
 };
 use crate::session::{Session, session_attach, session_from_id, session_has, session_select};
-use crate::spawn::spawn_pane;
+use crate::spawn::{
+    SPAWN_BEFORE, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE,
+    SPAWN_HORIZONTAL, SPAWN_KILL, SPAWN_RESPAWN, SPAWN_SPLIT, SPAWN_ZOOM, SpawnContext, SpawnFlags,
+    spawn_pane,
+};
 use crate::tty::tty_window_bigger;
 use crate::window::{
     PaneId, Window, WindowId, WindowPane, WindowPaneFlags, pane_from_id, window_active_pane,
@@ -79,11 +84,6 @@ use crate::window::{
     winlink_of, winlink_shuffle_up, winlink_window,
 };
 use crate::window_border::{PaneLines, PaneStatus, window_set_fill_cells};
-use crate::{
-    Client, ClientFlag, SPAWN_BEFORE, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING,
-    SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_KILL, SPAWN_RESPAWN, SPAWN_SPLIT,
-    SPAWN_ZOOM, SpawnContext, SpawnFlags, layout,
-};
 
 /// The spawn context for `req` from the command of `item`, with
 /// `flags`.

@@ -44,12 +44,15 @@ use crate::format::{
 };
 use crate::format_jobs::FormatJobs;
 use crate::global::{with_format_engine, with_format_jobs, with_loop_lists};
-use crate::job::{JobId, job_free, job_run, job_with_input};
+use crate::job::{JobFlag, JobId, job_free, job_run, job_with_input};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{ArrayKey, Options, OptionsEntry, options_parse_get};
 use crate::server::clients_iter;
-use crate::server_client::{client_from_id, client_get_session, server_client_get_cwd};
+use crate::server_client::{
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
+    server_client_get_cwd,
+};
 use crate::server_fn::server_status_client;
 use crate::session::{Session, SessionId, session_from_id, sessions_iter};
 use crate::sort::{SortCriteria, SortOrder, loop_list_store};
@@ -64,7 +67,6 @@ use crate::window::{
     PaneId, pane_from_id, window_active_pane, window_from_id, window_pane_search, winlink_get,
     winlink_window,
 };
-use crate::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, JobFlag};
 
 /// The client with ID `id`, null for none or a client that is gone.
 /// For one call only.

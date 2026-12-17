@@ -18,7 +18,6 @@
 
 use std::ptr::null;
 
-use crate::OptionsTableEntry;
 use crate::cmd::options_access::{MonitorView, OptionAccess, OptionTree, OptionView};
 use crate::hook_monitor::{
     hooks_monitor_fired, hooks_monitor_get, hooks_monitor_to_string, monitor_target_string,
@@ -27,8 +26,8 @@ use crate::hook_monitor::{
 use crate::hooks::hooks_is_event;
 use crate::options::store::{ArrayKey, OPTIONS_TABLE_IS_HOOK};
 use crate::options::{
-    Options, OptionsEntry, options_from_string, options_get, options_remove_or_default,
-    options_search,
+    Options, OptionsEntry, OptionsTableEntry, options_from_string, options_get,
+    options_remove_or_default, options_search,
 };
 use crate::window::pane_from_id;
 

@@ -114,7 +114,7 @@ mod tests {
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::context::{ClientInfo, PaneInfo};
     use crate::cmd::mode_op::testing::mode_ops;
-    use crate::ClientId;
+    use crate::server_client::ClientId;
     use crate::window::PaneId;
     use crate::session::SessionId;
 

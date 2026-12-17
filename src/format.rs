@@ -43,8 +43,8 @@ use crate::proc::proc_get_peer_uid;
 use crate::screen::Screen;
 use crate::server::{MARKED_PANE, clients_iter, server_check_marked};
 use crate::server_client::{
-    client_from_id, client_get_last_session, client_get_session, client_to_id,
-    server_client_is_default_key_table,
+    Client, ClientFlag, ClientId, client_from_id, client_get_last_session, client_get_session,
+    client_to_id, server_client_is_default_key_table,
 };
 use crate::session::{
     NEXT_SESSION_ID, SESSIONS, Session, SessionId, session_alive, session_from_id,
@@ -58,7 +58,7 @@ use crate::window::{
     window_active_pane, window_from_id, window_linked_anywhere, window_linked_sessions,
     window_pane_window, winlink_get, winlink_window,
 };
-use crate::{Client, ClientFlag, ClientId, format_vars, libc, window_copy};
+use crate::{format_vars, libc, window_copy};
 
 bitflags::bitflags! {
     #[repr(transparent)]

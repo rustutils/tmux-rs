@@ -45,7 +45,7 @@ use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_target, cmdq_get_target_client};
 /// shared [`CmdList`](crate::cmd::CmdList) and a lazily-populated cached printable form.
 #[derive(Clone)]
 pub enum ArgsValue {
-    #[cfg_attr(not(test), expect(dead_code, reason = "only the tests construct it"))]
+    #[cfg_attr(not(any(test, fuzzing)), expect(dead_code, reason = "only the tests construct it"))]
     None,
     String {
         string: std::ffi::CString,
@@ -78,7 +78,7 @@ pub enum ArgsParseType {
     Invalid,
     String,
     CommandsOrString,
-    #[expect(dead_code)]
+    #[cfg_attr(not(fuzzing), expect(dead_code))]
     Commands,
 }
 

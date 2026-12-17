@@ -36,7 +36,7 @@ use crate::options::options_get_number_as;
 use crate::pane_ops::{filter_true, print_created, spawn_context_for};
 use crate::resize::{default_window_size, recalculate_size, recalculate_sizes};
 use crate::server::MARKED_PANE;
-use crate::server_client::{client_from_id, client_get_session, client_to_id};
+use crate::server_client::{ClientId, client_from_id, client_get_session, client_to_id};
 use crate::server_fn::{
     server_kill_window, server_link_window, server_redraw_session, server_redraw_session_group,
     server_redraw_window, server_redraw_window_borders, server_renumber_all, server_status_session,
@@ -46,7 +46,9 @@ use crate::session::{
     Session, SessionId, session_from_id, session_group_synchronize_from, session_is_linked,
     session_renumber_windows, session_select, session_set_current, session_step,
 };
-use crate::spawn::spawn_window;
+use crate::spawn::{
+    SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_KILL, SPAWN_RESPAWN, SpawnFlags, spawn_window,
+};
 use crate::window::{
     PaneId, Window, WindowId, pane_from_id, window_active_pane, window_from_id, window_set_name,
     winlink_count, winlink_find_by_index, winlink_of, winlink_shuffle_up, winlink_swap_windows,
@@ -54,7 +56,6 @@ use crate::window::{
 };
 use crate::window_size::WindowSizeOption;
 use crate::window_state::LayoutPick;
-use crate::{ClientId, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_KILL, SPAWN_RESPAWN, SpawnFlags};
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a

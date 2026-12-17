@@ -234,7 +234,7 @@ fn cmd_list_commands_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ClientId;
+    use crate::server_client::ClientId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, printed};
     use crate::cmd::context::{ClientInfo, CmdEffect};
     use crate::global::with_key_tables;

@@ -10,8 +10,8 @@
 
 use std::ffi::CString;
 
-use crate::ClientId;
 use crate::key_codes::KeyCode;
+use crate::server_client::ClientId;
 use crate::window::PaneId;
 
 /// A line of the client list: the client by ID and its terminal's name,

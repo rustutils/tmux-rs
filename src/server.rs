@@ -46,7 +46,8 @@ use crate::proc::{
 };
 use crate::server_acl::{server_acl_init, server_acl_join};
 use crate::server_client::{
-    client_get_session, clients_moved, server_client_create, server_client_loop, server_client_lost,
+    Client, ClientFlag, ClientId, ExitType, client_get_session, clients_moved,
+    server_client_create, server_client_loop, server_client_lost,
 };
 use crate::server_fn::server_destroy_pane;
 use crate::session::{
@@ -59,7 +60,7 @@ use crate::window::{
     ALL_WINDOW_PANES, PaneId, WINDOWS, WindowPane, WindowPaneFlags, pane_from_id,
     window_pane_destroy_ready, window_pane_wait_finish, window_panes, windows_iter, winlink_get,
 };
-use crate::{Client, ClientFlag, ClientId, ExitType, libc, spawn};
+use crate::{libc, spawn};
 
 /// The registry owns every client, by ID. `Box<Client>` gives a stable
 /// heap address, so a `*mut Client` from it is valid while the entry is

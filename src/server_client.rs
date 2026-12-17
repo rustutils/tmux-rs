@@ -31,6 +31,240 @@ use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
 use crate::client_keys::{Bound, ClientKeys, KeyAction, KeyEnv, KeyOptions};
+use crate::control::{
+    ControlPaneOffset, ControlState, control_all_done, control_discard, control_discard_all,
+    control_pane_offset, control_ready, control_rebase_pane_offset, control_reset_offsets,
+    control_start, control_stop, control_write,
+};
+use crate::job::JobId;
+use crate::libc::{_PATH_TTY, pid_t};
+
+// Client window.
+pub struct ClientWindow {
+    pub sx: u32,
+    pub sy: u32,
+}
+pub type ClientWindows = BTreeMap<u32, ClientWindow>;
+
+bitflags::bitflags! {
+    /// Client state flags. The whole word is exchanged with the peer in
+    /// MSG_IDENTIFY_FLAGS, MSG_IDENTIFY_LONGFLAGS and MSG_FLAGS, so the
+    /// values must match C tmux 3.8. Bits we do not know are kept as they
+    /// are, like C does.
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Debug, Eq, PartialEq)]
+    pub struct ClientFlag: u64 {
+        const TERMINAL           = 0x0000000001u64;
+        const LOGIN              = 0x0000000002u64;
+        const EXIT               = 0x0000000004u64;
+        const REDRAWWINDOW       = 0x0000000008u64;
+        const REDRAWSTATUS       = 0x0000000010u64;
+        /// C's CLIENT_REPEAT. Kept for the bit, the repeat is
+        /// ClientKeys::repeating now.
+        const REPEAT             = 0x0000000020u64;
+        const SUSPENDED          = 0x0000000040u64;
+        const ATTACHED           = 0x0000000080u64;
+        const EXITED             = 0x0000000100u64;
+        const DEAD               = 0x0000000200u64;
+        const REDRAWBORDERS      = 0x0000000400u64;
+        const READONLY           = 0x0000000800u64;
+        const NOSTARTSERVER      = 0x0000001000u64;
+        const CONTROL            = 0x0000002000u64;
+        const CONTROLCONTROL     = 0x0000004000u64;
+        const FOCUSED            = 0x0000008000u64;
+        const UTF8               = 0x0000010000u64;
+        const IGNORESIZE         = 0x0000020000u64;
+        const IDENTIFIED         = 0x0000040000u64;
+        const STATUSFORCE        = 0x0000080000u64;
+        const DOUBLECLICK        = 0x0000100000u64;
+        const TRIPLECLICK        = 0x0000200000u64;
+        const SIZECHANGED        = 0x0000400000u64;
+        const STATUSOFF          = 0x0000800000u64;
+        const REDRAWSTATUSALWAYS = 0x0001000000u64;
+        const REDRAWOVERLAY      = 0x0002000000u64;
+        const CONTROL_NOOUTPUT   = 0x0004000000u64;
+        const DEFAULTSOCKET      = 0x0008000000u64;
+        const STARTSERVER        = 0x0010000000u64;
+        const REDRAWMENU         = 0x0020000000u64;
+        const NOFORK             = 0x0040000000u64;
+        const REDRAWSCROLLBARS   = 0x0080000000u64;
+        const CONTROL_PAUSEAFTER = 0x0100000000u64;
+        const CONTROL_WAITEXIT   = 0x0200000000u64;
+        const WINDOWSIZECHANGED  = 0x0400000000u64;
+        const CONTROL_NEWLAYOUTS = 0x0800000000u64;
+        const BRACKETPASTING     = 0x1000000000u64;
+        const ASSUMEPASTING      = 0x2000000000u64;
+        const WRITE_ACK          = 0x4000000000u64;
+        const NO_DETACH_ON_DESTROY = 0x8000000000u64;
+        const CONTROL_DISCARD    = 0x10000000000u64;
+    }
+}
+
+pub const CLIENT_ALLREDRAWFLAGS: ClientFlag = ClientFlag::REDRAWWINDOW
+    .union(ClientFlag::REDRAWSTATUS)
+    .union(ClientFlag::REDRAWSTATUSALWAYS)
+    .union(ClientFlag::REDRAWBORDERS)
+    .union(ClientFlag::REDRAWOVERLAY)
+    .union(ClientFlag::REDRAWMENU);
+pub const CLIENT_UNATTACHEDFLAGS: ClientFlag = ClientFlag::DEAD
+    .union(ClientFlag::SUSPENDED)
+    .union(ClientFlag::EXIT);
+pub const CLIENT_NODETACHFLAGS: ClientFlag = ClientFlag::DEAD.union(ClientFlag::EXIT);
+pub const CLIENT_NOSIZEFLAGS: ClientFlag = ClientFlag::DEAD
+    .union(ClientFlag::SUSPENDED)
+    .union(ClientFlag::EXIT);
+
+/// Unique, monotonically increasing client identifier.
+///
+/// IDs are never reused (monotonic `u64`), eliminating ABA problems.
+/// Used as the key into `CLIENT_REGISTRY` for ID-based ownership.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ClientId(pub u64);
+
+/// A request a pane's parser sent to a client's terminal (input.rs):
+/// a palette entry or the clipboard. The terminal's answer finds the
+/// pane and the request in its parser through this.
+#[derive(Copy, Clone)]
+pub struct ClientInputRequest {
+    /// The pane whose program asked.
+    pub pane: PaneId,
+    /// The request's number in the pane's parser.
+    pub id: u64,
+    /// What was asked for.
+    pub kind: crate::input_parser::RequestKind,
+    /// The palette entry.
+    pub idx: i32,
+}
+
+pub struct Client {
+    /// Unique identifier for this client in the global registry.
+    pub id: ClientId,
+    /// The requests of panes this client's terminal has not answered,
+    /// oldest first.
+    pub input_requests: Vec<ClientInputRequest>,
+    /// How deep the client's source-file commands are nested.
+    pub source_file_depth: u32,
+    /// The redraw scene of what this client shows, kept until the
+    /// window, its layout or the visible part changes.
+    pub redraw_scene: Option<std::rc::Rc<crate::screen_redraw::ClientScene>>,
+    /// The client's name: its terminal's path, or client-PID when it has
+    /// none (control clients and clients without a terminal). Empty until
+    /// the client is identified.
+    pub name: String,
+    pub peer: PeerId,
+    /// The client's command queue.
+    pub queue: CmdqList,
+
+    pub windows: ClientWindows,
+
+    pub control_state: Option<Box<ControlState>>,
+    pub pause_age: u32,
+
+    pub pid: pid_t,
+    pub fd: i32,
+    pub out_fd: i32,
+    pub retval: i32,
+    /// The theme the client's terminal reported (DSR 997), Unknown
+    /// until it reports one.
+    pub theme: crate::colour::ClientTheme,
+
+    pub creation_time: Timestamp,
+    pub activity_time: Timestamp,
+    /// The activity time before the latest key, to guess at pastes from
+    /// how quickly keys arrive.
+    pub last_activity_time: Timestamp,
+
+    pub environ: Box<Environ>,
+    pub jobs: Option<Box<crate::format_jobs::FormatJobs<JobId>>>,
+    /// Redraws the status line while an animation of the A format modifier
+    /// runs.
+    pub cycle_timer: Option<TimerHandle>,
+
+    pub title: Option<String>,
+    pub path: Option<String>,
+    /// The progress bar the client's terminal was sent last (3.8).
+    pub progress_bar: ProgressBar,
+    pub cwd: Option<PathBuf>,
+
+    pub term_name: Option<String>,
+    pub term_features: crate::tty_features::Features,
+    /// The features that a name with `@` in terminal-features took out
+    /// for this client (3.8).
+    pub term_nofeatures: crate::tty_features::Features,
+    pub term_type: Option<String>,
+    /// The terminfo capabilities the client sent, one
+    /// `MSG_IDENTIFY_TERMINFO` each, as name=value bytes without the NUL.
+    pub term_caps: Vec<Vec<u8>>,
+
+    pub ttyname: Option<String>,
+    /// The name of the client's user, looked up once (getpwuid can be
+    /// slow), for `#{client_user}`. A cell, so the format variable can
+    /// fill it through a shared reference.
+    pub user: std::cell::OnceCell<Vec<u8>>,
+    /// The part of the current window the client shows
+    /// (`tty_update_client_offset`).
+    pub view: ClientView,
+
+    pub repeat_timer: Option<TimerHandle>,
+
+    /// Runs while a click waits for the next one (300 ms), see
+    /// `client_mouse.rs`.
+    pub click_timer: Option<TimerHandle>,
+    /// The click sequence and the drag in progress.
+    pub mouse: crate::client_mouse::ClientMouse,
+    /// Gives up on a client that does not finish exiting, see
+    /// `server_client_check_exit`.
+    pub exit_timer: Option<TimerHandle>,
+
+    /// The status line: its screens, lines, ranges and message.
+    pub status: crate::status_line::StatusLine<Screen>,
+    /// Redraws the status line every status-interval seconds.
+    pub status_timer: Option<TimerHandle>,
+
+    pub flags: ClientFlag,
+
+    pub exit_type: ExitType,
+    pub exit_msgtype: MsgType,
+    pub exit_session: Option<String>,
+    pub exit_message: Option<String>,
+
+    /// The key table the next key is looked up in, and the repeat.
+    pub keys: crate::client_keys::ClientKeys,
+
+    /// Clears the message on the status line after its delay.
+    pub message_timer: Option<TimerHandle>,
+
+    /// The status line prompt, if one is open. The command waiting for
+    /// its answers is `prompt_wait`.
+    pub prompt: Option<Box<crate::prompt::Prompt>>,
+    /// The target the prompt was opened with, for expanding its message.
+    pub prompt_state: CmdFindState,
+    /// The command waiting for the answers of the status line prompt.
+    pub prompt_wait: Option<Box<crate::cmd::run::PromptWait>>,
+
+    pub session: Option<SessionId>,
+    pub last_session: Option<SessionId>,
+
+    /// The window refresh-client -L, -R, -U and -D panned, with the
+    /// offset into it. Panning ends when another window is shown or the
+    /// window fits the client again.
+    pub pan_window: Option<WindowId>,
+    pub pan_ox: u32,
+    pub pan_oy: u32,
+
+    /// What lies over the client's windows (a popup, a menu, the pane
+    /// numbers), set with `server_client_set_overlay`.
+    pub overlay: Option<ClientOverlay>,
+    pub overlay_timer: Option<TimerHandle>,
+}
+
+#[repr(i32)]
+pub enum ExitType {
+    Return,
+    Shutdown,
+    Detach,
+}
+
 use crate::client_mouse::{
     ClickTimer, ClientMouse, MouseDrag, MouseView, PaneBox, PaneRange, StatusHit, StatusRange,
 };
@@ -43,11 +277,6 @@ use crate::cmd::{CmdFlag, CmdRetval, cmd_unpack_argv};
 use crate::cmd_parse::cmd_parse_from_arguments;
 use crate::compat::VisFlags;
 use crate::compat::imsg::Message;
-use crate::control::{
-    ControlPaneOffset, control_all_done, control_discard, control_discard_all, control_pane_offset,
-    control_ready, control_rebase_pane_offset, control_reset_offsets, control_start, control_stop,
-    control_write,
-};
 use crate::environ::{Environ, EnvironFlags};
 use crate::events::events_fire_client;
 use crate::ffi::{_s, c};
@@ -71,7 +300,6 @@ use crate::key_codes::{
     KEYC_SENT, KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc,
 };
 use crate::key_string::key_string_lookup_key;
-use crate::libc::_PATH_TTY;
 use crate::links::WINLINK_ALERTFLAGS;
 use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
 use crate::names::check_window_name;
@@ -127,11 +355,7 @@ use crate::window_copy::{
     window_copy_add, window_copy_drag_release, window_copy_drag_update, window_copy_view_mode,
 };
 use crate::window_size::WindowSizeOption;
-use crate::{
-    CLIENT_ALLREDRAWFLAGS, CLIENT_NODETACHFLAGS, CLIENT_UNATTACHEDFLAGS, Client, ClientFlag,
-    ClientId, ClientWindow, ExitType, colour, libc, pane_prompt, status_line, tty, tty_features,
-    tty_out, tty_term,
-};
+use crate::{colour, libc, pane_prompt, status_line, tty, tty_features, tty_out, tty_term};
 
 /// Number of attached clients.
 pub unsafe fn server_client_how_many() -> u32 {

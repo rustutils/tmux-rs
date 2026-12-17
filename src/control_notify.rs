@@ -27,13 +27,12 @@ use crate::control::control_notify_write;
 use crate::events::{Payload, Sink, events_add_sink};
 use crate::format::{FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand};
 use crate::server::clients_iter;
-use crate::server_client::{client_from_id, client_get_session};
+use crate::server_client::{Client, ClientFlag, client_from_id, client_get_session};
 use crate::session::session_from_id;
 use crate::window::{
     Window, WindowId, window_active_pane, window_from_id, winlink_find_by_window,
     winlink_find_by_window_id, winlink_window,
 };
-use crate::{Client, ClientFlag};
 
 /// The events control clients are told about.
 const CONTROL_EVENTS: [&str; 14] = [

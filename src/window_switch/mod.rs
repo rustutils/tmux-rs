@@ -42,11 +42,12 @@ use crate::key_codes::{
 };
 use crate::links::WinlinkId;
 use crate::mode_tree::{mode_tree_arg, mode_tree_run_command, mode_tree_template};
-use crate::prompt::{CallbackResult, Fire, KeyOutcome, KeyResult, Prompt};
+use crate::prompt::{CallbackResult, Fire, KeyOutcome, KeyResult, Prompt, PromptFlags};
 use crate::prompt_draw::{answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};
 use crate::screen::{ModeFlag, Screen};
 use crate::screen_write::{ScreenPen, WriteTarget};
+use crate::server_client::Client;
 use crate::server_fn::{server_redraw_window, server_unzoom_window};
 use crate::session::{Session, SessionId, session_from_id};
 use crate::sort::{SortCriteria, SortOrder};
@@ -56,7 +57,6 @@ use crate::window::{
     PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, pane_ptr_from_id,
     window_pane_reset_mode, window_pane_window, window_zoom, winlink_find_by_index,
 };
-use crate::{Client, PromptFlags};
 
 const WINDOW_SWITCH_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";
 

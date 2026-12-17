@@ -167,7 +167,7 @@ mod tests {
     use crate::cmd::context::{ClientInfo, CmdEffect, PaneInfo};
     use crate::cmd::mode_op::testing::mode_ops;
     use crate::paste::PasteEvent;
-    use crate::ClientId;
+    use crate::server_client::ClientId;
     use crate::window::PaneId;
 
     fn pane() -> PaneInfo {

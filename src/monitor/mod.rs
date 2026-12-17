@@ -30,9 +30,9 @@ use std::ptr::{NonNull, null_mut};
 pub use self::store::{
     MonitorChange, MonitorFlags, MonitorKey, MonitorSet, MonitorTarget, Observation, monitor_parse,
 };
-use crate::Client;
 use crate::format::{FormatFlags, FormatTree, format_create, format_defaults, format_expand};
 use crate::links::WinlinkId;
+use crate::server_client::Client;
 use crate::session::{Session, SessionId};
 use crate::window::{
     WindowPane, window_find_by_id, window_pane_find_by_id, window_pane_window, window_panes,

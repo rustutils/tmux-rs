@@ -22,11 +22,11 @@
 
 #![forbid(unsafe_code)]
 
-use crate::PromptFlags;
 use crate::arguments::{ArgsParse, ArgsParseType};
 use crate::cmd::context::{CmdArgs, CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::wait::{ParsedCommands, PromptAnswer, PromptReply, PromptSpec, WaitOn};
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::prompt::PromptFlags;
 use crate::prompt_history::PromptType;
 
 pub static CMD_CONFIRM_BEFORE_ENTRY: CmdEntry = CmdEntry {
@@ -131,7 +131,7 @@ fn cmd_confirm_before_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ClientId;
+    use crate::server_client::ClientId;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts, queued};
     use crate::cmd::context::{ClientInfo, CmdEffect};
     use crate::prompt::KeyResult;

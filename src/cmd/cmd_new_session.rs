@@ -176,7 +176,7 @@ mod tests {
     use crate::cmd::context::{ClientInfo, FoundTarget, SessionInfo};
     use crate::cmd::session_op::Attach;
     use crate::cmd::session_op::testing::session_ops;
-    use crate::ClientId;
+    use crate::server_client::ClientId;
     use crate::session::SessionId;
     #[test]
     fn has_session_succeeds_and_changes_nothing() {

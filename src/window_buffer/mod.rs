@@ -37,15 +37,16 @@ use crate::mode_tree::{
 use crate::paste::{paste_free, paste_get_name, paste_is_empty, paste_list, paste_replace};
 use crate::screen::Screen;
 use crate::screen_write::PenWriter;
+use crate::server_client::Client;
 use crate::session::{Session, session_from_id};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::sort_buffers;
+use crate::spawn;
 use crate::utf8::utf8_stravis;
 use crate::window::{
     WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id,
     pane_ptr_from_id, window_pane_find_by_id, window_pane_reset_mode,
 };
-use crate::{Client, spawn};
 
 mod state;
 use self::state::{Buffers, Edit, KeyAction, Line};

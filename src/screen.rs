@@ -60,7 +60,7 @@ bitflags::bitflags! {
     }
 }
 
-#[expect(dead_code)]
+#[cfg_attr(not(fuzzing), expect(dead_code))]
 pub const ALL_MODES: i32 = 0xffffff;
 pub const ALL_MOUSE_MODES: ModeFlag = ModeFlag::MODE_MOUSE_STANDARD
     .union(ModeFlag::MODE_MOUSE_BUTTON)

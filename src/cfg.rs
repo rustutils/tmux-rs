@@ -29,11 +29,12 @@ use crate::cmd_parse::{
 use crate::control::control_notify_write;
 use crate::options::CmdList;
 use crate::server::clients_iter;
-use crate::server_client::{client_from_id, client_get_session, client_to_id};
+use crate::server_client::{
+    Client, ClientFlag, ClientId, client_from_id, client_get_session, client_to_id,
+};
 use crate::session::{Session, sessions_iter};
 use crate::window::{window_active_pane, winlink_window};
 use crate::window_copy::{window_copy_add, window_copy_view_mode};
-use crate::{Client, ClientFlag, ClientId};
 
 /// The client that started the server, whose commands wait until the
 /// configuration is loaded. New sessions take its directory meanwhile.

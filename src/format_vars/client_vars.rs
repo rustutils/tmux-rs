@@ -3,10 +3,9 @@
 //! tree was given (`format_defaults`), and are not set without one.
 
 use super::{VarValue, Vars};
-use crate::server_client::server_client_get_flags;
+use crate::server_client::{Client, ClientFlag, server_client_get_flags};
 use crate::tty::TtyFlags;
 use crate::tty_term::{TermFlags, TtyCodeCode, tty_term_number};
-use crate::{Client, ClientFlag};
 
 /// A value of the lookup's client.
 fn of_client(v: &Vars<'_>, f: impl FnOnce(&Client) -> VarValue) -> VarValue {

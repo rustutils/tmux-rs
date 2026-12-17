@@ -38,7 +38,7 @@ use crate::redraw_scene::{Border, Scene, SceneInput, ScenePane, Span, SpanData, 
 use crate::screen::{CURSOR_MODES, Screen};
 use crate::screen_write::screen_write_stop_sync;
 use crate::server::{MARKED_PANE, server_is_marked};
-use crate::server_client::client_get_session;
+use crate::server_client::{Client, ClientFlag, client_get_session};
 use crate::status::{status_line_size, status_message_redraw, status_prompt_redraw, status_redraw};
 use crate::style::style_add;
 use crate::tty::{
@@ -58,7 +58,7 @@ use crate::window_border::{
     window_pane_get_border_style,
 };
 use crate::window_visible::VisibleRanges;
-use crate::{Client, ClientFlag, pane_prompt, tty_out};
+use crate::{pane_prompt, tty_out};
 
 /// Set before a border character that could be taken for part of
 /// right to left text.

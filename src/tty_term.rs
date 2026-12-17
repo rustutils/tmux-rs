@@ -27,8 +27,9 @@ use crate::cmd::cmd_queue::{CmdqItem, cmdq_print};
 use crate::environ::fnmatch_bytes;
 use crate::options::global_option_array_strings;
 use crate::server::clients_iter;
+use crate::server_client::{Client, ClientFlag, ClientId};
 use crate::tty::Tty;
-use crate::{Client, ClientFlag, ClientId, tty_features};
+use crate::tty_features;
 
 pub mod desc;
 

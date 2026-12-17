@@ -38,6 +38,7 @@ use crate::ffi::path_from_bytes;
 use crate::format::format_single;
 use crate::global::with_links;
 use crate::key_bindings::{KeyTableRef, key_bindings_has_table};
+use crate::libc;
 use crate::links::WINLINK_ALERTFLAGS;
 use crate::options::{
     options_create, options_get_number_as, options_get_string, options_set_string,
@@ -46,7 +47,7 @@ use crate::pane_ops::{filter_true, print_created, spawn_context_for};
 use crate::proc::{proc_get_peer_uid, proc_send};
 use crate::server::clients_iter;
 use crate::server_client::{
-    client_from_id, client_get_last_session, client_get_session, client_to_id,
+    ClientFlag, client_from_id, client_get_last_session, client_get_session, client_to_id,
     server_client_check_nested, server_client_detach, server_client_get_cwd, server_client_open,
     server_client_set_flags, server_client_set_key_table, server_client_set_session,
 };
@@ -59,7 +60,7 @@ use crate::session::{
     session_group_synchronize_to, session_next_session, session_previous_session, session_select,
     session_set_current, sessions_iter,
 };
-use crate::spawn::spawn_window;
+use crate::spawn::{SpawnFlags, spawn_window};
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::tty_fd::TtyFd;
@@ -68,7 +69,6 @@ use crate::window::{
     window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_set_active_pane,
     winlink_get, winlink_remove_flags, winlink_window,
 };
-use crate::{ClientFlag, SpawnFlags, libc};
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a

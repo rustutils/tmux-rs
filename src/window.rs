@@ -63,12 +63,15 @@ use crate::screen::{ModeFlag, Screen};
 use crate::screen_redraw::redraw_invalidate_scene;
 use crate::screen_write::screen_write_stop_sync;
 use crate::server::{MARKED_PANE, clients_iter, server_clear_marked};
-use crate::server_client::client_get_session;
+use crate::server_client::{
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_get_session,
+};
 use crate::server_fn::{
     server_destroy_pane, server_kill_pane, server_redraw_window, server_redraw_window_borders,
     server_status_window,
 };
 use crate::session::{Session, SessionId, session_has};
+use crate::spawn::{SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, SpawnFlags};
 use crate::style::style_apply;
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, setblocking};
@@ -80,10 +83,7 @@ use crate::window_border::{
     window_set_fill_cells,
 };
 use crate::window_state::{Direction, PaneSpot, WindowEvent, WindowState};
-use crate::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, SPAWN_BEFORE, SPAWN_FLOATING,
-    SPAWN_FULLSIZE, SpawnFlags, clean_name, colour, libc, pane_prompt, window_visible,
-};
+use crate::{clean_name, colour, libc, pane_prompt, window_visible};
 
 bitflags::bitflags! {
     /// What a mode asks of the pane and window it is in (3.8's
@@ -444,7 +444,7 @@ pub static NEXT_WINDOW_PANE_ID: AtomicU32 = AtomicU32::new(0);
 ///
 /// Uses `ALL_WINDOW_PANES` (alive set), not `PANE_REGISTRY`, because
 /// destroyed panes remain in the registry until reclaimed.
-#[expect(dead_code, reason = "not used yet")]
+#[cfg_attr(not(fuzzing), expect(dead_code, reason = "not used yet"))]
 #[inline]
 pub unsafe fn panes_iter() -> impl Iterator<Item = *mut WindowPane> {
     unsafe {

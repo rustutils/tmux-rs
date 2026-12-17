@@ -21,10 +21,10 @@
 
 use tmux_compat::strtonum_;
 
-use crate::ClientId;
 use crate::clean_name::clean_name;
 use crate::cmd::pane_op::SpawnRequest;
 use crate::links::{Links, WinlinkId};
+use crate::server_client::ClientId;
 use crate::session::SessionId;
 use crate::sort::{SortCriteria, SortError};
 use crate::text_bytes::ByteText;

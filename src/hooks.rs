@@ -35,7 +35,6 @@ use std::ptr::null_mut;
 
 use tmux_log::log_get_level;
 
-use crate::ClientId;
 use crate::cmd::cmd_find::{
     CmdFindFlags, CmdFindState, cmd_find_copy_state, cmd_find_empty_state, cmd_find_valid_state,
 };
@@ -58,7 +57,7 @@ use crate::options::{
 };
 use crate::options_table::OPTIONS_TABLE;
 use crate::server::CURRENT_TIME;
-use crate::server_client::{client_from_id, client_to_id};
+use crate::server_client::{ClientId, client_from_id, client_to_id};
 use crate::session::session_from_id;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::window::{pane_from_id, winlink_window};

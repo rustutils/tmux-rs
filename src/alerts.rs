@@ -19,12 +19,11 @@ use std::time::Duration;
 
 use tmux_event::{defer, timer_add};
 
-use crate::ClientFlag;
 use crate::events::events_fire_winlink;
 use crate::links::{Winlink, WinlinkFlags};
 use crate::options::options_get_number_as;
 use crate::server::clients_iter;
-use crate::server_client::client_get_session;
+use crate::server_client::{ClientFlag, client_get_session};
 use crate::server_fn::server_status_session;
 use crate::session::{SESSION_ALERTED, Session, session_from_id};
 use crate::status::status_message_set;

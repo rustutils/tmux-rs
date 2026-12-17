@@ -41,12 +41,13 @@ use crate::mode_tree::{
 };
 use crate::options::{Options, options_get_string};
 use crate::osdep::osdep_get_name;
-use crate::prompt::{CallbackResult, answered_yes};
+use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
 use crate::prompt_history::PromptType;
 use crate::resize::recalculate_sizes;
 use crate::screen::Screen;
 use crate::screen_write::{BoxLines, PenWriter};
 use crate::server::{server_clear_marked, server_set_marked};
+use crate::server_client::Client;
 use crate::server_fn::{
     server_destroy_session, server_kill_pane, server_kill_window, server_redraw_session_group,
     server_renumber_all,
@@ -62,6 +63,7 @@ use crate::sort_get::{
     sort_would_window_tree_swap,
 };
 use crate::style::style_apply;
+use crate::tree_preview;
 use crate::window::{
     PaneId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_count_panes, window_has_pane,
@@ -69,7 +71,6 @@ use crate::window::{
     window_pane_window, window_panes, winlink_find_by_index, winlink_of, winlink_swap_windows,
     winlink_window,
 };
-use crate::{Client, PromptFlags, tree_preview};
 
 mod state;
 use self::state::{

@@ -11,10 +11,10 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 use crate::colour::ColourPalette;
 use crate::overlay::overlay_cut;
 use crate::screen::Screen;
+use crate::server_client::{Client, ClientId};
 use crate::tty::{try_with_tty, tty_out};
 use crate::tty_cmd::Overlay;
 use crate::tty_out::OutStyle;
-use crate::{Client, ClientId};
 
 /// What screen `s` is drawn against: `defaults` for its default
 /// colours, `palette` if any and the screen's hyperlinks.

@@ -37,21 +37,21 @@ use crate::mode_tree::{
 use crate::screen::Screen;
 use crate::screen_write::{BoxLines, PenWriter};
 use crate::server_client::{
-    client_from_id, client_get_session, server_client_detach, server_client_how_many,
-    server_client_suspend,
+    CLIENT_UNATTACHEDFLAGS, Client, client_from_id, client_get_session, server_client_detach,
+    server_client_how_many, server_client_suspend,
 };
 use crate::session::Session;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::sort_get::sort_get_clients;
 use crate::status::{status_at_line, status_line_size};
 use crate::style::style_apply;
+use crate::tree_preview;
 use crate::tty_term::TermFlags;
 use crate::window::{
     PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_pane_ptr,
     window_pane_reset_mode, winlink_window,
 };
-use crate::{CLIENT_UNATTACHEDFLAGS, Client, tree_preview};
 
 mod state;
 use self::state::{Away, Clients, KeyAction, Layout, Line};

@@ -26,11 +26,12 @@ use crate::format::{
 use crate::format_draw::format_drawer;
 use crate::hyperlinks::HyperlinksRef;
 use crate::input::InputCtx;
-use crate::job::{job_run, job_write};
+use crate::job::{JobFlag, job_run, job_write};
 use crate::key_bindings::ModeKey;
 use crate::paste::{paste_add, paste_get_top, paste_set};
 use crate::screen::Screen;
 use crate::screen_write::{TargetSink, WriteTarget};
+use crate::server_client::{Client, ClientFlag};
 use crate::session::Session;
 use crate::status::status_message_set;
 use crate::style::style_apply;
@@ -40,7 +41,6 @@ use crate::window::{
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, screen_set_default_cursor,
     window_pane_reset_mode, window_pane_set_mode, window_pane_window,
 };
-use crate::{Client, ClientFlag, JobFlag};
 
 mod command;
 mod copy;

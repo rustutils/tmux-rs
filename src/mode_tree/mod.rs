@@ -29,14 +29,14 @@ use crate::hyperlinks::HyperlinksRef;
 use crate::key_codes::{KEYC_IS_MOUSE, KEYC_NONE, KeyCode};
 use crate::menu::{MenuFlags, MenuOutcome, MenuOwner, menu_add_items, menu_create, menu_display};
 use crate::options::options_get_number;
-use crate::prompt::{CallbackResult, Fire, KeyResult};
+use crate::prompt::{CallbackResult, Fire, KeyResult, PromptFlags};
 use crate::prompt_draw::{
     OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
 };
 use crate::prompt_history::{PromptType, prompt_history_add};
 use crate::screen::{ModeFlag, Screen};
 use crate::screen_write::{BoxLines, PenWriter, ScreenPen, WriteTarget};
-use crate::server_client::{client_from_id, client_get_session, client_to_id};
+use crate::server_client::{Client, ClientId, client_from_id, client_get_session, client_to_id};
 use crate::server_fn::{server_redraw_window, server_unzoom_window};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::status::status_message_set;
@@ -47,7 +47,6 @@ use crate::window::{
     PaneId, WindowModeEntry, WindowPane, WindowPaneFlags, pane_from_id, pane_id_from_ptr,
     pane_ptr_from_id, window_pane_window, window_zoom,
 };
-use crate::{Client, ClientId, PromptFlags};
 
 mod draw;
 mod tree;

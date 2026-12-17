@@ -24,7 +24,7 @@
 
 use std::collections::HashMap;
 
-use crate::ClientId;
+use crate::server_client::ClientId;
 use crate::tty::Tty;
 
 /// The terminals of the clients.

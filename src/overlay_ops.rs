@@ -21,7 +21,6 @@ use std::ptr::null_mut;
 
 use tmux_style::RangeType;
 
-use crate::Client;
 use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_event, cmdq_get_target};
 use crate::cmd::overlay_op::{MenuOpen, OverlayOp, PopupModify, PopupProgram, PopupSpec};
 use crate::environ::{Environ, EnvironFlags};
@@ -31,7 +30,7 @@ use crate::overlay::ClientOverlay;
 use crate::placement::{MousePlace, PlaceView, StatusPlace};
 use crate::popup::{PopupDone, popup_display, popup_modify};
 use crate::server_client::{
-    client_from_id, client_get_session, server_client_clear_overlay, server_client_get_cwd,
+    Client, client_from_id, client_get_session, server_client_clear_overlay, server_client_get_cwd,
 };
 use crate::session::session_from_id;
 use crate::status::{status_at_line, status_line_size};

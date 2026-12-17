@@ -388,7 +388,7 @@ mod tests {
 #[cfg(test)]
 mod menu_tests {
     use super::*;
-    use crate::ClientId;
+    use crate::server_client::ClientId;
     use crate::cmd::context::ClientInfo;
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::overlay_op::testing::overlay_ops;
@@ -491,7 +491,7 @@ mod popup_tests {
     use crate::cmd::context::testing::{TestHost, args, ctx_with, parts};
     use crate::cmd::context::{ClientInfo, CmdEffect, SessionInfo};
     use crate::placement::PlaceView;
-    use crate::ClientId;
+    use crate::server_client::ClientId;
     use crate::session::SessionId;
 
     fn view() -> PlaceView {

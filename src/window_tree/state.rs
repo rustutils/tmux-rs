@@ -11,9 +11,9 @@
 
 use std::ffi::CString;
 
-use crate::PromptFlags;
 use crate::key_codes::KeyCode;
 use crate::links::WinlinkId;
+use crate::prompt::PromptFlags;
 use crate::session::SessionId;
 use crate::tree_preview::Strip;
 use crate::window::PaneId;

@@ -23,17 +23,17 @@ use crate::events::events_fire_client;
 use crate::input::{InputRequestData, input_request_reply};
 use crate::key_bytes::KeyBytes;
 use crate::key_codes::{KEYC_UNKNOWN, KeyCode, KeyEvent, Keyc};
+use crate::libc;
 use crate::options::{ArrayKey, global_option_array_strings, global_option_number};
 use crate::paste::paste_add;
 use crate::server_client::{
-    client_from_id, client_get_session, server_client_handle_key,
+    Client, ClientFlag, ClientId, client_from_id, client_get_session, server_client_handle_key,
     server_client_update_theme_colours,
 };
 use crate::session::session_theme_changed;
 use crate::tty::{Tty, TtyFlags, tty_invalidate, tty_set_size, tty_update_features};
 use crate::tty_term::{tty_default_features, tty_parse_client_features};
 use crate::window::{window_update_focus, winlink_window};
-use crate::{Client, ClientFlag, ClientId, libc};
 
 pub mod parser;
 pub mod table;

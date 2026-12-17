@@ -57,12 +57,14 @@ use crate::options::{
     options_get_parent, options_push_changes,
 };
 use crate::options_table::OPTIONS_TABLE;
-use crate::prompt::{CallbackResult, answered_yes};
+use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
 use crate::prompt_history::PromptType;
 use crate::screen::Screen;
 use crate::screen_write::PenWriter;
+use crate::server_client::Client;
 use crate::session::{Session, session_from_id};
 use crate::sort::SortCriteria;
+use crate::spawn;
 use crate::status::status_message_set;
 use crate::style::style_apply;
 use crate::window::{
@@ -70,7 +72,6 @@ use crate::window::{
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, window_pane_find_by_id, window_pane_index,
     window_pane_reset_mode, winlink_of,
 };
-use crate::{Client, PromptFlags, spawn};
 
 mod answer;
 mod ask;

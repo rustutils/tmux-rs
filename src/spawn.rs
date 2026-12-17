@@ -22,7 +22,7 @@ use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_log::log_close;
 
 use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState};
-use crate::cmd::cmd_queue::{cmdq_get_client, cmdq_get_name, cmdq_get_target};
+use crate::cmd::cmd_queue::{CmdqItem, cmdq_get_client, cmdq_get_name, cmdq_get_target};
 use crate::cmd::{cmd_log_argv, cmd_stringify_argv};
 use crate::compat::closefrom;
 use crate::compat::fdforkpty::fdforkpty;
@@ -32,11 +32,102 @@ use crate::ffi::{c, path_from_bytes};
 use crate::format::format_single;
 use crate::input::input_free_pane;
 use crate::key_codes::KeyCode;
-use crate::layout::{layout_assign_pane, layout_free, layout_init};
+use crate::layout::{LayoutCellId, layout_assign_pane, layout_free, layout_init};
 #[cfg(any(target_os = "freebsd", target_os = "dragonfly"))]
 use crate::libc::VERASE2;
 #[cfg(target_os = "linux")]
 use crate::libc::VSWTC;
+use crate::server_client::{
+    Client, ClientId, client_from_id, client_get_session, server_client_get_cwd,
+};
+use crate::session::{
+    SessionId, session_from_id, session_group_synchronize_from, session_select,
+    session_set_curw_only,
+};
+
+bitflags::bitflags! {
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Eq, PartialEq)]
+    pub struct SpawnFlags: i32 {
+        const SPAWN_KILL = 0x1;
+        const SPAWN_DETACHED = 0x2;
+        const SPAWN_RESPAWN = 0x4;
+        const SPAWN_BEFORE = 0x8;
+        const SPAWN_NONOTIFY = 0x10;
+        const SPAWN_FULLSIZE = 0x20;
+        const SPAWN_EMPTY = 0x40;
+        const SPAWN_ZOOM = 0x80;
+        const SPAWN_FLOATING = 0x100;
+        const SPAWN_HORIZONTAL = 0x200;
+        const SPAWN_SPLIT = 0x400;
+        /// The new pane floats over a zoom (new-pane -A).
+        const SPAWN_FLOATOVERZOOM = 0x1000;
+        /// The new pane is its window's modal pane (new-pane -O).
+        const SPAWN_MODAL = 0x800;
+    }
+}
+
+// TODO inline these and remove the definitions
+pub const SPAWN_KILL: SpawnFlags = SpawnFlags::SPAWN_KILL;
+pub const SPAWN_DETACHED: SpawnFlags = SpawnFlags::SPAWN_DETACHED;
+pub const SPAWN_RESPAWN: SpawnFlags = SpawnFlags::SPAWN_RESPAWN;
+pub const SPAWN_BEFORE: SpawnFlags = SpawnFlags::SPAWN_BEFORE;
+pub const SPAWN_NONOTIFY: SpawnFlags = SpawnFlags::SPAWN_NONOTIFY;
+pub const SPAWN_FULLSIZE: SpawnFlags = SpawnFlags::SPAWN_FULLSIZE;
+pub const SPAWN_EMPTY: SpawnFlags = SpawnFlags::SPAWN_EMPTY;
+pub const SPAWN_ZOOM: SpawnFlags = SpawnFlags::SPAWN_ZOOM;
+pub const SPAWN_FLOATING: SpawnFlags = SpawnFlags::SPAWN_FLOATING;
+pub const SPAWN_HORIZONTAL: SpawnFlags = SpawnFlags::SPAWN_HORIZONTAL;
+pub const SPAWN_SPLIT: SpawnFlags = SpawnFlags::SPAWN_SPLIT;
+pub const SPAWN_FLOATOVERZOOM: SpawnFlags = SpawnFlags::SPAWN_FLOATOVERZOOM;
+
+/// Spawn common context.
+pub struct SpawnContext {
+    pub item: *mut CmdqItem,
+
+    pub s: Option<SessionId>,
+    pub wl: Option<WinlinkId>,
+    /// The client the command came from, by ID.
+    pub tc: Option<ClientId>,
+
+    pub wp0: Option<PaneId>,
+    /// The cell a new pane goes in, made by `layout_get_tiled_cell`.
+    pub lc: Option<LayoutCellId>,
+
+    /// The name of a new window, None for the default.
+    pub name: Option<String>,
+    pub argv: Vec<CString>,
+    /// The -e variables, None when there are none.
+    pub environ: Option<Environ>,
+
+    pub idx: i32,
+    /// The directory, a format when there is an item. None for the
+    /// default.
+    pub cwd: Option<CString>,
+
+    pub flags: SpawnFlags,
+}
+
+impl SpawnContext {
+    /// A context with nothing set.
+    pub fn new() -> Self {
+        Self {
+            item: null_mut(),
+            s: None,
+            wl: None,
+            tc: None,
+            wp0: None,
+            lc: None,
+            name: None,
+            argv: Vec::new(),
+            environ: None,
+            idx: 0,
+            cwd: None,
+            flags: SpawnFlags::empty(),
+        }
+    }
+}
+
 use crate::libc::{
     _PATH_DEFPATH, _exit, SIG_BLOCK, SIG_SETMASK, SIGHUP, STDERR_FILENO, STDIN_FILENO, TCSANOW,
     VDISCARD, VEOF, VEOL, VEOL2, VERASE, VINTR, VKILL, VLNEXT, VMIN, VQUIT, VREPRINT, VSTART,
@@ -59,10 +150,6 @@ use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::resize::default_window_size;
 use crate::screen::{ModeFlag, Screen};
 use crate::screen_write::{BoxLines, ScreenPen, WriteTarget};
-use crate::server_client::{client_from_id, client_get_session, server_client_get_cwd};
-use crate::session::{
-    session_from_id, session_group_synchronize_from, session_select, session_set_curw_only,
-};
 use crate::tmux::{GLOBAL_OPTIONS, find_home, ptm_fd, shell_argv0, shell_or_default};
 #[cfg(feature = "utempter")]
 use crate::utempter::utempter_add_record;
@@ -75,10 +162,7 @@ use crate::window::{
     winlink_of, winlink_remove, winlink_remove_flags, winlink_window,
 };
 use crate::window_border::window_set_fill_cells;
-use crate::{
-    Client, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_KILL,
-    SPAWN_NONOTIFY, SPAWN_RESPAWN, SPAWN_ZOOM, SpawnContext, SpawnFlags, layout, libc,
-};
+use crate::{layout, libc};
 
 pub unsafe fn spawn_log(from: &str, sc: &SpawnContext) {
     unsafe {

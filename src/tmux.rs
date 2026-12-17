@@ -38,8 +38,9 @@ use crate::libc::{
 use crate::options::store::{OPTIONS_TABLE_SERVER, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW};
 use crate::options::{Options, options_create, options_set_string};
 use crate::options_table::OPTIONS_TABLE;
+use crate::server_client::ClientFlag;
 use crate::timestamp::Timestamp;
-use crate::{ClientFlag, libc, tty_features};
+use crate::{libc, tty_features};
 
 macro_rules! env_or {
     ($key:literal, $default:expr) => {

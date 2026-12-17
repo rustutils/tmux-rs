@@ -327,7 +327,7 @@ impl SixelImage {
     }
 
     /// Logs the image, a character a pixel (`sixel_log`).
-    #[expect(dead_code)]
+    #[cfg_attr(not(fuzzing), expect(dead_code))]
     pub fn log(&self) {
         let (cx, cy) = self.size_in_cells();
         log_debug!("sixel_log: image {}x{} ({cx}x{cy})", self.x, self.y);

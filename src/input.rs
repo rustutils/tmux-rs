@@ -69,7 +69,10 @@ use crate::screen_write::{
     ScreenPen, WriteTarget, screen_write_start_sync, screen_write_stop_sync,
 };
 use crate::server::clients_iter;
-use crate::server_client::{client_from_id, client_get_session};
+use crate::server_client::{
+    CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, client_from_id,
+    client_get_session,
+};
 use crate::server_fn::{server_redraw_window_borders, server_status_window};
 use crate::session::{session_from_id, session_has};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
@@ -81,7 +84,7 @@ use crate::window::{
     window_pane_get_fg_control_client, window_pane_get_theme, window_pane_window, window_set_name,
     window_update_activity, winlink_get,
 };
-use crate::{CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, colour, libc};
+use crate::{colour, libc};
 
 /// The parser of a screen that is not a pane's: a popup's, or the one
 /// copy mode keeps a pane's output in.
@@ -500,7 +503,7 @@ unsafe fn input_effect(
                 if !wp.is_null() {
                     let w = window_pane_window(wp);
                     let (xpixel, ypixel) = ((*w).state.xpixel, (*w).state.ypixel);
-                    if let Some(si) = crate::SixelImage::parse(&data, p2, xpixel, ypixel) {
+                    if let Some(si) = crate::image_sixel::SixelImage::parse(&data, p2, xpixel, ypixel) {
                         pen.sixel_image(&mut *s, si, bg);
                     }
                 }

@@ -36,14 +36,14 @@ use crate::key_bindings::ModeKey;
 use crate::key_codes::{KEYC_MASK_KEY, KeyCode};
 use crate::options::{options_get_number, options_get_string};
 use crate::paste::paste_get_top;
-use crate::prompt::{Align, Fire, Layout, Prompt, PromptEnv, PromptLook, PromptSetup};
+use crate::prompt::{Align, Fire, Layout, Prompt, PromptEnv, PromptFlags, PromptLook, PromptSetup};
 use crate::prompt_history::{HistoryPositions, PromptType, prompt_history_down, prompt_history_up};
 use crate::screen::{ModeFlag, ScreenCursorStyle};
 use crate::screen_writer::{ScreenWriter, WriterSink};
+use crate::server_client::ClientId;
 use crate::session::Session;
 use crate::style::{style_apply, style_parse};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS};
-use crate::{ClientId, PromptFlags};
 
 /// What a prompt reads from the rest of tmux while it handles a key, see
 /// [`PromptEnv`]: the history and paste buffer through their bridges,

@@ -32,8 +32,26 @@ use std::rc::Rc;
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
-use crate::PromptFlags;
 use crate::key_bindings::ModeKey;
+
+bitflags::bitflags! {
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Default, Eq, PartialEq)]
+    pub struct PromptFlags: u32 {
+        const PROMPT_SINGLE = 0x1;
+        const PROMPT_NUMERIC = 0x2;
+        const PROMPT_INCREMENTAL = 0x4;
+        const PROMPT_NOFORMAT = 0x8;
+        const PROMPT_KEY = 0x10;
+        const PROMPT_ACCEPT = 0x20;
+        const PROMPT_BSPACE_EXIT = 0x80;
+        const PROMPT_NOFREEZE = 0x100;
+        const PROMPT_ISPANE = 0x400;
+        const PROMPT_ISMODE = 0x800;
+        const PROMPT_EDITARROWS = 0x1000;
+    }
+}
+
 use crate::key_codes::{
     KEYC_CTRL, KEYC_IS_UNICODE, KEYC_MASK_FLAGS, KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_META,
     KEYC_VI, KeyCode, Keyc,

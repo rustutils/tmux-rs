@@ -28,7 +28,10 @@ use crate::cmd::cmd_queue::{
 };
 use crate::cmd_parse::cmd_parse_and_append;
 use crate::ffi::function_name;
-use crate::server_client::{client_from_id, client_get_session};
+use crate::libc;
+use crate::server_client::{
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
+};
 use crate::session::Session;
 use crate::text_bytes::ByteText;
 use crate::tmux::{get_timer, setblocking};
@@ -36,7 +39,6 @@ use crate::window::{
     WindowId, WindowPane, WindowPaneOffset, window_pane_find_by_id, window_pane_window,
     winlink_find_by_window,
 };
-use crate::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, libc};
 
 /// A queued line or block of pane output. A block of pane output is in
 /// both its pane's `blocks` and the client's `all_blocks`, as in C, so it

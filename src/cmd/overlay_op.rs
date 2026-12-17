@@ -17,10 +17,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ClientId;
 use crate::menu::{Menu, MenuFlags};
 use crate::popup::PopupFlag;
 use crate::screen_write::BoxLines;
+use crate::server_client::ClientId;
 use crate::session::SessionId;
 
 /// A menu to open in the target's window, for `client`.

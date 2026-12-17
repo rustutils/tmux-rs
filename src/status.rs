@@ -34,18 +34,21 @@ use crate::message_log::server_add_message;
 use crate::options::{
     ArrayKey, Value, options_get, options_get_number, options_get_string, options_string_to_style,
 };
-use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt};
+use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt, PromptFlags};
 use crate::prompt_draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt_history::{PromptType, prompt_history_add};
 use crate::screen::Screen;
 use crate::screen_write::{ScreenPen, WriteTarget};
 use crate::server::clients_iter;
-use crate::server_client::{client_from_id, client_get_session, server_client_clear_overlay};
+use crate::server_client::{
+    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
+    server_client_clear_overlay,
+};
 use crate::session::Session;
+use crate::status_line;
 use crate::style::style_apply;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::tty::TtyFlags;
-use crate::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, PromptFlags, status_line};
 
 
 /// Fire the status timer for a client: redraw the status line and re-arm.

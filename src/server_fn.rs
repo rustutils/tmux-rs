@@ -28,7 +28,10 @@ use crate::resize::recalculate_sizes;
 use crate::screen::ModeFlag;
 use crate::screen_write::ScreenPen;
 use crate::server::clients_iter;
-use crate::server_client::{client_get_session, clients_moved, server_client_set_session};
+use crate::server_client::{
+    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, client_get_session, clients_moved,
+    server_client_set_session,
+};
 use crate::session::{
     Session, session_attach, session_destroy, session_detach, session_group_contains,
     session_group_count, session_group_sessions, session_has, session_next_session,
@@ -44,7 +47,6 @@ use crate::window::{
     window_unzoom, winlink_find_by_index, winlink_find_by_window, winlink_of, winlink_remove,
     winlink_remove_flags, winlink_window,
 };
-use crate::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag};
 
 pub unsafe fn server_redraw_client(c: *mut Client) {
     unsafe {

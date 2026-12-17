@@ -416,7 +416,7 @@ pub fn number_look(pane: u32, area: Area, has_format: bool) -> NumberLook {
     let py = (sy - 5) / 2;
     let mut cells = Vec::new();
     for digit in digits.bytes() {
-        let shape = &crate::WINDOW_CLOCK_TABLE[usize::from(digit - b'0')];
+        let shape = &crate::window_clock::WINDOW_CLOCK_TABLE[usize::from(digit - b'0')];
         for (j, row) in shape.iter().enumerate() {
             for (i, on) in row.iter().enumerate() {
                 if *on != 0 {

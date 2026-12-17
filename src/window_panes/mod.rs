@@ -34,7 +34,6 @@ use tmux_event::{TimerHandle, timer_add};
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_utf8::utf8_set;
 
-use crate::Client;
 use crate::arguments::Args;
 use crate::client_mouse::MouseEvent;
 use crate::cmd::cmd_find::CmdFindState;
@@ -50,6 +49,7 @@ use crate::links::WinlinkId;
 use crate::options::options_get_string;
 use crate::screen::{ModeFlag, Screen};
 use crate::screen_write::{PenWriter, ScreenPen, WriteTarget};
+use crate::server_client::Client;
 use crate::server_fn::{
     server_redraw_window, server_redraw_window_borders, server_status_window, server_unzoom_window,
 };

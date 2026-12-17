@@ -19,9 +19,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ClientId;
 use crate::cmd::pane_op::SpawnRequest;
 use crate::links::{LastTarget, Links, WinlinkId};
+use crate::server_client::ClientId;
 use crate::session::SessionId;
 use crate::window::WindowId;
 
@@ -264,7 +264,7 @@ pub enum WindowOp {
         pane: Option<crate::window::PaneId>,
         /// The target client, whose flags say which format the layout
         /// kept for -o is in.
-        client: Option<crate::ClientId>,
+        client: Option<crate::server_client::ClientId>,
         choice: LayoutChoice,
     },
     /// new-window.

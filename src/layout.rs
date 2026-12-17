@@ -27,10 +27,16 @@ use crate::cmd::cmd_queue::CmdqItem;
 use crate::cmd::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
 use crate::events::events_fire_window;
 use crate::format::format_single_from_target;
+use crate::layout;
 use crate::options::{options_get_number_as, options_get_string};
 use crate::resize::recalculate_sizes;
 use crate::screen_redraw::redraw_invalidate_scene;
+use crate::server_client::{Client, ClientFlag};
 use crate::server_fn::server_redraw_window;
+use crate::spawn::{
+    SPAWN_BEFORE, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL, SPAWN_SPLIT, SPAWN_ZOOM,
+    SpawnFlags,
+};
 use crate::window::{
     ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowPane, pane_ptr_from_id,
     window_active_pane_is_over_zoom, window_apply, window_get_pane_status,
@@ -38,10 +44,6 @@ use crate::window::{
     window_pane_resize, window_pane_window, window_panes, window_push_zoom, window_resize,
 };
 use crate::window_border::PaneLines;
-use crate::{
-    Client, ClientFlag, SPAWN_BEFORE, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE, SPAWN_HORIZONTAL,
-    SPAWN_SPLIT, SPAWN_ZOOM, SpawnFlags, layout,
-};
 
 pub mod custom;
 pub mod set;

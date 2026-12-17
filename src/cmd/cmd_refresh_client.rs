@@ -269,7 +269,7 @@ fn cmd_refresh_client_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ClientId;
+    use crate::server_client::ClientId;
     use crate::cmd::context::testing::{args, ctx, parts};
     use crate::cmd::context::{ClientInfo, CmdEffect};
     use crate::monitor::MonitorTarget;

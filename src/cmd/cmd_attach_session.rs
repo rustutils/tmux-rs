@@ -147,7 +147,7 @@ mod tests {
     use crate::cmd::context::{ClientInfo, FoundTarget};
     use crate::cmd::session_op::testing::session_ops;
     use crate::links::WinlinkId;
-    use crate::ClientId;
+    use crate::server_client::ClientId;
     use crate::session::SessionId;
 
     /// Runs attach-session with `flags` from `client`, with one session

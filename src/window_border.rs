@@ -9,7 +9,6 @@ use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::{GRID_DEFAULT_CELL, Grid, GridAttr, GridCell};
 
-use crate::Client;
 use crate::format::{
     FORMAT_PANE, FORMAT_WINDOW, FormatFlags, format_add, format_create, format_create_defaults,
     format_defaults, format_expand, format_expand_time,
@@ -18,7 +17,7 @@ use crate::format_draw::format_draw;
 use crate::options::options_get_string;
 use crate::screen::{ModeFlag, Screen};
 use crate::screen_write::{ScreenPen, WriteTarget};
-use crate::server_client::client_get_session;
+use crate::server_client::{Client, client_get_session};
 use crate::style::style_apply;
 use crate::window::{
     Window, WindowPane, window_active_pane, window_pane_get_pane_lines, window_pane_index,
@@ -31,7 +30,7 @@ use crate::window::{
 pub enum CellType {
     /// Inside a pane. Nothing asks for this one since the redraw scene
     /// knows what is a pane, it keeps the numbers of the others.
-    #[expect(dead_code, reason = "keeps the numbers of the other variants")]
+    #[cfg_attr(not(fuzzing), expect(dead_code, reason = "keeps the numbers of the other variants"))]
     Inside = 0,
     TopBottom = 1,
     LeftRight = 2,

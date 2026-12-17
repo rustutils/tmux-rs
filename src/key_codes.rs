@@ -32,8 +32,8 @@
 
 #![forbid(unsafe_code)]
 
-use crate::ClientId;
 use crate::client_mouse::MouseEvent;
+use crate::server_client::ClientId;
 
 // No key or unknown key: the first two keys of the function type.
 pub const KEYC_NONE: u64 = KeyType::Function.base();

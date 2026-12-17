@@ -111,7 +111,7 @@ mod tests {
     use crate::cmd::session_op::testing::session_ops;
     use crate::links::WinlinkId;
     use crate::sort::SortError;
-    use crate::ClientId;
+    use crate::server_client::ClientId;
     use crate::window::PaneId;
     use crate::session::SessionId;
 

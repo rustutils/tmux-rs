@@ -32,8 +32,7 @@ use crate::key_codes::{KEYC_MASK_FLAGS, KeyCode, KeyEvent};
 use crate::key_string::key_string_lookup_key;
 use crate::options::CmdList;
 use crate::server::clients_iter;
-use crate::server_client::server_client_set_key_table;
-use crate::{Client, ClientFlag};
+use crate::server_client::{Client, ClientFlag, server_client_set_key_table};
 
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]

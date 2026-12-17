@@ -16,7 +16,6 @@ use std::time::Duration;
 use tmux_event::timer_add;
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
-use crate::ClientId;
 use crate::format_draw::format_drawer;
 #[cfg(feature = "sixel")]
 use crate::image_sixel::SixelImage;
@@ -28,6 +27,7 @@ use crate::screen_writer::{
     ImageOp, ScreenWriter, TtyCmd, TtyPos, WriterSink, WriterState, make_collect_list,
 };
 use crate::server::CURRENT_TIME;
+use crate::server_client::ClientId;
 use crate::tty::{tty_target_redraw, tty_update_window_offset, tty_write, tty_write_sync};
 use crate::window::{
     PaneId, WindowId, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,

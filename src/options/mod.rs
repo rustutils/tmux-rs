@@ -31,6 +31,10 @@ pub mod changes;
 pub mod store;
 
 pub use self::changes::options_push_changes;
+
+// Option table entries, defined in options/store.rs.
+pub type OptionsTableEntry = OptionTableEntry;
+
 pub use self::store::{
     ArrayKey, MatchError, OptionEntry, OptionId, OptionKey, OptionStore, OptionTable,
     OptionTableEntry, OptionsError, OptionsExt, Value,
@@ -69,7 +73,6 @@ use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_style::Style;
 use tmux_types::Colour;
 
-use crate::OptionsTableEntry;
 pub use crate::cmd::CmdList;
 use crate::key_codes::KEYC_UNKNOWN;
 use crate::libc::fnmatch;

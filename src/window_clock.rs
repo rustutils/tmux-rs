@@ -25,18 +25,19 @@ use crate::compat::strlcat;
 use crate::ffi::c;
 use crate::format::format_create_defaults;
 use crate::key_codes::KeyCode;
+use crate::libc;
 use crate::libc::{strlen, time_t};
 use crate::links::WinlinkId;
 use crate::options::options_get_number;
 use crate::screen::{ModeFlag, Screen, screen_placeholder};
 use crate::screen_write::{ScreenPen, WriteTarget};
+use crate::server_client::Client;
 use crate::session::Session;
 use crate::style::style_apply;
 use crate::window::{
     PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_ptr_from_id, window_pane_reset_mode, window_pane_window,
 };
-use crate::{Client, libc};
 
 pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
     name: "clock-mode",

@@ -41,13 +41,13 @@ use std::ptr::null_mut;
 pub use bus::{EventBus, Sink, SinkId};
 pub use payload::{Payload, PayloadValue, Target};
 
-use crate::Client;
 use crate::cmd::cmd_find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::cmd_queue::CmdqItem;
 use crate::control_notify::control_notify_event;
 use crate::global::with_events;
 use crate::hooks::hooks_event;
 use crate::links::Winlink;
+use crate::server_client::Client;
 use crate::session::{Session, SessionId, session_alive, session_from_id};
 use crate::window::{
     PaneId, Window, WindowId, WindowPane, pane_from_id, window_from_id, window_has_pane,
