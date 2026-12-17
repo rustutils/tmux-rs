@@ -25,7 +25,7 @@ use crate::cmd::find::CmdFindState;
 use crate::cmd::queue::{CmdqItem, SharedCmdqState, cmdq_append, cmdq_get_command, cmdq_print};
 use crate::cmd::{CmdList, CmdListInner, cmd_get_alias, cmd_list_print, cmd_parse};
 use crate::environ::global_environ_value;
-use crate::ffi::{_s, function_name};
+use crate::ffi::function_name;
 use crate::libc;
 use crate::libc::{strlen, wchar_t, wctomb};
 use crate::server::client::{Client, ClientId};
@@ -312,22 +312,20 @@ fn cmd_parse_do_buffer<'a>(
     cmd_parse_run_parser(&mut ps)
 }
 
-pub unsafe fn cmd_parse_log_commands(cmds: &[ParsedCommand], prefix: &str) {
-    unsafe {
-        for (i, cmd) in cmds.iter().enumerate() {
-            for (j, arg) in cmd.arguments.iter().enumerate() {
-                match arg {
-                    ParsedArgument::String(string) => {
-                        log_debug!("{} {}:{}: {}", prefix, i, j, _s(string.as_ptr()));
-                    }
-                    ParsedArgument::CommandBlock(commands) => {
-                        let sub = format!("{prefix} {i}:{j}");
-                        cmd_parse_log_commands(commands, &sub);
-                    }
-                    ParsedArgument::ParsedCommands(cmdlist) => {
-                        let s = cmd_list_print(cmdlist, 0);
-                        log_debug!("{} {}:{}: {}", prefix, i, j, s);
-                    }
+pub fn cmd_parse_log_commands(cmds: &[ParsedCommand], prefix: &str) {
+    for (i, cmd) in cmds.iter().enumerate() {
+        for (j, arg) in cmd.arguments.iter().enumerate() {
+            match arg {
+                ParsedArgument::String(string) => {
+                    log_debug!("{} {}:{}: {}", prefix, i, j, ByteText::from(until_nul(string)));
+                }
+                ParsedArgument::CommandBlock(commands) => {
+                    let sub = format!("{prefix} {i}:{j}");
+                    cmd_parse_log_commands(commands, &sub);
+                }
+                ParsedArgument::ParsedCommands(cmdlist) => {
+                    let s = cmd_list_print(cmdlist, 0);
+                    log_debug!("{} {}:{}: {}", prefix, i, j, s);
                 }
             }
         }
@@ -356,13 +354,13 @@ pub unsafe fn cmd_parse_expand_alias<'a>(
         };
 
         // The argument ends in a NUL, the name is what comes before it.
-        let name_bytes = name.split(|&b| b == 0).next().unwrap_or_default();
+        let name_bytes = until_nul(name);
         let alias = cmd_get_alias(name_bytes)?;
         log_debug!(
             "{}: {} alias {} = {}",
             function_name!(),
             pi.line.load(atomic::Ordering::SeqCst),
-            _s(name.as_ptr()),
+            ByteText::from(name_bytes),
             ByteText::from(alias.as_slice())
         );
 
@@ -618,7 +616,8 @@ pub fn fuzz_cmd_parse(input: &[u8]) {
 
 mod lexer {
 
-    use crate::cmd::parse::CmdParseState;
+    use crate::cmd::parse::{CmdParseState, until_nul};
+    use crate::text_bytes::ByteText;
     pub struct Lexer<'a> {
         ps: std::ptr::NonNull<CmdParseState<'a>>,
     }
@@ -659,19 +658,9 @@ mod lexer {
                 Tok::Else => write!(f, "%else"),
                 Tok::Elif => write!(f, "%elif"),
                 Tok::Endif => write!(f, "%endif"),
-                Tok::Format(v) => {
-                    write!(f, "format({})", unsafe {
-                        crate::ffi::_s(v.as_ptr())
-                    })
-                }
-                Tok::Token(v) => write!(f, "token({})", unsafe {
-                    crate::ffi::_s(v.as_ptr())
-                }),
-                Tok::Equals(v) => {
-                    write!(f, "equals({})", unsafe {
-                        crate::ffi::_s(v.as_ptr())
-                    })
-                }
+                Tok::Format(v) => write!(f, "format({})", ByteText::from(until_nul(v))),
+                Tok::Token(v) => write!(f, "token({})", ByteText::from(until_nul(v))),
+                Tok::Equals(v) => write!(f, "equals({})", ByteText::from(until_nul(v))),
             }
         }
     }
@@ -1103,6 +1092,12 @@ unsafe fn yylex_token_tilde(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
 /// Tokens are kept NUL terminated for the C-shaped code that reads them as
 /// strings. Code that takes bytes must not see the NUL: a `NAME=value`
 /// line put `value\0` into the environment, and starting a pane panicked.
+/// The bytes of a NUL-terminated argument or token up to its first NUL,
+/// what C reads as the string.
+fn until_nul(bytes: &[u8]) -> &[u8] {
+    bytes.split(|&b| b == 0).next().unwrap_or_default()
+}
+
 pub(crate) fn token_bytes(token: &[u8]) -> &[u8] {
     debug_assert_eq!(token.last(), Some(&0), "token without its NUL");
     token.strip_suffix(&[0]).unwrap_or(token)
