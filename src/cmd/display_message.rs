@@ -47,7 +47,6 @@ pub static CMD_DISPLAY_MESSAGE_ENTRY: CmdEntry = CmdEntry {
     source: CmdEntryFlag::NONE,
 };
 
-/// Prints one variable for -a as `name=value`, keeping the bytes.
 /// What display-message refuses, with C's messages.
 #[derive(Debug, thiserror::Error)]
 pub enum DisplayError {
