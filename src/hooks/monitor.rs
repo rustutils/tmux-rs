@@ -159,18 +159,13 @@ unsafe fn hooks_monitor_tick(id: u32) {
 /// `hooks_monitor_cb`.
 unsafe fn hooks_monitor_report(id: u32, s: *mut Session, change: &MonitorChange) {
     unsafe {
-        let mut wl: Option<Winlink> = None;
-        let mut wp: *mut WindowPane = null_mut();
-        match change.key {
-            MonitorKey::Session => {}
+        let (wl, wp): (Option<Winlink>, *mut WindowPane) = match change.key {
+            MonitorKey::Session => (None, null_mut()),
             MonitorKey::Pane { pane, index } => {
-                wp = window_pane_find_by_id(pane);
-                wl = winlink_find_by_index((*s).sid(), index);
+                (winlink_find_by_index((*s).sid(), index), window_pane_find_by_id(pane))
             }
-            MonitorKey::Window { index, .. } => {
-                wl = winlink_find_by_index((*s).sid(), index);
-            }
-        }
+            MonitorKey::Window { index, .. } => (winlink_find_by_index((*s).sid(), index), null_mut()),
+        };
 
         let fs = if let Some(wl) = wl
             && !wp.is_null()
