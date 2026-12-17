@@ -11,7 +11,8 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::CString;
+use std::ffi::{CString, OsStr};
+use std::os::unix::ffi::OsStrExt as _;
 use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
@@ -108,7 +109,7 @@ pub unsafe fn start_cfg() {
 
         for file in CFG_FILES.lock().unwrap().iter() {
             load_cfg(
-                file.to_str().expect("cfg file isn't valid utf8"),
+                OsStr::from_bytes(file.to_bytes()),
                 c,
                 null_mut(),
                 null_mut(),
@@ -123,20 +124,23 @@ pub unsafe fn start_cfg() {
     }
 }
 
-/// Loads configuration file `path`, queueing its commands after `item` or
+/// Loads configuration file `file`, queueing its commands after `item` or
 /// on the global queue. Returns the item that was queued: None if the file
 /// was missing (with -q), only parsed (with -n), or failed, when the cause
 /// is kept for later.
 pub unsafe fn load_cfg(
-    path: &str,
+    file: &OsStr,
     c: *mut Client,
     item: *mut CmdqItem,
     current: *mut CmdFindState,
     flags: CmdParseInputFlags,
 ) -> Option<NonNull<CmdqItem>> {
     unsafe {
+        // Messages and current_file name the file lossily.
+        let name = file.to_string_lossy();
+        let path = &*name;
         log_debug!("loading {}", path);
-        let mut f = match std::fs::OpenOptions::new().read(true).open(path) {
+        let mut f = match std::fs::OpenOptions::new().read(true).open(file) {
             Ok(f) => std::io::BufReader::new(f),
             Err(err) => {
                 if matches!(err.kind(), std::io::ErrorKind::NotFound)

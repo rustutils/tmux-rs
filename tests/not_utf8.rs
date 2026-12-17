@@ -258,6 +258,34 @@ fn history_file_like_3_8() {
     assert_eq!(got, want);
 }
 
+/// A configuration file given with -f in a directory whose name is not
+/// UTF-8 is loaded, as 3.8 loads it.
+#[test]
+fn config_file_like_3_8() {
+    let Some((dir, _)) = byte_dir("config") else {
+        return;
+    };
+    let config = dir.join("tmux.conf");
+    std::fs::write(&config, "set -g @loaded yes\n").expect("write");
+    let ask = |bin: PathBuf| {
+        let h = TmuxTestHarness::with_bin(bin);
+        h.cmd()
+            .args([std::ffi::OsStr::new("-f"), config.as_os_str()])
+            .args(["new-session", "-d", "-x", "80", "-y", "24", "sleep 1000"])
+            .run()
+            .assert_success();
+        h.cmd()
+            .args(["show-options", "-gv", "@loaded"])
+            .run()
+            .output
+            .stdout
+    };
+    let (want, got) = (ask(reference_bin()), ask(cargo_bin()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(want, b"yes\n");
+    assert_eq!(got, want);
+}
+
 #[test]
 fn a_relative_directory_like_3_8() {
     // A relative directory is joined to the directory of the client that
