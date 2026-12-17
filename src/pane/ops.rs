@@ -412,12 +412,8 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 empty,
             } => {
                 let mut flags = SPAWN_RESPAWN;
-                if empty {
-                    flags |= SPAWN_EMPTY;
-                }
-                if kill {
-                    flags |= SPAWN_KILL;
-                }
+                flags.set(SPAWN_EMPTY, empty);
+                flags.set(SPAWN_KILL, kill);
                 let mut sc = spawn_context_for(item, &spawn, flags);
                 sc.s = session;
                 sc.wl = winlink;
@@ -958,13 +954,9 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
         } else {
             LayoutType::TopBottom
         };
-        let mut flags: SpawnFlags = SpawnFlags::empty();
-        if join.before {
-            flags |= SPAWN_BEFORE;
-        }
-        if join.full {
-            flags |= SPAWN_FULLSIZE;
-        }
+        let mut flags = SpawnFlags::empty();
+        flags.set(SPAWN_BEFORE, join.before);
+        flags.set(SPAWN_FULLSIZE, join.full);
 
         let lc = layout_get_tiled_cell(item, join.size.as_ref(), dst_w, dst_wp, type_, flags)
             .map_err(|cause| format!("size or position {cause}"))?;
@@ -1386,24 +1378,12 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             }
         }
 
-        if floating {
-            flags |= SPAWN_FLOATING;
-        }
-        if split.horizontal {
-            flags |= SPAWN_HORIZONTAL;
-        }
-        if split.before {
-            flags |= SPAWN_BEFORE;
-        }
-        if split.full {
-            flags |= SPAWN_FULLSIZE;
-        }
-        if split.zoom {
-            flags |= SPAWN_ZOOM;
-        }
-        if split.empty {
-            flags |= SPAWN_EMPTY;
-        }
+        flags.set(SPAWN_FLOATING, floating);
+        flags.set(SPAWN_HORIZONTAL, split.horizontal);
+        flags.set(SPAWN_BEFORE, split.before);
+        flags.set(SPAWN_FULLSIZE, split.full);
+        flags.set(SPAWN_ZOOM, split.zoom);
+        flags.set(SPAWN_EMPTY, split.empty);
         if modal.is_some() {
             flags |= SpawnFlags::SPAWN_MODAL | SPAWN_FLOATOVERZOOM;
         }
@@ -1456,9 +1436,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             }
         };
 
-        if split.detached {
-            flags |= SPAWN_DETACHED;
-        }
+        flags.set(SPAWN_DETACHED, split.detached);
         let mut sc = spawn_context_for(item, &split.spawn, flags);
         sc.s = split.session;
         sc.wl = wl;
