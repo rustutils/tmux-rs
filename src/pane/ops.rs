@@ -1166,7 +1166,6 @@ unsafe fn move_floating(item: *mut CmdqItem, op: MoveFloating) -> Result<(), Str
 }
 
 /// break-pane (see [`BreakPane`]), in C's order.
-#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn std::error::Error>> {
     unsafe {
         let current = cmdq_get_current(item);
@@ -1193,11 +1192,8 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
 
         let before = op.before;
         if op.after || before {
-            idx = if op.target.is_some() {
-                winlink_shuffle_up(dst_s, op.target, before)
-            } else {
-                winlink_shuffle_up(dst_s, (*dst_s).curw_id(), before)
-            };
+            let target = op.target.or_else(|| (*dst_s).curw_id());
+            idx = winlink_shuffle_up(dst_s, target, before);
             if idx == -1 {
                 return Err(QuietError.into());
             }
@@ -1205,16 +1201,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         server_unzoom_window(w);
 
         if window_count_panes(&*w) == 1 {
-            if let Err(cause) = server_link_window(
-                src_s,
-                src_wl,
-                dst_s,
-                idx,
-                false,
-                !op.detached,
-            ) {
-                return Err(cause.into());
-            }
+            server_link_window(src_s, src_wl, dst_s, idx, false, !op.detached)?;
             if let Some(name) = name {
                 window_set_name(w, name, false);
                 (*(*w).options).set_number("automatic-rename", 0);
