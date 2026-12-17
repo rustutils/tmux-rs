@@ -64,10 +64,9 @@ pub(crate) fn printable(b: u8) -> bool {
 /// where to go on (the [ of a style is left for the caller), the count
 /// and the width.
 fn leading_hashes(s: &[u8], i: usize) -> (usize, usize, u32) {
-    let mut n = 0;
-    while i + n < s.len() && s[i + n] == b'#' {
-        n += 1;
-    }
+    let n = s
+        .get(i..)
+        .map_or(0, |rest| rest.iter().take_while(|&&b| b == b'#').count());
     if s.get(i + n) != Some(&b'[') {
         let width = n.div_ceil(2) as u32;
         return (i + n, n, width);
