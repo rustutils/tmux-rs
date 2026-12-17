@@ -19,7 +19,7 @@ use tmux_log::fatalx;
 use crate::cmd::queue::{CmdqItem, cmdq_error, cmdq_get_client, cmdq_get_current, cmdq_get_event};
 use crate::cmd::{cmd_mouse_pane, cmd_mouse_window};
 use crate::compat::strtonum_;
-use crate::ffi::{_s, function_name};
+use crate::ffi::function_name;
 use crate::keys::mouse::MouseEvent;
 use crate::libc;
 use crate::links::WinlinkId;
@@ -131,7 +131,7 @@ pub unsafe fn cmd_find_inside_pane(c: *mut Client) -> *mut WindowPane {
             .find(|&wp| {
                 (*wp).fd != -1
                     && (*c).ttyname.as_deref().is_some_and(|tn| {
-                        std::ffi::CStr::from_ptr((*wp).tty.as_ptr().cast()).to_bytes() == tn.as_bytes()
+                        (*wp).tty_name() == tn.as_bytes()
                     })
             })
             .unwrap_or(null_mut());
@@ -146,7 +146,7 @@ pub unsafe fn cmd_find_inside_pane(c: *mut Client) -> *mut WindowPane {
                 "{}: got pane %{} ({})",
                 function_name!(),
                 (*wp).id,
-                _s((*wp).tty.as_ptr())
+                String::from_utf8_lossy((*wp).tty_name())
             );
         }
         wp

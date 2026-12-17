@@ -458,7 +458,7 @@ pub unsafe fn server_client_check_nested(c: *mut Client) -> bool {
 
         for wp in (*(&raw mut ALL_WINDOW_PANES)).values().map(|wp| NonNull::new(*wp).unwrap()) {
             if let Some(tn) = (*c).ttyname.as_deref()
-                && CStr::from_ptr((&raw const (*wp.as_ptr()).tty).cast()).to_bytes() == tn.as_bytes()
+                && (*wp.as_ptr()).tty_name() == tn.as_bytes()
             {
                 return true;
             }

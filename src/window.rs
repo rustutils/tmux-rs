@@ -2661,6 +2661,12 @@ pub unsafe fn window_pane_start_input(
 }
 
 impl WindowPane {
+    /// The name of the pane's terminal, empty before it has one.
+    pub fn tty_name(&self) -> &[u8] {
+        let end = self.tty.iter().position(|&b| b == 0).unwrap_or(self.tty.len());
+        &self.tty[..end]
+    }
+
     /// The pane's output that a reader at `wpo` has not used yet
     /// (`window_pane_get_new_data`).
     pub fn new_data(&self, wpo: WindowPaneOffset) -> &[u8] {
