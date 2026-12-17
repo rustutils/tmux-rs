@@ -36,8 +36,6 @@ use crate::compat::{VisFlags, vis__};
 // The freestanding underscore-prefix fns are kept only for use inside
 // this file's own vis and cstring helpers.
 pub(crate) use tmux_utf8::{Utf8Data, Utf8State};
-#[cfg(fuzzing)]
-use tmux_utf8::{utf8_append, utf8_open};
 
 // ---------------------------------------------------------------
 // vis-escape helpers
@@ -194,22 +192,11 @@ pub fn utf8_cstrwidth(s: &[u8]) -> u32 {
 /// state machine (utf8_open and utf8_append). Pure computation, no side effects.
 #[cfg(fuzzing)]
 pub fn fuzz_utf8_decode(data: &[u8]) {
-    unsafe {
-        let mut ud = Utf8Data::ZERO;
-        let mut in_sequence = false;
+    let mut ud = Utf8Data::ZERO;
+    let mut in_sequence = false;
 
-        for &byte in data {
-            if !in_sequence {
-                match utf8_open(&raw mut ud, byte) {
-                    Utf8State::More => in_sequence = true,
-                    _ => {}
-                }
-            } else {
-                match utf8_append(&raw mut ud, byte) {
-                    Utf8State::More => {}
-                    _ => in_sequence = false,
-                }
-            }
-        }
+    for &byte in data {
+        let state = if in_sequence { ud.append(byte) } else { ud.open(byte) };
+        in_sequence = state == Utf8State::More;
     }
 }

@@ -96,7 +96,6 @@
 4 src/tty/term.rs
 44 src/tty.rs
 5 src/utempter.rs
-1 src/utf8.rs
 2 src/wait_channel.rs
 12 src/window/border.rs
 6 src/window/names.rs
