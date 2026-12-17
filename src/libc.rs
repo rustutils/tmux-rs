@@ -103,10 +103,6 @@ unsafe extern "C" {
     pub fn wctomb(s: *mut u8, wc: wchar_t) -> i32;
 }
 
-pub unsafe fn regcomp(preg: *mut regex_t, pattern: *const u8, cflags: i32) -> i32 {
-    unsafe { ::libc::regcomp(preg, pattern.cast(), cflags) }
-}
-
 /// glob(3) with no flags: the paths matching `pattern`, sorted. On
 /// failure, glob's return value (`GLOB_NOMATCH`, `GLOB_NOSPACE` or
 /// another). A pattern with a NUL byte matches nothing.
@@ -136,16 +132,6 @@ pub fn glob_paths(pattern: &[u8]) -> Result<Vec<Vec<u8>>, i32> {
         ::libc::globfree(g);
         if result == 0 { Ok(paths) } else { Err(result) }
     }
-}
-
-pub unsafe fn regexec(
-    preg: *const regex_t,
-    input: *const u8,
-    nmatch: usize,
-    pmatch: *mut regmatch_t,
-    eflags: i32,
-) -> i32 {
-    unsafe { ::libc::regexec(preg, input.cast(), nmatch, pmatch, eflags) }
 }
 
 pub unsafe fn strerror<'a>(n: c_int) -> &'a str {

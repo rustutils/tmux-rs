@@ -14,7 +14,6 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_int, c_void};
-use std::mem::zeroed;
 use std::path::PathBuf;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
@@ -24,6 +23,7 @@ use std::sync::atomic::AtomicU32;
 use tmux_event::{EV_READ, EV_WRITE, Evbuffer, IoHandle, TimerHandle, io_register};
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell, grid_cells_look_equal};
 use tmux_log::{fatal, fatalx};
+use tmux_regsub::Regex;
 use tmux_style::StyleRange;
 use tmux_types::Colour;
 
@@ -37,7 +37,7 @@ use crate::colour::{
 use crate::compat::{HOST_NAME_MAX, strtonum_};
 use crate::control::control_write_output;
 use crate::events::{events_fire_pane, events_fire_window};
-use crate::ffi::{_s, ptr_to_ref};
+use crate::ffi::ptr_to_ref;
 use crate::file::{FileCb, FileEvent, FileKey, file_cancel, file_read};
 use crate::format::FormatTree;
 use crate::global::with_links;
@@ -49,7 +49,7 @@ use crate::keys::mouse::MouseEvent;
 use crate::layout::{Layout, PANE_MINIMUM, layout_apply};
 use crate::libc::{
     FIONREAD, FNM_CASEFOLD, REG_EXTENDED, REG_ICASE, TIOCSWINSZ, TTY_NAME_MAX, close, fnmatch,
-    gethostname, ioctl, isspace, pid_t, regcomp, regex_t, regexec, regfree, time_t,
+    gethostname, ioctl, isspace, pid_t, time_t,
     winsize,
 };
 use crate::links::{Winlink, WinlinkFlags, WinlinkId};
@@ -2506,64 +2506,36 @@ pub unsafe fn window_pane_search(
 ) -> u32 {
     unsafe {
         let s: *mut Screen = &raw mut (*wp).term.base;
-        let mut r: regex_t = zeroed();
-        // The fnmatch pattern: the term with a * on each side.
-        let mut new = CString::default();
-        let mut flags = 0;
-
+        let term = CStr::from_ptr(term.cast());
+        // The fnmatch pattern, the term with a * on each side, or the
+        // compiled regular expression.
+        let mut pattern = CString::default();
+        let mut compiled = None;
         if regex == 0 {
-            if ignore != 0 {
-                flags |= FNM_CASEFOLD;
-            }
-            new = CString::new([b"*", CStr::from_ptr(term.cast()).to_bytes(), b"*"].concat()).unwrap();
+            pattern = CString::new([b"*", term.to_bytes(), b"*"].concat()).unwrap();
         } else {
-            if ignore != 0 {
-                flags |= REG_ICASE;
-            }
-            if regcomp(&raw mut r, term, flags | REG_EXTENDED) != 0 {
+            let flags = if ignore != 0 { REG_ICASE } else { 0 };
+            let Some(r) = Regex::new(term, flags | REG_EXTENDED) else {
                 return 0;
-            }
+            };
+            compiled = Some(r);
         }
+        let fnmatch_flags = if ignore != 0 { FNM_CASEFOLD } else { 0 };
 
-        // C's loop leaves i at screen_size_y when nothing matched.
-        let mut i = 0;
-        while i < (*s).size_y() {
-
-            // Strip trailing whitespace from the row's text, then NUL-terminate
-            // via CString for the C match functions. view_string_cells returns
-            // an owned Vec<u8>. The CString takes ownership and drops at end
-            // of scope (no manual free).
+        let found = (0..(*s).size_y()).find(|&i| {
+            // The row's text without trailing white space.
             let mut line = (*s).grid.view_string_cells(0, i, (*s).size_x());
-            while let Some(&b) = line.last() {
-                if isspace(b as c_int) == 0 {
-                    break;
-                }
+            while line.last().is_some_and(|&b| isspace(c_int::from(b)) != 0) {
                 line.pop();
             }
-
             let cline = CString::new(line).unwrap_or_default();
-            log_debug!("{}: {}", "window_pane_search", _s(cline.as_ptr().cast::<u8>()));
-            let found = if regex == 0 {
-                fnmatch(new.as_ptr().cast(), cline.as_ptr().cast(), flags) == 0
-            } else {
-                regexec(&r, cline.as_ptr().cast(), 0, null_mut(), 0) == 0
-            };
-
-            if found {
-                break;
+            log_debug!("{}: {}", "window_pane_search", cline.to_string_lossy());
+            match &compiled {
+                None => fnmatch(pattern.as_ptr().cast(), cline.as_ptr().cast(), fnmatch_flags) == 0,
+                Some(r) => r.find(&cline, false).is_some(),
             }
-            i += 1;
-        }
-
-        if regex != 0 {
-            regfree(&raw mut r);
-        }
-
-        if i == (*s).size_y() {
-            return 0;
-        }
-
-        i + 1
+        });
+        found.map_or(0, |i| i + 1)
     }
 }
 
