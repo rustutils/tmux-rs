@@ -84,13 +84,13 @@ pub static CMD_SHOW_HOOKS_ENTRY: CmdEntry = CmdEntry {
     source: CmdEntryFlag::NONE,
 };
 
-/// How show-options prints an option without -F: the value only with
-/// -v, otherwise the name, `[key]`, `*` if inherited and the value,
-/// quoted for strings.
 /// How show-hooks -B prints a monitor, as set-hook -B takes it.
 const SHOW_HOOKS_MONITOR_TEMPLATE: &[u8] =
     b"#{option_name}:#{hook_monitor_target}:#{hook_monitor_format}";
 
+/// How show-options prints an option without -F: the value only with
+/// -v, otherwise the name, `[key]`, `*` if inherited and the value,
+/// quoted for strings.
 const SHOW_OPTIONS_TEMPLATE: &[u8] = b"#{?option_value_only,#{option_value},#{option_name}#{?option_has_array_key,[#{option_array_key}],}#{?option_is_parent,*,}#{?option_has_value, #{?option_is_string,#{q/a:option_value},#{option_value}},}}";
 
 /// Errors of the show commands, with C's messages.
@@ -211,7 +211,7 @@ fn print(ctx: &mut CmdCtx<'_>, which: Show, view: &OptionView, key: Option<&Arra
         }
         None => view.value_for(None),
     };
-    let flag = |b: bool| FormatValue::number(b as i32);
+    let flag = |b: bool| FormatValue::number(i32::from(b));
     let mut values = vec![
         ("option_name", FormatValue::Bytes(view.name.clone().into_bytes())),
         ("option_value", FormatValue::Bytes(value)),
