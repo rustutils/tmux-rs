@@ -101,11 +101,6 @@ fn job_ptr(id: JobId) -> Option<*mut Job> {
     JOBS.with_borrow_mut(|(jobs, _)| jobs.get_mut(&id).map(|j| &raw mut **j))
 }
 
-/// Every job, newest first as in C.
-fn job_ids() -> Vec<JobId> {
-    JOBS.with_borrow(|(jobs, _)| jobs.keys().rev().copied().collect())
-}
-
 /// Takes job `id` out of the list, for freeing.
 fn job_take(id: JobId) -> Option<Box<Job>> {
     JOBS.with_borrow_mut(|(jobs, _)| jobs.remove(&id))
@@ -504,9 +499,7 @@ pub unsafe fn job_check_died(pid: pid_t, status: i32) {
 
 /// The wait status of job `id`'s process, 0 for a job that has gone.
 pub fn job_get_status(id: JobId) -> i32 {
-    // SAFETY: a pointer from job_ptr is valid while the job is listed,
-    // and nothing runs between the lookup and the read.
-    job_ptr(id).map_or(0, |j| unsafe { (*j).info.status })
+    JOBS.with_borrow(|(jobs, _)| jobs.get(&id).map_or(0, |j| j.info.status))
 }
 
 /// Runs `f` on what job `id` has written and nobody read yet. None for
@@ -574,11 +567,10 @@ pub fn job_still_running() -> bool {
 /// The lines of show-messages -J, newest job first.
 pub unsafe fn job_print_summary(item: *mut CmdqItem, mut blank: i32) {
     unsafe {
-        let lines: Vec<Vec<u8>> = job_ids()
-            .into_iter()
-            .enumerate()
-            .filter_map(|(n, id)| job_ptr(id).map(|j| (*j).info.summary(n)))
-            .collect();
+        // Newest first, as in C.
+        let lines: Vec<Vec<u8>> = JOBS.with_borrow(|(jobs, _)| {
+            jobs.values().rev().enumerate().map(|(n, j)| j.info.summary(n)).collect()
+        });
         for line in lines {
             if blank != 0 {
                 cmdq_print!(item, "");
