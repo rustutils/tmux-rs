@@ -400,10 +400,7 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: *mut Client, span: &Span, 
             _ => None,
         };
         let cell_type = border.map_or(CellType::Outside, |b| b.cell_type);
-        let wp = match &border {
-            Some(b) => redraw_get_pane_for_border_style(d, b),
-            None => None,
-        };
+        let wp = border.as_ref().and_then(|b| redraw_get_pane_for_border_style(d, b));
 
         let mut gc;
         match wp {
