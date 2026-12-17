@@ -542,8 +542,6 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
     unsafe {
         let w = winlink_window(resize.winlink);
         let wp = window_pane_ptr(Some(resize.pane));
-        let x: i32;
-        let mut y: i32;
         // A floating pane is resized over a zoomed window (3.8). A zoom
         // hides the floating panes, so this unzooms for one of those,
         // which floats once it is shown.
@@ -558,7 +556,7 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
         let lc = pane_layout_cell(wp);
 
         if let Some(width) = &resize.width {
-            x = size_percentage(width, (*w).state.sx).map_err(|cause| format!("width {cause}"))?;
+            let x = size_percentage(width, (*w).state.sx).map_err(|cause| format!("width {cause}"))?;
             if floating {
                 resize_floating_to(&mut *w, resize.pane, LayoutType::LeftRight, x as u32, no_lines)?;
             } else {
@@ -566,7 +564,7 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
             }
         }
         if let Some(height) = &resize.height {
-            y = size_percentage(height, (*w).state.sy).map_err(|cause| format!("height {cause}"))?;
+            let mut y = size_percentage(height, (*w).state.sy).map_err(|cause| format!("height {cause}"))?;
 
             if status_line_next_to(window_get_pane_status(&*w), (*wp).yoff, (*wp).sy, (*w).state.sy) {
                 y = y.saturating_add(1);
