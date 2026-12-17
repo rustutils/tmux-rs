@@ -108,13 +108,12 @@ pub unsafe fn status_timer_start_all() {
 pub unsafe fn status_update_cache(s: *mut Session) {
     unsafe {
         (*s).statuslines = options_get_number((*s).options, "status") as u32;
-        if (*s).statuslines == 0 {
-            (*s).statusat = -1;
-        } else if options_get_number((*s).options, "status-position") == 0 {
-            (*s).statusat = 0;
+        // -1 off, 0 at the top, 1 at the bottom.
+        (*s).statusat = if (*s).statuslines == 0 {
+            -1
         } else {
-            (*s).statusat = 1;
-        }
+            i32::from(options_get_number((*s).options, "status-position") != 0)
+        };
     }
 }
 
