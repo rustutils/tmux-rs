@@ -655,12 +655,7 @@ pub unsafe fn utf8_fromwc(wc: wchar_t, ud: *mut Utf8Data) -> Utf8State {
 /// `ud` must be writable for a full `Utf8Data`.
 pub unsafe fn utf8_open(ud: *mut Utf8Data, ch: c_uchar) -> Utf8State {
     unsafe {
-        *ud = Utf8Data {
-            data: [0; UTF8_SIZE],
-            have: 0,
-            size: 0,
-            width: 0,
-        };
+        *ud = Utf8Data::ZERO;
         (*ud).size = match ch {
             0xc2..=0xdf => 2,
             0xe0..=0xef => 3,
@@ -958,8 +953,6 @@ pub fn utf8_is_valid_cstr(s: &std::ffi::CStr) -> bool {
 }
 #[cfg(test)]
 mod tests {
-    use std::mem::zeroed;
-
     use super::*;
 
     // ---------------------------------------------------------------
@@ -1161,7 +1154,7 @@ mod tests {
     fn open_rejects_ascii() {
         // ASCII bytes should not start a multi-byte sequence
         unsafe {
-            let mut ud: Utf8Data = zeroed();
+            let mut ud = Utf8Data::ZERO;
             let state = utf8_open(&mut ud, b'A');
             assert_eq!(state, Utf8State::Error);
         }
@@ -1170,7 +1163,7 @@ mod tests {
     #[test]
     fn open_rejects_continuation_byte() {
         unsafe {
-            let mut ud: Utf8Data = zeroed();
+            let mut ud = Utf8Data::ZERO;
             // 0x80 is a continuation byte, not a valid starter
             let state = utf8_open(&mut ud, 0x80);
             assert_eq!(state, Utf8State::Error);
@@ -1180,7 +1173,7 @@ mod tests {
     #[test]
     fn open_2byte_sequence() {
         unsafe {
-            let mut ud: Utf8Data = zeroed();
+            let mut ud = Utf8Data::ZERO;
             // U+00E9 -> 0xC3 0xA9
             let state = utf8_open(&mut ud, 0xC3);
             assert_eq!(state, Utf8State::More);
@@ -1192,7 +1185,7 @@ mod tests {
     #[test]
     fn open_3byte_sequence() {
         unsafe {
-            let mut ud: Utf8Data = zeroed();
+            let mut ud = Utf8Data::ZERO;
             // U+4E16 -> 0xE4 ...
             let state = utf8_open(&mut ud, 0xE4);
             assert_eq!(state, Utf8State::More);
@@ -1204,7 +1197,7 @@ mod tests {
     #[test]
     fn open_4byte_sequence() {
         unsafe {
-            let mut ud: Utf8Data = zeroed();
+            let mut ud = Utf8Data::ZERO;
             // U+1F600 -> 0xF0 ...
             let state = utf8_open(&mut ud, 0xF0);
             assert_eq!(state, Utf8State::More);
@@ -1216,7 +1209,7 @@ mod tests {
     #[test]
     fn open_invalid_high_byte() {
         unsafe {
-            let mut ud: Utf8Data = zeroed();
+            let mut ud = Utf8Data::ZERO;
             // 0xF5 and above are not valid UTF-8 starters
             let state = utf8_open(&mut ud, 0xF5);
             assert_eq!(state, Utf8State::Error);
