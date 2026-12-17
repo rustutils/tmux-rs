@@ -1279,14 +1279,8 @@ impl Prompt {
                 let Some(data) = env.paste_top() else {
                     return false;
                 };
-                let mut text = Vec::new();
-                for ud in utf8_decode(&data) {
-                    if ud.size == 1 && (ud.data[0] <= 31 || ud.data[0] >= 127) {
-                        break;
-                    }
-                    text.push(ud);
-                }
-                text
+                let control = |ud: &Utf8Data| ud.size == 1 && (ud.data[0] <= 31 || ud.data[0] >= 127);
+                utf8_decode(&data).into_iter().take_while(|ud| !control(ud)).collect()
             }
         };
         let n = text.len();
