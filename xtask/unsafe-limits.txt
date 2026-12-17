@@ -49,7 +49,7 @@
 59 src/input.rs
 19 src/job.rs
 8 src/keys/bindings.rs
-23 src/keys/string.rs
+14 src/keys/string.rs
 40 src/layout.rs
 36 src/libc.rs
 2 src/main.rs
