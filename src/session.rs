@@ -121,7 +121,7 @@ pub unsafe fn session_from_id(id: SessionId) -> Option<*mut Session> {
     unsafe {
         (*(&raw mut SESSION_REGISTRY))
             .get_mut(&id)
-            .map(|b| &mut **b as *mut Session)
+            .map(|b| &raw mut **b)
     }
 }
 
@@ -256,7 +256,7 @@ pub unsafe fn session_create(
         let boxed = Session::create(prefix, name, cwd, env, oo, tio);
         let id = SessionId(boxed.id);
         let s = (*(&raw mut SESSION_REGISTRY)).entry(id).or_insert(boxed);
-        &mut **s as *mut Session
+        &raw mut **s
     }
 }
 
