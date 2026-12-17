@@ -98,12 +98,11 @@ fn cmd_show_environment_exec(ctx: &mut CmdCtx<'_>) -> CmdResult {
     {
         return Err(EnvironError::NoSuchSession(ByteText::from(t)).into());
     }
-    let env = match environ_session(ctx)? {
-        None => ctx.global_environ(),
-        Some(_) => {
-            let s = ctx.target_session().expect("environ_session found it");
-            (*s.environ).clone()
-        }
+    let env = if environ_session(ctx)?.is_some() {
+        let s = ctx.target_session().expect("environ_session found it");
+        (*s.environ).clone()
+    } else {
+        ctx.global_environ()
     };
     let (hidden, shell) = (args.has('h'), args.has('s'));
 
