@@ -35,8 +35,6 @@ pub const HOST_NAME_MAX: usize = 255;
 
 pub const WAIT_ANY: libc::pid_t = -1;
 
-pub const ACCESSPERMS: libc::mode_t = libc::S_IRWXU | libc::S_IRWXG | libc::S_IRWXO;
-
 // #define S_ISDIR(mode)  (((mode) & S_IFMT) == S_IFDIR)
 // TODO move this to a better spot
 #[expect(non_snake_case)]

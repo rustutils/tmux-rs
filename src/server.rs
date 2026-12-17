@@ -12,7 +12,10 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
-use std::ffi::CStr;
+use std::ffi::{CStr, OsStr};
+use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+use std::path::Path;
 use std::mem::{size_of, zeroed};
 use std::ptr::null_mut;
 use std::time::Duration;
@@ -23,7 +26,7 @@ use tmux_log::{fatal, fatalx, log_close, log_get_level};
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::systemd::systemd_create_socket;
-use crate::compat::{ACCESSPERMS, strlcpy};
+use crate::compat::strlcpy;
 use crate::control::notify::control_build_events;
 use crate::ffi::{_s, cstr_to_string_lossy};
 use crate::format::env::format_tidy_jobs;
@@ -32,11 +35,11 @@ use crate::input::keys::input_key_build;
 use crate::job::{job_check_died, job_kill_all, job_still_running};
 use crate::keys::bindings::key_bindings_init;
 use crate::libc::{
-    AF_UNIX, ECHILD, ENAMETOOLONG, S_IRGRP, S_IROTH, S_IRUSR, S_IRWXG, S_IRWXO, S_IXGRP, S_IXOTH,
+    AF_UNIX, ECHILD, ENAMETOOLONG, S_IRWXG, S_IRWXO, S_IXGRP,
     S_IXUSR, SIG_BLOCK, SIG_SETMASK, SIGCONT, SIGTTIN, SIGTTOU, SOCK_STREAM, WIFEXITED,
-    WIFSIGNALED, WIFSTOPPED, WNOHANG, WSTOPSIG, WUNTRACED, accept, bind, chmod, close, errno, kill,
+    WIFSIGNALED, WIFSTOPPED, WNOHANG, WSTOPSIG, WUNTRACED, accept, bind, close, errno, kill,
     killpg, listen, pid_t, sigfillset, sigprocmask, sigset_t, sockaddr_storage, sockaddr_un,
-    socket, socklen_t, stat, strerror, strsignal, time_t, umask, unlink, waitpid,
+    socket, socklen_t, strerror, strsignal, time_t, umask, unlink, waitpid,
 };
 use crate::links::WinlinkId;
 use crate::message_log::message_log_reset;
@@ -475,37 +478,23 @@ pub unsafe fn server_update_socket() {
         static LAST: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
     }
     unsafe {
-        let mut sb: stat = zeroed(); // TODO remove unecessary init
-
-        let mut n = 0;
-        for s in sessions_iter() {
-            if (*s).attached != 0 {
-                n += 1;
-                break;
-            }
-        }
+        let n = i32::from(sessions_iter().any(|s| (*s).attached != 0));
 
         if n != LAST.get() {
             LAST.set(n);
 
-            if stat(socket_path().as_ptr().cast(), &raw mut sb) != 0 {
+            let path = Path::new(OsStr::from_bytes(socket_path().to_bytes()));
+            let Ok(metadata) = std::fs::metadata(path) else {
                 return;
-            }
-            let mut mode = sb.st_mode & ACCESSPERMS;
+            };
+            let mut mode = metadata.mode() & 0o777;
             if n != 0 {
-                if mode & S_IRUSR != 0 {
-                    mode |= S_IXUSR;
-                }
-                if mode & S_IRGRP != 0 {
-                    mode |= S_IXGRP;
-                }
-                if mode & S_IROTH != 0 {
-                    mode |= S_IXOTH;
-                }
+                // Each read bit turns on the matching execute bit.
+                mode |= (mode & 0o444) >> 2;
             } else {
-                mode &= !(S_IXUSR | S_IXGRP | S_IXOTH);
+                mode &= !0o111;
             }
-            chmod(socket_path().as_ptr().cast(), mode);
+            _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
         }
     }
 }
