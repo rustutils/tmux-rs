@@ -289,11 +289,7 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 let lastwp = window_pane_ptr(Some(last));
                 match input {
                     Some(on) => {
-                        if on {
-                            (*lastwp).flags &= !WindowPaneFlags::PANE_INPUTOFF;
-                        } else {
-                            (*lastwp).flags |= WindowPaneFlags::PANE_INPUTOFF;
-                        }
+                        (*lastwp).flags.set(WindowPaneFlags::PANE_INPUTOFF, !on);
                         server_redraw_window_borders(window_pane_window(lastwp));
                         server_status_window(window_pane_window(lastwp));
                     }
@@ -476,11 +472,7 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
         }
 
         if let Some(on) = select.input {
-            if on {
-                (*wp).flags &= !WindowPaneFlags::PANE_INPUTOFF;
-            } else {
-                (*wp).flags |= WindowPaneFlags::PANE_INPUTOFF;
-            }
+            (*wp).flags.set(WindowPaneFlags::PANE_INPUTOFF, !on);
             server_redraw_window_borders(window_pane_window(wp));
             server_status_window(window_pane_window(wp));
             return Ok(());
