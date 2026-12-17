@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 use std::mem::{self, size_of};
-use std::os::fd::{FromRawFd as _, OwnedFd};
+use std::os::fd::{AsFd as _, BorrowedFd, FromRawFd as _, OwnedFd};
 use std::path::PathBuf;
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::atomic;
@@ -73,7 +73,7 @@ use crate::keys::codes::{
 };
 use crate::keys::mouse::MouseDrag;
 use crate::keys::string::key_string_lookup_key;
-use crate::libc::{_PATH_TTY, pid_t};
+use crate::libc::pid_t;
 use crate::links::WINLINK_ALERTFLAGS;
 use crate::menu::{MenuKey, menu_choose, menu_close, menu_closed, window_menu};
 use crate::modes::copy::{
@@ -767,17 +767,14 @@ pub unsafe fn server_client_open(c: *mut Client) -> Result<(), String> {
             Some(s) => s.as_bytes(),
             None => return Err("can't use ".to_string()),
         };
-        let cstr_eq = |p: *mut u8| -> bool {
-            !p.is_null() && CStr::from_ptr(p.cast()).to_bytes() == tn_bytes
+        let is_tty_of = |fd: BorrowedFd<'_>| {
+            rustix::termios::isatty(fd)
+                && rustix::termios::ttyname(fd, Vec::new()).is_ok_and(|name| name.as_bytes() == tn_bytes)
         };
-        let path_tty_bytes = CStr::from_ptr(_PATH_TTY.cast()).to_bytes();
-        let conflict = tn_bytes == path_tty_bytes
-            || (libc::isatty(libc::STDIN_FILENO) != 0
-                && cstr_eq(libc::ttyname(libc::STDIN_FILENO)))
-            || (libc::isatty(libc::STDOUT_FILENO) != 0
-                && cstr_eq(libc::ttyname(libc::STDOUT_FILENO)))
-            || (libc::isatty(libc::STDERR_FILENO) != 0
-                && cstr_eq(libc::ttyname(libc::STDERR_FILENO)));
+        let conflict = tn_bytes == b"/dev/tty"
+            || is_tty_of(std::io::stdin().as_fd())
+            || is_tty_of(std::io::stdout().as_fd())
+            || is_tty_of(std::io::stderr().as_fd());
         if conflict {
             return Err(format!("can't use {}", (*c).ttyname.as_deref().unwrap_or("")));
         }

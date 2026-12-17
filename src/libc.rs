@@ -7,7 +7,6 @@ pub use ::libc::*;
 use crate::ffi::c;
 
 // /usr/include/paths.h
-pub const _PATH_TTY: *const u8 = c!("/dev/tty");
 pub const _PATH_BSHELL: *const u8 = c!("/bin/sh");
 pub const _PATH_BSHELL_STR: &str = "/bin/sh";
 pub const _PATH_DEFPATH: *const u8 = c!("/usr/bin:/bin");
