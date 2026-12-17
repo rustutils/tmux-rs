@@ -148,7 +148,7 @@ impl Switch {
             }
         }
         let items = &self.items;
-        matches.sort_by(|&a, &b| items[b].score.cmp(&items[a].score).then(items[a].order.cmp(&items[b].order)));
+        matches.sort_by_key(|&i| (std::cmp::Reverse(items[i].score), items[i].order));
         self.matches = matches;
     }
 
