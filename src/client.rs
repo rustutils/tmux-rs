@@ -15,6 +15,7 @@
 use std::borrow::Cow;
 use std::ffi::{CStr, CString, OsStr, c_void};
 use std::mem::{size_of, zeroed};
+use std::os::fd::IntoRawFd as _;
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::ptr::{null, null_mut};
 
@@ -25,7 +26,7 @@ use crate::arguments::{ArgsValue, args_from_vector};
 use crate::cmd::parse::cmd_parse_from_arguments;
 use crate::cmd::{CmdFlag, cmd_pack_argv};
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE, Message};
-use crate::compat::{WAIT_ANY, closefrom, strlcpy};
+use crate::compat::{WAIT_ANY, closefrom};
 use crate::ffi::_s;
 use crate::file::{
     file_read_cancel, file_read_open, file_write_close, file_write_data, file_write_left,
@@ -33,12 +34,12 @@ use crate::file::{
 };
 use crate::libc;
 use crate::libc::{
-    AF_UNIX, CREAD, CS8, EAGAIN, ECHILD, ECONNREFUSED, EINTR, ENAMETOOLONG, ENOENT, HUPCL, ICRNL,
+    CREAD, CS8, EAGAIN, ECHILD, ECONNREFUSED, EINTR, ENOENT, HUPCL, ICRNL,
     IXANY, LOCK_EX, LOCK_NB, O_CREAT, O_WRONLY, ONLCR, OPOST, SA_RESTART, SIG_DFL, SIG_IGN,
-    SIGCHLD, SIGCONT, SIGHUP, SIGTERM, SIGTSTP, SIGWINCH, SOCK_STREAM, STDERR_FILENO, STDIN_FILENO,
+    SIGCHLD, SIGCONT, SIGHUP, SIGTERM, SIGTSTP, SIGWINCH, STDERR_FILENO, STDIN_FILENO,
     STDOUT_FILENO, TCSAFLUSH, TCSANOW, VMIN, VTIME, WNOHANG, cfgetispeed, cfgetospeed, cfmakeraw,
-    cfsetispeed, cfsetospeed, close, connect, dup, environ, errno, execl, flock, getppid, isatty,
-    kill, memset, open, pid_t, sigaction, sigemptyset, sockaddr, sockaddr_un, socket, strerror,
+    cfsetispeed, cfsetospeed, close, dup, environ, errno, execl, flock, getppid, isatty,
+    kill, memset, open, pid_t, sigaction, sigemptyset, strerror,
     strsignal, system, tcgetattr, tcsetattr, termios, ttyname, unlink, waitpid,
 };
 use crate::options::options_free;
@@ -49,6 +50,7 @@ use crate::proc::{
 use crate::server::client::ClientFlag;
 use crate::server::server_start;
 use crate::tmux::{
+    socket_addr,
     GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, find_cwd, find_home, ptm_fd, setblocking,
     shell_argv0, shell_command, socket_path,
 };
@@ -109,46 +111,46 @@ pub unsafe fn client_get_lock(lockfile: &CStr) -> i32 {
 
 pub unsafe fn client_connect(path: *const u8, flags: ClientFlag) -> i32 {
     unsafe {
-        let mut sa: sockaddr_un = zeroed();
+        use rustix::io::Errno;
+        use rustix::net::{AddressFamily, SocketType, connect, socket};
+
         let mut lockfd = -1;
         let mut locked: i32 = 0;
         let mut lockfile: Option<CString> = None;
 
-        sa.sun_family = AF_UNIX as libc::sa_family_t;
-        let size = strlcpy(&raw mut sa.sun_path as _, path, size_of_val(&sa.sun_path));
-        if size >= size_of_val(&sa.sun_path) {
-            errno!() = ENAMETOOLONG;
-            return -1;
-        }
+        // The caller prints errno for a failure.
+        let fail = |e: Errno| {
+            errno!() = e.raw_os_error();
+            -1
+        };
+
+        let addr = match socket_addr(CStr::from_ptr(path.cast())) {
+            Ok(addr) => addr,
+            Err(e) => return fail(e),
+        };
         log_debug!("socket is {}", _s(path));
 
         let fd = loop {
-            let fd = socket(AF_UNIX, SOCK_STREAM, 0);
-            if fd == -1 {
-                return -1;
-            }
+            let fd = match socket(AddressFamily::UNIX, SocketType::STREAM, None) {
+                Ok(fd) => fd,
+                Err(e) => return fail(e),
+            };
 
             log_debug!("trying connect");
-            if connect(
-                fd,
-                &raw const sa as *const sockaddr,
-                size_of::<sockaddr_un>() as u32,
-            ) != -1
-            {
-                break fd;
-            }
-            log_debug!("connect failed: {}", strerror(errno!()));
-            if (errno!() != ECONNREFUSED && errno!() != ENOENT)
+            let Err(e) = connect(&fd, &addr) else {
+                break fd.into_raw_fd();
+            };
+            log_debug!("connect failed: {}", strerror(e.raw_os_error()));
+            drop(fd);
+            if (e != Errno::CONNREFUSED && e != Errno::NOENT)
                 || flags.intersects(ClientFlag::NOSTARTSERVER)
                 || !flags.intersects(ClientFlag::STARTSERVER)
             {
                 if locked != 0 {
                     close(lockfd);
                 }
-                close(fd);
-                return -1;
+                return fail(e);
             }
-            close(fd);
 
             if locked == 0 {
                 let mut name = CStr::from_ptr(path.cast()).to_bytes().to_vec();

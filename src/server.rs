@@ -13,6 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::collections::BTreeMap;
 use std::ffi::{CStr, OsStr};
+use std::os::fd::IntoRawFd as _;
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::Path;
@@ -26,7 +27,6 @@ use tmux_log::{fatal, fatalx, log_close, log_get_level};
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::systemd::systemd_create_socket;
-use crate::compat::strlcpy;
 use crate::control::notify::control_build_events;
 use crate::ffi::{_s, cstr_to_string_lossy};
 use crate::format::env::format_tidy_jobs;
@@ -35,11 +35,10 @@ use crate::input::keys::input_key_build;
 use crate::job::{job_check_died, job_kill_all, job_still_running};
 use crate::keys::bindings::key_bindings_init;
 use crate::libc::{
-    AF_UNIX, ECHILD, ENAMETOOLONG, S_IRWXG, S_IRWXO, S_IXGRP,
-    S_IXUSR, SIG_BLOCK, SIG_SETMASK, SIGCONT, SIGTTIN, SIGTTOU, SOCK_STREAM, WIFEXITED,
-    WIFSIGNALED, WIFSTOPPED, WNOHANG, WSTOPSIG, WUNTRACED, accept, bind, close, errno, kill,
-    killpg, listen, pid_t, sigfillset, sigprocmask, sigset_t, sockaddr_storage, sockaddr_un,
-    socket, socklen_t, strerror, strsignal, time_t, umask, unlink, waitpid,
+    ECHILD, SIG_BLOCK, SIG_SETMASK, SIGCONT, SIGTTIN,
+    SIGTTOU, WIFEXITED, WIFSIGNALED, WIFSTOPPED, WNOHANG, WSTOPSIG, WUNTRACED, accept, close,
+    errno, kill, killpg, pid_t, sigfillset, sigprocmask, sigset_t, sockaddr_storage,
+    socklen_t, strerror, strsignal, time_t, unlink, waitpid,
 };
 use crate::links::WinlinkId;
 use crate::message_log::message_log_reset;
@@ -59,7 +58,7 @@ use crate::session::{
     SESSIONS, Session, SessionId, session_destroy, session_from_id, sessions_iter,
 };
 use crate::timestamp::Timestamp;
-use crate::tmux::{GLOBAL_OPTIONS, START_TIME, get_timer, setblocking, socket_path};
+use crate::tmux::{GLOBAL_OPTIONS, START_TIME, get_timer, socket_addr, socket_path};
 use crate::tty::tty_create_log;
 use crate::window::{
     ALL_WINDOW_PANES, PaneId, WINDOWS, WindowPane, WindowPaneFlags, pane_from_id,
@@ -162,60 +161,38 @@ pub unsafe fn server_check_marked() -> bool {
     unsafe { cmd_find_valid_state(&*(&raw const MARKED_PANE)) }
 }
 
-pub unsafe fn server_create_socket(flags: ClientFlag) -> Result<i32, String> {
-    unsafe {
-        // The error for a failure, from errno.
-        let fail = || {
-            Err(format!(
-                "error creating {} ({})",
-                socket_path().to_string_lossy(),
-                strerror(errno!())
-            ))
-        };
+pub fn server_create_socket(flags: ClientFlag) -> Result<i32, String> {
+    use rustix::fs::{Mode, OFlags, fcntl_getfl, fcntl_setfl};
+    use rustix::net::{AddressFamily, SocketType, bind, listen, socket};
+    use rustix::process::umask;
 
-        let mut sa: sockaddr_un = zeroed();
-        sa.sun_family = AF_UNIX as _;
-        let size = strlcpy(
-            sa.sun_path.as_mut_ptr().cast(),
-            socket_path().as_ptr().cast(),
-            size_of_val(&sa.sun_path),
-        );
-        if size >= size_of_val(&sa.sun_path) {
-            errno!() = ENAMETOOLONG;
-            return fail();
-        }
-        unlink(sa.sun_path.as_ptr().cast());
+    let path = socket_path();
+    let fail = |e: rustix::io::Errno| {
+        // SAFETY: strerror's string is read before anything else calls it.
+        let reason = unsafe { strerror(e.raw_os_error()) };
+        format!("error creating {} ({reason})", path.to_string_lossy())
+    };
 
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0);
-        if fd == -1 {
-            return fail();
-        }
+    let addr = socket_addr(path).map_err(fail)?;
+    _ = rustix::fs::unlink(path);
 
-        let mask = if flags.intersects(ClientFlag::DEFAULTSOCKET) {
-            umask(S_IXUSR | S_IXGRP | S_IRWXO)
-        } else {
-            umask(S_IXUSR | S_IRWXG | S_IRWXO)
-        };
+    let fd = socket(AddressFamily::UNIX, SocketType::STREAM, None).map_err(fail)?;
 
-        let saved_errno: i32;
-        if bind(fd, &raw const sa as _, size_of::<sockaddr_un>() as _) == -1 {
-            saved_errno = errno!();
-            close(fd);
-            errno!() = saved_errno;
-            return fail();
-        }
-        umask(mask);
+    let mask = umask(if flags.intersects(ClientFlag::DEFAULTSOCKET) {
+        Mode::XUSR | Mode::XGRP | Mode::RWXO
+    } else {
+        Mode::XUSR | Mode::RWXG | Mode::RWXO
+    });
+    // As in 3.8, the mask stays changed when bind fails.
+    bind(&fd, &addr).map_err(fail)?;
+    umask(mask);
 
-        if listen(fd, 128) == -1 {
-            saved_errno = errno!();
-            close(fd);
-            errno!() = saved_errno;
-            return fail();
-        }
-        setblocking(fd, 0);
-
-        Ok(fd)
+    listen(&fd, 128).map_err(fail)?;
+    // Non-blocking, as setblocking(fd, 0) makes it.
+    if let Ok(fl) = fcntl_getfl(&fd) {
+        _ = fcntl_setfl(&fd, fl | OFlags::NONBLOCK);
     }
+    Ok(fd.into_raw_fd())
 }
 
 /// Tidy up every hour with a self-rearming timer.

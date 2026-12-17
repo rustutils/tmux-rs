@@ -566,3 +566,44 @@ fn detach_client_e_runs_the_command_in_the_client() {
         .assert_success();
     client.wait_for_text("exec-42", Duration::from_secs(5));
 }
+
+/// A socket path that fits in `sun_path` with its NUL works, one byte
+/// more is "File name too long", for the server creating the socket and
+/// the client connecting to it, as in 3.8.
+#[test]
+fn socket_path_length_like_3_8() {
+    let dir = tempfile::tempdir().unwrap();
+    let sun_path = if cfg!(target_os = "linux") { 108 } else { 104 };
+    let base = dir.path().to_str().unwrap().len() + 1;
+    let run = |bin: std::path::PathBuf, tag: &str| {
+        [sun_path - 1, sun_path]
+            .into_iter()
+            .map(|len| {
+                let name = format!("{tag}{}", "s".repeat(len - base - tag.len()));
+                let path = dir.path().join(name);
+                let path = path.to_str().unwrap();
+                assert_eq!(path.len(), len);
+                let tmux = |args: &[&str]| {
+                    let out = std::process::Command::new(&bin)
+                        .args(["-S", path, "-f/dev/null"])
+                        .args(args)
+                        .env_remove("TMUX")
+                        .output()
+                        .unwrap();
+                    let stderr = String::from_utf8_lossy(&out.stderr).replace(path, "PATH");
+                    (out.status.success(), stderr)
+                };
+                // The client connects to nothing, then the server creates
+                // the socket.
+                let attach = tmux(&["has-session"]);
+                let start = tmux(&["new-session", "-d", "sleep 100"]);
+                let _ = tmux(&["kill-server"]);
+                (len, attach, start)
+            })
+            .collect::<Vec<_>>()
+    };
+    let want = run(harness::reference_bin(), "c");
+    let got = run(harness::cargo_bin(), "r");
+    assert_eq!(got, want);
+    assert!(want[0].2.0 && !want[1].2.0, "{want:?}");
+}

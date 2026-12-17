@@ -80,6 +80,17 @@ pub fn socket_path() -> &'static CStr {
     SOCKET_PATH.get().map_or(c"", CString::as_c_str)
 }
 
+/// The address of the Unix socket at `path`. A path that does not fit in
+/// `sun_path` with its NUL is ENAMETOOLONG, as 3.8 checks it after
+/// `strlcpy`.
+pub fn socket_addr(path: &CStr) -> rustix::io::Result<rustix::net::SocketAddrUnix> {
+    let sun_path = size_of::<::libc::sockaddr_un>() - std::mem::offset_of!(::libc::sockaddr_un, sun_path);
+    if path.to_bytes().len() >= sun_path {
+        return Err(rustix::io::Errno::NAMETOOLONG);
+    }
+    rustix::net::SocketAddrUnix::new(path)
+}
+
 /// The pty master device for forkpty, or -1 before [`tmux_main`] opened it.
 pub fn ptm_fd() -> i32 {
     PTM_FD.get().copied().unwrap_or(-1)

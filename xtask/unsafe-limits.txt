@@ -9,7 +9,6 @@
 8 compat/src/getpeereid.rs
 5 compat/src/getprogname.rs
 5 compat/src/setproctitle.rs
-2 compat/src/strlcpy.rs
 3 compat/src/systemd.rs
 8 event/src/backend/event_impl.rs
 6 event/src/buf.rs
@@ -83,7 +82,7 @@
 15 src/server/acl.rs
 139 src/server/client.rs
 52 src/server/fns.rs
-36 src/server.rs
+35 src/server.rs
 10 src/session/ops.rs
 66 src/session.rs
 18 src/sort/get.rs

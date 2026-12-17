@@ -19,7 +19,7 @@
 //! - `b64`: base64 encoding and decoding
 //! - `closefrom`, `daemon`, `fdforkpty`, `getpeereid`, `getprogname`,
 //!   `setproctitle`, `systemd`: platform feature shims
-//! - `strlcpy`, `strtonum`: safer string and number helpers
+//! - `strtonum`: a safer number helper
 //! - `vis`, `unvis`: BSD `vis(3)` and `unvis(3)` escape format
 
 pub mod b64;
@@ -29,7 +29,6 @@ pub mod fdforkpty;
 pub mod getpeereid;
 pub mod getprogname;
 pub mod setproctitle;
-pub mod strlcpy;
 pub mod strtonum;
 pub mod systemd;
 pub mod unvis;
@@ -39,7 +38,6 @@ pub use closefrom::closefrom;
 pub use daemon::daemon;
 pub use getpeereid::getpeereid;
 pub use setproctitle::setproctitle_;
-pub use strlcpy::strlcpy;
 pub use strtonum::strtonum_;
 pub use unvis::strunvis_bytes;
 pub use vis::*;
