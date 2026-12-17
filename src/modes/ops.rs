@@ -55,8 +55,7 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
             ModeOp::Enter { pane, mode } => {
                 let Some(wp) = pane_from_id(pane) else { return };
                 let target = cmdq_get_target(item);
-                let args = cmd_get_args((*item).cmd);
-                let args = Some(args);
+                let args = Some(cmd_get_args((*item).cmd));
                 let (mode, target, args) = match mode {
                     Mode::Clock => (&raw const WINDOW_CLOCK_MODE, null_mut(), None),
                     Mode::Tree => (&raw const WINDOW_TREE_MODE, target, args),
