@@ -65,16 +65,16 @@ pub static mut GLOBAL_S_OPTIONS: *mut Options = null_mut();
 pub static mut GLOBAL_W_OPTIONS: *mut Options = null_mut();
 
 /// When the server started, set once by [`server_start`].
-pub static START_TIME: std::sync::OnceLock<Timestamp> = std::sync::OnceLock::new();
+pub static START_TIME: OnceLock<Timestamp> = OnceLock::new();
 
 /// The server socket path, set once by [`tmux_main`].
-static SOCKET_PATH: std::sync::OnceLock<CString> = std::sync::OnceLock::new();
+static SOCKET_PATH: OnceLock<CString> = OnceLock::new();
 
 /// The pty master device opened at startup, set once by [`tmux_main`].
-static PTM_FD: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+static PTM_FD: OnceLock<i32> = OnceLock::new();
 
 /// The command given with -c, set once by [`tmux_main`].
-static SHELL_COMMAND: std::sync::OnceLock<CString> = std::sync::OnceLock::new();
+static SHELL_COMMAND: OnceLock<CString> = OnceLock::new();
 
 /// The server socket path, empty before [`tmux_main`] has set it.
 pub fn socket_path() -> &'static CStr {
@@ -334,7 +334,7 @@ pub fn find_home() -> Option<&'static CStr> {
 }
 
 pub fn getversion() -> &'static str {
-    crate::tmux::TMUX_VERSION
+    TMUX_VERSION
 }
 
 /// Entrypoint for tmux binary
@@ -388,7 +388,7 @@ pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
 
         let mut var = environ;
         while !(*var).is_null() {
-            global_environ_put(std::ffi::CStr::from_ptr((*var).cast()).to_bytes(), EnvironFlags::empty());
+            global_environ_put(CStr::from_ptr((*var).cast()).to_bytes(), EnvironFlags::empty());
             var = var.add(1);
         }
 

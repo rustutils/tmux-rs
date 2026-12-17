@@ -114,7 +114,7 @@ pub struct Tty {
     pub client: ClientId,
     /// The terminal, which the tty owns from `tty_init` until the
     /// client is lost. None before and after.
-    pub fd: Option<crate::tty::fd::TtyFd>,
+    pub fd: Option<TtyFd>,
     /// Whether the client has UTF-8 (`ClientFlag::UTF8`), copied when
     /// the tty opens and set with the flag when the utf8 feature comes
     /// on later (`tty_term_apply_client_features`).
@@ -130,7 +130,7 @@ pub struct Tty {
 
     /// What tmux believes about the terminal: its size, where the
     /// cursor is, the style and modes that are on, the scroll region.
-    pub state: crate::tty::out::TtyState,
+    pub state: out::TtyState,
     /// The colours theme colours are drawn in on this terminal
     /// (`client.theme_colours` in 3.8), worked out by
     /// `server_client_update_theme_colours`. The tty keeps them because
@@ -165,15 +165,15 @@ pub struct Tty {
     pub flags: TtyFlags,
 
     /// The terminal's description, while the tty is open.
-    pub term: Option<Box<crate::tty::term::Term>>,
+    pub term: Option<Box<term::Term>>,
 
     pub key_timer: Option<TimerHandle>,
     /// The parser of what the terminal sends. It has the keys the
     /// terminal can send while the tty is open.
-    pub key_parser: crate::tty::keys::parser::KeyParser,
+    pub key_parser: keys::parser::KeyParser,
     /// Which answers of the terminal have arrived and which are waited
     /// for. These were bits of the flags.
-    pub queries: crate::tty::keys::parser::Queries,
+    pub queries: keys::parser::Queries,
 }
 
 thread_local! {
@@ -542,7 +542,7 @@ fn tty_start_timer_fire(cid: ClientId) {
 fn tty_acs_needed(tty: &Tty) -> bool {
     tty.term
         .as_deref()
-        .is_some_and(|term| crate::tty::acs::acs_needed(term, tty.utf8))
+        .is_some_and(|term| acs::acs_needed(term, tty.utf8))
 }
 
 /// Puts `tty` into the mode tmux draws in and asks it its questions.

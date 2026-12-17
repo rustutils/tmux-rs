@@ -47,7 +47,7 @@ use crate::window::{
 };
 
 /// Automatic name refresh interval. Must be less than a second.
-pub const NAME_INTERVAL: std::time::Duration = std::time::Duration::from_micros(500000);
+pub const NAME_INTERVAL: Duration = Duration::from_micros(500000);
 
 /// How long until a window may be renamed again: zero once
 /// `NAME_INTERVAL` has passed since `name_time`, its last rename, else

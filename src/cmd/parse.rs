@@ -31,7 +31,7 @@ use crate::libc::{strlen, wchar_t, wctomb};
 use crate::server::client::{Client, ClientId};
 use crate::text_bytes::ByteText;
 
-pub type CmdParseResult = Result<crate::cmd::CmdList, CString>;
+pub type CmdParseResult = Result<CmdList, CString>;
 
 bitflags::bitflags! {
     #[repr(transparent)]
@@ -47,20 +47,20 @@ bitflags::bitflags! {
 
 #[repr(transparent)]
 #[derive(Default)]
-pub struct AtomicCmdParseInputFlags(pub std::sync::atomic::AtomicI32);
+pub struct AtomicCmdParseInputFlags(pub atomic::AtomicI32);
 impl From<CmdParseInputFlags> for AtomicCmdParseInputFlags {
     fn from(value: CmdParseInputFlags) -> Self {
-        Self(std::sync::atomic::AtomicI32::new(value.bits()))
+        Self(atomic::AtomicI32::new(value.bits()))
     }
 }
 impl AtomicCmdParseInputFlags {
     /// The flags as they are now.
     pub fn get(&self) -> CmdParseInputFlags {
-        CmdParseInputFlags::from_bits_retain(self.0.load(std::sync::atomic::Ordering::SeqCst))
+        CmdParseInputFlags::from_bits_retain(self.0.load(atomic::Ordering::SeqCst))
     }
 
     pub fn intersects(&self, rhs: CmdParseInputFlags) -> bool {
-        CmdParseInputFlags::from_bits(self.0.load(std::sync::atomic::Ordering::SeqCst))
+        CmdParseInputFlags::from_bits(self.0.load(atomic::Ordering::SeqCst))
             .unwrap()
             .intersects(rhs)
     }
@@ -68,13 +68,13 @@ impl AtomicCmdParseInputFlags {
 impl std::ops::BitOrAssign<CmdParseInputFlags> for &AtomicCmdParseInputFlags {
     fn bitor_assign(&mut self, rhs: CmdParseInputFlags) {
         self.0
-            .fetch_or(rhs.bits(), std::sync::atomic::Ordering::SeqCst);
+            .fetch_or(rhs.bits(), atomic::Ordering::SeqCst);
     }
 }
 impl std::ops::BitAndAssign<CmdParseInputFlags> for &AtomicCmdParseInputFlags {
     fn bitand_assign(&mut self, rhs: CmdParseInputFlags) {
         self.0
-            .fetch_and(rhs.bits(), std::sync::atomic::Ordering::SeqCst);
+            .fetch_and(rhs.bits(), atomic::Ordering::SeqCst);
     }
 }
 
@@ -96,6 +96,7 @@ pub struct CmdParseInput<'a> {
 }
 
 #[expect(unused_imports)]
+#[expect(unused_qualifications, reason = "lalrpop writes full paths in the code it generates")]
 #[allow(clippy::all)]
 #[allow(clippy::pedantic)]
 #[allow(clippy::restriction)]

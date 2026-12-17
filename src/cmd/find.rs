@@ -602,7 +602,7 @@ pub unsafe fn cmd_find_get_window_with_session(fs: &mut CmdFindState, window: &s
         fs.wl = None;
         for wl in session_windows(fs.s) {
             let w_iter = winlink_window(wl);
-            let n_c = (*w_iter).name.as_deref().and_then(|n| std::ffi::CString::new(n).ok());
+            let n_c = (*w_iter).name.as_deref().and_then(|n| CString::new(n).ok());
             if !w_iter.is_null() && n_c.as_ref().is_some_and(|c| libc::fnmatch(window_c.as_ptr().cast(), c.as_ptr().cast(), 0) == 0) {
                 if fs.wl.is_some() {
                     return -1;

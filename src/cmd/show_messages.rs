@@ -109,8 +109,8 @@ mod tests {
     #[test]
     fn messages_newest_first() {
         with_message_log(|log| {
-            log.add("one".into(), std::time::UNIX_EPOCH, 10);
-            log.add("two".into(), std::time::UNIX_EPOCH, 10);
+            log.add("one".into(), UNIX_EPOCH, 10);
+            log.add("two".into(), UNIX_EPOCH, 10);
         });
         let a = args(&[], &[]);
         let mut c = ctx_with(&a, parts(), TestHost::default());

@@ -591,7 +591,7 @@ mod tests {
             for name in &[c"a", c"z", c"Enter", c"Tab", c"Escape", c"Space", c"BSpace"] {
                 let key = key_string_lookup_string(name.as_ptr().cast());
                 let result = key_string_lookup_key(key, 0);
-                let expected = core::ffi::CStr::from_ptr(name.as_ptr()).to_str().unwrap();
+                let expected = CStr::from_ptr(name.as_ptr()).to_str().unwrap();
                 assert_eq!(result, expected, "round-trip failed for {expected}");
             }
         }
@@ -604,7 +604,7 @@ mod tests {
                 let key = key_string_lookup_string(name.as_ptr().cast());
                 assert_ne!(key, KEYC_UNKNOWN, "parse failed");
                 let result = key_string_lookup_key(key, 0);
-                let expected = core::ffi::CStr::from_ptr(name.as_ptr()).to_str().unwrap();
+                let expected = CStr::from_ptr(name.as_ptr()).to_str().unwrap();
                 // Note: the formatter outputs modifiers in C-M-S- order,
                 // so M-C-a round-trips as C-M-a.
                 if expected == "M-C-a" {

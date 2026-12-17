@@ -230,7 +230,7 @@ unsafe fn switch_draw(data: &mut SwitchData) {
         let mut sgc = GRID_DEFAULT_CELL;
         style_apply(&mut sgc, oo, "mode-style", None);
 
-        for i in 0..self::state::visible(sy) {
+        for i in 0..state::visible(sy) {
             let idx = data.list.offset + i;
             let Some(item) = data.list.get(idx) else { break };
 

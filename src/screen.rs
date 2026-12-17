@@ -130,7 +130,7 @@ pub struct Screen {
 
     /// What the writer collected and has not written yet, one line per
     /// row (`screen/writer.rs`).
-    pub write_list: Option<Vec<crate::screen::writer::CollectLine>>,
+    pub write_list: Option<Vec<writer::CollectLine>>,
 
     pub hyperlinks: Option<HyperlinksRef>,
 
@@ -503,7 +503,7 @@ impl Screen {
         );
 
         if had_write_list {
-            self.write_list = Some(crate::screen::writer::make_collect_list(self.grid.sy));
+            self.write_list = Some(writer::make_collect_list(self.grid.sy));
         }
     }
 

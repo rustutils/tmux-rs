@@ -585,7 +585,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             }
 
             if (*new_wp).pid == 0 {
-                let mut now: libc::termios = zeroed();
+                let mut now: termios = zeroed();
 
                 // Child process. Set PWD to the working directory.
                 if let Some(dir) = &actual_cwd {
@@ -609,7 +609,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
                 // Set IUTF8 where the system has it, as tmux's #ifdef IUTF8 does.
                 #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
                 {
-                    now.c_iflag |= crate::libc::IUTF8;
+                    now.c_iflag |= libc::IUTF8;
                 }
                 if tcsetattr(STDIN_FILENO, TCSANOW, &now) != 0 {
                     _exit(1);
@@ -768,7 +768,7 @@ pub type EditorDone = Box<dyn FnOnce(Option<Vec<u8>>)>;
 /// file it edits, its process, and what to do when it is done. The pane
 /// holds it.
 pub struct EditorState {
-    path: std::path::PathBuf,
+    path: PathBuf,
     done: Option<EditorDone>,
 }
 
@@ -876,11 +876,11 @@ pub unsafe fn spawn_editor(c: *mut Client, buf: &[u8], done: EditorDone) -> Opti
 
         let editor = options_get_string(GLOBAL_OPTIONS, "editor");
         let mut template = *b"/tmp/tmux.XXXXXXXX\0";
-        let fd = crate::libc::mkstemp(template.as_mut_ptr().cast());
+        let fd = libc::mkstemp(template.as_mut_ptr().cast());
         if fd == -1 {
             return None;
         }
-        let path = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(&template[..template.len() - 1]));
+        let path = PathBuf::from(std::ffi::OsStr::from_bytes(&template[..template.len() - 1]));
         let written = {
             use std::io::Write as _;
             use std::os::fd::FromRawFd as _;

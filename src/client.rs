@@ -448,8 +448,8 @@ fn client_write_all(fd: i32, mut data: &[u8]) {
             continue;
         }
         match std::io::Error::last_os_error().raw_os_error() {
-            Some(libc::EINTR) => {}
-            Some(libc::EAGAIN) => {
+            Some(EINTR) => {}
+            Some(EAGAIN) => {
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
                 if left.is_zero() {
                     return;
@@ -483,7 +483,7 @@ fn client_wait_exit(fd: i32) {
         let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
         // SAFETY: pfd is a single valid pollfd.
         if unsafe { libc::poll(&raw mut pfd, 1, -1) } == -1 {
-            if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+            if std::io::Error::last_os_error().raw_os_error() == Some(EINTR) {
                 continue;
             }
             break;
@@ -497,7 +497,7 @@ fn client_wait_exit(fd: i32) {
         }
         if n < 0 {
             match std::io::Error::last_os_error().raw_os_error() {
-                Some(libc::EAGAIN) | Some(libc::EINTR) => continue,
+                Some(EAGAIN) | Some(EINTR) => continue,
                 _ => break,
             }
         }

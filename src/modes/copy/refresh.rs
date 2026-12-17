@@ -169,7 +169,7 @@ mod tests {
     fn copy_mode_of(pane: &Screen) -> CopyMode {
         let (sx, sy) = (pane.grid.sx, pane.grid.sy);
         let (backing, _) = clone_screen(pane, sx, sy, false, false);
-        let mut m = CopyMode::new(crate::screen::Screen::new(sx, sy, 0), backing, ModeKey::Vi);
+        let mut m = CopyMode::new(Screen::new(sx, sy, 0), backing, ModeKey::Vi);
         m.sync_snapshot(&pane.grid);
         // No position line, so the top row shows the text.
         m.hide_position = true;

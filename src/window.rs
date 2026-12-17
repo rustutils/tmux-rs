@@ -253,9 +253,9 @@ pub struct WindowPane {
 
     pub fd: i32,
     /// Buffered data read from the PTY fd.
-    pub event_input: tmux_event::Evbuffer,
+    pub event_input: Evbuffer,
     /// Buffered data to write to the PTY fd.
-    pub event_output: tmux_event::Evbuffer,
+    pub event_output: Evbuffer,
     /// Calloop read registration for the PTY fd.
     pub event_read: Option<IoHandle>,
     /// Calloop write registration for the PTY fd.
@@ -270,7 +270,7 @@ pub struct WindowPane {
     /// program turned it on.
     pub sync_timer: Option<TimerHandle>,
     /// The theme the pane's program was last told (mode 2031, DSR 996).
-    pub last_theme: crate::colour::ClientTheme,
+    pub last_theme: colour::ClientTheme,
     /// When the shell last showed a prompt (OSC 133 A), 0 before.
     pub last_prompt_time: time_t,
     /// When the last command started (OSC 133 C) and ended (D), 0 when
@@ -306,9 +306,9 @@ pub struct WindowPane {
     /// (`pane_pipe_pid`).
     pub pipe_pid: pid_t,
     /// Buffered data to write to the pipe fd (pane output → pipe process).
-    pub pipe_output: tmux_event::Evbuffer,
+    pub pipe_output: Evbuffer,
     /// Buffered data read from the pipe fd (pipe process → pane input).
-    pub pipe_input: tmux_event::Evbuffer,
+    pub pipe_input: Evbuffer,
     /// Calloop read registration for the pipe fd.
     pub pipe_read: Option<IoHandle>,
     /// Calloop write registration for the pipe fd.
@@ -318,7 +318,7 @@ pub struct WindowPane {
     pub screen: *mut Screen,
     /// What the pane's program changes: its screen and palette
     /// (`pane/terminal.rs`).
-    pub term: crate::pane::terminal::PaneTerminal,
+    pub term: PaneTerminal,
 
     pub status_screen: Screen,
     pub status_size: usize,
@@ -342,7 +342,7 @@ pub struct WindowPane {
     pub control_fg: i32,
 
     /// The pane's prompt (command-prompt -P), drawn over its last line.
-    pub prompt: Option<Box<crate::pane::prompt::PanePrompt>>,
+    pub prompt: Option<Box<prompt::PanePrompt>>,
     /// The column of the pane prompt's cursor, set when it is drawn.
     pub prompt_cx: u32,
     /// The editor running in the pane (3.8's `wp->editor`).
@@ -388,7 +388,7 @@ pub struct Window {
 
     /// Raised when the layout changes in a way a client's redraw scene
     /// depends on. A scene built for another number is out of date.
-    pub redraw_scene_generation: std::cell::Cell<u64>,
+    pub redraw_scene_generation: Cell<u64>,
     /// The window's open menu (3.8): every client that shows the window
     /// sees it.
     pub menu: Option<Box<MenuData>>,
@@ -869,7 +869,7 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
             activity_time: Timestamp::default(),
             creation_time: Timestamp::default(),
             state: WindowState::new(sx, sy, xpixel, ypixel),
-            redraw_scene_generation: std::cell::Cell::new(0),
+            redraw_scene_generation: Cell::new(0),
             menu: None,
             menu_last_px: 0,
             menu_last_py: 0,
@@ -1123,7 +1123,7 @@ pub unsafe fn window_resize(w: *mut Window, sx: u32, sy: u32, mut xpixel: i32, m
 pub unsafe fn window_pane_send_resize(wp: *mut WindowPane, sx: u32, sy: u32) {
     unsafe {
         let w = window_pane_window(wp);
-        let mut ws: winsize = core::mem::zeroed();
+        let mut ws: winsize = zeroed();
 
         if (*wp).fd == -1 {
             return;

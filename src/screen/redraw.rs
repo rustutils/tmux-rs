@@ -223,7 +223,7 @@ unsafe fn redraw_scene_input(c: *mut Client, w: *mut Window) -> SceneInput {
 /// The client's cached redraw scene, built again when it is missing or
 /// out of date: for another window, another generation of the window's
 /// layout, or another offset or size (`redraw_get_scene`).
-pub unsafe fn redraw_get_scene(c: *mut Client) -> std::rc::Rc<ClientScene> {
+pub unsafe fn redraw_get_scene(c: *mut Client) -> Rc<ClientScene> {
     unsafe {
         let w = winlink_window((*client_get_session(c)).curw_id());
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
@@ -244,7 +244,7 @@ pub unsafe fn redraw_get_scene(c: *mut Client) -> std::rc::Rc<ClientScene> {
             oy,
             (*w).redraw_scene_generation.get()
         );
-        let cs = std::rc::Rc::new(ClientScene {
+        let cs = Rc::new(ClientScene {
             scene: Scene::build(&redraw_scene_input(c, w)),
             window: (*w).id,
             generation: (*w).redraw_scene_generation.get(),

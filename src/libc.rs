@@ -31,7 +31,7 @@ unsafe extern "C" {
     clippy::unnecessary_cast,
     reason = "mode_t is u16 on macos so cast is required for some platforms only (should be allow, not expect)"
 )]
-pub unsafe fn open(path: *const u8, oflag: i32, mode: libc::mode_t) -> i32 {
+pub unsafe fn open(path: *const u8, oflag: i32, mode: mode_t) -> i32 {
     unsafe { ::libc::open(path.cast(), oflag, mode as u32) }
 }
 
@@ -117,7 +117,7 @@ unsafe extern "C" {
 
 #[inline]
 pub unsafe fn memset0<T>(dest: *mut T) -> *mut T {
-    unsafe { libc::memset(dest.cast(), 0, size_of::<T>()).cast() }
+    unsafe { memset(dest.cast(), 0, size_of::<T>()).cast() }
 }
 
 pub unsafe fn regcomp(preg: *mut regex_t, pattern: *const u8, cflags: i32) -> i32 {

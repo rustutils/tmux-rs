@@ -265,7 +265,7 @@ impl TmuxTestHarness {
     /// `args` can include flags like `-t <target>` or `-X <command>`.
     pub fn send_keys(&self, args: &[&str]) -> TmuxResult {
         let mut all_args = vec!["send-keys".to_string()];
-        all_args.extend(args.iter().map(std::string::ToString::to_string));
+        all_args.extend(args.iter().map(ToString::to_string));
         self.cmd().args(all_args).run()
     }
 

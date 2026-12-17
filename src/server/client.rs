@@ -262,7 +262,7 @@ pub struct Client {
     pub retval: i32,
     /// The theme the client's terminal reported (DSR 997), Unknown
     /// until it reports one.
-    pub theme: crate::colour::ClientTheme,
+    pub theme: colour::ClientTheme,
 
     pub creation_time: Timestamp,
     pub activity_time: Timestamp,
@@ -283,10 +283,10 @@ pub struct Client {
     pub cwd: Option<PathBuf>,
 
     pub term_name: Option<String>,
-    pub term_features: crate::tty::features::Features,
+    pub term_features: features::Features,
     /// The features that a name with `@` in terminal-features took out
     /// for this client (3.8).
-    pub term_nofeatures: crate::tty::features::Features,
+    pub term_nofeatures: features::Features,
     pub term_type: Option<String>,
     /// The terminfo capabilities the client sent, one
     /// `MSG_IDENTIFY_TERMINFO` each, as name=value bytes without the NUL.
@@ -313,7 +313,7 @@ pub struct Client {
     pub exit_timer: Option<TimerHandle>,
 
     /// The status line: its screens, lines, ranges and message.
-    pub status: crate::status::line::StatusLine<Screen>,
+    pub status: line::StatusLine<Screen>,
     /// Redraws the status line every status-interval seconds.
     pub status_timer: Option<TimerHandle>,
 
@@ -449,7 +449,7 @@ pub unsafe fn server_client_check_nested(c: *mut Client) -> bool {
 
         for wp in (*(&raw mut ALL_WINDOW_PANES)).values().map(|wp| NonNull::new(*wp).unwrap()) {
             if let Some(tn) = (*c).ttyname.as_deref()
-                && std::ffi::CStr::from_ptr((&raw const (*wp.as_ptr()).tty).cast()).to_bytes() == tn.as_bytes()
+                && CStr::from_ptr((&raw const (*wp.as_ptr()).tty).cast()).to_bytes() == tn.as_bytes()
             {
                 return true;
             }
@@ -759,9 +759,9 @@ pub unsafe fn server_client_open(c: *mut Client) -> Result<(), String> {
             None => return Err("can't use ".to_string()),
         };
         let cstr_eq = |p: *mut u8| -> bool {
-            !p.is_null() && std::ffi::CStr::from_ptr(p.cast()).to_bytes() == tn_bytes
+            !p.is_null() && CStr::from_ptr(p.cast()).to_bytes() == tn_bytes
         };
-        let path_tty_bytes = std::ffi::CStr::from_ptr(_PATH_TTY.cast()).to_bytes();
+        let path_tty_bytes = CStr::from_ptr(_PATH_TTY.cast()).to_bytes();
         let conflict = tn_bytes == path_tty_bytes
             || (libc::isatty(libc::STDIN_FILENO) != 0
                 && cstr_eq(libc::ttyname(libc::STDIN_FILENO)))
@@ -2420,10 +2420,10 @@ pub unsafe fn server_client_check_exit(c: *mut Client, force: bool) {
         match (*c).exit_type {
             ExitType::Return => {
                 // Pack as: i32 retval followed by an optional NUL-terminated message
-                let msg_with_nul: Option<std::ffi::CString> = (*c)
+                let msg_with_nul: Option<CString> = (*c)
                     .exit_message
                     .as_deref()
-                    .map(|s| std::ffi::CString::new(s).unwrap_or_default());
+                    .map(|s| CString::new(s).unwrap_or_default());
                 let mut data = (*c).retval.to_ne_bytes().to_vec();
                 if let Some(ref m) = msg_with_nul {
                     data.extend_from_slice(m.as_bytes_with_nul());
@@ -2434,7 +2434,7 @@ pub unsafe fn server_client_check_exit(c: *mut Client, force: bool) {
                 proc_send((*c).peer, MsgType::Shutdown, -1, null(), 0);
             }
             ExitType::Detach => {
-                let name_c = std::ffi::CString::new((*c).exit_session.as_deref().unwrap_or(""))
+                let name_c = CString::new((*c).exit_session.as_deref().unwrap_or(""))
                     .unwrap_or_default();
                 proc_send(
                     (*c).peer,
@@ -2618,11 +2618,11 @@ pub unsafe fn server_client_set_path(c: *mut Client) {
             Some(p) => p.as_ptr().cast::<u8>(),
             None => c!(""),
         };
-        let new_path = std::ffi::CStr::from_ptr(path_ptr.cast())
+        let new_path = CStr::from_ptr(path_ptr.cast())
             .to_string_lossy()
             .into_owned();
         if (*c).path.as_deref() != Some(new_path.as_str()) {
-            (*c).with_tty(|tty| tty_set_path(tty, std::ffi::CStr::from_ptr(path_ptr.cast()).to_bytes()));
+            (*c).with_tty(|tty| tty_set_path(tty, CStr::from_ptr(path_ptr.cast()).to_bytes()));
             std::ptr::drop_in_place(&raw mut (*c).path);
             std::ptr::write(&raw mut (*c).path, Some(new_path));
         }

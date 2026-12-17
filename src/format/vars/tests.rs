@@ -873,7 +873,7 @@ fn screen_variables() {
     for (name, want) in cases {
         assert_eq!(get_pane(name, &wp, &host).as_deref(), want, "{name}");
     }
-    assert_eq!(super::pane_vars::private_modes_of(wp.term.base.mode), "7,25,1006");
+    assert_eq!(pane_vars::private_modes_of(wp.term.base.mode), "7,25,1006");
 }
 
 #[test]

@@ -936,7 +936,7 @@ pub unsafe fn cmdq_fire_callback(item: *mut CmdqItem) -> CmdRetval {
 pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
     thread_local! {
         /// Number of the last command item run, for logs.
-        static NUMBER: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+        static NUMBER: Cell<u32> = const { Cell::new(0) };
     }
     let mut items = 0;
     let mut retval: CmdRetval;

@@ -59,22 +59,22 @@ pub enum ArgsValue {
     #[cfg_attr(not(any(test, fuzzing)), expect(dead_code, reason = "only the tests construct it"))]
     None,
     String {
-        string: std::ffi::CString,
+        string: CString,
     },
     Commands {
-        cmdlist: crate::cmd::CmdList,
-        cached: std::cell::OnceCell<std::ffi::CString>,
+        cmdlist: CmdList,
+        cached: std::cell::OnceCell<CString>,
     },
 }
 
 impl ArgsValue {
     /// Create a `String` variant holding `string`.
-    pub fn new_string(string: std::ffi::CString) -> Self {
+    pub fn new_string(string: CString) -> Self {
         ArgsValue::String { string }
     }
 
     /// Create a `Commands` variant holding `cmdlist`.
-    pub fn new_commands(cmdlist: crate::cmd::CmdList) -> Self {
+    pub fn new_commands(cmdlist: CmdList) -> Self {
         ArgsValue::Commands {
             cmdlist,
             cached: std::cell::OnceCell::new(),

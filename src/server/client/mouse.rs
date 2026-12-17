@@ -790,7 +790,7 @@ use super::*;
 
     impl Feed {
         fn new() -> Self {
-            Feed { mouse: ClientMouse::default(), last: MouseReport::default(), view: view(), event: crate::keys::mouse::MouseEvent::default() }
+            Feed { mouse: ClientMouse::default(), last: MouseReport::default(), view: view(), event: MouseEvent::default() }
         }
 
         /// An SGR report: `M` for a press, a drag or the wheel, `m` for a
@@ -807,7 +807,7 @@ use super::*;
                 sgr_b: b,
             };
             self.last = report;
-            self.event = MouseEvent { report, ..crate::keys::mouse::MouseEvent::default() };
+            self.event = MouseEvent { report, ..MouseEvent::default() };
             self.mouse.classify(&mut self.event, false, &self.view)
         }
 
@@ -919,12 +919,12 @@ use super::*;
         let mut f = Feed::new();
         f.sgr(0, 5, 2, b'M');
         f.sgr(32, 6, 3, b'M');
-        f.mouse.take_drag(crate::keys::mouse::MouseDrag::CopySelection, Some(crate::keys::mouse::MouseDrag::CopySelection));
+        f.mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
         let update = f.sgr(32, 7, 3, b'M');
         assert_eq!(update.key, Keyc::Dragging as KeyCode);
         let end = f.sgr(0, 7, 3, b'm');
         assert_eq!(name(end.key), "MouseDragEnd1Pane");
-        assert_eq!(end.released, Some(crate::keys::mouse::MouseDrag::CopySelection));
+        assert_eq!(end.released, Some(MouseDrag::CopySelection));
         assert_eq!(f.mouse.drag_update, None);
     }
 
@@ -1024,14 +1024,14 @@ use super::*;
         let mut f = Feed::new();
         f.sgr(0, 5, 2, b'M');
         f.sgr(32, 6, 3, b'M');
-        f.mouse.take_drag(crate::keys::mouse::MouseDrag::CopySelection, Some(crate::keys::mouse::MouseDrag::CopySelection));
+        f.mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
         f.mouse.remove_pane(PaneId(1));
-        assert_eq!(f.mouse.drag_update, Some(crate::keys::mouse::MouseDrag::CopySelection));
+        assert_eq!(f.mouse.drag_update, Some(MouseDrag::CopySelection));
         f.mouse.remove_pane(PaneId(0));
         assert_eq!(f.mouse.drag_update, None);
         assert_eq!(f.name(32, 7, 3, b'M'), "MouseDrag1Pane");
         let end = f.sgr(0, 7, 3, b'm');
-        assert_eq!(end.released, Some(crate::keys::mouse::MouseDrag::CopySelection));
+        assert_eq!(end.released, Some(MouseDrag::CopySelection));
     }
 
     #[test]

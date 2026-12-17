@@ -289,7 +289,7 @@ unsafe fn window_customize_change_environ(item: &Item, f: impl FnOnce(&mut Envir
             Scope::GlobalEnvironment => crate::environ::global_environ_change(f),
             Scope::SessionEnvironment => {
                 if let Some(s) = item.environ_session.and_then(|id| session_from_id(id)) {
-                    f(std::rc::Rc::make_mut(&mut (*s).environ));
+                    f(Rc::make_mut(&mut (*s).environ));
                 }
             }
             _ => (),

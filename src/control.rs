@@ -79,11 +79,11 @@ pub struct ControlState {
     pub all_blocks: VecDeque<Rc<ControlBlock>>,
 
     /// Buffered data read from the control client fd.
-    pub read_input: tmux_event::Evbuffer,
+    pub read_input: Evbuffer,
     /// Calloop read registration for the control client fd.
     pub read_io: Option<IoHandle>,
     /// Buffered data to write to the control client (or `out_fd`).
-    pub write_output: tmux_event::Evbuffer,
+    pub write_output: Evbuffer,
     /// Calloop write registration for the control client (or `out_fd`).
     pub write_io: Option<IoHandle>,
 
@@ -872,9 +872,9 @@ pub unsafe fn control_start(c: *mut Client) {
             panes: BTreeMap::new(),
             pending_list: Vec::new(),
             all_blocks: VecDeque::new(),
-            read_input: tmux_event::Evbuffer::new(),
+            read_input: Evbuffer::new(),
             read_io: None,
-            write_output: tmux_event::Evbuffer::new(),
+            write_output: Evbuffer::new(),
             write_io: None,
             subs: crate::monitor::MonitorSet::new(),
             subs_timer: None,

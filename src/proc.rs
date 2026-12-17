@@ -79,8 +79,8 @@ pub struct PeerId(pub u32);
 thread_local! {
     /// Every peer of the process by ID. The peers are boxed by
     /// proc_add_peer and dropped by proc_remove_peer.
-    static PEERS: std::cell::RefCell<BTreeMap<PeerId, *mut TmuxPeer>> =
-        const { std::cell::RefCell::new(BTreeMap::new()) };
+    static PEERS: RefCell<BTreeMap<PeerId, *mut TmuxPeer>> =
+        const { RefCell::new(BTreeMap::new()) };
     /// The ID of the next peer.
     static NEXT_PEER: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
     /// The process, from `proc_start` on.

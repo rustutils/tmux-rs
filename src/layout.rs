@@ -27,7 +27,6 @@ use crate::cmd::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
 use crate::cmd::queue::CmdqItem;
 use crate::events::events_fire_window;
 use crate::format::format_single_from_target;
-use crate::layout;
 use crate::options::{options_get_number_as, options_get_string};
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::server::client::{Client, ClientFlag};
@@ -333,11 +332,11 @@ pub unsafe fn layout_floating_args_parse(
     geometry: &FloatingArgs,
     lines: PaneLines,
     w: *mut Window,
-    start: layout::tree::Geometry,
-) -> Result<layout::tree::Geometry, String> {
+    start: tree::Geometry,
+) -> Result<tree::Geometry, String> {
     unsafe {
         let state = &mut (*w).state;
-        let mut room = layout::floating::FloatingRoom {
+        let mut room = floating::FloatingRoom {
             sx: state.sx,
             sy: state.sy,
             border: lines != PaneLines::None,
@@ -345,7 +344,7 @@ pub unsafe fn layout_floating_args_parse(
             last_y: state.last_new_pane.1,
         };
         let has_floating = state.has_floating_panes();
-        let result = layout::floating::args_geometry(&mut room, has_floating, start, |flag, min, max, curval| {
+        let result = floating::args_geometry(&mut room, has_floating, start, |flag, min, max, curval| {
             let Some(value) = geometry.value(flag) else {
                 return Ok(None);
             };
@@ -384,17 +383,17 @@ pub unsafe fn layout_get_floating_cell(
         let fg = if flags.intersects(SPAWN_SPLIT) {
             let lc = state.layout.pane_cell(pane).expect("a pane with a cell");
             let c = state.layout.cell(lc).expect("a cell");
-            let old = layout::tree::Geometry { sx: c.sx, sy: c.sy, xoff: c.xoff, yoff: c.yoff };
-            let how = layout::floating::FloatingSplit {
+            let old = tree::Geometry { sx: c.sx, sy: c.sy, xoff: c.xoff, yoff: c.yoff };
+            let how = floating::FloatingSplit {
                 horizontal: flags.intersects(SPAWN_HORIZONTAL),
                 before: flags.intersects(SPAWN_BEFORE),
                 full: flags.intersects(SPAWN_FULLSIZE),
             };
-            let (old, new) = layout::floating::split_geometry(old, state.sx, state.sy, lines != PaneLines::None, how)?;
+            let (old, new) = floating::split_geometry(old, state.sx, state.sy, lines != PaneLines::None, how)?;
             state.layout.set_size(lc, old.sx, old.sy, old.xoff, old.yoff);
             new
         } else {
-            layout_floating_args_parse(item, geometry, lines, w, layout::tree::Geometry::UNSET)?
+            layout_floating_args_parse(item, geometry, lines, w, tree::Geometry::UNSET)?
         };
 
         // A pane to float over the zoom, or next to one that does, keeps

@@ -218,7 +218,7 @@ pub enum CmdEffect {
     },
     /// Prints an error for the item without failing the command
     /// (source-file goes on after a file it cannot read).
-    Error(crate::text_bytes::ByteText),
+    Error(ByteText),
     /// Adds an error to the configuration's causes, printed when
     /// source-file ends.
     ConfigCause(String),
@@ -339,7 +339,7 @@ pub enum ClientRefresh {
     /// Add a control client's subscription (-B name:what:format).
     Subscribe {
         name: String,
-        target: crate::monitor::MonitorTarget,
+        target: MonitorTarget,
         format: String,
     },
     /// Remove a control client's subscription (-B name).
@@ -1214,7 +1214,7 @@ impl<'a> CmdCtx<'a> {
 
     /// Prints `text` as an error once the command returns, without
     /// failing it.
-    pub fn error(&mut self, text: impl Into<crate::text_bytes::ByteText>) {
+    pub fn error(&mut self, text: impl Into<ByteText>) {
         self.effects.push(CmdEffect::Error(text.into()));
     }
 

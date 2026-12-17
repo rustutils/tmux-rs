@@ -180,7 +180,7 @@ impl Layout {
     }
 
     /// A new root of `type_` and size, the old tree gone.
-    fn set_root(&mut self, type_: LayoutType, sx: u32, sy: u32) -> super::tree::LayoutCellId {
+    fn set_root(&mut self, type_: LayoutType, sx: u32, sy: u32) -> LayoutCellId {
         self.free();
         let root = self.create_cell(None);
         self.set_root_id(root);

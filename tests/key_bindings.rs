@@ -281,7 +281,7 @@ fn send_keys_k_runs_keys_in_order() {
         .args(["bind", "-n", "F12", "set", "-ga", "@x", "b"])
         .run()
         .assert_success();
-    let _pty = harness::PtyClient::attach(&tmux, 80, 24);
+    let _pty = PtyClient::attach(&tmux, 80, 24);
     tmux.wait_for("#{session_attached}", |v| v == "1", t);
     let client = tmux
         .cmd()
@@ -309,7 +309,7 @@ fn send_keys_k_runs_keys_in_order() {
 
 /// A server with a session running sleep and one attached client, whose
 /// name comes back for send-keys -K -c.
-fn server_with_client() -> (TmuxTestHarness, harness::PtyClient, String) {
+fn server_with_client() -> (TmuxTestHarness, PtyClient, String) {
     let t = Duration::from_secs(5);
     let mut tmux = TmuxTestHarness::new();
     tmux.new_session()
@@ -317,7 +317,7 @@ fn server_with_client() -> (TmuxTestHarness, harness::PtyClient, String) {
         .run()
         .assert_success();
     tmux.wait_ready(t);
-    let pty = harness::PtyClient::attach(&tmux, 80, 24);
+    let pty = PtyClient::attach(&tmux, 80, 24);
     tmux.wait_for("#{session_attached}", |v| v == "1", t);
     let client = tmux
         .cmd()

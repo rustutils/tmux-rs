@@ -1214,7 +1214,7 @@ mod tests {
     fn with_floating() -> WindowState {
         let mut s = laid_out(2);
         for (i, x) in [(2, 10), (3, 40)] {
-            let g = crate::layout::tree::Geometry { sx: 20, sy: 6, xoff: x, yoff: 4 };
+            let g = Geometry { sx: 20, sy: 6, xoff: x, yoff: 4 };
             let lc = s.layout.floating_pane(Some(PaneId(0)), g);
             let _ = s.layout.assign_pane(lc, PaneId(i), false);
             s.add_pane(PaneId(i), Some(PaneId(0)), false, false, true);

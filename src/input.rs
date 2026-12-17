@@ -964,8 +964,8 @@ pub fn fuzz_input_parse(data: &[u8]) {
     // This is intentional: the fuzzer runs millions of iterations and we don't want
     // allocation overhead per call. The parser is reset between calls.
     static mut ICTX: Option<InputCtx> = None;
-    static mut SCREEN: *mut Screen = std::ptr::null_mut();
-    static mut PALETTE: *mut ColourPalette = std::ptr::null_mut();
+    static mut SCREEN: *mut Screen = null_mut();
+    static mut PALETTE: *mut ColourPalette = null_mut();
 
     INIT.call_once(|| unsafe {
         // Input parser needs global options for some escape sequence handling.
@@ -991,7 +991,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
             }
         }
 
-        PALETTE = Box::into_raw(Box::new(crate::colour::colour_palette_init()));
+        PALETTE = Box::into_raw(Box::new(colour::colour_palette_init()));
         ICTX = Some(InputCtx::new(None));
 
         SCREEN = Box::into_raw(Box::new(Screen::new(80, 24, 1000)));

@@ -532,7 +532,7 @@ unsafe fn rename_session(session: SessionId, name: String) -> Result<(), String>
         payload.set("session", crate::events::payload_session(s));
 
         server_status_session(s);
-        crate::events::events_fire("session-renamed", payload, std::ptr::null_mut());
+        crate::events::events_fire("session-renamed", payload, null_mut());
     }
     Ok(())
 }

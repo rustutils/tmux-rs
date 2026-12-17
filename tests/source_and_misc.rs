@@ -291,7 +291,7 @@ fn respawn_pane_after_exit() {
         if dead == "1" {
             break;
         }
-        if start.elapsed() > std::time::Duration::from_secs(5) {
+        if start.elapsed() > Duration::from_secs(5) {
             panic!("pane did not die within timeout");
         }
         std::thread::sleep(Duration::from_millis(100));

@@ -919,7 +919,7 @@ pub fn format_defaults_paste_buffer(ft: &mut FormatTree, pb: PasteBuffer) {
 ///
 /// # Safety
 /// The global options must exist.
-pub unsafe fn format_word_separators() -> &'static std::ffi::CStr {
+pub unsafe fn format_word_separators() -> &'static CStr {
     unsafe { options_get_string(GLOBAL_S_OPTIONS, "word-separators") }
 }
 

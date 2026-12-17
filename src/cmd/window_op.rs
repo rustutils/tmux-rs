@@ -264,7 +264,7 @@ pub enum WindowOp {
         pane: Option<crate::window::PaneId>,
         /// The target client, whose flags say which format the layout
         /// kept for -o is in.
-        client: Option<crate::server::client::ClientId>,
+        client: Option<ClientId>,
         choice: LayoutChoice,
     },
     /// new-window.

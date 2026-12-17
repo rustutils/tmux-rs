@@ -697,7 +697,7 @@ impl CopyMode {
 
     /// Whether the cell at `px`, `py` of the backing screen holds a
     /// character of `set` (`window_copy_in_set`).
-    pub(crate) fn in_set(&self, px: u32, py: u32, set: &std::ffi::CStr) -> bool {
+    pub(crate) fn in_set(&self, px: u32, py: u32, set: &CStr) -> bool {
         self.backing.grid.in_set(px, py, set) != 0
     }
 
