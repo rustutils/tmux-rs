@@ -417,18 +417,22 @@ mod tests {
             assert_eq!(key_string_lookup_name(c"z".to_bytes()), b'z' as KeyCode);
             assert_eq!(key_string_lookup_name(c"0".to_bytes()), b'0' as KeyCode);
 
-            // scan_u32 reads numbers as sscanf's %u and %x do.
+            // scan_u32 reads numbers as glibc's sscanf %u and %x do. Other
+            // libcs differ (macOS's reads "0X" as 0 with %x), so it is
+            // compared with sscanf only where that is glibc's.
             let inputs: [&CStr; 22] = [
                 c"7", c" 42x", c"+5", c"-0", c"-3", c"", c"x", c"0x1f", c"0X", c"0xg",
                 c"\t\x0b 12", c"99999999999", c"4294967296", c"184467440737095516160", c"ff", c"-",
                 c"0x0x5", c"- 5", c"+-5", c"0x-5", c" -0x10", c"0",
             ];
-            for input in inputs {
-                for (radix, format) in [(10, c"%u"), (16, c"%x")] {
-                    let mut value = 0u32;
-                    let read = crate::libc::sscanf(input.as_ptr().cast(), format.as_ptr(), &raw mut value);
-                    let expected = (read == 1).then_some(value);
-                    assert_eq!(scan_u32(input.to_bytes(), radix).map(|(n, _)| n), expected, "{input:?} {format:?}");
+            if cfg!(target_env = "gnu") {
+                for input in inputs {
+                    for (radix, format) in [(10, c"%u"), (16, c"%x")] {
+                        let mut value = 0u32;
+                        let read = crate::libc::sscanf(input.as_ptr().cast(), format.as_ptr(), &raw mut value);
+                        let expected = (read == 1).then_some(value);
+                        assert_eq!(scan_u32(input.to_bytes(), radix).map(|(n, _)| n), expected, "{input:?} {format:?}");
+                    }
                 }
             }
         }
