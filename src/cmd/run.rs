@@ -575,8 +575,8 @@ impl CmdHost for ItemHost {
         }
     }
 
-    fn capture(&mut self, pane: PaneId, request: &crate::capture::CaptureRequest) -> Option<Vec<u8>> {
-        use crate::capture::CaptureScreen;
+    fn capture(&mut self, pane: PaneId, request: &crate::pane::capture::CaptureRequest) -> Option<Vec<u8>> {
+        use crate::pane::capture::CaptureScreen;
         // SAFETY: the registry holds valid panes while a command runs,
         // and a copy mode's screen lives as long as the mode. The grid
         // and the hyperlinks of a screen are separate allocations, and
@@ -600,7 +600,7 @@ impl CmdHost for ItemHost {
             } else {
                 &mut (*s).grid
             };
-            Some(crate::capture::capture(grid, sx, request, links))
+            Some(crate::pane::capture::capture(grid, sx, request, links))
         }
     }
 
@@ -618,7 +618,7 @@ impl CmdHost for ItemHost {
             };
             let base = &(*wp).term.base;
             let links = base.hyperlinks();
-            crate::capture::dump_grid(&base.grid, links.map(|h| h as &dyn HyperlinkLookup))
+            crate::pane::capture::dump_grid(&base.grid, links.map(|h| h as &dyn HyperlinkLookup))
         }
     }
 

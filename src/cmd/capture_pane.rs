@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //! capture-pane and clear-history, converted to run in a [`CmdCtx`].
-//! The host lends the pane's grid to `src/capture.rs`. clear-history
+//! The host lends the pane's grid to `src/pane/capture.rs`. clear-history
 //! is carried out by `src/modes/ops.rs`.
 
 #![forbid(unsafe_code)]
@@ -22,11 +22,11 @@ use std::rc::Rc;
 use tmux_compat::strtonum_;
 
 use crate::arguments::ArgsParse;
-use crate::capture::{Bound, CaptureRequest, CaptureScreen, escape_pending};
 use crate::cmd::context::{CmdCtx, CmdFlow, CmdResult};
 use crate::cmd::find::{CmdFindFlags, CmdFindType};
 use crate::cmd::mode_op::ModeOp;
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
+use crate::pane::capture::{Bound, CaptureRequest, CaptureScreen, escape_pending};
 
 pub static CMD_CAPTURE_PANE_ENTRY: CmdEntry = CmdEntry {
     name: "capture-pane",

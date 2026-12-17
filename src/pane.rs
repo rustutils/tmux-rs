@@ -14,6 +14,7 @@
 //! Panes apart from the window: what the pane commands carry out, a
 //! pane's pipe, prompt and terminal state, and a window's list of panes.
 
+pub mod capture;
 pub mod list;
 pub mod ops;
 pub mod pipe;

@@ -563,15 +563,15 @@ pub trait CmdHost {
     fn client_overlay(&mut self, client: ClientId) -> super::overlay_op::OverlayState;
 
     /// The lines of `pane` that `request` asks for, as text
-    /// (`crate::capture::capture`). None when it asks for the saved
+    /// (`crate::pane::capture::capture`). None when it asks for the saved
     /// screen and the alternate screen is not on.
-    fn capture(&mut self, pane: PaneId, request: &crate::capture::CaptureRequest) -> Option<Vec<u8>>;
+    fn capture(&mut self, pane: PaneId, request: &crate::pane::capture::CaptureRequest) -> Option<Vec<u8>>;
 
     /// The input `pane` has received and not parsed yet.
     fn pending_input(&mut self, pane: PaneId) -> Vec<u8>;
 
     /// Every line and cell of `pane`'s screen, as capture-pane -R dumps
-    /// them (`crate::capture::dump_grid`).
+    /// them (`crate::pane::capture::dump_grid`).
     fn dump_grid(&mut self, pane: PaneId) -> Vec<u8>;
 
     /// Whether output can be written to `client` (`file_can_print`): it
@@ -1570,7 +1570,7 @@ pub(crate) mod testing {
         /// What `capture` returns, whatever it is asked, and the
         /// requests it was asked.
         pub captured: Option<Vec<u8>>,
-        pub capture_requests: std::rc::Rc<std::cell::RefCell<Vec<(PaneId, crate::capture::CaptureRequest)>>>,
+        pub capture_requests: std::rc::Rc<std::cell::RefCell<Vec<(PaneId, crate::pane::capture::CaptureRequest)>>>,
         /// What `pending_input` returns.
         pub pending: Vec<u8>,
         /// What `dump_grid` returns.
@@ -1673,7 +1673,7 @@ pub(crate) mod testing {
             self.overlay.unwrap_or(crate::cmd::overlay_op::OverlayState::None)
         }
 
-        fn capture(&mut self, pane: PaneId, request: &crate::capture::CaptureRequest) -> Option<Vec<u8>> {
+        fn capture(&mut self, pane: PaneId, request: &crate::pane::capture::CaptureRequest) -> Option<Vec<u8>> {
             self.capture_requests.borrow_mut().push((pane, *request));
             self.captured.clone()
         }

@@ -49,7 +49,6 @@ cfg_pub_mods! {
     mod alerts;
     mod arguments;
     mod bitstr;
-    mod capture;
     mod cfg;
     mod clean_name;
     mod cli;
