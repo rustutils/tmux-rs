@@ -134,13 +134,12 @@ impl PromptHistory {
         }
         let contents = contents.strip_suffix(b"\n").unwrap_or(contents);
         for line in contents.split(|&b| b == b'\n') {
-            let typed = line.iter().position(|&b| b == b':').and_then(|colon| {
-                PromptType::from_name(&line[..colon]).map(|ty| (ty, &line[colon + 1..]))
-            });
-            match typed {
-                Some((ty, rest)) => self.add(ty, rest, limit),
-                None => self.add(PromptType::Command, line, limit),
-            }
+            let (ty, rest) = line
+                .iter()
+                .position(|&b| b == b':')
+                .and_then(|colon| PromptType::from_name(&line[..colon]).map(|ty| (ty, &line[colon + 1..])))
+                .unwrap_or((PromptType::Command, line));
+            self.add(ty, rest, limit);
         }
     }
 
