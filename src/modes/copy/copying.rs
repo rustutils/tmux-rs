@@ -50,7 +50,7 @@ impl CopyMode {
     /// and the copy runs to its end. Trailing spaces of a line that does
     /// not wrap are left out. A tab cell is a tab, a line drawing
     /// character its UTF-8 form.
-    fn copy_line(&self, buf: &mut Vec<u8>, sy: u32, mut sx: u32, mut ex: u32) {
+    fn copy_line(&self, buf: &mut Vec<u8>, sy: u32, sx: u32, ex: u32) {
         let gd = &self.backing.grid;
 
         if sx > ex {
@@ -71,12 +71,7 @@ impl CopyMode {
             self.find_length(sy)
         };
 
-        if ex > xx {
-            ex = xx;
-        }
-        if sx > xx {
-            sx = xx;
-        }
+        let (sx, ex) = (sx.min(xx), ex.min(xx));
 
         for i in sx..ex {
             let gc = gd.get_cell(i, sy);
@@ -130,9 +125,7 @@ impl CopyMode {
 
         // Trim ex to end of line.
         let ey_last = self.find_length(ey);
-        if ex > ey_last {
-            ex = ey_last;
-        }
+        ex = ex.min(ey_last);
 
         // Deal with rectangle-copy if necessary; four situations: start
         // of first line (firstsx), end of last line (lastex), start
