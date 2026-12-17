@@ -236,10 +236,6 @@ pub unsafe fn recalculate_sizes() {
 
 pub unsafe fn recalculate_sizes_now(now: i32) {
     unsafe {
-        // struct session *s;
-        // struct client *c;
-        // struct window *w;
-
         // Clear attached count and update saved status line information for
         // each session.
         for s in sessions_iter() {
