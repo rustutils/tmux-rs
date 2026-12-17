@@ -1093,7 +1093,7 @@ unsafe fn yylex_token_tilde(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
 /// line put `value\0` into the environment, and starting a pane panicked.
 /// The bytes of a NUL-terminated argument or token up to its first NUL,
 /// what C reads as the string.
-fn until_nul(bytes: &[u8]) -> &[u8] {
+pub(crate) fn until_nul(bytes: &[u8]) -> &[u8] {
     bytes.split(|&b| b == 0).next().unwrap_or_default()
 }
 

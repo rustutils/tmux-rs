@@ -11,7 +11,7 @@ use crate::cmd::parse::CmdParseInputFlags;
 use std::sync::atomic::Ordering;
 
 use crate::cmd::parse::{ParsedCommand, ParsedArgument, ElifResult, CmdParseState};
-use crate::cmd::parse::{ps_scope_active, ps_current_line, token_bytes, ps_push_scope, ps_pop_scope, ps_set_scope, ps_scope_flag};
+use crate::cmd::parse::{ps_scope_active, ps_current_line, token_bytes, until_nul, ps_push_scope, ps_pop_scope, ps_set_scope, ps_scope_flag};
 
 use crate::cmd::parse::lexer::Tok;
 use crate::cmd::parse::lexer;
@@ -78,7 +78,7 @@ pub Assignment: () = {
     <arg1:equals> => unsafe {
       let flags = &(*ps.as_ptr()).input.as_ref().unwrap().flags;
       if !flags.intersects(CmdParseInputFlags::CMD_PARSE_PARSEONLY) && ps_scope_active(ps) {
-        global_environ_put(token_bytes(&arg1), EnvironFlags::empty());
+        global_environ_put(until_nul(&arg1), EnvironFlags::empty());
       }
     }
 };
@@ -87,7 +87,7 @@ pub HiddenAssignment: () = {
     "%hidden" <arg2:equals> => unsafe {
       let flags = &(*ps.as_ptr()).input.as_ref().unwrap().flags;
       if !flags.intersects(CmdParseInputFlags::CMD_PARSE_PARSEONLY) && ps_scope_active(ps) {
-        global_environ_put(token_bytes(&arg2), EnvironFlags::HIDDEN);
+        global_environ_put(until_nul(&arg2), EnvironFlags::HIDDEN);
       }
     }
 };

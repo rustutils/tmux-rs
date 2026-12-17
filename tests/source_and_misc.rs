@@ -611,3 +611,31 @@ fn unicode_escapes_like_3_8() {
         .collect();
     assert_eq!(got, want);
 }
+
+/// A NUL inside a `NAME=value` line ends the value there, as C's
+/// strings do in 3.8, and the rest of the file still runs.
+#[test]
+fn assignment_with_a_nul_like_3_8() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nul.conf");
+    std::fs::write(&path, b"a=x\0y\n%hidden b=p\0q\nset -g @after ok\n").unwrap();
+    let run = |bin: std::path::PathBuf| {
+        let mut tmux = TmuxTestHarness::with_bin(bin);
+        tmux.new_session().run().assert_success();
+        let r = tmux
+            .cmd()
+            .args(["source-file", path.to_str().unwrap()])
+            .run();
+        let shown = |args: &[&str]| tmux.cmd().args(args).run().stdout_str();
+        (
+            r.success(),
+            r.stdout_str(),
+            shown(&["show-environment", "-g", "a"]),
+            shown(&["show-environment", "-gh", "b"]),
+            tmux.query("#{@after}"),
+        )
+    };
+    let want = run(harness::reference_bin());
+    assert_eq!(want.2, "a=x\n");
+    assert_eq!(run(harness::cargo_bin()), want);
+}
