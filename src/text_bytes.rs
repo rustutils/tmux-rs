@@ -122,6 +122,38 @@ impl fmt::Display for ByteText {
     }
 }
 
+/// Reads an unsigned number from the start of `s` as sscanf's `%u`
+/// (`radix` 10) or `%x` (16) does: after leading white space and a sign,
+/// with an optional `0x` for hexadecimal, up to the first byte that is
+/// no digit. As glibc, a value too big is `u64::MAX` and a minus sign
+/// negates, and the result is cut to 32 bits. Returns the number and
+/// the bytes after it, None without a digit.
+pub fn scan_u32(s: &[u8], radix: u32) -> Option<(u32, &[u8])> {
+    let mut s = &s[s.iter().take_while(|&&b| matches!(b, b' ' | b'\t'..=b'\r')).count()..];
+    let negative = s.first() == Some(&b'-');
+    if matches!(s.first(), Some(b'+' | b'-')) {
+        s = &s[1..];
+    }
+    // Unlike strtoul, scanf takes a 0x without digits after it and fails.
+    if radix == 16 && let [b'0', b'x' | b'X', ..] = s {
+        s = &s[2..];
+    }
+    let digits = s.iter().take_while(|b| char::from(**b).is_digit(radix)).count();
+    if digits == 0 {
+        return None;
+    }
+    let value = s[..digits].iter().try_fold(0u64, |value, &b| {
+        let digit = u64::from(char::from(b).to_digit(radix)?);
+        value.checked_mul(u64::from(radix))?.checked_add(digit)
+    });
+    let value = match value {
+        Some(value) if negative => value.wrapping_neg(),
+        Some(value) => value,
+        None => u64::MAX,
+    };
+    Some((value as u32, &s[digits..]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,6 +162,20 @@ mod tests {
     fn bytes_stay_as_they_are() {
         let name = ByteText(b"a\xffb".to_vec());
         assert_eq!(text_bytes(format_args!("table {name} doesn't exist")), b"table a\xffb doesn't exist");
+    }
+
+    #[test]
+    fn scan_u32_reads_like_sscanf() {
+        assert_eq!(scan_u32(b"5", 10).map(|(n, _)| n), Some(5));
+        assert_eq!(scan_u32(b"  12x", 10), Some((12, &b"x"[..])));
+        assert_eq!(scan_u32(b"+3", 10).map(|(n, _)| n), Some(3));
+        assert_eq!(scan_u32(b"-1", 10).map(|(n, _)| n), Some(u32::MAX));
+        // A value past 32 bits keeps its low 32 bits, as in C.
+        assert_eq!(scan_u32(b"4294967296", 10).map(|(n, _)| n), Some(0));
+        assert_eq!(scan_u32(b"", 10), None);
+        assert_eq!(scan_u32(b"x1", 10), None);
+        assert_eq!(scan_u32(b"-", 10), None);
+        assert_eq!(scan_u32(b"0x1f", 16).map(|(n, _)| n), Some(31));
     }
 
     #[test]

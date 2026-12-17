@@ -115,6 +115,7 @@ use crate::status::{
     line, status_at_line, status_free, status_line_size, status_message_clear, status_prompt_clear,
     status_prompt_key, status_prompt_screen_line, status_timer_start,
 };
+use crate::text_bytes::scan_u32;
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, find_home, setblocking, shell_or_default};
 use crate::tty::term::{TtyCodeCode, tty_term_create, tty_term_has};
@@ -3091,33 +3092,13 @@ pub unsafe fn server_client_get_cwd(c: *const Client, s: *const Session) -> Path
     }
 }
 
-/// Parses `%u` as sscanf does after a prefix: leading white space, an
-/// optional sign and at least one digit, ignoring what follows. A minus
-/// wraps, as it does in C.
-fn scan_unsigned(s: &[u8]) -> Option<u32> {
-    let s = s.trim_ascii_start();
-    let (negative, s) = match s.first() {
-        Some(b'-') => (true, &s[1..]),
-        Some(b'+') => (false, &s[1..]),
-        _ => (false, s),
-    };
-    let digits = s.iter().take_while(|b| b.is_ascii_digit()).count();
-    if digits == 0 {
-        return None;
-    }
-    let value = s[..digits]
-        .iter()
-        .fold(0u32, |n, &d| n.saturating_mul(10).saturating_add(u32::from(d - b'0')));
-    Some(if negative { value.wrapping_neg() } else { value })
-}
-
 /// Get control client flags.
 pub unsafe fn server_client_control_flags(c: *mut Client, next: &[u8]) -> ClientFlag {
     unsafe {
         if next == b"pause-after" {
             (*c).pause_age = 0;
             ClientFlag::CONTROL_PAUSEAFTER
-        } else if let Some(age) = next.strip_prefix(b"pause-after=").and_then(scan_unsigned) {
+        } else if let Some(age) = next.strip_prefix(b"pause-after=").and_then(|age| scan_u32(age, 10)).map(|(age, _)| age) {
             (*c).pause_age = age.wrapping_mul(1000);
             ClientFlag::CONTROL_PAUSEAFTER
         } else if next == b"no-output" {
@@ -3305,21 +3286,5 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer
         } else {
             window_copy_add(wp, false, CStr::from_ptr(msg.cast()).to_bytes());
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::scan_unsigned;
-
-    #[test]
-    fn scan_unsigned_reads_like_sscanf() {
-        assert_eq!(scan_unsigned(b"5"), Some(5));
-        assert_eq!(scan_unsigned(b"  12x"), Some(12));
-        assert_eq!(scan_unsigned(b"+3"), Some(3));
-        assert_eq!(scan_unsigned(b"-1"), Some(u32::MAX));
-        assert_eq!(scan_unsigned(b""), None);
-        assert_eq!(scan_unsigned(b"x1"), None);
-        assert_eq!(scan_unsigned(b"-"), None);
     }
 }

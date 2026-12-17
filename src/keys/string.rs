@@ -22,6 +22,7 @@ use crate::keys::codes::{
     mouse_key_name,
 };
 use crate::libc::{wchar_t, wctomb};
+use crate::text_bytes::scan_u32;
 use crate::utf8::utf8_decode;
 
 unsafe impl Sync for KeyStringTableEntry {}
@@ -136,37 +137,6 @@ static KEY_STRING_TABLE: [KeyStringTableEntry; 79] = [
         KeyStringTableEntry::new("KP.", Keyc::KpPeriod as u64 | KEYC_KEYPAD),
 ];
 
-/// Reads an unsigned number from the start of `s` as sscanf's `%u`
-/// (`radix` 10) or `%x` (16) does: after leading white space and a sign,
-/// with an optional `0x` for hexadecimal, up to the first byte that is
-/// no digit. As glibc, a value too big is `u64::MAX` and a minus sign
-/// negates, and the result is cut to 32 bits. None without a digit.
-fn scan_u32(s: &[u8], radix: u32) -> Option<u32> {
-    let mut s = &s[s.iter().take_while(|&&b| matches!(b, b' ' | b'\t'..=b'\r')).count()..];
-    let negative = s.first() == Some(&b'-');
-    if matches!(s.first(), Some(b'+' | b'-')) {
-        s = &s[1..];
-    }
-    // Unlike strtoul, scanf takes a 0x without digits after it and fails.
-    if radix == 16 && let [b'0', b'x' | b'X', ..] = s {
-        s = &s[2..];
-    }
-    let digits = s.iter().take_while(|b| char::from(**b).is_digit(radix)).count();
-    if digits == 0 {
-        return None;
-    }
-    let value = s[..digits].iter().try_fold(0u64, |value, &b| {
-        let digit = u64::from(char::from(b).to_digit(radix)?);
-        value.checked_mul(u64::from(radix))?.checked_add(digit)
-    });
-    let value = match value {
-        Some(value) if negative => value.wrapping_neg(),
-        Some(value) => value,
-        None => u64::MAX,
-    };
-    Some(value as u32)
-}
-
 /// Find key string in table.
 fn key_string_search_table(string: &[u8]) -> KeyCode {
     for key_string in &KEY_STRING_TABLE {
@@ -177,7 +147,7 @@ fn key_string_search_table(string: &[u8]) -> KeyCode {
     if let Some(key) = mouse_key_lookup(string) {
         return key;
     }
-    if let Some(user) = string.strip_prefix(b"User").and_then(|n| scan_u32(n, 10))
+    if let Some(user) = string.strip_prefix(b"User").and_then(|n| scan_u32(n, 10)).map(|(user, _)| user)
         && user <= KEYC_NUSER as u32
     {
         return KEYC_USER + u64::from(user);
@@ -238,7 +208,7 @@ pub fn key_string_lookup_name(name: &[u8]) -> KeyCode {
 
     // Is this a hexadecimal value?
     if let Some(hex) = name.strip_prefix(b"0x") {
-        let Some(u) = scan_u32(hex, 16) else {
+        let Some((u, _)) = scan_u32(hex, 16) else {
             return KEYC_UNKNOWN;
         };
         if u < 32 {
@@ -467,7 +437,7 @@ mod tests {
                     let mut value = 0u32;
                     let read = crate::libc::sscanf(input.as_ptr().cast(), format.as_ptr(), &raw mut value);
                     let expected = (read == 1).then_some(value);
-                    assert_eq!(scan_u32(input.to_bytes(), radix), expected, "{input:?} {format:?}");
+                    assert_eq!(scan_u32(input.to_bytes(), radix).map(|(n, _)| n), expected, "{input:?} {format:?}");
                 }
             }
         }
