@@ -334,8 +334,8 @@ pub fn user_name(uid: uid_t) -> Option<Vec<u8>> {
     // SAFETY: getpwuid returns null or an entry whose name stays valid
     // until the next getpwuid call, and the name is copied at once.
     unsafe {
-        let pw = NonNull::new(getpwuid(uid))?;
-        Some(CStr::from_ptr((*pw.as_ptr()).pw_name.cast()).to_bytes().to_vec())
+        let name = (*NonNull::new(getpwuid(uid))?.as_ptr()).pw_name;
+        (!name.is_null()).then(|| CStr::from_ptr(name).to_bytes().to_vec())
     }
 }
 

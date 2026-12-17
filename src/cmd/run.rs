@@ -95,7 +95,7 @@ use crate::keys::codes::{KEYC_NONE, KEYC_SENT, KeyCode, KeyEvent};
 use crate::libc;
 use crate::libc::{
     EINVAL, ENOENT, ENOMEM, GLOB_NOMATCH, GLOB_NOSPACE, O_APPEND, O_TRUNC, getgrgid, getgrnam,
-    getpwnam, getpwuid, getuid, glob_paths, strerror,
+    getpwnam, getuid, glob_paths, strerror,
 };
 use crate::links::{Winlink, WinlinkId};
 use crate::modes::copy::{window_copy_add, window_copy_get_screen, window_copy_view_mode};
@@ -738,12 +738,7 @@ impl CmdHost for ItemHost {
     }
 
     fn user_name(&mut self, uid: u32) -> Option<Vec<u8>> {
-        // SAFETY: getpwuid's result is read before anything else calls
-        // it.
-        unsafe {
-            let pw = getpwuid(uid);
-            if pw.is_null() { None } else { entry_name((*pw).pw_name.cast()) }
-        }
+        crate::tmux::user_name(uid)
     }
 
     fn group_name(&mut self, gid: u32) -> Option<Vec<u8>> {
