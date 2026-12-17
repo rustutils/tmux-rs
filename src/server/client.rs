@@ -131,7 +131,7 @@ use crate::window::names::check_window_name;
 use crate::window::resize::{recalculate_size, recalculate_sizes, resize_window};
 use crate::window::size::WindowSizeOption;
 use crate::window::{
-    ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowModeEntry, WindowPane, WindowPaneFlags,
+    ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowPane, WindowPaneFlags,
     pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
     window_pane_arm_read, window_pane_find_by_id, window_pane_get_pane_lines,
     window_pane_get_pane_status, window_pane_is_floating, window_pane_key, window_pane_paste,
@@ -1623,16 +1623,13 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
 
         // The key tables. A pane in a mode with a key table uses
         // that table while the client is in its default table.
-        let wme: *mut WindowModeEntry;
         let mode_table = if server_client_is_default_key_table(c, &(*c).keys.table)
             && !wp.is_null()
-            && ({
-                wme = (*wp).modes.first().copied().unwrap_or(null_mut());
-                !wme.is_null()
-            })
-            && (*(*wme).mode).key_table.is_some()
+            && let Some(&wme) = (*wp).modes.first()
+            && !wme.is_null()
+            && let Some(key_table) = (*(*wme).mode).key_table
         {
-            let name = (*(*wme).mode).key_table.unwrap()(wme);
+            let name = key_table(wme);
             Some(KeyTableRef::get_or_create(CStr::from_ptr(name.cast()).to_bytes()))
         } else {
             None
