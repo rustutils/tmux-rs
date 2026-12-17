@@ -18,3 +18,6 @@ tmux-style    = { path = "../style" }
 [dev-dependencies]
 tmux-regsub = { path = "../regsub" }
 regex       = { version = "1" }
+
+[lints]
+workspace = true

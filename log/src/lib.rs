@@ -83,7 +83,7 @@ pub fn log_open(name: &CStr) {
 
     log_close();
     let pid = std::process::id();
-    let Ok(file) = std::fs::File::options()
+    let Ok(file) = File::options()
         .read(false)
         .append(true)
         .create(true)
@@ -172,7 +172,7 @@ fn log_write_at(args: std::fmt::Arguments, prefix: &str, file: &str, line: u32) 
 }
 
 /// Adapter that routes `log` crate records into our existing log pipeline
-/// (stravis sanitization and the custom timestamp and file:line format).
+/// (stravis sanitization and the custom timestamp and <file:line> format).
 /// Installed once at startup by [`log_install_logger`] and remains registered
 /// across fork (child inherits it, file handle is re-opened by `log_open`).
 struct TmuxLogger;

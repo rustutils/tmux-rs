@@ -12,10 +12,11 @@
 // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-/// Closes all file descriptors >= `start_fd`, as BSD closefrom does. On
-/// Linux it uses the close_range system call (Linux 5.9 and later), as
-/// glibc's closefrom does. musl and macOS have no closefrom, and older
-/// kernels no close_range, so otherwise it closes them one by one.
+/// Closes all file descriptors >= `start_fd`, as BSD closefrom does.
+///
+/// On Linux it uses the `close_range` system call (Linux 5.9 and later), as
+/// glibc's closefrom does. musl and macOS have no closefrom, and older kernels
+/// no `close_range`, so otherwise it closes them one by one.
 ///
 /// # Safety
 ///

@@ -13,15 +13,15 @@
 //! - [`Host`], one per server: the clock, local time and strftime, regular
 //!   expressions (POSIX, through tmux-regsub in tmux-rs), fnmatch, colour names
 //!   and the fuzzy matcher.
-//! - [`FormatEnv`], one per expansion (C's format_tree): variables by name, the
-//!   items of a loop, `#()` job output, the pane search and the attached
+//! - [`FormatEnv`], one per expansion (C's `format_tree)`: variables by name,
+//!   the items of a loop, `#()` job output, the pane search and the attached
 //!   client's terminal.
 //!
 //! # Where C's semantics shape the tree
 //!
 //! - Arguments of modifiers are unescaped and expanded before anything else
-//!   (format_build_modifiers). The tree stores each argument parsed and expands
-//!   all of them first, in order.
+//!   (`format_build_modifiers`). The tree stores each argument parsed and
+//!   expands all of them first, in order.
 //! - What a modifier does can depend on what its argument expands to: `N/x` and
 //!   `I` without `f`, `c` or `e` are no modifier at all, and `t`, `q`, `=`, `p`
 //!   and the loop sort flags read the expanded argument. So the evaluator ports
@@ -51,7 +51,7 @@
 //!   reads the whole key as a name. Its loops over text (the `l` text, the
 //!   format of `t/f`) check once per 10000 characters and give nothing past the
 //!   limit.
-//! - With [`FormatEnv::logging`] on, the engine logs the lines C's format_log
+//! - With [`FormatEnv::logging`] on, the engine logs the lines C's `format_log`
 //!   does (display -v), through [`FormatEnv::log`].
 //!
 //! # Drawing
@@ -106,7 +106,7 @@ pub struct Tm {
 pub enum Value {
     /// A string value.
     Bytes(Vec<u8>),
-    /// A time (FORMAT_TABLE_TIME callbacks and format_add_tv entries).
+    /// A time (`FORMAT_TABLE_TIME` callbacks and `format_add_tv` entries).
     /// Zero counts as not found, as in C.
     Time(i64),
 }
@@ -158,11 +158,11 @@ pub struct LoopSort {
 /// One item of a loop.
 pub struct LoopChild<'a> {
     /// The environment of the item (its own format tree in C), holding
-    /// everything C adds to it: loop_index, loop_last_flag, the neighbour
-    /// variables of `W:` (window_before_active, window_after_active and
+    /// everything C adds to it: `loop_index`, `loop_last_flag`, the neighbour
+    /// variables of `W:` (`window_before_active`, `window_after_active` and
     /// the next_ and prev_ variables), the option_ and environ_
     /// variables of `O:` and `V:`, and the session, window, pane and
-    /// client variables of format_defaults. Its other methods answer for
+    /// client variables of `format_defaults`. Its other methods answer for
     /// the item as C's tree for it would (the client of `L:` is the
     /// item). For the log, [`FormatEnv::loop_message`] gives the line C
     /// logs for the item.
@@ -197,18 +197,18 @@ pub trait Host {
     /// The current time in seconds.
     fn now(&self) -> i64;
 
-    /// A monotonic clock in milliseconds (get_timer), for the time limit
+    /// A monotonic clock in milliseconds (`get_timer`), for the time limit
     /// and the animation frames of `A`.
     fn timer_ms(&self) -> u64;
 
-    /// localtime_r. None when the time cannot be converted.
+    /// `localtime_r`. None when the time cannot be converted.
     fn local_time(&self, t: i64) -> Option<Tm>;
 
     /// strftime into C's buffer of `max` bytes. None when the result does
     /// not fit or is empty (strftime returned 0).
     fn strftime(&self, fmt: &[u8], tm: &Tm, max: usize) -> Option<Vec<u8>>;
 
-    /// fnmatch(3), with FNM_CASEFOLD when `casefold`.
+    /// fnmatch(3), with `FNM_CASEFOLD` when `casefold`.
     fn fnmatch(&self, pattern: &[u8], text: &[u8], casefold: bool) -> bool;
 
     /// A POSIX extended regular expression search. False when the pattern
@@ -219,28 +219,28 @@ pub trait Host {
     /// compile, then the value stays as it was.
     fn regex_sub(&self, pattern: &[u8], with: &[u8], text: &[u8], icase: bool) -> Option<Vec<u8>>;
 
-    /// colour_fromstring: a colour by name, None when it is not one.
+    /// `colour_fromstring`: a colour by name, None when it is not one.
     fn colour(&self, name: &[u8]) -> Option<i32>;
 
-    /// colour_force_rgb: the colour as 0xRRGGBB, None when it has no RGB
+    /// `colour_force_rgb`: the colour as 0xRRGGBB, None when it has no RGB
     /// value (default, terminal).
     fn colour_rgb(&self, colour: i32) -> Option<u32>;
 
-    /// fuzzy_match: which of the `width` columns of `text` matched
+    /// `fuzzy_match`: which of the `width` columns of `text` matched
     /// `pattern`, None when it does not match.
     fn fuzzy_match(&self, pattern: &[u8], text: &[u8], width: u32) -> Option<Vec<bool>>;
 }
 
-/// What one expansion looks things up in, C's format_tree.
+/// What one expansion looks things up in, C's `format_tree`.
 pub trait FormatEnv {
-    /// Looks up a variable by name, as format_find does before it applies
+    /// Looks up a variable by name, as `format_find` does before it applies
     /// modifiers. `for_time` is set for `t:`, which skips the environment.
     fn lookup(&self, name: &[u8], for_time: bool) -> Option<Value>;
 
-    /// The items of a loop, sorted. `flags` is C's loop_flags: the
+    /// The items of a loop, sorted. `flags` is C's `loop_flags`: the
     /// expanded argument of the last `O` or `V` that has exactly one
     /// argument, empty otherwise and for the other loops. The env reads
-    /// it as format_loop_options and format_loop_environ do (empty means
+    /// it as `format_loop_options` and `format_loop_environ` do (empty means
     /// `s`). `sort` is what the last of `S`, `W`, `P` and `L` asked for,
     /// C's defaults without one. None when there is nothing to loop over
     /// and the replacement fails (`W:` without a session, `P:` without a
@@ -251,14 +251,14 @@ pub trait FormatEnv {
     /// `P` split their format at the first comma for the active item.
     fn children(&self, kind: LoopKind, sort: LoopSort, flags: &[u8]) -> Option<Vec<LoopChild<'_>>>;
 
-    /// Whether `#()` is disabled for this tree (FORMAT_NOJOBS).
+    /// Whether `#()` is disabled for this tree (`FORMAT_NOJOBS`).
     fn jobs_disabled(&self) -> bool {
         false
     }
 
     /// The last output of the job for `cmd` (the raw text, the key), now
     /// that it expands to `expanded`. The env starts or restarts the job
-    /// as format_job_get does. None when there is no output yet.
+    /// as `format_job_get` does. None when there is no output yet.
     fn job(&self, cmd: &[u8], expanded: &[u8]) -> Option<Vec<u8>> {
         let _ = (cmd, expanded);
         None
@@ -289,32 +289,32 @@ pub trait FormatEnv {
         None
     }
 
-    /// colour_toescape for the client of this tree (`c/f` and `c/b`).
+    /// `colour_toescape` for the client of this tree (`c/f` and `c/b`).
     /// Without one C assumes a terminal with 256 and RGB colours. None
-    /// when colour_toescape gives nothing, which gives an empty value.
+    /// when `colour_toescape` gives nothing, which gives an empty value.
     fn colour_escape(&self, colour: i32, background: bool) -> Option<Vec<u8>> {
         let _ = (colour, background);
         None
     }
 
-    /// Whether this is a status line (FORMAT_STATUS), where `A` animates.
+    /// Whether this is a status line (`FORMAT_STATUS`), where `A` animates.
     /// Asked once, of the env passed to [`Engine::expand`].
     fn is_status(&self) -> bool {
         false
     }
 
     /// Asks for the status line to be redrawn while an animation of `A`
-    /// runs (format_cycle_start_timer).
+    /// runs (`format_cycle_start_timer`).
     fn start_cycle_timer(&self) {}
 
-    /// Whether to log each step of the expansion (C's format_logging:
+    /// Whether to log each step of the expansion (C's `format_logging`:
     /// display -v or a server log). Asked once, of the env passed to
     /// [`Engine::expand`], when the expansion starts.
     fn logging(&self) -> bool {
         false
     }
 
-    /// One line of the log, the text C's format_log formats, and `depth`,
+    /// One line of the log, the text C's `format_log` formats, and `depth`,
     /// C's es->loop at that point. C prints it with display -v as "#",
     /// then `depth` spaces (at most 10), then the message. Only called on
     /// the env passed to [`Engine::expand`], also for lines from inside a
@@ -336,7 +336,7 @@ pub trait FormatEnv {
     /// current item, asked just before the child is expanded. None uses
     /// [`LoopChild::active`]. C builds each loop item from its list only
     /// when it reaches it, and a nested loop of the same kind can change
-    /// that list (3.8's sort_get functions share one static array), so an
+    /// that list (3.8's `sort_get` functions share one static array), so an
     /// env that copies this decides late.
     fn loop_active(&self) -> Option<bool> {
         None

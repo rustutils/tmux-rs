@@ -27,6 +27,10 @@ fn colour(name: &str) -> Option<i32> {
 }
 
 impl DrawHost for Host {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "predates the lint; splitting it up is separate work"
+    )]
     fn parse_style(&mut self, sy: &mut Style, base: &GridCell, text: &[u8]) -> bool {
         let saved = *sy;
         let text = std::str::from_utf8(text).unwrap();

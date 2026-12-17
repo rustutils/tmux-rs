@@ -1,7 +1,8 @@
-/// Get the effective user and group id of the process at the other end of
-/// the unix socket `s`. The server uses this to apply its access control
-/// list to connecting clients. Returns 0 on success and -1 on failure with
-/// errno set.
+/// The effective user and group id of the process at the other end of the unix
+/// socket `s`.
+///
+/// The server uses this to apply its access control list to connecting clients.
+/// Returns 0 on success and -1 on failure with errno set.
 ///
 /// On Linux this asks the kernel with `SO_PEERCRED`. On the BSDs and macOS
 /// libc has `getpeereid` itself.

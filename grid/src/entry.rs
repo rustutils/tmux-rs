@@ -66,7 +66,7 @@ pub struct GridCellEntry {
 impl GridCellEntry {
     /// The packed cell, or None when the cell is extended (its style or
     /// character is in the line's extended cells).
-    pub fn packed(&self) -> Option<GridCellEntryData> {
+    pub fn packed(self) -> Option<GridCellEntryData> {
         if self.flags.intersects(GridFlag::EXTENDED) {
             return None;
         }

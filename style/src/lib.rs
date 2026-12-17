@@ -158,7 +158,7 @@ pub struct Style {
 }
 
 impl Style {
-    /// style_set: the default style with the cell `base`.
+    /// `style_set`: the default style with the cell `base`.
     pub fn new(base: &GridCell) -> Self {
         Self {
             cell: *base,
@@ -179,7 +179,7 @@ impl Style {
     }
 }
 
-/// A range and the columns it covers (style_range): from the cursor
+/// A range and the columns it covers (`style_range)`: from the cursor
 /// when the format crate draws, on the screen once a caller placed it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StyleRange {

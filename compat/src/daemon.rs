@@ -25,20 +25,22 @@
 // OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 // SUCH DAMAGE.
 
-//! daemon(3), as tmux's compat/daemon.c has it. libc has no daemon on
-//! macOS (Apple deprecated it), and tmux uses this one there as well. It
-//! does what glibc's and the BSDs' daemon do, so tmux-rs uses it on every
-//! platform. tmux's daemon_darwin (moving to the per user bootstrap port
-//! on macOS) is not here: tmux-rs never did it.
+//! daemon(3), as tmux's compat/daemon.c has it.
+//!
+//! libc has no daemon on macOS (Apple deprecated it), and tmux uses this one
+//! there as well. It does what glibc's and the BSDs' daemon do, so tmux-rs uses
+//! it on every platform. tmux's `daemon_darwin` (moving to the per user
+//! bootstrap port on macOS) is not here: tmux-rs never did it.
 
 use std::io;
 
-/// Detaches the process from its terminal: forks, the parent exits at
-/// once with status 0, and the child becomes the leader of a new session.
-/// Unless `nochdir`, it changes to `/`. Unless `noclose`, standard input,
-/// output and error go to `/dev/null`. Only the child returns, with an
-/// error when fork or setsid fails (a failed fork returns in the
-/// original process).
+/// Detaches the process from its terminal, as daemon(3) does.
+///
+/// It forks, the parent exits at once with status 0, and the child becomes the
+/// leader of a new session. Unless `nochdir`, it changes to `/`. Unless
+/// `noclose`, standard input, output and error go to `/dev/null`. Only the
+/// child returns, with an error when fork or setsid fails (a failed fork
+/// returns in the original process).
 ///
 /// # Safety
 ///

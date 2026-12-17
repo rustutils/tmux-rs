@@ -99,7 +99,7 @@ pub fn regsub(pattern: &CStr, with: &CStr, text: &CStr, flags: c_int) -> Option<
     Some(buf)
 }
 
-/// Whether `pattern` (compiled with `flags`, REG_NOSUB is added) matches
+/// Whether `pattern` (compiled with `flags`, `REG_NOSUB` is added) matches
 /// anywhere in `text`. False when the pattern does not compile, as the
 /// `m/r` format modifier and the pane search treat it.
 pub fn regmatch(pattern: &CStr, text: &CStr, flags: c_int) -> bool {

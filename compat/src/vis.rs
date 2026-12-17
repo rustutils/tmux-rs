@@ -100,12 +100,12 @@ pub fn vis__(dst: &mut Vec<u8>, c: c_int, flag: VisFlags, nextc: c_int) {
     }
 }
 
-/// OpenBSD vis(3) without VIS_OCTAL and VIS_CSTYLE: control characters
+/// OpenBSD vis(3) without `VIS_OCTAL` and `VIS_CSTYLE`: control characters
 /// become ^X, bytes with the top bit set M-x or M^X, each with a
-/// backslash in front unless VIS_NOSLASH. Space-like bytes (0x20 and
+/// backslash in front unless `VIS_NOSLASH`. Space-like bytes (0x20 and
 /// 0xa0) that need encoding are octal. Only ASCII counts as printable,
 /// since callers pass valid UTF-8 through before calling this.
-fn vis_caret(dst: &mut Vec<u8>, c: u8, flag: VisFlags) {
+fn vis_caret(dst: &mut Vec<u8>, mut c: u8, flag: VisFlags) {
     let graph = c.is_ascii_graphic();
     let visible = graph
         || (!flag.intersects(VisFlags::VIS_SP) && c == b' ')
@@ -128,7 +128,6 @@ fn vis_caret(dst: &mut Vec<u8>, c: u8, flag: VisFlags) {
     if !flag.intersects(VisFlags::VIS_NOSLASH) {
         dst.push(b'\\');
     }
-    let mut c = c;
     if c & 0x80 != 0 {
         c &= 0x7f;
         dst.push(b'M');
@@ -175,11 +174,11 @@ pub fn stravis_bytes(src: &[u8], flag: VisFlags) -> Vec<u8> {
     out
 }
 
-/// `src` with its characters encoded as [`vis__`] does, cut so that the
-/// result with a NUL would fit a buffer of `dlen` bytes (OpenBSD's
-/// `strnvis`). A character whose encoding does not fit any more ends
-/// the result, so an encoding is never cut in two. `src` ends at a NUL
-/// if it has one.
+/// `src` encoded as [`vis__`] does, cut to fit a buffer of `dlen` bytes with
+/// its NUL (OpenBSD's `strnvis`).
+///
+/// A character whose encoding does not fit any more ends the result, so an
+/// encoding is never cut in two. `src` ends at a NUL if it has one.
 pub fn strnvis_bytes(src: &[u8], dlen: usize, flag: VisFlags) -> Vec<u8> {
     let end = src.iter().position(|&b| b == 0).unwrap_or(src.len());
     let src = &src[..end];
@@ -202,7 +201,7 @@ pub fn strnvis_bytes(src: &[u8], dlen: usize, flag: VisFlags) -> Vec<u8> {
 mod test {
     use super::*;
 
-    /// The form tmux 3.8 pastes with (VIS_SAFE | VIS_NOSLASH), checked
+    /// The form tmux 3.8 pastes with (`VIS_SAFE` | `VIS_NOSLASH`), checked
     /// against OpenBSD's vis.c by hand.
     #[test]
     fn caret_form() {

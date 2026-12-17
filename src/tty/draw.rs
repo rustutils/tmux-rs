@@ -43,6 +43,7 @@ pub fn tty_style_plain(s: &Screen) -> OutStyle<'_> {
 ///
 /// # Safety
 /// `c` (with its terminal) must be valid.
+#[expect(clippy::too_many_arguments, reason = "the arguments of tmux's tty_draw_line")]
 pub unsafe fn tty_draw_line(
     c: *mut Client,
     screen: &Screen,
@@ -64,6 +65,7 @@ pub unsafe fn tty_draw_line(
 ///
 /// # Safety
 /// As [`tty_draw_line`].
+#[expect(clippy::too_many_arguments, reason = "the arguments of tmux's tty_draw_line")]
 pub unsafe fn tty_draw_line_visible(
     c: *mut Client,
     screen: &Screen,

@@ -1,6 +1,6 @@
 //! Parsing a format into a tree.
 //!
-//! The tree keeps the structure that 3.8's format_expand1 finds by
+//! The tree keeps the structure that 3.8's `format_expand1` finds by
 //! scanning: literal text, `#()` jobs and `#{}` replacements (also the
 //! single letter aliases such as `#S`). A replacement holds its modifiers
 //! with their arguments already parsed, and the text after the modifiers
@@ -19,7 +19,7 @@ use std::cell::OnceCell;
 /// The characters that `#` escapes inside a replacement.
 const ESCAPED: &[u8] = b",#{}:";
 
-/// The single letter aliases (format_upper and format_lower in C).
+/// The single letter aliases (`format_upper` and `format_lower` in C).
 pub(crate) fn alias(ch: u8) -> Option<&'static [u8]> {
     Some(match ch {
         b'D' => b"pane_id",
@@ -64,7 +64,7 @@ pub(crate) enum Part {
     Stop,
 }
 
-/// What format_expand1 logs while it copies text.
+/// What `format_expand1` logs while it copies text.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Mark {
     /// A style, `#[` after this many characters ("found #*%zu[").
@@ -96,7 +96,7 @@ pub(crate) struct Replace {
     pub(crate) copy: Vec<u8>,
     /// `copy` parsed as one format.
     whole: OnceCell<Format>,
-    /// `copy` split at its first unescaped comma (format_choose).
+    /// `copy` split at its first unescaped comma (`format_choose`).
     choose: OnceCell<Option<(Format, Format)>>,
     /// `copy` split at every unescaped comma, each part with its raw
     /// bytes (the operands of `||` and `&&`).
@@ -166,7 +166,7 @@ impl Replace {
     }
 }
 
-/// Splits at unescaped commas the way C does when it calls format_skip
+/// Splits at unescaped commas the way C does when it calls `format_skip`
 /// again after each comma: each scan starts with no open brackets.
 fn split_commas(s: &[u8]) -> Vec<(Vec<u8>, Format)> {
     let mut out = Vec::new();
@@ -191,7 +191,7 @@ fn at(s: &[u8], i: usize) -> u8 {
     s.get(i).copied().unwrap_or(0)
 }
 
-/// format_skip: finds the first byte from `start` that is in `end` and
+/// `format_skip`: finds the first byte from `start` that is in `end` and
 /// not inside a `#{}` or escaped with `#`. A `}` closes a bracket even
 /// when none is open, so the count can go below zero, as in C.
 pub fn skip(s: &[u8], start: usize, end: &[u8]) -> Option<usize> {
@@ -216,7 +216,7 @@ pub fn skip(s: &[u8], start: usize, end: &[u8]) -> Option<usize> {
     None
 }
 
-/// format_unescape: removes the `#` from escapes outside any `#{}`.
+/// `format_unescape`: removes the `#` from escapes outside any `#{}`.
 pub fn unescape(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len());
     let mut brackets = 0i32;
@@ -239,7 +239,7 @@ pub fn unescape(s: &[u8]) -> Vec<u8> {
     out
 }
 
-/// format_strip: drops the `#` of each escape outside `#{}` and keeps
+/// `format_strip`: drops the `#` of each escape outside `#{}` and keeps
 /// the character after it (used for the time format of `t/f`). A `#` at
 /// the end is dropped too, because C's strchr finds the terminator in the
 /// set.
@@ -269,6 +269,10 @@ pub(crate) fn strip(s: &[u8]) -> Vec<u8> {
 
 /// Parses a format. Never fails: input C stops at becomes a Stop part.
 /// Input is read up to its first NUL, as C reads a string.
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 pub fn parse(input: &[u8]) -> Format {
     let raw = match input.iter().position(|&b| b == 0) {
         Some(n) => &input[..n],
@@ -388,7 +392,7 @@ fn is_end(c: u8) -> bool {
     c == b';' || c == b':'
 }
 
-/// Parses the inside of a `#{}` (format_build_modifiers).
+/// Parses the inside of a `#{}` (`format_build_modifiers`).
 pub(crate) fn parse_replace(key: &[u8]) -> Replace {
     let (mods, copy) = match build_modifiers(key) {
         Some((mods, rest)) => (mods, key[rest..].to_vec()),
@@ -397,7 +401,7 @@ pub(crate) fn parse_replace(key: &[u8]) -> Replace {
     Replace::new(key.to_vec(), mods, copy)
 }
 
-/// format_build_modifiers. Returns the modifiers and where the text after
+/// `format_build_modifiers`. Returns the modifiers and where the text after
 /// them starts, or None when the list does not end with a colon.
 fn build_modifiers(k: &[u8]) -> Option<(Vec<Modifier>, usize)> {
     const SINGLE: &[u8] = b"labdnwETSWPOVL!<>A";

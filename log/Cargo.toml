@@ -16,3 +16,6 @@ tmux-compat = { path = "../compat" }
 
 [dev-dependencies]
 tempfile    = { version = "3.27.0" }
+
+[lints]
+workspace = true

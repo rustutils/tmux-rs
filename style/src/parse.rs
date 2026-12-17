@@ -13,7 +13,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-//! style_parse and style_tostring: a style from its text and back.
+//! `style_parse` and `style_tostring`: a style from its text and back.
 //!
 //! The text is words separated by spaces, commas and newlines. Each word
 //! changes one thing (`fg=red`, `bold`, `align=right`, `default`), later
@@ -57,7 +57,7 @@ fn colour(text: &[u8]) -> Option<Colour> {
     Colour::parse(std::str::from_utf8(text).ok()?)
 }
 
-/// The attributes named by `text` (attributes_fromstring).
+/// The attributes named by `text` (`attributes_fromstring`).
 fn attributes(text: &[u8]) -> Option<GridAttr> {
     std::str::from_utf8(text).ok()?.parse().ok()
 }
@@ -71,7 +71,7 @@ fn number(text: &[u8], min: u32, max: u32) -> Option<u32> {
 }
 
 impl Style {
-    /// The style C starts from (style_default): no colours, no
+    /// The style C starts from (`style_default)`: no colours, no
     /// attributes, nothing else set.
     pub const DEFAULT: Style = Style {
         cell: GridCell::new(
@@ -116,7 +116,7 @@ impl Style {
         &self.range_string[..n]
     }
 
-    /// style_parse: applies the words of `text` to the style. `base` is
+    /// `style_parse`: applies the words of `text` to the style. `base` is
     /// what `default` and a colour of `default` go back to. A new link
     /// URI is added to `links`. Text after a NUL is ignored, as in C.
     /// On error the style is as it was.
@@ -135,7 +135,7 @@ impl Style {
         result
     }
 
-    /// The loop of style_parse, leaving the style half changed on error.
+    /// The loop of `style_parse`, leaving the style half changed on error.
     fn parse_words(
         &mut self,
         base: &GridCell,
@@ -318,7 +318,7 @@ impl Style {
         Ok(())
     }
 
-    /// style_tostring: the style as words the parser reads, `default`
+    /// `style_tostring`: the style as words the parser reads, `default`
     /// when nothing is set. The URI of a link comes from `links`. 3.8
     /// prints a control range as `range=` and whatever its buffer last
     /// held, which is the list value when there is one: that is kept.
@@ -395,7 +395,7 @@ impl Style {
         parts.join(",")
     }
 
-    /// style_add: puts the style's colours and attributes on `gc`. A
+    /// `style_add`: puts the style's colours and attributes on `gc`. A
     /// colour of 8 (none) leaves the cell's colour, attributes are added.
     pub fn add_to(&self, gc: &mut GridCell) {
         if self.cell.fg != Colour::DEFAULT {

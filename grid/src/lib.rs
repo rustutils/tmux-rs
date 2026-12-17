@@ -81,10 +81,11 @@ pub use line::*;
 pub use tmux_types::{Colour, GRID_ATTR_ALL_UNDERSCORE, GridAttr, GridCell, GridFlag};
 
 /// Whitespace character set for the reader's word-boundary logic.
+///
 /// `cursor_next_word` and friends call `reader.in_set(WHITESPACE)` to
 /// classify cells. Kept here rather than in tmux-types because it's
 /// specifically a reader input.
-pub const WHITESPACE: &std::ffi::CStr = c"\t ";
+pub const WHITESPACE: &CStr = c"\t ";
 
 use std::ffi::CStr;
 use std::rc::Rc;
@@ -394,11 +395,12 @@ fn grid_check_y(gd: &Grid, from: &str, py: u32) -> i32 {
     0
 }
 
-/// Return `true` if two cells have the same *visible style* (foreground,
-/// background, attribute bitset, flags, and hyperlink id). The cell data
-/// (character and width) is **not** compared. Use [`grid_cells_equal`] for
-/// that. Used by the renderer to detect when a terminal attribute change can
-/// be skipped between adjacent cells.
+/// Whether two cells have the same *visible style*.
+///
+/// That is foreground, background, attribute bitset, flags, and hyperlink id.
+/// The cell data (character and width) is **not** compared. Use
+/// [`grid_cells_equal`] for that. Used by the renderer to detect when a
+/// terminal attribute change can be skipped between adjacent cells.
 pub fn grid_cells_look_equal(gc1: &GridCell, gc2: &GridCell) -> bool {
     // Whether a cell was cleared or written does not show (3.8).
     gc1.fg == gc2.fg
@@ -648,7 +650,7 @@ impl Grid {
     /// tabs, and one with a space every Unicode whitespace character.
     /// Inside a tab or a wide space the columns left of it are counted,
     /// so a caller can step over it from anywhere.
-    pub fn in_set(&self, px: u32, py: u32, set: &std::ffi::CStr) -> u32 {
+    pub fn in_set(&self, px: u32, py: u32, set: &CStr) -> u32 {
         let bytes = set.to_bytes();
         let has_tab = bytes.contains(&b'\t');
         let has_space = bytes.contains(&b' ');
@@ -1094,7 +1096,7 @@ impl Grid {
     /// pointer whose target is `null` on the first call. Subsequent calls
     /// re-use the updated style. `s` is needed for hyperlink resolution.
     pub fn string_cells(
-        &mut self,
+        &self,
         px: u32,
         py: u32,
         nx: u32,
@@ -1192,9 +1194,9 @@ impl Grid {
             let srcl = &src.linedata[sy as usize];
             let dstl = &mut self.linedata[dy as usize];
 
-            dstl.celldata = srcl.celldata.clone();
+            dstl.celldata.clone_from(&srcl.celldata);
             dstl.cellused = srcl.cellused;
-            dstl.extddata = srcl.extddata.clone();
+            dstl.extddata.clone_from(&srcl.extddata);
             dstl.flags = srcl.flags;
             dstl.time = srcl.time;
             dstl.osc133 = srcl.osc133;
@@ -1628,7 +1630,7 @@ impl Grid {
     /// byte string. No escape sequences, no hyperlink decoration, no
     /// carried-over style. It is intended for readers that want plain text
     /// (e.g. window-name derivation).
-    pub fn view_string_cells(&mut self, px: u32, py: u32, nx: u32) -> Vec<u8> {
+    pub fn view_string_cells(&self, px: u32, py: u32, nx: u32) -> Vec<u8> {
         let py_abs = self.hsize + py;
         let mut lastgc = None;
         self.string_cells(px, py_abs, nx, &mut lastgc, GridStringFlags::empty(), None)
@@ -2443,7 +2445,7 @@ mod tests {
 
     #[test]
     fn grid_string_cells_empty_line() {
-        let mut gd = Grid::new(80, 24, 0);
+        let gd = Grid::new(80, 24, 0);
         let mut lastgc = None;
         let buf = gd.string_cells(0, 0, 80, &mut lastgc, GridStringFlags::empty(), None);
         // Empty line should produce empty output.
@@ -3606,7 +3608,7 @@ mod tests {
     }
 
     /// Helper: extract a string from the view at row py, columns 0..nx.
-    fn view_row_string(gd: &mut Grid, py: u32, nx: u32) -> String {
+    fn view_row_string(gd: &Grid, py: u32, nx: u32) -> String {
         let bytes = gd.view_string_cells(0, py, nx);
         String::from_utf8(bytes).unwrap()
     }
@@ -3716,7 +3718,7 @@ mod tests {
                 (*gd_ptr).view_set_cell(i as u32, 0, &gc);
             }
 
-            let s = view_row_string(&mut *gd_ptr, 0, 5);
+            let s = view_row_string(&*gd_ptr, 0, 5);
             assert_eq!(s, "Hello");
 
             drop(gd);
@@ -3745,7 +3747,7 @@ mod tests {
             }
 
             // View should show Line1, not Line0.
-            let s = view_row_string(&mut *gd_ptr, 0, 5);
+            let s = view_row_string(&*gd_ptr, 0, 5);
             assert_eq!(s, "Line1");
 
             drop(gd);

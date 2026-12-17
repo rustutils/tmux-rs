@@ -82,7 +82,6 @@ pub enum Utf8State {
     Error,
 }
 
-#[allow(non_upper_case_globals)]
 impl Utf8State {
     pub const UTF8_MORE: Self = Self::More;
     pub const UTF8_DONE: Self = Self::Done;
@@ -151,7 +150,7 @@ impl Utf8ItemData {
 
     fn initialized_slice(&self) -> &[u8] {
         // SAFETY: type invariant. Bytes up to `size` were written by `new`.
-        unsafe { std::slice::from_raw_parts(self.data.as_ptr().cast(), self.size as usize) }
+        unsafe { slice::from_raw_parts(self.data.as_ptr().cast(), self.size as usize) }
     }
 }
 
@@ -412,10 +411,11 @@ pub fn utf8_default_width(wc: wchar_t) -> Option<i32> {
         .map(|i| UTF8_DEFAULT_WIDTHS[i].1)
 }
 
-/// The width tmux gives a character without asking the C library: 3.8's
-/// own table first, then unicode-width, C1 controls 0 and other control
-/// characters 1, as utf8_width does. Safe and independent of the locale,
-/// for code that measures text without mbtowc (the format engine).
+/// The width tmux gives a character without asking the C library.
+///
+/// 3.8's own table first, then unicode-width, C1 controls 0 and other control
+/// characters 1, as `utf8_width` does. Safe and independent of the locale, for
+/// code that measures text without mbtowc (the format engine).
 pub fn char_width(c: char) -> u32 {
     if let Some(w) = utf8_default_width(c as wchar_t) {
         return w as u32;
@@ -578,13 +578,7 @@ pub unsafe fn utf8_width(ud: *mut Utf8Data, width: *mut i32) -> Utf8State {
         let columns = char::from_u32(wc as u32).and_then(unicode_width::UnicodeWidthChar::width);
         *width = match columns {
             Some(w) => w as i32,
-            None => {
-                if (0x80..=0x9f).contains(&wc) {
-                    0
-                } else {
-                    1
-                }
-            }
+            None => i32::from(!(0x80..=0x9f).contains(&wc)),
         };
         log::debug!("utf8_width({:05X}) = {}", wc, *width);
         if *width >= 0 && *width <= 0xff {
@@ -703,7 +697,7 @@ pub unsafe fn utf8_append(ud: *mut Utf8Data, ch: c_uchar) -> Utf8State {
 
 /// Check that `s` holds only printable ASCII (0x20 to 0x7e) and complete,
 /// valid UTF-8 characters. Control characters, DEL and malformed UTF-8
-/// make it fail. This is C tmux's utf8_isvalid on a slice.
+/// make it fail. This is C tmux's `utf8_isvalid` on a slice.
 ///
 /// C decodes each character with mbtowc, which in the UTF-8 locale tmux
 /// runs in accepts exactly what `str::from_utf8` accepts (no overlong

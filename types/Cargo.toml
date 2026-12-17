@@ -14,5 +14,5 @@ bitflags    = { version = "2.9.1" }
 tmux-compat = { path = "../compat" }
 tmux-utf8   = { path = "../utf8" }
 
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
+[lints]
+workspace = true

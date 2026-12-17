@@ -14,9 +14,9 @@ use std::time::Instant;
 use crate::cases38::CASES;
 use crate::*;
 
-/// Expansion without time, as format_expand.
+/// Expansion without time, as `format_expand`.
 const PLAIN: ExpandFlags = ExpandFlags { time: false };
-/// Expansion with time, as format_expand_time and display -p.
+/// Expansion with time, as `format_expand_time` and display -p.
 const TIME: ExpandFlags = ExpandFlags { time: true };
 
 /// Options set on one session, window or pane.
@@ -228,25 +228,25 @@ struct Fake {
     window: Option<usize>,
     pane: Option<usize>,
     options: Rc<HashMap<Vec<u8>, Vec<u8>>>,
-    /// What a loop added to this child (C's format_add).
+    /// What a loop added to this child (C's `format_add`).
     vars: Rc<HashMap<Vec<u8>, Vec<u8>>>,
     jobs: Rc<RefCell<Vec<JobCall>>>,
     job_output: Option<Vec<u8>>,
     lookups: Rc<RefCell<u32>>,
     start: Instant,
-    /// A fake clock for timer_ms, which moves on by `step` each call.
+    /// A fake clock for `timer_ms`, which moves on by `step` each call.
     clock: Option<Rc<Cell<u64>>>,
     step: u64,
-    /// FORMAT_STATUS.
+    /// `FORMAT_STATUS`.
     status: bool,
-    /// How often start_cycle_timer was called.
+    /// How often `start_cycle_timer` was called.
     cycle_timers: Rc<Cell<u32>>,
     /// The log, when logging.
     log: Option<Rc<RefCell<Vec<LogLine>>>>,
     /// An attached client: its terminal's capabilities and features
     /// and its environment.
     client: Option<Rc<ClientData>>,
-    /// What search_pane finds in a pane.
+    /// What `search_pane` finds in a pane.
     search: u32,
     /// The search the engine asked for.
     searched: Rc<RefCell<Option<SearchCall>>>,
@@ -339,7 +339,7 @@ impl Fake {
 /// not come from a format.
 const LOOP_MESSAGE: &[u8] = b"\0loop";
 
-/// loop_index and loop_last_flag.
+/// `loop_index` and `loop_last_flag`.
 fn loop_vars(i: usize, n: usize) -> Vec<(String, String)> {
     vec![
         ("loop_index".into(), i.to_string()),
@@ -384,7 +384,7 @@ fn glob(p: &[u8], t: &[u8]) -> bool {
 const COLOUR_FLAG_256: i32 = 0x0100_0000;
 const COLOUR_FLAG_RGB: i32 = 0x0200_0000;
 
-/// colour_256toRGB.
+/// `colour_256toRGB`.
 fn colour_256_to_rgb(c: u32) -> u32 {
     const LOW: [u32; 16] = [
         0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xc0c0c0, 0x808080,
@@ -498,7 +498,7 @@ impl Host for Fake {
         tmux_regsub::regsub(&c(pattern)?, &c(with)?, &c(text)?, flags)
     }
 
-    /// colour_fromstring for the names the cases use.
+    /// `colour_fromstring` for the names the cases use.
     fn colour(&self, name: &[u8]) -> Option<i32> {
         const NAMES: [&str; 8] = [
             "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
@@ -525,7 +525,7 @@ impl Host for Fake {
         NAMES.iter().position(|&x| x == name).map(|i| i as i32)
     }
 
-    /// colour_force_rgb.
+    /// `colour_force_rgb`.
     fn colour_rgb(&self, c: i32) -> Option<u32> {
         if c & COLOUR_FLAG_RGB != 0 {
             return Some((c & 0xff_ffff) as u32);
@@ -627,6 +627,10 @@ impl FormatEnv for Fake {
         None
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "predates the lint; splitting it up is separate work"
+    )]
     fn children(&self, kind: LoopKind, sort: LoopSort, flags: &[u8]) -> Option<Vec<LoopChild<'_>>> {
         let mut out: Vec<(Fake, bool)> = Vec::new();
         match kind {
@@ -815,7 +819,7 @@ impl FormatEnv for Fake {
         })
     }
 
-    /// colour_toescape for a terminal with 256 and RGB colours (as C
+    /// `colour_toescape` for a terminal with 256 and RGB colours (as C
     /// assumes without an attached client).
     fn colour_escape(&self, c: i32, background: bool) -> Option<Vec<u8>> {
         let o = if background { 40 } else { 30 };
@@ -1057,7 +1061,7 @@ fn status_line_cost() {
 
 /// status-format[0] with the window loop written out for three windows
 /// whose variables are user options, so it runs without a session. The
-/// same string is timed on src/format.rs (format::tests::status_proxy_cost).
+/// same string is timed on src/format.rs (`format::tests::status_proxy_cost`).
 pub(crate) const STATUS_PROXY: &str = include_str!("../cases/status_proxy.txt");
 
 /// The options the proxy reads, for both engines.
@@ -1161,6 +1165,10 @@ fn log_matches_display_v() {
 
 /// Without logging nothing reaches the log.
 #[test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "formats of tmux"
+)]
 fn no_log_without_logging() {
     let env = Fake::new();
     assert_eq!(ex(&env, "#{?@one,#{W:x},b}", TIME), "xxx");
@@ -1215,6 +1223,10 @@ fn deep_recursion_ends() {
 /// A: the frame for the time the expansion started, only on a status
 /// line and never inside a job.
 #[test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "formats of tmux"
+)]
 fn cycle_frames() {
     let at = |t: u64, fmt: &str| {
         let mut env = Fake::new().with_clock(t, 0);
@@ -1287,6 +1299,10 @@ fn client_queries() {
 
 /// C: the line the pane search found, with its flags.
 #[test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "formats of tmux"
+)]
 fn pane_search() {
     let mut env = Fake::new();
     env.search = 7;
@@ -1361,8 +1377,8 @@ fn time_buffers() {
     assert_eq!(ex(&env, "#{t/f/#{@f}:@t}x", PLAIN), "x");
 }
 
-/// e converts to long long as x86_64 does: out of range values and NaN
-/// give INT64_MIN on every machine.
+/// e converts to long long as `x86_64` does: out of range values and NaN
+/// give `INT64_MIN` on every machine.
 #[test]
 fn expression_cast_is_x86_64() {
     let env = Fake::new();
@@ -1409,6 +1425,10 @@ fn float_printing() {
 
 /// c: RRGGBB, or the escape for f and b, with the env's terminal.
 #[test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "formats of tmux"
+)]
 fn colours() {
     let env = Fake::new();
     assert_eq!(ex(&env, "#{c:colour231}", PLAIN), "ffffff");
@@ -1447,7 +1467,7 @@ fn time_limit_while_building_modifiers() {
     assert_eq!(at(50), "");
 }
 
-/// format_unescape and format_strip check the time limit once per 10000
+/// `format_unescape` and `format_strip` check the time limit once per 10000
 /// characters, and give nothing past it: l of a long text, and the
 /// format of t/f, which strips 9999 # and a Z to #Z.
 #[test]

@@ -24,10 +24,11 @@ mod compat;
 pub mod imsg;
 pub mod imsg_buffer;
 
-/// Wire-format version. Bumped when a breaking change lands in
-/// [`MsgType`] variants or `msg_*` payload shapes. The client and
-/// server exchange this in the `MSG_VERSION` handshake and refuse to
-/// continue on mismatch.
+/// Wire-format version.
+///
+/// Bumped when a breaking change lands in [`MsgType`] variants or `msg_*`
+/// payload shapes. The client and server exchange this in the `MSG_VERSION`
+/// handshake and refuse to continue on mismatch.
 pub const PROTOCOL_VERSION: i32 = 8;
 
 /// Message types exchanged on the client-server imsg socket.
@@ -92,11 +93,12 @@ pub enum MsgType {
     WriteDone,
 }
 
-/// Error returned by [`MsgType::try_from`] when the numeric value on
-/// the wire doesn't correspond to any known variant. Appears when a
-/// peer advertises a protocol version we recognize but sends a message
-/// kind that was added in a later revision. This is handled by dropping the
-/// message.
+/// Error returned by [`MsgType::try_from`] when the numeric value on the wire
+/// doesn't correspond to any known variant.
+///
+/// Appears when a peer advertises a protocol version we recognize but sends a
+/// message kind that was added in a later revision. This is handled by dropping
+/// the message.
 #[derive(Debug)]
 pub struct InvalidEnumValue;
 
@@ -224,9 +226,10 @@ pub struct MsgWriteClose {
     pub stream: i32,
 }
 
-/// Payload of [`MsgType::WriteDone`], added in tmux 3.8. Sent by the
-/// client once a write stream is fully written and closed. `error` is 0 or
-/// the errno of the failed write or close. The server only waits for it
+/// Payload of [`MsgType::WriteDone`], added in tmux 3.8.
+///
+/// Sent by the client once a write stream is fully written and closed. `error`
+/// is 0 or the errno of the failed write or close. The server only waits for it
 /// when the client set the `WRITE_ACK` flag.
 #[repr(C)]
 pub struct MsgWriteDone {

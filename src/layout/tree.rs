@@ -1097,6 +1097,7 @@ impl Layout {
     /// A child's size when its parent goes from `previous` to `size`
     /// (`layout_new_pane_size)`: in proportion, leaving room for the
     /// `count_left` cells still to come in `size_left`.
+    #[expect(clippy::too_many_arguments, reason = "the arguments of tmux's layout_new_pane_size")]
     fn new_pane_size(
         &self,
         previous: u32,

@@ -106,6 +106,7 @@ fn job_take(id: JobId) -> Option<Box<Job>> {
 }
 
 #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
+#[expect(clippy::too_many_arguments, reason = "the arguments of tmux's job_run")]
 pub unsafe fn job_run(
     cmd: Option<&CStr>,
     argv: &[CString],

@@ -19,7 +19,7 @@
 //! one of eight sections: left, centre, right and absolute centre (from
 //! `align=`), the list (`list=on`), its left and right markers
 //! (`list=left-marker`, `list=right-marker`) and what follows the list.
-//! Each section is a line of cells as screen_write_cell would fill a one
+//! Each section is a line of cells as `screen_write_cell` would fill a one
 //! line screen, so wide characters take padding cells and zero width
 //! characters join the cell before ([`tmux_utf8::combined`]). Then the
 //! sections are trimmed to the available width and placed as C does:
@@ -29,10 +29,10 @@
 //! The result ([`Drawn`]) is what to write, not a screen: a fill colour,
 //! runs of cells at columns from the cursor (in order, later ones
 //! overwrite earlier ones) and the ranges (`range=`) at their columns.
-//! The adapter in tmux-rs writes it with screen_write.
+//! The adapter in tmux-rs writes it with `screen_write`.
 //!
 //! Styles are parsed by the caller ([`DrawHost::parse_style`], style.c's
-//! style_parse) into [`Style`]. The style types and the parser are
+//! `style_parse`) into [`Style`]. The style types and the parser are
 //! tmux-style's, re-exported here.
 //!
 //! Some of C's quirks are kept on purpose, as they decide what is drawn:
@@ -52,7 +52,7 @@ use crate::text::{Char, printable, read_char};
 
 /// What drawing needs from the caller.
 pub trait DrawHost {
-    /// style_parse: applies the style text `text` to `style`, with `base`
+    /// `style_parse`: applies the style text `text` to `style`, with `base`
     /// as what `default` resets the colours and attributes to. Returns
     /// false when `text` is not a valid style, then `style` must be as it
     /// was.
@@ -161,7 +161,7 @@ impl Line {
         self.cells.len() as u32
     }
 
-    /// Writes a cell at the cursor as screen_write_cell does on a line
+    /// Writes a cell at the cursor as `screen_write_cell` does on a line
     /// wide enough for everything: a zero width character joins the cell
     /// before or is dropped, a wide one is followed by padding.
     fn write(&mut self, gc: &GridCell) {
@@ -197,7 +197,7 @@ impl Line {
         }
     }
 
-    /// Writes `n` copies of the ASCII character `ch` (format_draw_many).
+    /// Writes `n` copies of the ASCII character `ch` (`format_draw_many`).
     fn write_many(&mut self, style: &GridCell, ch: u8, n: usize) {
         let mut gc = *style;
         gc.data = Utf8Data::single(ch);
@@ -206,7 +206,7 @@ impl Line {
         }
     }
 
-    /// The cells screen_write_fast_copy copies from column `start`: up
+    /// The cells `screen_write_fast_copy` copies from column `start`: up
     /// to `width` columns, stopping before a character that does not fit.
     fn copy(&self, start: u32, width: u32) -> Vec<GridCell> {
         let end = start + width;
@@ -225,7 +225,7 @@ impl Line {
     }
 }
 
-/// A range while drawing (C's struct format_range): its section and the
+/// A range while drawing (C's struct `format_range)`: its section and the
 /// columns in it, or on the output once the section is placed.
 #[derive(Clone, Copy)]
 struct SectionRange {
@@ -238,7 +238,7 @@ struct SectionRange {
 }
 
 impl SectionRange {
-    /// format_is_type: whether `sy` continues this range.
+    /// `format_is_type`: whether `sy` continues this range.
     fn is_type(&self, sy: &Style) -> bool {
         if self.kind != sy.range_type {
             return false;
@@ -286,8 +286,8 @@ impl Output<'_> {
         self.puts.push(Put { x, cells });
     }
 
-    /// format_draw_put: draws `width` columns of a section from `start`
-    /// at `offset`, and moves its ranges there (format_update_ranges).
+    /// `format_draw_put`: draws `width` columns of a section from `start`
+    /// at `offset`, and moves its ranges there (`format_update_ranges`).
     fn put(&mut self, section: Section, offset: u32, start: u32, width: u32) {
         self.copy(section, offset, start, width);
         self.ranges.retain_mut(|fr| {
@@ -308,7 +308,7 @@ impl Output<'_> {
         });
     }
 
-    /// format_draw_put_list: draws the list in `width` columns at
+    /// `format_draw_put_list`: draws the list in `width` columns at
     /// `offset`. When it does not fit, the focus stays visible and the
     /// markers show on the sides that are cut.
     fn put_list(&mut self, mut offset: u32, mut width: u32, focus_start: i32, focus_end: i32) {
@@ -350,7 +350,7 @@ impl Output<'_> {
         self.put(Section::List, offset, start, width);
     }
 
-    /// format_draw_none: no list.
+    /// `format_draw_none`: no list.
     fn none(&mut self, available: u32) {
         let mut width_left = self.cx(Section::Left);
         let mut width_centre = self.cx(Section::Centre);
@@ -397,7 +397,7 @@ impl Output<'_> {
         );
     }
 
-    /// format_draw_left: the list is part of the left.
+    /// `format_draw_left`: the list is part of the left.
     fn left(&mut self, available: u32, focus_start: i32, focus_end: i32) {
         let mut width_left = self.cx(Section::Left);
         let mut width_centre = self.cx(Section::Centre);
@@ -464,7 +464,7 @@ impl Output<'_> {
         );
     }
 
-    /// format_draw_centre: the list is part of the centre.
+    /// `format_draw_centre`: the list is part of the centre.
     fn centre(&mut self, available: u32, focus_start: i32, focus_end: i32) {
         let mut width_left = self.cx(Section::Left);
         let mut width_centre = self.cx(Section::Centre);
@@ -543,7 +543,7 @@ impl Output<'_> {
         );
     }
 
-    /// format_draw_right: the list is part of the right.
+    /// `format_draw_right`: the list is part of the right.
     fn right(&mut self, available: u32, focus_start: i32, focus_end: i32) {
         let mut width_left = self.cx(Section::Left);
         let mut width_centre = self.cx(Section::Centre);
@@ -613,7 +613,7 @@ impl Output<'_> {
         );
     }
 
-    /// format_draw_absolute_centre: the list is in the centre of all the
+    /// `format_draw_absolute_centre`: the list is in the centre of all the
     /// space, with the absolute centre before it and after it after.
     fn absolute_centre(&mut self, available: u32, focus_start: i32, focus_end: i32) {
         let mut width_left = self.cx(Section::Left);
@@ -688,10 +688,15 @@ fn at(s: &[u8], i: usize) -> u8 {
     s.get(i).copied().unwrap_or(0)
 }
 
-/// format_draw: lays out `expanded` in `available` columns with the cell
-/// `base` as the default style. With `ranges` set the ranges are worked
-/// out, and with `default_colours` set every style keeps the colours of
+/// `format_draw`: lays out `expanded` in `available` columns.
+///
+/// The cell `base` is the default style. With `ranges` set the ranges are
+/// worked out, and with `default_colours` set every style keeps the colours of
 /// the default. A style without its closing `]` draws nothing.
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 pub fn draw<H: DrawHost + ?Sized>(
     host: &mut H,
     base: &GridCell,

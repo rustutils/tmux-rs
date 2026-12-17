@@ -1788,13 +1788,13 @@ fn the_cursor_style_sets_shape_and_blinking() {
     use crate::screen::ScreenCursorStyle;
     let mut p = Term::new(20, 5);
     p.feed(b"\x1b[3 q");
-    assert!(p.screen.cstyle == ScreenCursorStyle::Underline);
+    assert_eq!(p.screen.cstyle, ScreenCursorStyle::Underline);
     assert!(p.mode().intersects(ModeFlag::MODE_CURSOR_BLINKING));
     p.feed(b"\x1b[6 q");
-    assert!(p.screen.cstyle == ScreenCursorStyle::Bar);
+    assert_eq!(p.screen.cstyle, ScreenCursorStyle::Bar);
     assert!(!p.mode().intersects(ModeFlag::MODE_CURSOR_BLINKING));
     p.feed(b"\x1b[0 q");
-    assert!(p.screen.cstyle == ScreenCursorStyle::Default);
+    assert_eq!(p.screen.cstyle, ScreenCursorStyle::Default);
 }
 
 #[test]

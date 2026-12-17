@@ -7,11 +7,12 @@
 
 use std::ffi::c_uint;
 
-/// A single stored UTF-8 character, packed into one `u32`. The encoding
-/// is opaque to this crate. `tmux-rs::utf8` owns the interning table and
-/// the conversion helpers (`utf8_from_data`, `utf8_to_data`, `utf8_set`,
-/// `utf8_build_one`). This crate just names the handle type so other
-/// shared data types (`GridExtdEntry`) can embed it.
+/// A single stored UTF-8 character, packed into one `u32`.
+///
+/// The encoding is opaque to this crate. `tmux-rs::utf8` owns the interning
+/// table and the conversion helpers (`utf8_from_data`, `utf8_to_data`,
+/// `utf8_set`, `utf8_build_one`). This crate just names the handle type so
+/// other shared data types (`GridExtdEntry`) can embed it.
 pub type Utf8Char = c_uint;
 
 /// Maximum combined-character size. Must fit a base codepoint plus any

@@ -208,14 +208,14 @@ impl<'a> GridReader<'a> {
 
     /// Handle line wrapping during forward iteration. If the cursor has moved
     /// past the end of the current line (`cx > *xx`), advances to the next line
-    /// (following WRAPPED flags). Updates `*xx` and `*yy` to reflect the new
-    /// line boundaries. Returns 0 if the cursor cannot advance further (reached
-    /// the last line). The cursor then stays one past `*xx`, but never past the
-    /// column after the last one: on a last line as wide as the grid 3.8 leaves
-    /// it at `sx + 1`, which no caller can show.
-    pub fn handle_wrap(&mut self, xx: &mut u32, yy: &mut u32) -> i32 {
+    /// (following WRAPPED flags), up to line `yy`. Updates `*xx` to reflect
+    /// the new line's end. Returns 0 if the cursor cannot advance further
+    /// (reached the last line). The cursor then stays one past `*xx`, but never
+    /// past the column after the last one: on a last line as wide as the grid
+    /// 3.8 leaves it at `sx + 1`, which no caller can show.
+    pub fn handle_wrap(&mut self, xx: &mut u32, yy: u32) -> i32 {
         while self.cx > *xx {
-            if self.cy == *yy {
+            if self.cy == yy {
                 self.cx = self.cx.min(self.gd.sx);
                 return 0;
             }
@@ -268,9 +268,9 @@ impl<'a> GridReader<'a> {
         } else {
             self.line_length()
         };
-        let mut yy = self.gd.hsize + self.gd.sy - 1;
+        let yy = self.gd.hsize + self.gd.sy - 1;
 
-        if self.handle_wrap(&mut xx, &mut yy) == 0 {
+        if self.handle_wrap(&mut xx, yy) == 0 {
             return;
         }
         if !self.in_set(WHITESPACE) {
@@ -278,7 +278,7 @@ impl<'a> GridReader<'a> {
                 loop {
                     self.cx += 1;
 
-                    if !(self.handle_wrap(&mut xx, &mut yy) != 0
+                    if !(self.handle_wrap(&mut xx, yy) != 0
                         && self.in_set(separators)
                         && !self.in_set(WHITESPACE))
                     {
@@ -289,7 +289,7 @@ impl<'a> GridReader<'a> {
                 loop {
                     self.cx += 1;
                     // Skip word characters: stop at separator or whitespace.
-                    if !(self.handle_wrap(&mut xx, &mut yy) != 0
+                    if !(self.handle_wrap(&mut xx, yy) != 0
                         && !self.in_set(separators)
                         && !self.in_set(WHITESPACE))
                     {
@@ -300,7 +300,7 @@ impl<'a> GridReader<'a> {
         }
         // Whitespace is stepped over by its width, so the cursor does
         // not stop inside a tab.
-        while self.handle_wrap(&mut xx, &mut yy) != 0 {
+        while self.handle_wrap(&mut xx, yy) != 0 {
             let width = self.in_set_width(WHITESPACE);
             if width == 0 {
                 break;
@@ -327,16 +327,16 @@ impl<'a> GridReader<'a> {
         } else {
             self.line_length()
         };
-        let mut yy = self.gd.hsize + self.gd.sy - 1;
+        let yy = self.gd.hsize + self.gd.sy - 1;
 
-        while self.handle_wrap(&mut xx, &mut yy) != 0 {
+        while self.handle_wrap(&mut xx, yy) != 0 {
             if self.in_set(WHITESPACE) {
                 self.cx += 1;
             } else if self.in_set(separators) {
                 loop {
                     self.cx += 1;
 
-                    if !(self.handle_wrap(&mut xx, &mut yy) != 0
+                    if !(self.handle_wrap(&mut xx, yy) != 0
                         && self.in_set(separators)
                         && !self.in_set(WHITESPACE))
                     {
@@ -348,7 +348,7 @@ impl<'a> GridReader<'a> {
                 loop {
                     self.cx += 1;
 
-                    if !(self.handle_wrap(&mut xx, &mut yy) != 0
+                    if !(self.handle_wrap(&mut xx, yy) != 0
                         && !(self.in_set(WHITESPACE) || self.in_set(separators)))
                     {
                         break;

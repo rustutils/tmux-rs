@@ -237,11 +237,13 @@ pub fn signal_register(signum: c_int, callback: Box<dyn Fn()>) -> Option<SignalH
 /// Self-pipe signal registration for non-Linux platforms.
 #[cfg(not(target_os = "linux"))]
 pub fn signal_register(signum: c_int, callback: Box<dyn Fn()>) -> Option<SignalHandle> {
+    use signal_hook::low_level::pipe;
+
     // Create a non-blocking pipe.
     let (read_fd, write_fd) = pipe_nonblock().ok()?;
 
     // Register signal-hook to write a byte on signal delivery.
-    let sig_id = signal_hook::low_level::pipe::register(signum, write_fd).ok()?;
+    let sig_id = pipe::register(signum, write_fd).ok()?;
 
     // Register the read end with calloop.
     let generic = Generic::new(read_fd, Interest::READ, Mode::Level);
@@ -728,7 +730,7 @@ mod tests {
         );
         assert_eq!(unsafe { libc::write(write_fd, b"x".as_ptr().cast(), 1) }, 1);
         event_loop(crate::EVLOOP_ONCE);
-        event_loop(crate::EVLOOP_NONBLOCK);
+        event_loop(EVLOOP_NONBLOCK);
         assert_eq!(fired.get(), 1);
         assert!(slot.borrow().is_none());
         close_pair(read_fd, write_fd);
@@ -755,9 +757,9 @@ mod tests {
         drop(outer);
         // The inner timer was dropped with the outer callback, so it
         // never fires.
-        event_loop(crate::EVLOOP_NONBLOCK);
+        event_loop(EVLOOP_NONBLOCK);
         std::thread::sleep(Duration::from_millis(5));
-        event_loop(crate::EVLOOP_NONBLOCK);
+        event_loop(EVLOOP_NONBLOCK);
         assert_eq!(inner_fired.get(), 0);
     }
 
@@ -850,7 +852,7 @@ mod tests {
         use std::os::fd::AsRawFd;
         let file = TempFile::new("kind");
         assert!(is_regular_file(file.1.as_raw_fd()));
-        let (reader, _writer) = std::io::pipe().unwrap();
+        let (reader, _writer) = io::pipe().unwrap();
         assert!(!is_regular_file(reader.as_raw_fd()));
         assert!(!is_regular_file(-1));
     }
@@ -874,7 +876,7 @@ mod tests {
             crate::EV_READ,
             Box::new(move |_, _| f.set(f.get() + 1)),
         );
-        event_loop(crate::EVLOOP_NONBLOCK);
+        event_loop(EVLOOP_NONBLOCK);
         assert_eq!(fired.get(), 1);
     }
 

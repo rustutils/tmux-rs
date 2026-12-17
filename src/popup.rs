@@ -554,6 +554,7 @@ pub unsafe fn popup_modify(
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "the arguments of tmux's popup_display")]
 pub unsafe fn popup_display(
     flags: PopupFlag,
     mut lines: BoxLines,

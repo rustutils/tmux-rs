@@ -231,7 +231,7 @@ pub unsafe fn imsg_read(imsgbuf: *mut ImsgBuf) -> isize {
                 // C also added the received descriptors not taken yet, but the
                 // port never counted them and tmux 3.8 dropped this check.
                 if getdtablecount()
-                    + ((CMSG_SPACE(size_of::<libc::c_int>() as u32) - CMSG_SPACE(0)) as i32
+                    + ((CMSG_SPACE(size_of::<c_int>() as u32) - CMSG_SPACE(0)) as i32
                         / size_of::<c_int>() as i32)
                     >= getdtablesize()
                 {

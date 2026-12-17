@@ -945,7 +945,7 @@ mod tests {
         // The cursor keeps its row, the selection its ends.
         assert_eq!(m.cursor_line(), line - 2);
         assert_eq!((m.selx, m.sely, m.endsely), (selx, sely, sely));
-        assert!(m.cursordrag == CursorDrag::None);
+        assert_eq!(m.cursordrag, CursorDrag::None);
 
         assert_eq!(run(&mut m, vi, CoreCommand::ScrollDownAndCancel, 6, None), Action::Nothing);
         assert_eq!(m.oy, 0);
@@ -988,7 +988,7 @@ mod tests {
         assert_eq!(m.oy, 6);
         // With vi keys the cursor stays on its line of text.
         assert_eq!(m.cursor_line(), line);
-        assert!(m.cursordrag == CursorDrag::EndSel);
+        assert_eq!(m.cursordrag, CursorDrag::EndSel);
     }
 
     #[test]

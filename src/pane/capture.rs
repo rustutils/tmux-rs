@@ -110,7 +110,7 @@ pub fn line_range(hsize: u32, sy: u32, start: Bound, end: Bound) -> (u32, u32) {
 /// The text of the lines of `grid` that `request` asks for, `sx`
 /// columns wide, each line ending in a newline unless -J joins it to
 /// the next. Hyperlinks come from `links` with -e.
-pub fn capture(grid: &mut Grid, sx: u32, request: &CaptureRequest, links: Option<&dyn HyperlinkLookup>) -> Vec<u8> {
+pub fn capture(grid: &Grid, sx: u32, request: &CaptureRequest, links: Option<&dyn HyperlinkLookup>) -> Vec<u8> {
     let (top, bottom) = line_range(grid.hsize, grid.sy, request.start, request.end);
     let mut flags = GridStringFlags::empty();
     if request.sequences {
@@ -453,12 +453,12 @@ mod tests {
 
     #[test]
     fn captures_lines_without_trailing_spaces() {
-        let mut g = grid(&["one  ", "two"]);
-        assert_eq!(capture(&mut g, 10, &request(), None), b"one\ntwo\n");
+        let g = grid(&["one  ", "two"]);
+        assert_eq!(capture(&g, 10, &request(), None), b"one\ntwo\n");
         let mut keep = request();
         keep.trailing_spaces = true;
         keep.end = Bound::Line(0);
-        assert_eq!(capture(&mut g, 10, &keep, None), b"one       \n");
+        assert_eq!(capture(&g, 10, &keep, None), b"one       \n");
     }
 
     #[test]
@@ -467,8 +467,8 @@ mod tests {
         g.get_line(0).flags |= GridLineFlag::WRAPPED;
         let mut join = request();
         join.join = true;
-        assert_eq!(capture(&mut g, 10, &join, None), b"0123456789ab\n");
-        assert_eq!(capture(&mut g, 10, &request(), None), b"0123456789\nab\n");
+        assert_eq!(capture(&g, 10, &join, None), b"0123456789ab\n");
+        assert_eq!(capture(&g, 10, &request(), None), b"0123456789\nab\n");
     }
 
     #[test]
@@ -482,7 +482,7 @@ mod tests {
         r.times = true;
         r.flags = true;
         assert_eq!(
-            String::from_utf8(capture(&mut g, 10, &r, None)).unwrap(),
+            String::from_utf8(capture(&g, 10, &r, None)).unwrap(),
             "0 0 PW 0123456789\n1 1700000000 DH ab\n2 0 - c\n"
         );
     }
@@ -515,8 +515,8 @@ mod tests {
         let mut r = request();
         r.hyperlinks = true;
         r.numbers = true;
-        assert_eq!(capture(&mut g, 10, &r, Some(&Links)), b"0 http://a/ http://b/\n");
-        assert_eq!(capture(&mut g, 10, &r, None), b"");
+        assert_eq!(capture(&g, 10, &r, Some(&Links)), b"0 http://a/ http://b/\n");
+        assert_eq!(capture(&g, 10, &r, None), b"");
     }
 
     #[test]
@@ -527,7 +527,7 @@ mod tests {
         let mut r = request();
         r.numbers = true;
         r.start = Bound::Edge;
-        assert_eq!(capture(&mut g, 10, &r, None), b"-2 a\n-1 b\n0 c\n");
+        assert_eq!(capture(&g, 10, &r, None), b"-2 a\n-1 b\n0 c\n");
     }
 
     #[test]

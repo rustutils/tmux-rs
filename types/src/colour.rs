@@ -29,10 +29,11 @@ pub const COLOUR_FLAG_256: i32 = 0x01000000;
 /// as `(r << 16) | (g << 8) | b`.
 pub const COLOUR_FLAG_RGB: i32 = 0x02000000;
 
-/// High-bit tag: this colour is a theme colour, one of
-/// [`COLOUR_THEME_COUNT`] slots in the low byte (3.8). A client maps it
-/// to a real colour when it is drawn, from the `theme` option and the
-/// `dark-theme-*` or `light-theme-*` option of its slot.
+/// High-bit tag: this colour is a theme colour, one of [`COLOUR_THEME_COUNT`]
+/// slots in the low byte (3.8).
+///
+/// A client maps it to a real colour when it is drawn, from the `theme` option
+/// and the `dark-theme-*` or `light-theme-*` option of its slot.
 pub const COLOUR_FLAG_THEME: i32 = 0x04000000;
 
 /// How many theme colours there are.
@@ -158,10 +159,11 @@ impl ThemeColours {
     }
 }
 
-/// A colour as tmux encodes it: 0 to 7 and 90 to 97 the ANSI colours,
-/// 8 the default and 9 the terminal's, an index of the 256 colour
-/// palette with [`COLOUR_FLAG_256`], an RGB triplet with
-/// [`COLOUR_FLAG_RGB`] or a theme slot with [`COLOUR_FLAG_THEME`]. -1,
+/// A colour as tmux encodes it.
+///
+/// 0 to 7 and 90 to 97 are the ANSI colours, 8 the default and 9 the
+/// terminal's. An index of the 256 colour palette has [`COLOUR_FLAG_256`], an
+/// RGB triplet [`COLOUR_FLAG_RGB`] and a theme slot [`COLOUR_FLAG_THEME`]. -1,
 /// [`Colour::NONE`], is no colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(transparent)]
@@ -531,6 +533,10 @@ fn palette_to_16(n: u8) -> u8 {
 }
 
 /// An X11 colour name, or greyN or grayN with N a percentage, as RGB.
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn by_name(name: &str) -> Option<Colour> {
     const COLOURS: [(&str, i32); 578] = [
         ("AliceBlue", 0xf0f8ff),

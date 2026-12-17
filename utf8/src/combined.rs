@@ -11,10 +11,12 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-//! Combined characters (utf8-combined.c) and the decision
-//! screen_write_combine makes: whether a character joins the cell before
-//! it (zero width characters, zero width joiners, variation selectors,
-//! flags, skin tones and Hangul Jamo).
+//! Combined characters (utf8-combined.c), and whether a character joins the
+//! cell before it.
+//!
+//! This is the decision `screen_write_combine` makes, for zero width
+//! characters, zero width joiners, variation selectors, flags, skin tones and
+//! Hangul Jamo.
 //!
 //! Both the screen writer and format drawing (tmux-format) put
 //! characters into cells this way, so the decision lives here as
@@ -70,10 +72,11 @@ static UTF8_SKIN_TONE_BASES: [wchar_t; 72] = [
     0x1F9DE, 0x1F9DF,
 ];
 
-/// Whether `add` should combine with `with`, the cell before it. Two
-/// single regional indicators make a flag, and a skin tone modifier
-/// combines with an emoji that takes one. Only the first character of
-/// each is looked at.
+/// Whether `add` should combine with `with`, the cell before it.
+///
+/// Two single regional indicators make a flag, and a skin tone modifier
+/// combines with an emoji that takes one. Only the first character of each is
+/// looked at.
 pub fn utf8_should_combine(with: &Utf8Data, add: &Utf8Data) -> bool {
     let (Some(w), Some(a)) = (with.to_wchar(), add.to_wchar()) else {
         return false;
@@ -150,7 +153,7 @@ pub fn hanguljamo_check_state(prev: &Utf8Data, ud: &Utf8Data) -> HangulJamoState
 }
 
 /// What to do with a character written after a cell, the decision of
-/// screen_write_combine.
+/// `screen_write_combine`.
 #[derive(Copy, Clone)]
 pub enum Combine {
     /// Drop the character: it makes no sense on its own and cannot join
@@ -170,12 +173,13 @@ pub enum Combine {
     },
 }
 
-/// Decides whether `ud` joins `last`, the character of the cell the
-/// cursor follows, as screen_write_combine does. `last` is None when
-/// there is no cell to join: at the left edge, or when the cell before
-/// is padding or its width does not match how far back it starts (the
-/// caller looks one cell back, or two when the cell before is padding
-/// and not in the first column).
+/// Decides whether `ud` joins `last`, as `screen_write_combine` does.
+///
+/// `last` is the character of the cell the cursor follows. It is None when
+/// there is no cell to join: at the left edge, or when the cell before is
+/// padding or its width does not match how far back it starts (the caller looks
+/// one cell back, or two when the cell before is padding and not in the first
+/// column).
 ///
 /// `vs_wide` is the variation-selector-always-wide option: whether
 /// variation selector 16 makes the character before it two columns

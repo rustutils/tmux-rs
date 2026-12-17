@@ -13,3 +13,6 @@ description  = "Styles of tmux-rs: the #[] and option style types, their parser 
 tmux-compat = { path = "../compat" }
 tmux-types  = { path = "../types" }
 tmux-utf8   = { path = "../utf8" }
+
+[lints]
+workspace = true

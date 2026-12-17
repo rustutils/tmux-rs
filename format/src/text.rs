@@ -8,7 +8,7 @@ use crate::Tm;
 use crate::parse::skip;
 
 /// What reading one UTF-8 character at a position found, as
-/// utf8_open and utf8_append report it.
+/// `utf8_open` and `utf8_append` report it.
 pub(crate) enum Char {
     /// A complete character of `size` bytes and `width` columns.
     Done { size: usize, width: u32 },
@@ -20,7 +20,7 @@ pub(crate) enum Char {
 use tmux_utf8::char_width;
 
 /// Reads a UTF-8 character at `i`, or None when `s[i]` is not a lead
-/// byte (utf8_open fails). Like utf8_append, it takes as many bytes as
+/// byte (`utf8_open` fails). Like `utf8_append`, it takes as many bytes as
 /// the lead byte says before it decides.
 pub(crate) fn read_char(s: &[u8], i: usize) -> Option<Char> {
     let size = match s[i] {
@@ -60,7 +60,7 @@ pub(crate) fn printable(b: u8) -> bool {
     (0x20..0x7f).contains(&b)
 }
 
-/// format_leading_hashes: counts the #s at `i` and their width. Returns
+/// `format_leading_hashes`: counts the #s at `i` and their width. Returns
 /// where to go on (the [ of a style is left for the caller), the count
 /// and the width.
 fn leading_hashes(s: &[u8], i: usize) -> (usize, usize, u32) {
@@ -78,7 +78,7 @@ fn leading_hashes(s: &[u8], i: usize) -> (usize, usize, u32) {
     (i + n - 1, n, width)
 }
 
-/// format_width: the display width, without #[] styles.
+/// `format_width`: the display width, without #[] styles.
 pub fn format_width(s: &[u8]) -> u32 {
     let mut width = 0;
     let mut i = 0;
@@ -111,7 +111,7 @@ pub fn format_width(s: &[u8]) -> u32 {
     width
 }
 
-/// format_trim_left: keeps the first `limit` columns, with styles.
+/// `format_trim_left`: keeps the first `limit` columns, with styles.
 pub fn trim_left(s: &[u8], limit: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len());
     let mut width = 0;
@@ -163,7 +163,7 @@ pub fn trim_left(s: &[u8], limit: u32) -> Vec<u8> {
     out
 }
 
-/// format_trim_right: keeps the last `limit` columns, with styles.
+/// `format_trim_right`: keeps the last `limit` columns, with styles.
 pub fn trim_right(s: &[u8], limit: u32) -> Vec<u8> {
     let total = format_width(s);
     if total <= limit {
@@ -224,7 +224,7 @@ pub fn trim_right(s: &[u8], limit: u32) -> Vec<u8> {
     out
 }
 
-/// utf8_cstrwidth: the width without looking at styles (used by `p`).
+/// `utf8_cstrwidth`: the width without looking at styles (used by `p`).
 fn cstr_width(s: &[u8]) -> u32 {
     let mut width = 0;
     let mut i = 0;
@@ -242,7 +242,7 @@ fn cstr_width(s: &[u8]) -> u32 {
     width
 }
 
-/// utf8_padcstr and utf8_rpadcstr: pads with spaces on the right
+/// `utf8_padcstr` and `utf8_rpadcstr`: pads with spaces on the right
 /// (`left` true, the value stays on the left) or on the left.
 pub fn pad(s: &[u8], width: u32, left: bool) -> Vec<u8> {
     let n = cstr_width(s);
@@ -261,7 +261,7 @@ pub fn pad(s: &[u8], width: u32, left: bool) -> Vec<u8> {
     out
 }
 
-/// format_quote_shell.
+/// `format_quote_shell`.
 pub(crate) fn quote_shell(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len() * 2);
     for &c in s {
@@ -273,7 +273,7 @@ pub(crate) fn quote_shell(s: &[u8]) -> Vec<u8> {
     out
 }
 
-/// format_quote_shell_single.
+/// `format_quote_shell_single`.
 pub(crate) fn quote_shell_single(s: &[u8]) -> Vec<u8> {
     let mut out = vec![b'\''];
     for &c in s {
@@ -287,7 +287,7 @@ pub(crate) fn quote_shell_single(s: &[u8]) -> Vec<u8> {
     out
 }
 
-/// format_quote_style: doubles each #.
+/// `format_quote_style`: doubles each #.
 pub(crate) fn quote_style(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len() * 2);
     for &c in s {
@@ -299,7 +299,7 @@ pub(crate) fn quote_style(s: &[u8]) -> Vec<u8> {
     out
 }
 
-/// utf8_stravis: vis() on everything but complete UTF-8 characters.
+/// `utf8_stravis`: `vis()` on everything but complete UTF-8 characters.
 fn stravis(s: &[u8], flag: VisFlags) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len() * 2);
     let mut i = 0;
@@ -324,7 +324,7 @@ fn stravis(s: &[u8], flag: VisFlags) -> Vec<u8> {
     out
 }
 
-/// args_escape: quotes a value so the command parser reads it back as
+/// `args_escape`: quotes a value so the command parser reads it back as
 /// one argument (`q/a`).
 pub(crate) fn args_escape(s: &[u8]) -> Vec<u8> {
     if s.is_empty() {
@@ -646,8 +646,8 @@ fn scale2(mut v: f64, mut exp: i64) -> f64 {
     v * 2f64.powi(exp as i32)
 }
 
-/// A double to long long and back, as x86_64 converts it: out of range
-/// values and NaN become INT64_MIN (arm64 saturates instead, so C tmux's
+/// A double to long long and back, as `x86_64` converts it: out of range
+/// values and NaN become `INT64_MIN` (arm64 saturates instead, so C tmux's
 /// output for `#{e|/|:1,0}` depends on the machine). The result is
 /// never negative zero.
 pub(crate) fn to_long_long(v: f64) -> f64 {
@@ -663,7 +663,7 @@ fn nan(negative: bool) -> f64 {
     if negative { -f64::NAN } else { f64::NAN }
 }
 
-/// The NaN x86_64 gives for `left op right` when one is NaN or the
+/// The NaN `x86_64` gives for `left op right` when one is NaN or the
 /// operation is invalid: the left NaN, else the right one, else the
 /// default NaN, which is negative. Rust on other machines may give
 /// another NaN, so this picks it.
@@ -680,10 +680,10 @@ pub(crate) fn x86_nan(left: f64, right: f64, result: f64) -> f64 {
     nan(true)
 }
 
-/// glibc's fmod on x86_64, NaNs included: with two NaNs the result is
+/// glibc's fmod on `x86_64`, NaNs included: with two NaNs the result is
 /// negative only when both are, with one it keeps that one's sign, and
 /// an invalid operation gives the negative default NaN. Checked against
-/// tmux 3.8 on x86_64.
+/// tmux 3.8 on `x86_64`.
 pub(crate) fn fmod(left: f64, right: f64) -> f64 {
     match (left.is_nan(), right.is_nan()) {
         (true, true) => nan(left.is_sign_negative() && right.is_sign_negative()),
@@ -721,7 +721,7 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-/// ctime_r without its newline. ctime's names are always English.
+/// `ctime_r` without its newline. ctime's names are always English.
 pub(crate) fn ctime(tm: &Tm) -> Vec<u8> {
     let day = DAYS.get(tm.wday as usize).unwrap_or(&"???");
     let month = MONTHS.get(tm.mon as usize).unwrap_or(&"???");
@@ -736,7 +736,7 @@ pub(crate) fn ctime(tm: &Tm) -> Vec<u8> {
     .into_bytes()
 }
 
-/// format_relative_time: "1d2h", "3m4s" and so on, None in the future.
+/// `format_relative_time`: "1d2h", "3m4s" and so on, None in the future.
 pub(crate) fn relative_time(now: i64, t: i64) -> Option<Vec<u8>> {
     if t > now {
         return None;

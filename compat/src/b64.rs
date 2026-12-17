@@ -1,9 +1,11 @@
 // https://www.rfc-editor.org/rfc/rfc4648
 
-/// Decodes base64 from `src` into `dst` as the BSD `b64_pton` that C tmux
-/// uses does: white space anywhere is skipped and `=` padding is
-/// accepted. Returns the number of bytes stored, None when the input is
-/// not valid base64 or does not fit.
+/// Decodes base64 from `src` into `dst`, as the BSD `b64_pton` that C tmux
+/// uses.
+///
+/// White space anywhere is skipped and `=` padding is accepted. Returns the
+/// number of bytes stored, None when the input is not valid base64 or does not
+/// fit.
 pub fn b64_decode(src: &[u8], dst: &mut [u8]) -> Option<usize> {
     pton(src, dst).ok()
 }

@@ -1193,6 +1193,7 @@ impl CopyMode {
     /// and `oy` are the history's size and the offset before the move,
     /// `oldy` the cursor's row then. A line below the cursor's row is
     /// left to `acquire_cursor_down`.
+    #[expect(clippy::too_many_arguments, reason = "the arguments of tmux's window_copy_acquire_cursor_up")]
     pub(crate) fn acquire_cursor_up<S: WriterSink, H: CopyHost>(
         &mut self,
         sink: &mut S,
@@ -1248,6 +1249,7 @@ impl CopyMode {
     /// is the height of the screen, the rest as for
     /// `acquire_cursor_up`. `no_reset` is passed on to the selection's
     /// update.
+    #[expect(clippy::too_many_arguments, reason = "the arguments of tmux's window_copy_acquire_cursor_down")]
     pub(crate) fn acquire_cursor_down<S: WriterSink, H: CopyHost>(
         &mut self,
         sink: &mut S,
@@ -2338,14 +2340,14 @@ mod tests {
         assert_eq!(t.pos(), (3, 4));
         go!(t, other_end);
         assert_eq!(t.pos(), (2, 3));
-        assert!(t.m.cursordrag == CursorDrag::Sel);
+        assert_eq!(t.m.cursordrag, CursorDrag::Sel);
         // The start now follows the cursor.
         go!(t, cursor_left);
         assert_eq!((t.m.selx, t.m.sely), (1, 3));
         assert_eq!((t.m.endselx, t.m.endsely), (3, 4));
         go!(t, other_end);
         assert_eq!(t.pos(), (3, 4));
-        assert!(t.m.cursordrag == CursorDrag::EndSel);
+        assert_eq!(t.m.cursordrag, CursorDrag::EndSel);
     }
 
     #[test]
@@ -2392,8 +2394,8 @@ mod tests {
         go!(t, select_line, 1);
         assert_eq!((t.m.selx, t.m.sely), (0, 3));
         assert_eq!((t.m.endselx, t.m.endsely), (11, 3));
-        assert!(t.m.selflag == SelFlag::Line);
-        assert!(t.m.lineflag == LineSel::LeftRight);
+        assert_eq!(t.m.selflag, SelFlag::Line);
+        assert_eq!(t.m.lineflag, LineSel::LeftRight);
         assert_eq!((t.m.dx, t.m.dy), (4, 3));
         // The selection grows by lines.
         go!(t, cursor_down, false);
@@ -2423,7 +2425,7 @@ mod tests {
             assert_eq!((t.m.endselx, t.m.endsely), (end, 3));
             assert_eq!((t.m.selrx, t.m.selry), (4, 3));
             assert_eq!((t.m.endselrx, t.m.endselry), (end, 3));
-            assert!(t.m.selflag == SelFlag::Word);
+            assert_eq!(t.m.selflag, SelFlag::Word);
             assert_eq!(t.m.separators.as_deref(), Some(c"."));
             assert_eq!((t.m.dx, t.m.dy), (5, 3));
         }

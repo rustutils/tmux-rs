@@ -12,5 +12,5 @@ publish     = false
 [dependencies]
 libc = { version = "0.2" }
 
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
+[lints]
+workspace = true

@@ -1,12 +1,12 @@
-//! Expanding a parsed format (format_expand1 and format_replace).
+//! Expanding a parsed format (`format_expand1` and `format_replace`).
 //!
-//! The functions here follow format.c's: [`expand1`] is format_expand1,
-//! [`replace`] is format_replace with its modifier switch, [`find`] is
-//! format_find, and the loops, the conditional, the operators and the
+//! The functions here follow format.c's: [`expand1`] is `format_expand1`,
+//! [`replace`] is `format_replace` with its modifier switch, [`find`] is
+//! `format_find`, and the loops, the conditional, the operators and the
 //! expression are their C namesakes. Where C scans text at run time
-//! (format_skip1) it also checks the time limit, so the evaluator checks
+//! (`format_skip1`) it also checks the time limit, so the evaluator checks
 //! it at the same places even though the text was scanned when parsed.
-//! With logging on (display -v), each step logs the line C's format_log
+//! With logging on (display -v), each step logs the line C's `format_log`
 //! does, through [`FormatEnv::log`].
 
 use std::cell::{Cell, RefCell};
@@ -17,31 +17,31 @@ use crate::parse::{Format, Mark, Part, Replace, parse, strip};
 use crate::text;
 use crate::{ClientQuery, FormatEnv, Host, LoopKind, LoopSort, NameKind, SortOrder, Value};
 
-/// How deep expansions may nest (FORMAT_LOOP_LIMIT).
+/// How deep expansions may nest (`FORMAT_LOOP_LIMIT`).
 const LOOP_LIMIT: u32 = 100;
-/// How long one expansion may take, in milliseconds (FORMAT_TIME_LIMIT).
+/// How long one expansion may take, in milliseconds (`FORMAT_TIME_LIMIT`).
 const TIME_LIMIT: u64 = 100;
 
-/// How many characters C's loops over text (format_unescape,
-/// format_strip) go between two checks of the time limit
-/// (FORMAT_TIME_LOOP_CHECK). Text shorter than this is never checked.
+/// How many characters C's loops over text (`format_unescape`,
+/// `format_strip`) go between two checks of the time limit
+/// (`FORMAT_TIME_LOOP_CHECK`). Text shorter than this is never checked.
 const TIME_LOOP_CHECK: usize = 10000;
-/// The largest width for `=` and `p` (FORMAT_MAX_WIDTH).
+/// The largest width for `=` and `p` (`FORMAT_MAX_WIDTH`).
 const MAX_WIDTH: i64 = 10000;
-/// The most repeats for `R` (FORMAT_MAX_REPEAT).
+/// The most repeats for `R` (`FORMAT_MAX_REPEAT`).
 const MAX_REPEAT: i64 = 10000;
-/// The longest result of `R` (FORMAT_MAX_REPEAT_SIZE).
+/// The longest result of `R` (`FORMAT_MAX_REPEAT_SIZE`).
 const MAX_REPEAT_SIZE: usize = 65536;
-/// The largest precision for `e` (FORMAT_MAX_PRECISION).
+/// The largest precision for `e` (`FORMAT_MAX_PRECISION`).
 const MAX_PRECISION: i64 = 100;
 /// How long each frame of `A` shows, in milliseconds
-/// (FORMAT_CYCLE_PERIOD).
+/// (`FORMAT_CYCLE_PERIOD`).
 const CYCLE_PERIOD: u64 = 100;
-/// The buffer C's format_expand1 formats time into.
+/// The buffer C's `format_expand1` formats time into.
 const EXPAND_TIME_MAX: usize = 8192;
-/// The buffer format_find formats `t/f` into.
+/// The buffer `format_find` formats `t/f` into.
 const TIME_FORMAT_MAX: usize = 512;
-/// The buffer format_pretty_time formats into.
+/// The buffer `format_pretty_time` formats into.
 const PRETTY_TIME_MAX: usize = 9;
 /// The cache is cleared when it holds this many formats.
 const CACHE_LIMIT: usize = 4096;
@@ -80,7 +80,7 @@ impl Engine {
         self.parses.get()
     }
 
-    /// format_expand, or format_expand_time with `flags.time`.
+    /// `format_expand`, or `format_expand_time` with `flags.time`.
     ///
     /// The start time for the time limit and the frames of `A` is
     /// [`Host::timer_ms`] now. Whether `A` animates
@@ -115,12 +115,12 @@ impl Engine {
 /// How to expand a format.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ExpandFlags {
-    /// FORMAT_EXPAND_TIME: run strftime over each level first
-    /// (format_expand_time).
+    /// `FORMAT_EXPAND_TIME`: run strftime over each level first
+    /// (`format_expand_time`).
     pub time: bool,
 }
 
-/// format_expand_state: what one expansion carries down.
+/// `format_expand_state`: what one expansion carries down.
 #[derive(Clone, Copy)]
 struct State<'a> {
     engine: &'a Engine,
@@ -131,19 +131,19 @@ struct State<'a> {
     top: &'a dyn FormatEnv,
     /// When the top level expansion started (es->start_time).
     start_ms: u64,
-    /// es->loop: how deep format_expand1 calls nest. Shared by every
+    /// es->loop: how deep `format_expand1` calls nest. Shared by every
     /// call with the same state, a new one for each copy C makes
-    /// (format_copy_state), so a level that returns early without
+    /// (`format_copy_state`), so a level that returns early without
     /// counting back down leaks as it does in C.
     depth: &'a Cell<u32>,
-    /// FORMAT_EXPAND_TIME: strftime each level first.
+    /// `FORMAT_EXPAND_TIME`: strftime each level first.
     time: bool,
-    /// FORMAT_EXPAND_NOJOBS and FORMAT_EXPAND_NOCYCLE, which C always
+    /// `FORMAT_EXPAND_NOJOBS` and `FORMAT_EXPAND_NOCYCLE`, which C always
     /// sets together: inside a job's command or output.
     nojobs: bool,
-    /// FORMAT_STATUS, where `A` animates.
+    /// `FORMAT_STATUS`, where `A` animates.
     status: bool,
-    /// format_logging.
+    /// `format_logging`.
     logging: bool,
 }
 
@@ -159,7 +159,7 @@ macro_rules! flog {
 }
 
 impl State<'_> {
-    /// format_check_time: false once the expansion took too long.
+    /// `format_check_time`: false once the expansion took too long.
     fn check_time(&self) -> bool {
         let t = self.host.timer_ms().saturating_sub(self.start_ms);
         if t < TIME_LIMIT {
@@ -170,7 +170,7 @@ impl State<'_> {
     }
 }
 
-/// format_true.
+/// `format_true`.
 fn is_true(s: &[u8]) -> bool {
     !s.is_empty() && s != b"0"
 }
@@ -180,7 +180,7 @@ fn bool_value(b: bool) -> Vec<u8> {
     if b { b"1".to_vec() } else { b"0".to_vec() }
 }
 
-/// format_expand1.
+/// `format_expand1`.
 fn expand1(st: &State<'_>, f: &Format) -> Vec<u8> {
     if f.raw.is_empty() || !st.check_time() {
         return Vec::new();
@@ -216,7 +216,7 @@ fn expand1(st: &State<'_>, f: &Format) -> Vec<u8> {
     out
 }
 
-/// Expands the parts of a format in order, format_expand1's loop.
+/// Expands the parts of a format in order, `format_expand1`'s loop.
 fn walk(st: &State<'_>, f: &Format) -> Vec<u8> {
     let mut out = Vec::new();
     for part in &f.parts {
@@ -259,7 +259,7 @@ fn walk(st: &State<'_>, f: &Format) -> Vec<u8> {
     out
 }
 
-/// format_job_get, without the job store: the env owns that. The
+/// `format_job_get`, without the job store: the env owns that. The
 /// command and the output expand without time, jobs and `A`.
 fn job(st: &State<'_>, raw: &[u8], cmd: &Format) -> Vec<u8> {
     let depth = Cell::new(st.depth.get());
@@ -277,7 +277,7 @@ fn job(st: &State<'_>, raw: &[u8], cmd: &Format) -> Vec<u8> {
 }
 
 /// The modifiers of one replacement after their arguments were expanded,
-/// as format_replace's switch leaves them: C's modifier flags and the
+/// as `format_replace`'s switch leaves them: C's modifier flags and the
 /// modifiers it keeps a pointer to (here their index).
 struct Mods {
     timestring: bool,
@@ -315,7 +315,7 @@ struct Mods {
     clients: bool,
     options: bool,
     environ: bool,
-    /// The modifier whose argument is loop_flags (the last `O` or `V`
+    /// The modifier whose argument is `loop_flags` (the last `O` or `V`
     /// with exactly one argument).
     loop_flags: Option<usize>,
     cmp: Option<usize>,
@@ -419,7 +419,11 @@ fn loop_sort(c: u8, arg: Option<&[u8]>) -> LoopSort {
     }
 }
 
-/// Reads the expanded modifiers as format_replace's switch does.
+/// Reads the expanded modifiers as `format_replace`'s switch does.
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn read_mods(r: &Replace, args: &[Vec<Vec<u8>>], sort: &mut LoopSort) -> Mods {
     let mut m = Mods::default();
     for (i, md) in r.mods.iter().enumerate() {
@@ -440,7 +444,7 @@ fn read_mods(r: &Replace, args: &[Vec<Vec<u8>>], sort: &mut LoopSort) -> Mods {
                 }
             }
             b"p" if !a.is_empty() => {
-                m.width = text::strtonum(&a[0], -MAX_WIDTH, MAX_WIDTH).unwrap_or(0)
+                m.width = text::strtonum(&a[0], -MAX_WIDTH, MAX_WIDTH).unwrap_or(0);
             }
             b"A" => {
                 m.cycle = true;
@@ -526,7 +530,11 @@ fn read_mods(r: &Replace, args: &[Vec<Vec<u8>>], sort: &mut LoopSort) -> Mods {
     m
 }
 
-/// format_replace. None when it fails, which stops the expansion.
+/// `format_replace`. None when it fails, which stops the expansion.
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn replace(st: &State<'_>, r: &Replace) -> Option<Vec<u8>> {
     // C expands every argument while it builds the list. It checks the
     // time limit before it scans each argument, and past it gives up the
@@ -658,7 +666,11 @@ fn replace(st: &State<'_>, r: &Replace) -> Option<Vec<u8>> {
 }
 
 /// The value of a replacement before the modifiers that apply to every
-/// value (format_replace up to its done label). None fails it.
+/// value (`format_replace` up to its done label). None fails it.
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn value_of(
     st: &State<'_>,
     r: &Replace,
@@ -760,7 +772,7 @@ fn value_of(
     }
     if let Some(i) = m.search {
         let new = expand1(st, r.whole());
-        let flags = args[i].first().map(Vec::as_slice).unwrap_or(b"");
+        let flags = args[i].first().map_or(&b""[..], Vec::as_slice);
         let regex = flags.contains(&b'r');
         let icase = flags.contains(&b'i');
         return Some(match st.env.search_pane(&new, regex, icase) {
@@ -844,8 +856,8 @@ fn value_of(
     })
 }
 
-/// format_choose without expanding: the text split at its first comma.
-/// None without a comma, or when the time is up (format_skip1 checks).
+/// `format_choose` without expanding: the text split at its first comma.
+/// None without a comma, or when the time is up (`format_skip1` checks).
 fn choose<'r>(st: &State<'_>, r: &'r Replace) -> Option<(&'r Format, &'r Format)> {
     if !st.check_time() {
         return None;
@@ -871,7 +883,7 @@ fn colour(st: &State<'_>, m: &Mods, new: &[u8]) -> Vec<u8> {
     }
 }
 
-/// format_cycle: the frame of `A` for the time the expansion started.
+/// `format_cycle`: the frame of `A` for the time the expansion started.
 /// The frames are the raw text split at every comma.
 fn cycle(st: &State<'_>, frames: &[u8], count: i64) -> Vec<u8> {
     if !st.status || st.nojobs || frames.is_empty() {
@@ -889,7 +901,7 @@ fn cycle(st: &State<'_>, frames: &[u8], count: i64) -> Vec<u8> {
         .to_vec()
 }
 
-/// format_bool_op_n: `||` and `&&` over the operands split at every
+/// `format_bool_op_n`: `||` and `&&` over the operands split at every
 /// comma, stopping as soon as the result is known.
 fn bool_op_n(st: &State<'_>, r: &Replace, and: bool) -> Vec<u8> {
     let op: &[u8] = if and { b"&&" } else { b"||" };
@@ -918,7 +930,7 @@ fn bool_op_n(st: &State<'_>, r: &Replace, and: bool) -> Vec<u8> {
     bool_value(result)
 }
 
-/// format_loop_sessions, _windows, _panes, _clients, _options and
+/// `format_loop_sessions`, _windows, _panes, _clients, _options and
 /// _environ. S, W and P use the second format for the current item, the
 /// others never split.
 fn loop_over(
@@ -969,10 +981,10 @@ fn loop_over(
     Some(out)
 }
 
-/// format_match: `m`, with fnmatch, a regular expression or the fuzzy
+/// `format_match`: `m`, with fnmatch, a regular expression or the fuzzy
 /// matcher.
 fn matches(st: &State<'_>, args: &[Vec<u8>], pattern: &[u8], text: &[u8]) -> Vec<u8> {
-    let flags = args.first().map(Vec::as_slice).unwrap_or(b"");
+    let flags = args.first().map_or(&b""[..], Vec::as_slice);
     if flags.contains(&b'p') {
         return match_fuzzy(st, pattern, text, true);
     }
@@ -988,7 +1000,7 @@ fn matches(st: &State<'_>, args: &[Vec<u8>], pattern: &[u8], text: &[u8]) -> Vec
     bool_value(found)
 }
 
-/// format_match_fuzzy: with `positions` the matched columns joined by
+/// `format_match_fuzzy`: with `positions` the matched columns joined by
 /// commas ("" without a match), otherwise 1 or 0.
 fn match_fuzzy(st: &State<'_>, pattern: &[u8], text: &[u8], positions: bool) -> Vec<u8> {
     let width = text::format_width(text).max(1);
@@ -1068,7 +1080,7 @@ fn conditional(st: &State<'_>, r: &Replace, m: &Mods) -> Vec<u8> {
     }
 }
 
-/// format_find: a lookup with the modifiers that apply to it.
+/// `format_find`: a lookup with the modifiers that apply to it.
 fn find(st: &State<'_>, name: &[u8], m: &Mods) -> Option<Vec<u8>> {
     let (found, mut t) = match st.env.lookup(name, m.timestring)? {
         Value::Bytes(b) => (Some(b), 0),
@@ -1131,7 +1143,7 @@ fn find(st: &State<'_>, name: &[u8], m: &Mods) -> Option<Vec<u8>> {
     Some(found)
 }
 
-/// format_pretty_time without seconds, into C's 9 byte buffer.
+/// `format_pretty_time` without seconds, into C's 9 byte buffer.
 fn pretty_time(st: &State<'_>, now: i64, t: i64) -> Vec<u8> {
     let now = now.max(t);
     let age = now - t;
@@ -1154,7 +1166,7 @@ fn pretty_time(st: &State<'_>, now: i64, t: i64) -> Vec<u8> {
         .unwrap_or_default()
 }
 
-/// format_replace_expression: `e|op|flags|precision:left,right`.
+/// `format_replace_expression`: `e|op|flags|precision:left,right`.
 fn expression(st: &State<'_>, r: &Replace, args: &[Vec<u8>]) -> Option<Vec<u8>> {
     #[derive(Clone, Copy)]
     enum Op {

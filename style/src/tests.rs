@@ -1,13 +1,13 @@
 //! Unit tests of the parser and the printed form. The inputs and
 //! outcomes are style.c's, the comparisons with a 3.8 server are in
-//! tests/style_net.rs.
+//! `tests/style_net.rs`.
 
 use tmux_types::{Colour, GridAttr, GridCell, GridFlag};
 use tmux_utf8::Utf8Data;
 
 use crate::{Align, DefaultType, List, RangeType, Style, StyleError, StyleLinks};
 
-/// tmux's default cell (GRID_DEFAULT_CELL), the base most callers use.
+/// tmux's default cell (`GRID_DEFAULT_CELL`), the base most callers use.
 const BASE: GridCell = GridCell::new(
     Utf8Data::new(*b" ", 0, 1, 1),
     GridAttr::empty(),

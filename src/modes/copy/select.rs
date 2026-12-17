@@ -616,9 +616,9 @@ mod tests {
 
         m.clear_selection(&mut sink, &vi, &TestHost::default());
         assert!(m.screen.sel.is_none());
-        assert!(m.cursordrag == CursorDrag::None);
-        assert!(m.lineflag == LineSel::None);
-        assert!(m.selflag == SelFlag::Char);
+        assert_eq!(m.cursordrag, CursorDrag::None);
+        assert_eq!(m.lineflag, LineSel::None);
+        assert_eq!(m.selflag, SelFlag::Char);
         // The last character with vi keys, after it with emacs keys.
         assert_eq!((m.cx, m.cy), (2, 1));
         assert!(!m.update_selection(&mut sink, &vi, &TestHost::default(), true, false));
