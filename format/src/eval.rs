@@ -1189,23 +1189,25 @@ fn expression(st: &State<'_>, r: &Replace, args: &[Vec<u8>]) -> Option<Vec<u8>> 
     };
 
     // The second argument may be flags.
-    let mut use_fp = false;
-    let mut prec = 0;
-    if args.len() >= 2 && args[1].contains(&b'f') {
-        use_fp = true;
-        prec = 2;
-    }
+    let use_fp = args.get(1).is_some_and(|flags| flags.contains(&b'f'));
 
     // The third argument may be precision.
-    if args.len() >= 3 {
-        match text::strtonum_err(&args[2], -MAX_PRECISION, MAX_PRECISION) {
-            Ok(p) => prec = p,
-            Err(e) => {
-                flog!(st, b"expression precision ", e, b": ", args[2]);
-                return None;
+    let prec = match args.get(2) {
+        None => {
+            if use_fp {
+                2
+            } else {
+                0
             }
         }
-    }
+        Some(arg) => match text::strtonum_err(arg, -MAX_PRECISION, MAX_PRECISION) {
+            Ok(p) => p,
+            Err(e) => {
+                flog!(st, b"expression precision ", e, b": ", arg);
+                return None;
+            }
+        },
+    };
 
     let Some((l, rt)) = choose(st, r) else {
         flog!(st, b"expression syntax error");
