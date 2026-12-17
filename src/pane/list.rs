@@ -269,17 +269,14 @@ impl PaneList {
     }
 
     fn expect_z_position(&self, id: PaneId) -> usize {
-        match self.z.iter().position(|&p| p == id) {
-            Some(i) => i,
-            None => panic!("%{} is not in the stacking order", id.0),
-        }
+        self.z
+            .iter()
+            .position(|&p| p == id)
+            .unwrap_or_else(|| panic!("%{} is not in the stacking order", id.0))
     }
 
     fn expect_position(&self, id: PaneId) -> usize {
-        match self.position(id) {
-            Some(i) => i,
-            None => panic!("%{} is not in the window", id.0),
-        }
+        self.position(id).unwrap_or_else(|| panic!("%{} is not in the window", id.0))
     }
 }
 
