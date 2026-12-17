@@ -82,12 +82,11 @@ impl<J: Copy + PartialEq> FormatJobs<J> {
             job: None,
             status: false,
         });
-        let force = if fj.expanded.as_deref() != Some(expanded) {
+        let changed = fj.expanded.as_deref() != Some(expanded);
+        if changed {
             fj.expanded = Some(expanded.to_vec());
-            true
-        } else {
-            force
-        };
+        }
+        let force = force || changed;
         let stop = if force { fj.job.take() } else { None };
         if force || (fj.job.is_none() && fj.last != now) {
             return JobDecision { stop, start: true };
