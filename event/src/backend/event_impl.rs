@@ -518,7 +518,7 @@ pub fn event_reinit() -> io::Result<()> {
 /// No borrow of the loop or the registry is held while a callback runs,
 /// so callbacks may register new events and drop any handle, including
 /// their own.
-pub unsafe fn event_loop(flags: c_int) -> c_int {
+pub fn event_loop(flags: c_int) -> c_int {
     let mut data = LoopData { ready: Vec::new() };
 
     // Fallback I/O events (non-epolable fds like regular files) are always
@@ -672,7 +672,7 @@ mod tests {
         );
         *slot.borrow_mut() = handle;
 
-        unsafe { event_loop(crate::EVLOOP_ONCE) };
+        event_loop(crate::EVLOOP_ONCE);
         assert_eq!(fired.get(), 1);
         assert!(slot.borrow().is_none());
         assert_eq!(extra.borrow().len(), 256);
@@ -699,11 +699,11 @@ mod tests {
                 );
             }),
         );
-        unsafe { event_loop(crate::EVLOOP_ONCE) };
+        event_loop(crate::EVLOOP_ONCE);
         assert!(io_handle.borrow().is_some());
 
         assert_eq!(unsafe { libc::write(write_fd, b"x".as_ptr().cast(), 1) }, 1);
-        unsafe { event_loop(crate::EVLOOP_ONCE) };
+        event_loop(crate::EVLOOP_ONCE);
         assert_eq!(io_fired.get(), 1);
         close_pair(read_fd, write_fd);
     }
@@ -727,8 +727,8 @@ mod tests {
             }),
         );
         assert_eq!(unsafe { libc::write(write_fd, b"x".as_ptr().cast(), 1) }, 1);
-        unsafe { event_loop(crate::EVLOOP_ONCE) };
-        unsafe { event_loop(crate::EVLOOP_NONBLOCK) };
+        event_loop(crate::EVLOOP_ONCE);
+        event_loop(crate::EVLOOP_NONBLOCK);
         assert_eq!(fired.get(), 1);
         assert!(slot.borrow().is_none());
         close_pair(read_fd, write_fd);
@@ -755,9 +755,9 @@ mod tests {
         drop(outer);
         // The inner timer was dropped with the outer callback, so it
         // never fires.
-        unsafe { event_loop(crate::EVLOOP_NONBLOCK) };
+        event_loop(crate::EVLOOP_NONBLOCK);
         std::thread::sleep(Duration::from_millis(5));
-        unsafe { event_loop(crate::EVLOOP_NONBLOCK) };
+        event_loop(crate::EVLOOP_NONBLOCK);
         assert_eq!(inner_fired.get(), 0);
     }
 
@@ -783,7 +783,7 @@ mod tests {
             if order.borrow().len() == 3 {
                 break;
             }
-            unsafe { event_loop(crate::EVLOOP_ONCE) };
+            event_loop(crate::EVLOOP_ONCE);
         }
         let order = order.borrow();
         assert_eq!(order[0], "deferred");
@@ -813,7 +813,7 @@ mod tests {
             Box::new(move || o.borrow_mut().push("second timer")),
         );
         std::thread::sleep(Duration::from_millis(5));
-        unsafe { event_loop(crate::EVLOOP_ONCE) };
+        event_loop(crate::EVLOOP_ONCE);
         assert_eq!(order.borrow().len(), 3, "{:?}", order.borrow());
         assert_eq!(order.borrow()[2], "deferred");
         drop((first, second));
@@ -822,7 +822,7 @@ mod tests {
         // though nothing else is registered.
         let o = order.clone();
         defer(Box::new(move || o.borrow_mut().push("outside")));
-        unsafe { event_loop(crate::EVLOOP_ONCE) };
+        event_loop(crate::EVLOOP_ONCE);
         assert_eq!(order.borrow().last(), Some(&"outside"));
     }
 
@@ -868,17 +868,13 @@ mod tests {
 
         let fired = Rc::new(Cell::new(0));
         let f = fired.clone();
-        // SAFETY: the loop is set up and run on this thread only.
-        let _handle = unsafe {
-            event_init().unwrap();
-            let handle = io_register(
-                file.1.as_raw_fd(),
-                crate::EV_READ,
-                Box::new(move |_, _| f.set(f.get() + 1)),
-            );
-            event_loop(crate::EVLOOP_NONBLOCK);
-            handle
-        };
+        event_init().unwrap();
+        let _handle = io_register(
+            file.1.as_raw_fd(),
+            crate::EV_READ,
+            Box::new(move |_, _| f.set(f.get() + 1)),
+        );
+        event_loop(crate::EVLOOP_NONBLOCK);
         assert_eq!(fired.get(), 1);
     }
 
