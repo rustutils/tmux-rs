@@ -17,22 +17,42 @@
 #[cfg(target_os = "linux")]
 pub unsafe fn setproctitle_(_fmt: *const u8, name: *const u8, socket_path: *const u8) {
     unsafe {
-        let mut title: [u8; 16] = [0; 16];
-
-        let used = libc::snprintf(
-            (&raw mut title).cast(),
-            title.len(),
-            c"tmux: %s (%s)".as_ptr(),
-            name,
-            socket_path,
+        let title = linux_title(
+            std::ffi::CStr::from_ptr(name.cast()).to_bytes(),
+            std::ffi::CStr::from_ptr(socket_path.cast()).to_bytes(),
         );
-        if used >= title.len() as i32 {
-            let cp: *mut u8 = libc::strrchr((&raw const title).cast(), b' ' as i32).cast();
-            if !cp.is_null() {
-                *cp = b'\0';
-            }
-        }
-        libc::prctl(libc::PR_SET_NAME, (&raw const title) as *const u8);
+        libc::prctl(libc::PR_SET_NAME, title.as_ptr());
+    }
+}
+
+/// The NUL terminated "tmux: name (socket)" title Linux keeps in 16
+/// bytes. One too long is cut back to before its last space.
+#[cfg(target_os = "linux")]
+fn linux_title(name: &[u8], socket_path: &[u8]) -> [u8; 16] {
+    let full = [b"tmux: ", name, b" (", socket_path, b")"].concat();
+    let mut shown = &full[..full.len().min(15)];
+    if full.len() > 15
+        && let Some(space) = shown.iter().rposition(|&b| b == b' ')
+    {
+        shown = &shown[..space];
+    }
+    let mut title = [0; 16];
+    title[..shown.len()].copy_from_slice(shown);
+    title
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::linux_title;
+
+    #[test]
+    fn linux_title_is_cut_at_a_space() {
+        assert_eq!(&linux_title(b"srv", b"/x"), b"tmux: srv (/x)\0\0");
+        assert_eq!(&linux_title(b"server", b"/tmp/s"), b"tmux: server\0\0\0\0");
+        assert_eq!(
+            &linux_title(b"serverserver", b"/s"),
+            b"tmux:\0\0\0\0\0\0\0\0\0\0\0"
+        );
     }
 }
 
