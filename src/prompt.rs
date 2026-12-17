@@ -735,13 +735,12 @@ impl Prompt {
             self.closed = true;
         }
         match fire.after {
-            AfterFire::Done if closed => KeyResult::Close,
+            AfterFire::Done | AfterFire::Move if closed => KeyResult::Close,
             AfterFire::Done => KeyResult::Handled,
             AfterFire::Closes(r) => {
                 self.closed = true;
                 r
             }
-            AfterFire::Move if closed => KeyResult::Close,
             AfterFire::Move => KeyResult::Move,
             AfterFire::Update => result,
         }
