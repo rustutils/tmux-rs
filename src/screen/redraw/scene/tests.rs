@@ -227,8 +227,8 @@ fn a_status_line_takes_the_border_above_its_pane() {
     assert_eq!(scene.status_width(0, 1), 3);
     assert_eq!(scene.status_width(2, 2), 3);
     assert_eq!(scene.status_width(0, 2), 0);
-    assert!(scene.status_cell_type(0, 0, 1) == CellType::LeftRight);
-    assert!(scene.status_cell_type(0, 0, 40) == CellType::LeftRight);
+    assert_eq!(scene.status_cell_type(0, 0, 1), CellType::LeftRight);
+    assert_eq!(scene.status_cell_type(0, 0, 40), CellType::LeftRight);
 }
 
 #[test]
@@ -259,8 +259,8 @@ fn a_status_line_keeps_the_border_character_under_it() {
         ["──ss┬──ss", "0000│1111", "0000│1111", "──sssssss", "222222222", "222222222"]
     );
     // Offset 2 of pane 2's line is where the border above ends.
-    assert!(scene.status_cell_type(3, 2, 2) == CellType::BottomJoin);
-    assert!(scene.status_cell_type(3, 2, 3) == CellType::LeftRight);
+    assert_eq!(scene.status_cell_type(3, 2, 2), CellType::BottomJoin);
+    assert_eq!(scene.status_cell_type(3, 2, 3), CellType::LeftRight);
     // The spans are cut where the character changes.
     assert_eq!(scene.lines()[3].spans(SpanType::Status).len(), 3);
     assert_eq!(scene.status_width(3, 2), 7);
