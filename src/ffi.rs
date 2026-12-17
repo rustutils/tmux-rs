@@ -35,19 +35,6 @@ pub const unsafe fn ptr_to_ref<'a, T>(value: *const T) -> Option<&'a T> {
     unsafe { if value.is_null() { None } else { Some(&*value) } }
 }
 
-unsafe impl Sync for SyncCharPtr {}
-#[repr(transparent)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SyncCharPtr(pub *const u8);
-impl SyncCharPtr {
-    pub const fn from_ptr(value: *const u8) -> Self {
-        Self(value)
-    }
-    pub const fn as_ptr(&self) -> *const u8 {
-        self.0
-    }
-}
-
 /// Displays a C string.
 ///
 /// # Safety
@@ -77,11 +64,6 @@ impl ToU8Ptr for *mut i8 {
 impl ToU8Ptr for *const i8 {
     fn to_u8_ptr(self) -> *const u8 {
         self.cast()
-    }
-}
-impl ToU8Ptr for SyncCharPtr {
-    fn to_u8_ptr(self) -> *const u8 {
-        self.as_ptr()
     }
 }
 // TODO struct should have some sort of lifetime

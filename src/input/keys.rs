@@ -19,7 +19,7 @@ use tmux_log::log_get_level;
 use tmux_utf8::Utf8Data;
 
 use crate::cmd::cmd_mouse_at;
-use crate::ffi::{SyncCharPtr, c, function_name};
+use crate::ffi::function_name;
 use crate::keys::codes::{
     C0, KEYC_BUILD_MODIFIERS, KEYC_CTRL, KEYC_CURSOR, KEYC_IMPLIED_META, KEYC_IS_MOUSE,
     KEYC_IS_SPECIAL, KEYC_IS_UNICODE, KEYC_IS_USER, KEYC_KEYPAD, KEYC_LITERAL, KEYC_MASK_FLAGS,
@@ -27,7 +27,6 @@ use crate::keys::codes::{
 };
 use crate::keys::mouse::{MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::keys::string::key_string_lookup_key;
-use crate::libc;
 use crate::options::{option_id, options_get_number_id};
 use crate::screen::{ALL_MOUSE_MODES, EXTENDED_KEY_MODES, MOTION_MOUSE_MODES, ModeFlag, Screen};
 use crate::tmux::GLOBAL_OPTIONS;
@@ -290,100 +289,100 @@ pub unsafe fn input_key_extended(bev: &mut Evbuffer, mut key: KeyCode) -> i32 {
     }
 }
 
-#[expect(
-    clippy::manual_c_str_literals,
-    reason = "false positive if c string contains NUL"
-)]
-static STANDARD_MAP: [SyncCharPtr; 2] = [
-    SyncCharPtr::from_ptr(c!("1!9(0)=+;:'\",<.>/-8? 2")),
-    SyncCharPtr::from_ptr(b"119900=+;;'',,..\x1f\x1f\x7f\x7f\0\0\0".as_ptr().cast()),
-];
+/// The keys with Ctrl that vt10x mode maps to printable characters,
+/// and what each one becomes. The last of `STANDARD_TO` is for NUL,
+/// which C's strchr finds as the end of `STANDARD_FROM`.
+const STANDARD_FROM: &[u8; 22] = b"1!9(0)=+;:'\",<.>/-8? 2";
+const STANDARD_TO: &[u8; 23] = b"119900=+;;'',,..\x1f\x1f\x7f\x7f\0\0\0";
+
+/// The byte vt10x mode sends for `onlykey` with Ctrl, if it maps it to
+/// a printable one. Like C's strchr, this looks at the low byte only.
+fn standard_map(onlykey: KeyCode) -> Option<u8> {
+    let byte = onlykey as u8;
+    if byte == 0 {
+        return Some(STANDARD_TO[STANDARD_FROM.len()]);
+    }
+    STANDARD_FROM.iter().position(|&b| b == byte).map(|i| STANDARD_TO[i])
+}
 
 /// Outputs the key in the "standard" mode. This is by far the most
 /// complicated output mode, with a lot of remapping in order to
 /// emulate quirks of terminals that today can be only found in museums.
-pub unsafe fn input_key_vt10x(bev: &mut Evbuffer, mut key: KeyCode) -> i32 {
-    unsafe {
-        let mut ud = Utf8Data::ZERO;
+pub fn input_key_vt10x(bev: &mut Evbuffer, mut key: KeyCode) -> i32 {
+    let mut ud = Utf8Data::ZERO;
 
-        log_debug!("{}: key in {}", function_name!(), key);
+    log_debug!("{}: key in {}", function_name!(), key);
 
-        if key & KEYC_META != 0 {
-            input_key_write(function_name!(), bev, b"\x1b");
-        }
-
-        /*
-         * There's no way to report modifiers for unicode keys in standard mode
-         * so lose the modifiers.
-         */
-        if KEYC_IS_UNICODE(key) {
-            ud = Utf8Data::from_char(key as u32);
-            input_key_write(function_name!(), bev, &ud.data[..ud.size as usize]);
-            return 0;
-        }
-
-        // Prevent TAB, CR and LF from being swallowed by the C0 remapping
-        // logic.
-        let onlykey: KeyCode = key & KEYC_MASK_KEY;
-        if onlykey == b'\r' as u64 || onlykey == b'\n' as u64 || onlykey == b'\t' as u64 {
-            key &= !KEYC_CTRL;
-        }
-
-        /*
-         * Convert keys with Ctrl modifier into corresponding C0 control codes,
-         * with the exception of *some* keys, which are remapped into printable
-         * ASCII characters.
-         *
-         * There is no special handling for Shift modifier, which is pretty
-         * much redundant anyway, as no terminal will send <base key>|SHIFT,
-         * but only <shifted key>|SHIFT.
-         */
-        if key & KEYC_CTRL != 0 {
-            let p = libc::strchr(STANDARD_MAP[0].as_ptr(), onlykey as i32);
-            key = if !p.is_null() {
-                *STANDARD_MAP[1]
-                    .as_ptr()
-                    .add(p.addr() - STANDARD_MAP[0].as_ptr().addr()) as u64
-            } else if onlykey >= b'3' as u64 && onlykey <= b'7' as u64 {
-                onlykey - b'\x18' as u64
-            } else if onlykey >= b'@' as u64 && onlykey <= b'~' as u64 {
-                onlykey & 0x1f
-            } else {
-                return -1;
-            };
-        }
-
-        log_debug!("{}: key out {}", function_name!(), key);
-
-        ud.data[0] = (key & 0x7f) as u8;
-        input_key_write(function_name!(), bev, &ud.data[..1]);
-
-        0
+    if key & KEYC_META != 0 {
+        input_key_write(function_name!(), bev, b"\x1b");
     }
+
+    /*
+     * There's no way to report modifiers for unicode keys in standard mode
+     * so lose the modifiers.
+     */
+    if KEYC_IS_UNICODE(key) {
+        ud = Utf8Data::from_char(key as u32);
+        input_key_write(function_name!(), bev, &ud.data[..ud.size as usize]);
+        return 0;
+    }
+
+    // Prevent TAB, CR and LF from being swallowed by the C0 remapping
+    // logic.
+    let onlykey: KeyCode = key & KEYC_MASK_KEY;
+    if onlykey == b'\r' as u64 || onlykey == b'\n' as u64 || onlykey == b'\t' as u64 {
+        key &= !KEYC_CTRL;
+    }
+
+    /*
+     * Convert keys with Ctrl modifier into corresponding C0 control codes,
+     * with the exception of *some* keys, which are remapped into printable
+     * ASCII characters.
+     *
+     * There is no special handling for Shift modifier, which is pretty
+     * much redundant anyway, as no terminal will send <base key>|SHIFT,
+     * but only <shifted key>|SHIFT.
+     */
+    if key & KEYC_CTRL != 0 {
+        key = if let Some(mapped) = standard_map(onlykey) {
+            u64::from(mapped)
+        } else if onlykey >= b'3' as u64 && onlykey <= b'7' as u64 {
+            onlykey - b'\x18' as u64
+        } else if onlykey >= b'@' as u64 && onlykey <= b'~' as u64 {
+            onlykey & 0x1f
+        } else {
+            return -1;
+        };
+    }
+
+    log_debug!("{}: key out {}", function_name!(), key);
+
+    ud.data[0] = (key & 0x7f) as u8;
+    input_key_write(function_name!(), bev, &ud.data[..1]);
+
+    0
 }
 
 /// Pick keys that are reported as vt10x keys in modifyOtherKeys=1 mode.
-pub unsafe fn input_key_mode1(bev: &mut Evbuffer, key: KeyCode) -> i32 {
-    unsafe {
-        log_debug!("{}: key in {}", "input_key_mode1", key);
+pub fn input_key_mode1(bev: &mut Evbuffer, key: KeyCode) -> i32 {
+    log_debug!("{}: key in {}", function_name!(), key);
 
-        // As per https://invisible-island.net/xterm/modified-keys-us-pc105.html.
-        let onlykey = key & KEYC_MASK_KEY;
-        if (key & (KEYC_META | KEYC_CTRL)) == KEYC_CTRL
-            && (onlykey == ' ' as u64
-                || onlykey == '/' as u64
-                || onlykey == '@' as u64
-                || onlykey == '^' as u64
-                || (onlykey >= '2' as u64 && onlykey <= '8' as u64)
-                || (onlykey >= '@' as u64 && onlykey <= '~' as u64))
-        {
-            return input_key_vt10x(bev, key);
-        }
+    // As per https://invisible-island.net/xterm/modified-keys-us-pc105.html.
+    let onlykey = key & KEYC_MASK_KEY;
+    if (key & (KEYC_META | KEYC_CTRL)) == KEYC_CTRL
+        && (onlykey == ' ' as u64
+            || onlykey == '/' as u64
+            || onlykey == '@' as u64
+            || onlykey == '^' as u64
+            || (onlykey >= '2' as u64 && onlykey <= '8' as u64)
+            || (onlykey >= '@' as u64 && onlykey <= '~' as u64))
+    {
+        return input_key_vt10x(bev, key);
+    }
 
-        // A regular key with Meta. In the absence of a standard to back this, we mimic what iTerm 2 does.
-        if (key & (KEYC_CTRL | KEYC_META)) == KEYC_META {
-            return input_key_vt10x(bev, key);
-        }
+    // A regular key with Meta. In the absence of a standard to back this, we mimic what iTerm 2 does.
+    if (key & (KEYC_CTRL | KEYC_META)) == KEYC_META {
+        return input_key_vt10x(bev, key);
     }
 
     -1
@@ -700,6 +699,41 @@ mod tests {
         assert_eq!(backspace_byte(0xe9), None);
         assert_eq!(backspace_byte(u64::from(b'1') | KEYC_CTRL), None);
         assert_eq!(backspace_byte(u64::from(b'a') | KEYC_META), None);
+    }
+
+    /// What vt10x mode sends for `key`, or None when it sends nothing.
+    fn vt10x(key: KeyCode) -> Option<Vec<u8>> {
+        let mut bev = Evbuffer::new();
+        (input_key_vt10x(&mut bev, key) == 0).then(|| bev.as_slice().to_vec())
+    }
+
+    #[test]
+    fn vt10x_maps_ctrl_keys_as_tmux_does() {
+        let ctrl = |b: u8| u64::from(b) | KEYC_CTRL;
+        // The keys mapped to printable characters or C0 codes by table.
+        for (key, sent) in [
+            (b'1', b'1'),
+            (b'!', b'1'),
+            (b'(', b'9'),
+            (b':', b';'),
+            (b'"', b'\''),
+            (b'>', b'.'),
+            (b'/', 0x1f),
+            (b'-', 0x1f),
+            (b'8', 0x7f),
+            (b'?', 0x7f),
+            (b' ', 0),
+            (b'2', 0),
+            (0, 0),
+        ] {
+            assert_eq!(vt10x(ctrl(key)), Some(vec![sent]), "C-{}", key as char);
+        }
+        // 3 to 7 and @ to ~ by arithmetic, the rest not at all.
+        assert_eq!(vt10x(ctrl(b'4')), Some(vec![0x1c]));
+        assert_eq!(vt10x(ctrl(b'a')), Some(vec![0x01]));
+        assert_eq!(vt10x(ctrl(b'&')), None);
+        // Meta is an escape first.
+        assert_eq!(vt10x(ctrl(b'a') | KEYC_META), Some(b"\x1b\x01".to_vec()));
     }
 
     #[test]
