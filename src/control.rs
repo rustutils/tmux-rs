@@ -794,37 +794,36 @@ pub unsafe fn control_write_pending(c: *mut Client, pane: u32, limit: usize) -> 
 unsafe fn control_write_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
-        let Some(cs_box) = (*c).control_state.as_mut() else {
+        let write_fd = if (*c).flags.intersects(ClientFlag::CONTROLCONTROL) {
+            (*c).fd
+        } else {
+            (*c).out_fd
+        };
+        let Some(cs) = control_state(c) else {
             return;
         };
-        let cs = &raw mut **cs_box;
 
         // Drain buffered data to the fd.
-        if !(*cs).write_output.is_empty() {
-            let write_fd = if (*c).flags.intersects(ClientFlag::CONTROLCONTROL) {
-                (*c).fd
-            } else {
-                (*c).out_fd
-            };
-            let n = (*cs).write_output.write_to_fd(write_fd);
-            if n < 0 {
-                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock {
-                    return;
-                }
-                // Write error, so exit.
-                (*c).flags |= ClientFlag::EXIT;
+        if !cs.write_output.is_empty() && cs.write_output.write_to_fd(write_fd) < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock {
                 return;
             }
+            // Write error, so exit.
+            (*c).flags |= ClientFlag::EXIT;
+            return;
         }
 
         control_flush_all_blocks(c);
 
-        while (*cs).write_output.len() < CONTROL_BUFFER_HIGH as usize {
-            let pending_count = (*cs).pending_list.len();
+        // The state is borrowed again after each pane is written, which
+        // reaches it too.
+        let output_len = || control_state(c).map_or(0, |cs| cs.write_output.len());
+        while output_len() < CONTROL_BUFFER_HIGH as usize {
+            let pending_count = control_state(c).map_or(0, |cs| cs.pending_list.len());
             if pending_count == 0 {
                 break;
             }
-            let space = CONTROL_BUFFER_HIGH as usize - (*cs).write_output.len();
+            let space = CONTROL_BUFFER_HIGH as usize - output_len();
             log_debug!(
                 "{}: {}: {} bytes available, {} panes",
                 "control_write_callback",
@@ -833,25 +832,26 @@ unsafe fn control_write_fire(cid: ClientId) {
                 pending_count,
             );
 
-            let mut limit: usize = space / pending_count / 3;
-            if limit < CONTROL_WRITE_MINIMUM as usize {
-                limit = CONTROL_WRITE_MINIMUM as usize;
-            }
+            let limit = (space / pending_count / 3).max(CONTROL_WRITE_MINIMUM as usize);
 
             let mut i = 0;
             while let Some(pane) = control_state(c).and_then(|cs| cs.pending_list.get(i).copied()) {
-                if (*cs).write_output.len() >= CONTROL_BUFFER_HIGH as usize {
+                if output_len() >= CONTROL_BUFFER_HIGH as usize {
                     break;
                 }
                 if control_write_pending(c, pane, limit) != 0 {
                     i += 1;
                     continue;
                 }
-                (*cs).pending_list.remove(i);
+                if let Some(cs) = control_state(c) {
+                    cs.pending_list.remove(i);
+                }
             }
         }
-        if (*cs).write_output.is_empty() {
-            (*cs).write_io = None; // deregisters from calloop
+        if let Some(cs) = control_state(c)
+            && cs.write_output.is_empty()
+        {
+            cs.write_io = None; // deregisters from calloop
         }
     }
 }
