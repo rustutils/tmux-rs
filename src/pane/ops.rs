@@ -516,16 +516,18 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
 unsafe fn select_pane_redraw(w: *mut Window) {
     unsafe {
         for c in clients_iter() {
-            if client_get_session(c).is_null() || ((*c).flags.intersects(ClientFlag::CONTROL)) {
+            let s = client_get_session(c);
+            if s.is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
                 continue;
             }
-            if winlink_window((*client_get_session(c)).curw_id()) == w && tty_window_bigger(c) {
+            let shows_w = winlink_window((*s).curw_id()) == w;
+            if shows_w && tty_window_bigger(c) {
                 server_redraw_client(c);
             } else {
-                if winlink_window((*client_get_session(c)).curw_id()) == w {
+                if shows_w {
                     (*c).flags |= ClientFlag::REDRAWBORDERS;
                 }
-                if session_has(client_get_session(c), &*w) {
+                if session_has(s, &*w) {
                     (*c).flags |= ClientFlag::REDRAWSTATUS;
                 }
             }
@@ -891,8 +893,7 @@ pub(crate) unsafe fn new_pane_mouse_update(c: *mut Client, m: &MouseEvent) {
         let found = (!wp.is_null())
             .then(|| window_pane_window(wp))
             .and_then(|w| {
-                let pane = id;
-                window_pane_is_floating(&*w, pane).then(|| (*w).state.layout.pane_cell(pane)).flatten().map(|lc| (w, lc))
+                window_pane_is_floating(&*w, id).then(|| (*w).state.layout.pane_cell(id)).flatten().map(|lc| (w, lc))
             });
         let Some((w, lc)) = found else {
             (*c).mouse.drag_update = None;
