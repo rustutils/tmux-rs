@@ -11,7 +11,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::CStr;
 
 use tmux_utf8::{Utf8Data, Utf8State};
 
@@ -174,25 +173,15 @@ fn key_string_get_modifiers(mut string: &[u8]) -> Option<(KeyCode, &[u8])> {
 // TODO
 const MB_LEN_MAX: usize = 16;
 
-/// The key named by `name` (`key_string_lookup_string` on bytes): None for a
-/// name that is no key or holds a NUL.
+/// The key named by `name` (`key_string_lookup_name`): None for a name
+/// that is no key or holds a NUL, or for "None".
 pub fn key_string_lookup_bytes(name: &[u8]) -> Option<KeyCode> {
     let key = key_string_lookup_name(name);
     (key != KEYC_NONE && key != KEYC_UNKNOWN).then_some(key)
 }
 
-/// Lookup a string and convert to a key value.
-///
-/// # Safety
-/// `string` must be a NUL-terminated string.
-pub unsafe fn key_string_lookup_string(string: *const u8) -> KeyCode {
-    // SAFETY: the caller passes a NUL-terminated string.
-    key_string_lookup_name(unsafe { CStr::from_ptr(string.cast()) }.to_bytes())
-}
-
-/// The key named by `name` as `key_string_lookup_string` returns it:
-/// `KEYC_UNKNOWN` for a name that is no key or holds a NUL, `KEYC_NONE` for
-/// "None".
+/// Lookup a key name and convert it to a key value: `KEYC_UNKNOWN` for
+/// a name that is no key or holds a NUL, `KEYC_NONE` for "None".
 pub fn key_string_lookup_name(name: &[u8]) -> KeyCode {
     if name.contains(&0) {
         return KEYC_UNKNOWN;
@@ -410,21 +399,23 @@ mod tests {
     use tmux_utf8::Utf8Data;
     use crate::screen::write::test_utf8_locale;
 
+    use std::ffi::CStr;
+
     use super::*;
 
     // ---------------------------------------------------------------
-    // key_string_lookup_string: parse key name to key code
+    // key_string_lookup_name: parse key name to key code
     // ---------------------------------------------------------------
 
     #[test]
     fn lookup_single_ascii_chars() {
         unsafe {
-            assert_eq!(key_string_lookup_string(c"a".as_ptr().cast()), b'a' as KeyCode);
+            assert_eq!(key_string_lookup_name(c"a".to_bytes()), b'a' as KeyCode);
             // User keys go up to User1000, as in 3.8.
-            assert_eq!(key_string_lookup_string(c"User1000".as_ptr().cast()), KEYC_USER + 1000);
-            assert_eq!(key_string_lookup_string(c"User1001".as_ptr().cast()), KEYC_UNKNOWN);
-            assert_eq!(key_string_lookup_string(c"z".as_ptr().cast()), b'z' as KeyCode);
-            assert_eq!(key_string_lookup_string(c"0".as_ptr().cast()), b'0' as KeyCode);
+            assert_eq!(key_string_lookup_name(c"User1000".to_bytes()), KEYC_USER + 1000);
+            assert_eq!(key_string_lookup_name(c"User1001".to_bytes()), KEYC_UNKNOWN);
+            assert_eq!(key_string_lookup_name(c"z".to_bytes()), b'z' as KeyCode);
+            assert_eq!(key_string_lookup_name(c"0".to_bytes()), b'0' as KeyCode);
 
             // scan_u32 reads numbers as sscanf's %u and %x do.
             let inputs: [&CStr; 22] = [
@@ -445,102 +436,88 @@ mod tests {
 
     #[test]
     fn lookup_control_keys() {
-        unsafe {
-            let key = key_string_lookup_string(c"C-a".as_ptr().cast());
-            assert_eq!(key, b'a' as KeyCode | KEYC_CTRL);
+        let key = key_string_lookup_name(c"C-a".to_bytes());
+        assert_eq!(key, b'a' as KeyCode | KEYC_CTRL);
 
-            let key = key_string_lookup_string(c"C-z".as_ptr().cast());
-            assert_eq!(key, b'z' as KeyCode | KEYC_CTRL);
+        let key = key_string_lookup_name(c"C-z".to_bytes());
+        assert_eq!(key, b'z' as KeyCode | KEYC_CTRL);
 
-            // C-Space should parse: Space maps to ' ' with KEYC_CTRL
-            let key = key_string_lookup_string(c"C-Space".as_ptr().cast());
-            assert_eq!(key, b' ' as KeyCode | KEYC_CTRL);
-        }
+        // C-Space should parse: Space maps to ' ' with KEYC_CTRL
+        let key = key_string_lookup_name(c"C-Space".to_bytes());
+        assert_eq!(key, b' ' as KeyCode | KEYC_CTRL);
     }
 
     #[test]
     fn lookup_meta_keys() {
-        unsafe {
-            let key = key_string_lookup_string(c"M-a".as_ptr().cast());
-            assert_eq!(key, b'a' as KeyCode | KEYC_META);
+        let key = key_string_lookup_name(c"M-a".to_bytes());
+        assert_eq!(key, b'a' as KeyCode | KEYC_META);
 
-            // M-C-a should have both meta and control
-            let key = key_string_lookup_string(c"M-C-a".as_ptr().cast());
-            assert_eq!(key, b'a' as KeyCode | KEYC_META | KEYC_CTRL);
-        }
+        // M-C-a should have both meta and control
+        let key = key_string_lookup_name(c"M-C-a".to_bytes());
+        assert_eq!(key, b'a' as KeyCode | KEYC_META | KEYC_CTRL);
     }
 
     #[test]
     fn lookup_special_keys() {
-        unsafe {
-            let key = key_string_lookup_string(c"Enter".as_ptr().cast());
-            assert_eq!(key, C0::Cr as KeyCode);
+        let key = key_string_lookup_name(c"Enter".to_bytes());
+        assert_eq!(key, C0::Cr as KeyCode);
 
-            let key = key_string_lookup_string(c"Tab".as_ptr().cast());
-            assert_eq!(key, C0::Ht as KeyCode);
+        let key = key_string_lookup_name(c"Tab".to_bytes());
+        assert_eq!(key, C0::Ht as KeyCode);
 
-            let key = key_string_lookup_string(c"Escape".as_ptr().cast());
-            assert_eq!(key, C0::Esc as KeyCode);
+        let key = key_string_lookup_name(c"Escape".to_bytes());
+        assert_eq!(key, C0::Esc as KeyCode);
 
-            let key = key_string_lookup_string(c"Space".as_ptr().cast());
-            assert_eq!(key, b' ' as KeyCode);
+        let key = key_string_lookup_name(c"Space".to_bytes());
+        assert_eq!(key, b' ' as KeyCode);
 
-            let key = key_string_lookup_string(c"BSpace".as_ptr().cast());
-            assert_eq!(key, Keyc::BSpace as KeyCode);
-        }
+        let key = key_string_lookup_name(c"BSpace".to_bytes());
+        assert_eq!(key, Keyc::BSpace as KeyCode);
     }
 
     #[test]
     fn lookup_arrow_keys() {
-        unsafe {
-            for name in [c"Up", c"Down", c"Left", c"Right"] {
-                let key = key_string_lookup_string(name.as_ptr().cast());
-                assert_ne!(
-                    key & KEYC_MASK_KEY,
-                    KEYC_NONE,
-                    "arrow key {name:?} should resolve to a valid keycode"
-                );
-            }
+        for name in [c"Up", c"Down", c"Left", c"Right"] {
+            let key = key_string_lookup_name(name.to_bytes());
+            assert_ne!(
+                key & KEYC_MASK_KEY,
+                KEYC_NONE,
+                "arrow key {name:?} should resolve to a valid keycode"
+            );
         }
     }
 
     #[test]
     fn lookup_function_keys() {
-        unsafe {
-            for name in [c"F1", c"F2", c"F3", c"F10", c"F12"] {
-                let key = key_string_lookup_string(name.as_ptr().cast());
-                assert_ne!(
-                    key & KEYC_MASK_KEY,
-                    KEYC_NONE,
-                    "function key {name:?} should resolve"
-                );
-            }
+        for name in [c"F1", c"F2", c"F3", c"F10", c"F12"] {
+            let key = key_string_lookup_name(name.to_bytes());
+            assert_ne!(
+                key & KEYC_MASK_KEY,
+                KEYC_NONE,
+                "function key {name:?} should resolve"
+            );
         }
     }
 
     #[test]
     fn lookup_named_keys() {
-        unsafe {
-            for name in [c"Home", c"End", c"IC", c"DC", c"PPage", c"NPage"] {
-                let key = key_string_lookup_string(name.as_ptr().cast());
-                assert_ne!(
-                    key & KEYC_MASK_KEY,
-                    KEYC_NONE,
-                    "named key {name:?} should resolve"
-                );
-            }
+        for name in [c"Home", c"End", c"IC", c"DC", c"PPage", c"NPage"] {
+            let key = key_string_lookup_name(name.to_bytes());
+            assert_ne!(
+                key & KEYC_MASK_KEY,
+                KEYC_NONE,
+                "named key {name:?} should resolve"
+            );
         }
     }
 
     #[test]
     fn lookup_none_and_invalid() {
-        unsafe {
-            let key = key_string_lookup_string(c"None".as_ptr().cast());
-            assert_eq!(key, KEYC_NONE);
+        let key = key_string_lookup_name(c"None".to_bytes());
+        assert_eq!(key, KEYC_NONE);
 
-            let key = key_string_lookup_string(c"NotAKey".as_ptr().cast());
-            assert_eq!(key, KEYC_UNKNOWN);
-        }
+        let key = key_string_lookup_name(c"NotAKey".to_bytes());
+        assert_eq!(key, KEYC_UNKNOWN);
     }
 
     // ---------------------------------------------------------------
@@ -591,7 +568,7 @@ mod tests {
     fn round_trip_simple_keys() {
         unsafe {
             for name in &[c"a", c"z", c"Enter", c"Tab", c"Escape", c"Space", c"BSpace"] {
-                let key = key_string_lookup_string(name.as_ptr().cast());
+                let key = key_string_lookup_name(name.to_bytes());
                 let result = key_string_lookup_key(key, 0);
                 let expected = CStr::from_ptr(name.as_ptr()).to_str().unwrap();
                 assert_eq!(result, expected, "round-trip failed for {expected}");
@@ -603,7 +580,7 @@ mod tests {
     fn round_trip_with_modifiers() {
         unsafe {
             for name in &[c"C-a", c"M-a", c"M-C-a"] {
-                let key = key_string_lookup_string(name.as_ptr().cast());
+                let key = key_string_lookup_name(name.to_bytes());
                 assert_ne!(key, KEYC_UNKNOWN, "parse failed");
                 let result = key_string_lookup_key(key, 0);
                 let expected = CStr::from_ptr(name.as_ptr()).to_str().unwrap();
@@ -663,7 +640,7 @@ mod tests {
     fn unicode_keys_print_as_their_character() {
         test_utf8_locale();
         for name in ["\u{e9}", "\u{20ac}", "\u{1f600}"] {
-            // What key_string_lookup_string and the terminal make of it.
+            // What key_string_lookup_name and the terminal make of it.
             let mut ud = Utf8Data::empty();
             let bytes = name.as_bytes();
             ud.open(bytes[0]);
