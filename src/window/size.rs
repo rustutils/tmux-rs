@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use crate::server::client::{CLIENT_NOSIZEFLAGS, ClientFlag};
+use crate::text_bytes::scan_u32;
 use crate::window::{WINDOW_MAXIMUM, WINDOW_MINIMUM};
 
 /// Window size option.
@@ -207,23 +208,11 @@ pub fn default_size(
     size
 }
 
-/// Reads "`WxH`" as C's sscanf("%ux%u") does for the values default-size
-/// allows (digits): None unless both numbers are there. A number too
-/// large for 32 bits is the largest one.
+/// Reads "`WxH`" as C's sscanf("%ux%u") does: None unless both numbers
+/// are there, and a number too large for 32 bits keeps its low 32 bits.
 pub fn parse_size(text: &[u8]) -> Option<(u32, u32)> {
-    fn number(text: &[u8]) -> Option<(u32, &[u8])> {
-        let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
-        if digits == 0 {
-            return None;
-        }
-        let value = text[..digits]
-            .iter()
-            .fold(0u64, |n, &d| n.saturating_mul(10).saturating_add(u64::from(d - b'0')));
-        Some((u32::try_from(value).unwrap_or(u32::MAX), &text[digits..]))
-    }
-    let (sx, rest) = number(text)?;
-    let rest = rest.strip_prefix(b"x")?;
-    let (sy, _) = number(rest)?;
+    let (sx, rest) = scan_u32(text, 10)?;
+    let (sy, _) = scan_u32(rest.strip_prefix(b"x")?, 10)?;
     Some((sx, sy))
 }
 
@@ -360,5 +349,6 @@ mod tests {
         assert_eq!(parse_size(b"x24"), None);
         assert_eq!(parse_size(b""), None);
         assert_eq!(parse_size(b"5x7junk"), Some((5, 7)));
+        assert_eq!(parse_size(b"4294967377x24"), Some((81, 24)));
     }
 }
