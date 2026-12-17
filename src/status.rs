@@ -346,8 +346,7 @@ pub unsafe fn status_message_set_fmt(
 ) {
     unsafe {
         let s = args.to_string();
-
-        // log_debug("%s: %s", function_name!(), s);
+        log_debug!("status_message_set: {}", s);
 
         if c.is_null() {
             server_add_message!("message: {}", s);
