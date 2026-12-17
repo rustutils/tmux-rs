@@ -31,7 +31,7 @@
 21 src/cfg.rs
 33 src/client.rs
 56 src/cmd/find.rs
-115 src/cmd/parse.rs
+110 src/cmd/parse.rs
 66 src/cmd/queue.rs
 88 src/cmd/run.rs
 16 src/cmd.rs

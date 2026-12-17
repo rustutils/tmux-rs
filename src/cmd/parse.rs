@@ -60,9 +60,7 @@ impl AtomicCmdParseInputFlags {
     }
 
     pub fn intersects(&self, rhs: CmdParseInputFlags) -> bool {
-        CmdParseInputFlags::from_bits(self.0.load(atomic::Ordering::SeqCst))
-            .unwrap()
-            .intersects(rhs)
+        self.get().intersects(rhs)
     }
 }
 impl std::ops::BitOrAssign<CmdParseInputFlags> for &AtomicCmdParseInputFlags {
@@ -253,7 +251,7 @@ pub unsafe fn cmd_parse_print_commands(pi: &CmdParseInput, cmdlist: &CmdListInne
     }
 }
 
-pub unsafe fn cmd_parse_run_parser(
+fn cmd_parse_run_parser(
     ps: &mut CmdParseState,
 ) -> Result<Vec<ParsedCommand>, CString> {
     let retval = yyparse(ps);
@@ -292,28 +290,24 @@ fn new_cmd_parse_state<'a>() -> Box<CmdParseState<'a>> {
     })
 }
 
-pub unsafe fn cmd_parse_do_file<'a>(
+fn cmd_parse_do_file<'a>(
     f: &'a mut std::io::BufReader<std::fs::File>,
     pi: &'a CmdParseInput<'a>,
 ) -> Result<Vec<ParsedCommand>, CString> {
-    unsafe {
-        let mut ps = new_cmd_parse_state();
-        ps.input = Some(pi);
-        ps.f = Some(f);
-        cmd_parse_run_parser(&mut ps)
-    }
+    let mut ps = new_cmd_parse_state();
+    ps.input = Some(pi);
+    ps.f = Some(f);
+    cmd_parse_run_parser(&mut ps)
 }
 
-pub unsafe fn cmd_parse_do_buffer<'a>(
+fn cmd_parse_do_buffer<'a>(
     buf: &'a [u8],
     pi: &'a CmdParseInput<'a>,
 ) -> Result<Vec<ParsedCommand>, CString> {
-    unsafe {
-        let mut ps = new_cmd_parse_state();
-        ps.input = Some(pi);
-        ps.buf = Some(buf);
-        cmd_parse_run_parser(&mut ps)
-    }
+    let mut ps = new_cmd_parse_state();
+    ps.input = Some(pi);
+    ps.buf = Some(buf);
+    cmd_parse_run_parser(&mut ps)
 }
 
 pub unsafe fn cmd_parse_log_commands(cmds: &[ParsedCommand], prefix: &str) {
