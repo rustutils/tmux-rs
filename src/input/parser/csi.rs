@@ -228,6 +228,7 @@ impl InputParser {
     }
 
     /// The last byte of a control sequence.
+    #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
     pub(super) fn csi_dispatch<S: WriterSink, H: InputHost>(
         &mut self,
         cfg: &InputConfig,

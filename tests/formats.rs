@@ -27,6 +27,10 @@ use super::harness::{self, PtyClient, TmuxTestHarness};
 /// panes) and beta (window three), every pane running `sleep 1000`, and
 /// user options that hold the values the modifiers are tried on. The
 /// server runs in UTC so times print the same everywhere.
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn server() -> TmuxTestHarness {
     let mut tmux = TmuxTestHarness::new();
     tmux.new_session()

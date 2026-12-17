@@ -347,6 +347,7 @@ unsafe fn spawn_fire_pane_created(sc: &SpawnContext, wp: *mut WindowPane) {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, String> {
     unsafe {
         let item = sc.item;

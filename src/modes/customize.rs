@@ -571,6 +571,7 @@ fn window_customize_draw_key(item: &Item, w: &mut PenWriter<'_>, sx: u32, sy: u3
 ///
 /// # Safety
 /// `w` must have the cursor at the preview.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn window_customize_draw_option(
     state: &Customize,
     item: &Item,

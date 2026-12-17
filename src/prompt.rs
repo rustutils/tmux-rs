@@ -891,6 +891,7 @@ impl Prompt {
 
     /// Handles a key, setting `redraw` when the vi translation switched
     /// modes.
+    #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
     fn key_inner(&mut self, key: KeyCode, env: &mut dyn PromptEnv, redraw: &mut bool) -> KeyOutcome {
         self.closed = false;
         // Tab builds the completions again if it still applies.

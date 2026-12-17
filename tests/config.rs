@@ -367,6 +367,10 @@ SPACED='a b'
 "#;
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn user_config_with_theme_and_plugins() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");

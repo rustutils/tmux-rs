@@ -1100,6 +1100,7 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
 /// # Safety
 /// The mode's pane must be live, `c` null or a valid client, `m` null or
 /// the key's mouse event.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
     c: *mut Client,

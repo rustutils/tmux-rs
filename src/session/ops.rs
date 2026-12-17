@@ -140,6 +140,7 @@ pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(),
 const NEW_SESSION_TEMPLATE: &[u8] = b"#{session_name}:";
 
 /// new-session once the names were checked (see [`NewSession`]).
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteText> {
     unsafe {
         let current = cmdq_get_current(item);

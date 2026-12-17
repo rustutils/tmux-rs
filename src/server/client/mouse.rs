@@ -440,6 +440,7 @@ impl ClientMouse {
     /// `server_client_check_mouse` does, fill in the session, window,
     /// pane and the rest of `m`, and return the key it is.
     /// `double_click` is set for the event the click timer sends.
+    #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
     pub fn classify(&mut self, m: &mut MouseEvent, double_click: bool, view: &MouseView) -> MouseOutcome {
         let r = m.report;
         let mut timer = ClickTimer::Leave;

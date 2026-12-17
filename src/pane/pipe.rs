@@ -47,6 +47,7 @@ use crate::window::{
 ///
 /// # Safety
 /// `wp` must be a valid pane that has not exited.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn pane_pipe_open(wp: *mut WindowPane, start: Option<PipeStart>) -> Result<(), String> {
     unsafe {
         let wpo = &raw mut (*wp).pipe_offset;

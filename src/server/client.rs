@@ -1479,6 +1479,7 @@ pub unsafe fn server_client_update_latest(c: *mut Client) {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, bytes: &KeyBytes) -> CmdRetval {
     unsafe {
         // The event changes on the way (a mouse key is worked out) and
@@ -2153,6 +2154,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
 ///
 /// `tty_region`, `tty_reset` and `tty_update_mode` already take care of not resetting
 /// things that are already in their default state.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn server_client_reset_state(c: *mut Client) {
     unsafe {
         let w = winlink_window((*client_get_session(c)).curw_id());
@@ -2900,6 +2902,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, msg: &Message<'_>) 
 
 /// Handle identify message. Returns -1 if the message is malformed or
 /// arrives after identification finished.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType, msg: &mut Message<'_>) -> i32 {
     unsafe {
         if (*c).flags.intersects(ClientFlag::IDENTIFIED) {

@@ -494,6 +494,7 @@ impl CopyMode {
 
     /// Runs `cmd` as window-copy.c's command function does, and says what
     /// the adapter does after it.
+    #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
     pub(crate) fn run_command<S: WriterSink, H: CopyHost>(
         &mut self,
         sink: &mut S,

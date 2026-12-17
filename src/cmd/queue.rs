@@ -747,6 +747,7 @@ pub unsafe fn cmdq_add_message(item: *mut CmdqItem) {
 
 /// Runs a command item: resolves its targets, runs the exec, prints
 /// the control mode guards and fires the after- hook.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
 
     unsafe {

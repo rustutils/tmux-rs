@@ -447,6 +447,7 @@ pub unsafe fn cmd_find_get_window(
     -1
 }
 
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn cmd_find_get_window_with_session(fs: &mut CmdFindState, window: &str) -> i32 {
     unsafe {
         log_debug!("{}: {}", function_name!(), window);
@@ -1074,6 +1075,7 @@ pub unsafe fn cmd_find_log_state(prefix: &str, fs: &CmdFindState) {
 /// Looks up `target` for `item` as a target of `type_`: the state
 /// found, or none on error. With `CMD_FIND_CANFAIL` an error gives what
 /// was found so far instead.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn cmd_find_target(
     item: *mut CmdqItem,
     target: Option<&[u8]>,

@@ -97,6 +97,10 @@ fn client_names(h: &TmuxTestHarness) -> Vec<String> {
 
 /// Runs `steps` on a server and clients of `bin`.
 #[expect(clippy::literal_string_with_formatting_args)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn outcome(bin: &Path, steps: &[Step<'_>]) -> Vec<String> {
     let mut h = TmuxTestHarness::with_bin(bin);
     h.new_session()

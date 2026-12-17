@@ -1661,6 +1661,7 @@ mod tests {
     /// swaps, joins within the window and breaks as the commands do them (a split or kill unzooms first), checking the
     /// invariants after each. `WINDOW_STATE_SEEDS=n` runs more seeds.
     #[test]
+    #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
     fn random_operations_keep_the_window_whole() {
         let seeds: u64 = std::env::var("WINDOW_STATE_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
         for seed in 1..=seeds {

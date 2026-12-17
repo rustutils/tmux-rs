@@ -187,6 +187,10 @@ fn array_options_like_3_8() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn hooks_like_3_8() {
     like_3_8(&[
         &[b"set-hook", b"-g", b"after-new-window", b"display hi"],

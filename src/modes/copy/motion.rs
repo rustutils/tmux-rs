@@ -964,6 +964,7 @@ impl CopyMode {
     /// one, and away from a bracket the next one on the line is looked
     /// for. Emacs keys try the next cell and then move to the end of the
     /// word.
+    #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
     pub(crate) fn next_matching_bracket<S: WriterSink, H: CopyHost>(
         &mut self,
         sink: &mut S,
@@ -2654,6 +2655,7 @@ mod tests {
 
     /// One random step of the random test. It tells `note` its name
     /// before it runs.
+    #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
     fn random_step(t: &mut Tm, rng: &mut Rng, note: &mut dyn FnMut(&'static str)) {
         let np = 1 + rng.below(3) as u32;
         let seps = if rng.below(2) == 0 { c"" } else { c".()[]{}_" };

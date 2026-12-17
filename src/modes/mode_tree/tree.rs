@@ -722,6 +722,7 @@ impl<T> ModeTree<T> {
     /// Acts on a key that is not a mouse key (the tree part of
     /// `mode_tree_key`), with `mouse` when it came with a mouse event.
     /// The lines are not empty.
+    #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
     pub fn key(&mut self, key: KeyCode, mouse: bool) -> TreeKey {
         use keys::{Q, ESC, CTRL_LBRACKET, CTRL_G, F1, CTRL_H, UP, K, CTRL_P, DOWN, J, CTRL_N, UP_SHIFT, UPPER_K, DOWN_SHIFT, UPPER_J, PPAGE, CTRL_B, NPAGE, CTRL_F, HOME, G, END, UPPER_G, T, UPPER_T, CTRL_T, UPPER_O, R, LEFT, H, MINUS, RIGHT, L, PLUS, META_MINUS, META_PLUS, QUESTION, SLASH, CTRL_S, N, UPPER_N, F, C, V};
         debug_assert!(!self.lines.is_empty());

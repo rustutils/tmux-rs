@@ -944,6 +944,10 @@ fn scrolling_a_narrow_pane_like_3_8() {
 /// What a client attached to a server running `bin` receives while a
 /// pane prints `input`, after the first full draw. `setup` runs before
 /// the client attaches.
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn client_bytes(bin: &Path, case: &ByteCase) -> Vec<u8> {
     let dir = tempfile::tempdir().expect("temp dir");
     let go = dir.path().join("go");
@@ -1126,6 +1130,10 @@ struct ByteCase {
     pixels: Option<(u16, u16)>,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn byte_cases() -> Vec<ByteCase> {
     let numbered: Vec<u8> = (0..60)
         .map(|i| format!("line {i} {}", "x".repeat(i % 70)))
@@ -2194,6 +2202,10 @@ fn output_reaches_a_client_that_switched_to_it() {
 
 #[test]
 #[ignore = "benchmark: run with --no-capture and release binaries in TMUX_SERVER_BIN and TMUX_CLIENT_BIN"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn bench_large_file() {
     // TMUX_BENCH_INPUT=tabs picks the input with tabs.
     // TMUX_BENCH_CLIENTS=n attaches n more clients to another session,

@@ -482,6 +482,10 @@ fn half_page_up_down() {
 // each block sends a sequence of motion, select and copy commands and
 // asserts the resulting paste-buffer contents.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn copy_mode_emacs_word_navigation() {
     let mut tmux = TmuxTestHarness::new();
     // The pane runs `cat copy-mode-test.txt` to render the file, then

@@ -1530,6 +1530,7 @@ impl<'a, S: WriterSink> ScreenWriter<'a, S> {
     /// combines with the cell before when it should, wraps, pads wide
     /// characters, clears what it cuts, keeps the selection's style, and
     /// skips drawing when the cell is unchanged.
+    #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
     pub fn cell(&mut self, gc: &GridCell) {
         let (sx, sy) = (self.sx(), self.sy());
         let width = u32::from(gc.data.width);

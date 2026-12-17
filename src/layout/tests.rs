@@ -511,6 +511,7 @@ fn window_after(events: &[LayoutEvent], size: &mut (u32, u32)) {
 /// Replays the steps of one case of `cases38.rs` and returns, for the
 /// first step whose outcome differs from 3.8's, the step, 3.8's outcome
 /// and this one's.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 fn replay(case: &super::cases38::Case) -> Option<(String, String, String)> {
     let status = match case.status {
         "top" => PaneStatus::Top,

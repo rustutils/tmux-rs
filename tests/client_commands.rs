@@ -88,6 +88,10 @@ fn control_replies(out: &str) -> String {
 }
 
 /// Runs `case` on a server and client of `bin`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn outcome(bin: &Path, case: &Case<'_>) -> Vec<String> {
     let mut h = TmuxTestHarness::with_bin(bin);
     h.new_session()

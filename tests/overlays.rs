@@ -161,6 +161,10 @@ fn settle(outer: &TmuxTestHarness, target: &str, busy: &[u32]) -> String {
 }
 
 /// Runs `case` with a server and client of `bin`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 pub(crate) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
     let mut inner = TmuxTestHarness::with_bin(bin);
     inner

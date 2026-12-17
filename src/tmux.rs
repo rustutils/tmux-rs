@@ -344,6 +344,7 @@ pub fn getversion() -> &'static str {
 /// This code is work in progress. There is no guarantee that the code is safe.
 /// This function should only be called by the tmux binary crate to start tmux.
 /// `args` are the program's arguments, starting with its name.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn tmux_main(args: Vec<std::ffi::OsString>) {
     std::panic::set_hook(Box::new(|_panic_info| {
         let backtrace = std::backtrace::Backtrace::capture();

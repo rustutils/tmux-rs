@@ -156,6 +156,7 @@ impl<T> ModeTree<T> {
     /// screen (3.8's `mode_tree_draw` up to the mode's preview). Returns
     /// where the mode draws the preview, with the cursor left there, or
     /// None when the preview is off or there is no room for it.
+    #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
     pub fn draw<S: WriterSink>(
         &self,
         w: &mut ScreenWriter<'_, S>,

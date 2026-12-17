@@ -1144,6 +1144,7 @@ unsafe fn window_tree_kill_tagged_answer(
     CallbackResult::Close
 }
 
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn window_tree_key(
     wme: NonNull<WindowModeEntry>,
     c: *mut Client,

@@ -647,6 +647,7 @@ pub fn screen_selected(s: &Screen, px: u32, py: u32) -> bool {
 }
 
 /// `screen_check_selection`: 1 when the cell is selected.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 fn screen_check_selection(s: &Screen, px: u32, py: u32) -> i32 {
     {
         let sel = match s.sel.as_ref() {

@@ -42,6 +42,10 @@ use Step::{Client, Control, Keys, Pause, Run};
 
 const WINDOWS: &str = "#{session_name}:#{window_index} #{window_width}x#{window_height}";
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn outcome(bin: &Path, setup: &[&str], steps: &[Step<'_>]) -> Vec<String> {
     let mut h = TmuxTestHarness::with_bin(bin);
     h.new_session()

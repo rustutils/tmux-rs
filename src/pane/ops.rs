@@ -126,6 +126,7 @@ pub enum Applied {
 /// # Safety
 ///
 /// `item` is the live item of the command that recorded `op`.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, Box<dyn std::error::Error>> {
     debug_assert!(!item.is_null(), "pane commands do not run detached");
     unsafe {
@@ -1172,6 +1173,7 @@ unsafe fn move_floating(item: *mut CmdqItem, op: MoveFloating) -> Result<(), Str
 }
 
 /// break-pane (see [`BreakPane`]), in C's order.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn std::error::Error>> {
     unsafe {
         let current = cmdq_get_current(item);
@@ -1358,6 +1360,7 @@ pub(crate) unsafe fn print_created(
 /// pane, the redraw, -P's print and the after-split-window hook for the
 /// new pane. The item waits when the input is read. split-window
 /// unzooms first; a floating pane leaves the window unzoomed after.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applied, Box<dyn std::error::Error>> {
     unsafe {
         let current = cmdq_get_current(item);

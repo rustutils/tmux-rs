@@ -112,6 +112,7 @@ fn empty_columns(gc: &GridCell, last: &GridCell, nx: u32) -> u32 {
 }
 
 /// Draws the part `span` of a row of `s` through `sink`.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub fn draw_line(s: &Screen, span: Span, sink: &mut impl LineSink) {
     let gd = &s.grid;
     let Span {

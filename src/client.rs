@@ -225,6 +225,7 @@ unsafe fn client_exit() {
 }
 
 #[expect(clippy::deref_addrof)]
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn client_main(
     argv: &[CString],
     mut flags: ClientFlag,

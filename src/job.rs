@@ -111,6 +111,7 @@ fn job_take(id: JobId) -> Option<Box<Job>> {
     JOBS.with_borrow_mut(|(jobs, _)| jobs.remove(&id))
 }
 
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn job_run(
     cmd: Option<&CStr>,
     argv: &[CString],

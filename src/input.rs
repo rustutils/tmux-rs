@@ -401,6 +401,7 @@ unsafe fn input_run(
 }
 
 /// Carries out one effect of the parser.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn input_effect(
     parser: *mut InputParser,
     #[cfg_attr(not(feature = "sixel"), expect(unused_variables))] pen: &mut ScreenPen,

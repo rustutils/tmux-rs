@@ -263,6 +263,10 @@ fn like_3_8(dir: &Path, cases: &[&[Step]]) -> Vec<Vec<String>> {
 /// if-shell: the branch taken, where its commands run, -F, -b, errors
 /// in the commands and in the shell command.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn if_shell_like_3_8() {
     let dir = files("if", &[]);
     let want = like_3_8(
@@ -744,6 +748,10 @@ fn split_window_wait_like_3_8() {
 /// confirm-before and command-prompt on the attached client: answers,
 /// templates, several prompts, the prompt types, and errors.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "predates the lint; splitting it up is separate work"
+)]
 fn prompts_like_3_8() {
     let dir = files("prompts", &[]);
     let want = like_3_8(

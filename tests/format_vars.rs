@@ -310,6 +310,10 @@ struct Server {
 
 impl Server {
     /// Starts the server on `bin` and sets it up.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "predates the lint; splitting it up is separate work"
+    )]
     fn start(bin: &Path) -> Self {
         let mut tmux = TmuxTestHarness::with_bin(bin);
         tmux.new_session()

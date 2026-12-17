@@ -1104,6 +1104,7 @@ mod tests {
 
         /// Applies an op as the adapter would, keeping a session's current
         /// window set as `session_attach` and spawn do.
+        #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
         fn apply(l: &mut Links, op: Op) {
             let mut ev = Vec::new();
             match op {

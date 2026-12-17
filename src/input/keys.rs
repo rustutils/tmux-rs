@@ -410,6 +410,7 @@ fn backspace_byte(newkey: KeyCode) -> Option<u8> {
 }
 
 /// Translate a key code into an output key sequence.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn input_key(s: &Screen, bev: &mut Evbuffer, mut key: KeyCode) -> i32 {
     unsafe {
         let mut ike: Option<&CStr> = None;

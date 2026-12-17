@@ -836,6 +836,7 @@ unsafe fn yylex_get_word(ps: &mut CmdParseState, mut ch: i32) -> Vec<u8> {
 
 use lexer::Tok;
 
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn yylex_(ps: &mut CmdParseState) -> Option<Tok> {
     unsafe {
         if ps.eol != 0 {
@@ -1123,6 +1124,7 @@ pub(crate) fn token_bytes(token: &[u8]) -> &[u8] {
     token.strip_suffix(&[0]).unwrap_or(token)
 }
 
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn yylex_token(ps: &mut CmdParseState, mut ch: i32) -> Option<Vec<u8>> {
     unsafe {
         #[derive(Copy, Clone, Eq, PartialEq)]

@@ -599,6 +599,7 @@ unsafe fn redraw_pane_status_line(scene: &Scene, wp: *mut WindowPane) -> Option<
 
 /// Draws what `flags` asks for of the client's view: all of it, or with
 /// `wp` only that pane (`redraw_draw`).
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlags) {
     unsafe {
         if (*c).flags.intersects(ClientFlag::SUSPENDED) {

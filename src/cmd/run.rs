@@ -935,6 +935,7 @@ impl CmdHost for ItemHost {
 ///
 /// # Safety
 /// `item` must be null or a valid queue item.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn cmd_apply_effects(
     item: *mut CmdqItem,
     place: &mut Place,

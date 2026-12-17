@@ -241,6 +241,7 @@ unsafe fn server_tidy_fire() {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn server_start(
     flags: ClientFlag,
     lockfd: i32,

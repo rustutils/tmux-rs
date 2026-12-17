@@ -325,6 +325,7 @@ macro_rules! DEFAULT_PANE_MENU {
     };
 }
 
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn key_bindings_init() {
     #[rustfmt::skip]
     static DEFAULTS: [&str; 305] = [
