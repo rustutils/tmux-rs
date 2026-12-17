@@ -490,10 +490,9 @@ pub unsafe fn cmd_parse(
     parse_flags: CmdParseInputFlags,
 ) -> Result<Cmd, ByteText> {
     unsafe {
-        if values.is_empty() || !matches!(&values[0], ArgsValue::String { .. }) {
+        let Some(ArgsValue::String { string }) = values.first() else {
             return Err("no command".into());
-        }
-        let ArgsValue::String { string } = &values[0] else { unreachable!() };
+        };
         // The name may hold bytes that are not UTF-8: they match no
         // command, and the error shows them as they are, as in 3.8.
         let entry = cmd_find(string.as_bytes())?;
