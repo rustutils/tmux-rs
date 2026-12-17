@@ -22,6 +22,7 @@ use crate::cmd::context::{
 use crate::cmd::{CmdEntry, CmdEntryFlag, CmdFlag};
 use crate::compat::strtonum_;
 use crate::monitor::monitor_parse;
+use crate::text_bytes::scan_u32;
 use crate::tty::keys::tty_keys_colours;
 use crate::window::{PaneId, WINDOW_MAXIMUM, WINDOW_MINIMUM};
 
@@ -51,43 +52,12 @@ pub enum RefreshError {
     BadSize,
 }
 
-/// Reads an unsigned number as sscanf's %u does: blanks, then an
-/// optional sign, then digits. A value too large becomes `UINT_MAX` here
-/// as strtoul's `ULONG_MAX` does in an unsigned int, a minus sign
-/// negates it in unsigned arithmetic. Returns the value and the rest.
-fn scan_u32(text: &[u8]) -> Option<(u32, &[u8])> {
-    let start = text.iter().position(|b| !b" \t\n\x0b\x0c\r".contains(b)).unwrap_or(text.len());
-    let mut rest = &text[start..];
-    let negative = match rest.first() {
-        Some(b'-') => {
-            rest = &rest[1..];
-            true
-        }
-        Some(b'+') => {
-            rest = &rest[1..];
-            false
-        }
-        _ => false,
-    };
-    let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
-    if digits == 0 {
-        return None;
-    }
-    let value = rest[..digits]
-        .iter()
-        .try_fold(0u64, |n, &d| n.checked_mul(10)?.checked_add(u64::from(d - b'0')))
-        .unwrap_or(u64::MAX);
-    let value = if negative { value.wrapping_neg() } else { value };
-    // C stores strtoul's unsigned long in an unsigned int.
-    Some((value as u32, &rest[digits..]))
-}
-
 /// Two numbers with `separator` between them (sscanf's "%u,%u" and
 /// "%ux%u"), anything after them ignored.
 fn scan_pair(text: &[u8], separator: u8) -> Option<(u32, u32)> {
-    let (x, rest) = scan_u32(text)?;
+    let (x, rest) = scan_u32(text, 10)?;
     let rest = rest.strip_prefix(&[separator])?;
-    let (y, _) = scan_u32(rest)?;
+    let (y, _) = scan_u32(rest, 10)?;
     Some((x, y))
 }
 
@@ -95,7 +65,7 @@ fn scan_pair(text: &[u8], separator: u8) -> Option<(u32, u32)> {
 /// splits it: anything between the number and the colon is ignored.
 fn pane_value(value: &[u8]) -> Option<(PaneId, &[u8])> {
     let colon = value.iter().position(|&b| b == b':')?;
-    let (id, _) = scan_u32(value[..colon].strip_prefix(b"%")?)?;
+    let (id, _) = scan_u32(value[..colon].strip_prefix(b"%")?, 10)?;
     Some((PaneId(id), &value[colon + 1..]))
 }
 
@@ -125,7 +95,7 @@ fn check_size(x: u32, y: u32) -> Result<(u32, u32), RefreshError> {
 /// client's size.
 fn control_size(value: &[u8]) -> Result<ClientRefresh, RefreshError> {
     if let Some(rest) = value.strip_prefix(b"@")
-        && let Some((window, rest)) = scan_u32(rest)
+        && let Some((window, rest)) = scan_u32(rest, 10)
     {
         if let Some(size) = rest.strip_prefix(b":")
             && let Some((x, y)) = scan_pair(size, b'x')
@@ -310,11 +280,11 @@ mod tests {
 
     #[test]
     fn scans_numbers_as_sscanf() {
-        assert_eq!(scan_u32(b" 12x"), Some((12, &b"x"[..])));
-        assert_eq!(scan_u32(b"+3"), Some((3, &b""[..])));
-        assert_eq!(scan_u32(b"-1"), Some((u32::MAX, &b""[..])));
-        assert_eq!(scan_u32(b"99999999999999999999999"), Some((u32::MAX, &b""[..])));
-        assert_eq!(scan_u32(b"x"), None);
+        assert_eq!(scan_u32(b" 12x", 10), Some((12, &b"x"[..])));
+        assert_eq!(scan_u32(b"+3", 10), Some((3, &b""[..])));
+        assert_eq!(scan_u32(b"-1", 10), Some((u32::MAX, &b""[..])));
+        assert_eq!(scan_u32(b"99999999999999999999999", 10), Some((u32::MAX, &b""[..])));
+        assert_eq!(scan_u32(b"x", 10), None);
         assert_eq!(scan_pair(b"80x24junk", b'x'), Some((80, 24)));
         assert_eq!(scan_pair(b"80,24", b'x'), None);
         assert_eq!(pane_value(b"%12:on"), Some((PaneId(12), &b"on"[..])));
