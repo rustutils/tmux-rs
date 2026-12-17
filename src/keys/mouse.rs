@@ -50,7 +50,7 @@ pub fn MOUSE_BUTTONS(b: u32) -> u32 {
 #[expect(non_snake_case)]
 #[inline]
 pub fn MOUSE_WHEEL(b: u32) -> bool {
-    ((b) & MOUSE_MASK_BUTTONS) == MOUSE_WHEEL_UP || ((b) & MOUSE_MASK_BUTTONS) == MOUSE_WHEEL_DOWN
+    matches!(MOUSE_BUTTONS(b), MOUSE_WHEEL_UP | MOUSE_WHEEL_DOWN)
 }
 #[expect(non_snake_case)]
 #[inline]
