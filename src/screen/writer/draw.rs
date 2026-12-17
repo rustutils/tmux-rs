@@ -59,33 +59,20 @@ pub fn text_width(text: &[u8]) -> usize {
 /// Sets the character of `gc` to the border piece `cell_type` in the
 /// style `lines` (`screen_write_box_border_set`).
 pub fn box_border_set(lines: BoxLines, cell_type: CellType, gc: &mut GridCell) {
-    match lines {
-        BoxLines::None => (),
-        BoxLines::Double => {
-            gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
-            gc.data = *tty_acs_double_borders(cell_type);
-        }
-        BoxLines::Heavy => {
-            gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
-            gc.data = *tty_acs_heavy_borders(cell_type);
-        }
-        BoxLines::Rounded => {
-            gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
-            gc.data = *tty_acs_rounded_borders(cell_type);
-        }
-        BoxLines::Simple => {
-            gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
-            gc.data = Utf8Data::single(SIMPLE_BORDERS[cell_type as usize]);
-        }
-        BoxLines::Padded => {
-            gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
-            gc.data = Utf8Data::single(PADDED_BORDERS[cell_type as usize]);
-        }
+    // Only the single lines are drawn with the alternate character set.
+    let (data, charset) = match lines {
+        BoxLines::None => return,
+        BoxLines::Double => (*tty_acs_double_borders(cell_type), false),
+        BoxLines::Heavy => (*tty_acs_heavy_borders(cell_type), false),
+        BoxLines::Rounded => (*tty_acs_rounded_borders(cell_type), false),
+        BoxLines::Simple => (Utf8Data::single(SIMPLE_BORDERS[cell_type as usize]), false),
+        BoxLines::Padded => (Utf8Data::single(PADDED_BORDERS[cell_type as usize]), false),
         BoxLines::Single | BoxLines::Default => {
-            gc.attr |= GridAttr::GRID_ATTR_CHARSET;
-            gc.data = Utf8Data::single(CELL_BORDERS[cell_type as usize]);
+            (Utf8Data::single(CELL_BORDERS[cell_type as usize]), true)
         }
-    }
+    };
+    gc.attr.set(GridAttr::GRID_ATTR_CHARSET, charset);
+    gc.data = data;
 }
 
 /// Lays out an expanded format for a base cell and a width, for the
