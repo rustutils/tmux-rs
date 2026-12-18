@@ -1202,42 +1202,42 @@ const ADDED: &[Case] = &[
 const KNOWN: &[(&str, Part, &str)] = &[];
 
 #[test]
-fn motions_like_3_8() {
+fn motions() {
     like_3_8(MOTIONS);
 }
 
 #[test]
-fn moves_like_3_8() {
+fn moves() {
     like_3_8(MOVES);
 }
 
 #[test]
-fn selections_like_3_8() {
+fn selections() {
     like_3_8(SELECTIONS);
 }
 
 #[test]
-fn searches_like_3_8() {
+fn searches() {
     like_3_8(SEARCHES);
 }
 
 #[test]
-fn other_cases_like_3_8() {
+fn other_cases() {
     like_3_8(OTHER);
 }
 
 #[test]
-fn resizes_like_3_8() {
+fn resizes() {
     like_3_8(RESIZES);
 }
 
 #[test]
-fn added_commands_like_3_8() {
+fn added_commands() {
     like_3_8(ADDED);
 }
 
 #[test]
-fn views_like_3_8() {
+fn views() {
     like_3_8(VIEWS);
 }
 
