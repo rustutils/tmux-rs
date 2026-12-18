@@ -116,7 +116,7 @@ const COPY: &[&str] = x!("copy-selection");
 const CLEAR: &[&str] = x!("clear-selection");
 
 #[test]
-fn captures_print_tabs_like_3_8() {
+fn captures_print_tabs() {
     steps_like_3_8(
         (40, 10),
         TEXT,
@@ -133,7 +133,7 @@ fn captures_print_tabs_like_3_8() {
 }
 
 #[test]
-fn captures_of_styled_tabs_like_3_8() {
+fn captures_of_styled_tabs() {
     // A tab over cells with a background, and one after bold text.
     steps_like_3_8(
         (40, 10),
@@ -146,7 +146,7 @@ fn captures_of_styled_tabs_like_3_8() {
 }
 
 #[test]
-fn captures_of_the_history_print_tabs_like_3_8() {
+fn captures_of_the_history_print_tabs() {
     let mut input = Vec::new();
     for i in 0..15 {
         input.extend_from_slice(format!("{i}\tx\ty\r\n").as_bytes());
@@ -163,7 +163,7 @@ fn captures_of_the_history_print_tabs_like_3_8() {
 }
 
 #[test]
-fn a_reflow_of_lines_with_tabs_like_3_8() {
+fn a_reflow_of_lines_with_tabs() {
     // Narrower and wider again. The second line has a tab where the
     // line is cut at 20 columns.
     steps_like_3_8(
@@ -187,7 +187,7 @@ fn a_reflow_of_lines_with_tabs_like_3_8() {
 /// width is counted cell by cell), empty lines and enough lines for
 /// history, through widths that cut wide characters and back.
 #[test]
-fn a_reflow_of_wrapped_and_wide_lines_like_3_8() {
+fn a_reflow_of_wrapped_and_wide_lines() {
     let mut input = Vec::new();
     for i in 0..60u8 {
         input.push(b'a' + i % 26);
@@ -216,7 +216,7 @@ fn a_reflow_of_wrapped_and_wide_lines_like_3_8() {
 }
 
 #[test]
-fn copy_mode_copies_tabs_like_3_8() {
+fn copy_mode_copies_tabs() {
     steps_like_3_8(
         (40, 10),
         TEXT,
@@ -253,7 +253,7 @@ fn copy_mode_copies_tabs_like_3_8() {
 }
 
 #[test]
-fn a_selection_inside_a_tab_like_3_8() {
+fn a_selection_inside_a_tab() {
     steps_like_3_8(
         (40, 10),
         TEXT,
@@ -286,7 +286,7 @@ fn a_selection_inside_a_tab_like_3_8() {
 }
 
 #[test]
-fn copy_mode_searches_tabs_like_3_8() {
+fn copy_mode_searches_tabs() {
     steps_like_3_8(
         (40, 10),
         TEXT,
@@ -329,7 +329,7 @@ fn copy_mode_searches_tabs_like_3_8() {
 }
 
 #[test]
-fn copy_mode_moves_over_tabs_like_3_8() {
+fn copy_mode_moves_over_tabs() {
     let mut list: Vec<&[&str]> = vec![&["copy-mode"], x!("history-top"), x!("start-of-line")];
     // Past the last word too, where 3.8's cursor limit keeps the cursor
     // on the line.
@@ -384,7 +384,7 @@ fn copy_mode_moves_over_tabs_like_3_8() {
 }
 
 #[test]
-fn words_next_to_tabs_like_3_8() {
+fn words_next_to_tabs() {
     steps_like_3_8(
         (40, 10),
         TEXT,
@@ -478,7 +478,7 @@ fn mouse_formats(bin: &Path, at: &[(u16, u16)]) -> Vec<String> {
 }
 
 #[test]
-fn the_word_under_the_mouse_next_to_tabs_like_3_8() {
+fn the_word_under_the_mouse_next_to_tabs() {
     // On a word before a tab, in a tab, on a word after one, in the
     // tab that starts a line and on a word of that line.
     let at = [(1, 0), (5, 0), (9, 0), (3, 1), (10, 1)];
@@ -529,7 +529,7 @@ fn a_search_for_a_tab_in_copy_mode_ends() {
 /// Word motions take Unicode whitespace as blank: a no-break space and
 /// an ideographic space, which is two columns wide.
 #[test]
-fn copy_mode_moves_over_unicode_whitespace_like_3_8() {
+fn copy_mode_moves_over_unicode_whitespace() {
     let mut list: Vec<&[&str]> = vec![&["copy-mode"], x!("history-top"), x!("start-of-line")];
     for _ in 0..3 {
         list.push(x!("next-word"));
