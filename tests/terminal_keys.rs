@@ -59,6 +59,13 @@ pub(super) const PLAIN: Case<'static> = Case {
 /// only escape-time after an escape.
 pub(super) const ANSWERS: &[u8] = b"\x1b[?62;1c\x1b[>1;10;0c\x1bP>|test 1.0\x1b\\";
 
+/// Waits until the server has the answers in `ANSWERS`: the last of
+/// them names the terminal.
+pub(super) const ANSWERED: Step<'static> = WaitFor("#{client_termtype}", "test 1.0");
+
+/// What the pane's program prints after its modes.
+const MODES_SET: &str = "modes-set";
+
 /// The formats of the client an outcome holds.
 const FORMATS: &str = "features=#{client_termfeatures} type=#{client_termtype} flags=#{client_flags} \
                        size=#{client_width}x#{client_height} cell=#{client_cell_width}x#{client_cell_height} \
@@ -71,6 +78,25 @@ pub(super) struct Outcome {
     pub(super) pane: String,
     /// The formats in `FORMATS`.
     pub(super) client: String,
+}
+
+/// Waits until the pane's program has written its modes, which it has
+/// when it has made the file `out`, and the server has them, which it
+/// has when the pane shows what the program wrote after them.
+fn wait_for_modes(h: &TmuxTestHarness, client: &mut PtyClient, out: &Path) {
+    harness::wait_until("the pane's program", T, || {
+        if out.exists() { Ok(()) } else { Err(()) }
+    });
+    harness::wait_until("the pane's modes", T, || {
+        client.read_raw();
+        // The program's pane is the first, whatever the setup made.
+        let screen = h.capture_pane_target("%0");
+        if screen.contains(MODES_SET) {
+            Ok(())
+        } else {
+            Err(screen)
+        }
+    });
 }
 
 /// Runs a case on a server and client started from `bin`.
@@ -86,7 +112,7 @@ pub(super) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
     // attached: options decide what some of them do, and a pane that
     // is focused when it asks for focus reports is not told.
     let command = format!(
-        "sh -c 'stty raw -echo; while [ ! -e {} ]; do sleep 0.01; done; cat {}; exec dd bs=1 of={} 2>/dev/null'",
+        "sh -c 'stty raw -echo; while [ ! -e {} ]; do sleep 0.01; done; cat {}; printf {MODES_SET}; exec dd bs=1 of={} 2>/dev/null'",
         go.display(),
         modes.display(),
         out.display()
@@ -142,12 +168,7 @@ pub(super) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
         }
     }
     std::fs::write(&go, b"").expect("write go");
-    // The pane's program has set its modes when the file exists.
-    while !out.exists() {
-        assert!(start.elapsed() < T, "the pane's program does not start");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    std::thread::sleep(Duration::from_millis(200));
+    wait_for_modes(&h, &mut client, &out);
 
     for step in case.steps {
         match step {
@@ -215,7 +236,7 @@ fn theme_reports_like_3_8() {
         modes: b"\x1b[?2031h",
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             // Not told before the colours come.
             Send(b"\x1b[?997;2n"),
             WaitFor("#{client_theme}", "light"),
@@ -250,7 +271,7 @@ fn theme_reports_like_3_8() {
 /// Sends `input` in one piece after the terminal's answers.
 pub(super) fn keys_like_3_8(case: Case<'_>, input: &[u8]) -> Outcome {
     like_3_8(&Case {
-        steps: &[Send(ANSWERS), Pause(300), Send(input)],
+        steps: &[Send(ANSWERS), ANSWERED, Send(input)],
         ..case
     })
 }
@@ -299,7 +320,7 @@ fn an_escape_alone_like_3_8() {
     like_3_8(&Case {
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(b"\x1b"),
             Pause(300),
             Send(b"a"),
@@ -432,7 +453,7 @@ fn utf8_in_parts_like_3_8() {
     like_3_8(&Case {
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(b"\xe6\x97"),
             Pause(10),
             Send(b"\xa5x"),
@@ -454,7 +475,7 @@ fn a_key_in_parts_like_3_8() {
             like_3_8(&Case {
                 steps: &[
                     Send(ANSWERS),
-                    Pause(300),
+                    ANSWERED,
                     Send(&key[..cut]),
                     Pause(pause),
                     Send(&key[cut..]),
@@ -547,7 +568,7 @@ fn paste_end_in_parts_like_3_8() {
         modes: b"\x1b[?2004h",
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(b"\x1b[200~text\x1b[20"),
             Pause(200),
             Send(b"1~after"),
@@ -559,7 +580,7 @@ fn paste_end_in_parts_like_3_8() {
         modes: b"\x1b[?2004h",
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(b"text\x1b[20"),
             Pause(200),
             Send(b"1~after"),
@@ -607,7 +628,7 @@ fn a_mouse_report_in_parts_like_3_8() {
         modes: b"\x1b[?1000h\x1b[?1006h",
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(b"\x1b[<0;5"),
             Pause(5),
             Send(b";3M\x1b[M "),
@@ -664,7 +685,7 @@ fn an_empty_user_key() {
             &["set", "-s", "user-keys[1]", "\x1bXY"],
             &["bind", "-n", "User1", "send-keys", "-l", "<user1>"],
         ],
-        steps: &[Send(ANSWERS), Pause(300), Send(b"a\x1bXYb\x00c")],
+        steps: &[Send(ANSWERS), ANSWERED, Send(b"a\x1bXYb\x00c")],
         ..PLAIN
     };
     let got = outcome(&harness::server_bin(), &case);
@@ -678,7 +699,7 @@ fn a_user_key_set_later_like_3_8() {
         setup: &[&["bind", "-n", "User1", "send-keys", "-l", "<user1>"]],
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(b"a\x1bXYb"),
             Pause(300),
             Run(&["set", "-s", "user-keys[1]", "\x1bXY"]),
@@ -807,7 +828,7 @@ fn a_second_answer_is_keys_like_3_8() {
     like_3_8(&Case {
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(ANSWERS),
             Pause(300),
             Send(b"k"),
@@ -859,7 +880,7 @@ fn a_colour_answer_that_never_ends_like_3_8() {
     like_3_8(&Case {
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(b"a\x1b]11;rgb:00"),
             Pause(900),
             Send(b"b"),
@@ -882,7 +903,7 @@ fn a_pane_gets_the_terminals_answers_like_3_8() {
             Send(b"\x1b]52;c;aGVsbG8=\x1b\\"),
             Pause(50),
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(b"k"),
         ],
         ..PLAIN
@@ -897,7 +918,7 @@ fn escape_time_zero_like_3_8() {
         setup: &[&["set", "-s", "escape-time", "0"]],
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(b"\x1b[A\x1b"),
             Pause(100),
             Send(b"[B"),
@@ -953,7 +974,7 @@ fn initial_repeat_time_like_3_8() {
         ],
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(b"\x02x"),
             Pause(800),
             Send(b"y"),
@@ -990,7 +1011,7 @@ fn focus_follows_mouse_like_3_8() {
             ],
             steps: &[
                 Send(ANSWERS),
-                Pause(300),
+                ANSWERED,
                 Send(b"\x1b[15~"),
                 Pause(300),
                 Send(b"\x1b[<35;10;5M\x1b[<35;60;5M"),
@@ -1015,7 +1036,7 @@ fn a_focus_event_after_the_prefix_like_3_8() {
             ],
             steps: &[
                 Send(ANSWERS),
-                Pause(300),
+                ANSWERED,
                 Send(b"\x02"),
                 Pause(100),
                 Send(focus),
@@ -1053,7 +1074,7 @@ fn a_double_click_does_not_end_a_drag_like_3_8() {
         setup: &setup,
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             // A click, then a second press that starts a drag.
             Send(b"\x1b[<0;5;3M"),
             Pause(50),
@@ -1099,7 +1120,7 @@ fn a_horizontal_border_drag_like_3_8() {
             ],
             steps: &[
                 Send(ANSWERS),
-                Pause(300),
+                ANSWERED,
                 Send(b"\x1b[15~"),
                 Pause(200),
                 Send(b"\x1b[<0;10;13M"),
@@ -1149,7 +1170,7 @@ fn prefix_timeout_like_3_8() {
             ],
             steps: &[
                 Send(ANSWERS),
-                Pause(300),
+                ANSWERED,
                 Send(b"\x02"),
                 Pause(700),
                 Send(b"x"),
@@ -1173,7 +1194,7 @@ fn repeat_ends_on_another_key_like_3_8() {
         ],
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(b"\x02xxyx"),
             Pause(300),
             Send(b"\x02x"),
@@ -1224,7 +1245,7 @@ fn mouse_option_like_3_8() {
             modes: b"\x1b[?1000h\x1b[?1006h",
             steps: &[
                 Send(ANSWERS),
-                Pause(300),
+                ANSWERED,
                 Send(b"\x1b[<0;5;3M"),
                 Pause(50),
                 Send(b"\x1b[<0;5;3m"),
@@ -1279,7 +1300,7 @@ fn remain_on_exit_key_like_3_8() {
             setup: &[&["set", "-g", "remain-on-exit", remain]],
             steps: &[
                 Send(ANSWERS),
-                Pause(300),
+                ANSWERED,
                 Run(&["new-window", &program]),
                 WaitFor(closed.0, closed.1),
                 Send(b"a"),
@@ -1354,7 +1375,7 @@ fn a_backspace_option_that_is_a_key() {
             &harness::cargo_bin(),
             &Case {
                 setup: &[&set],
-                steps: &[Send(ANSWERS), Pause(300), Send(b"a\x7fb")],
+                steps: &[Send(ANSWERS), ANSWERED, Send(b"a\x7fb")],
                 ..PLAIN
             },
         );
@@ -1460,7 +1481,7 @@ fn a_drag_keeps_where_it_started_like_3_8() {
         ],
         steps: &[
             Send(ANSWERS),
-            Pause(300),
+            ANSWERED,
             Send(b"\x1b[<0;30;24M"),
             Pause(50),
             Send(b"\x1b[<32;30;20M"),
