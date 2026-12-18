@@ -226,7 +226,7 @@ pub(super) fn like_3_8(cases: &[&[&[u8]]]) {
 }
 
 #[test]
-fn list_sessions_like_3_8() {
+fn list_sessions_with_formats_sorts_and_filters() {
     let f: &[u8] = b"#{session_name}:#{line}:#{session_windows}:#{session_grouped}:#{session_group}:#{session_attached}";
     like_3_8(&[
         &[b"list-sessions"],
@@ -249,12 +249,12 @@ fn list_sessions_like_3_8() {
 /// A command from outside without -t picks the session the client is
 /// attached to, the one used most recently (ENG-380).
 #[test]
-fn list_windows_without_a_target_like_3_8() {
+fn list_windows_without_a_target() {
     like_3_8(&[&[b"list-windows"], &[b"lsw", b"-F", b"#{session_name}"]]);
 }
 
 #[test]
-fn list_windows_like_3_8() {
+fn list_windows_of_a_session_or_all() {
     let f: &[u8] = b"#{session_name}:#{window_index}:#{line}:#{window_name}:#{window_active}";
     like_3_8(&[
         &[b"list-windows", b"-t", b"b"],
@@ -285,7 +285,7 @@ fn list_windows_like_3_8() {
 }
 
 #[test]
-fn list_panes_like_3_8() {
+fn list_panes_of_a_window_session_or_all() {
     let f: &[u8] = b"#{session_name}:#{window_index}.#{pane_index}:#{line}:#{pane_id}:#{pane_active}:#{pane_width}";
     like_3_8(&[
         &[b"list-panes", b"-t", b"b:0"],
@@ -309,7 +309,7 @@ fn list_panes_like_3_8() {
 }
 
 #[test]
-fn list_clients_like_3_8() {
+fn list_clients_with_formats_and_filters() {
     let f: &[u8] = b"#{session_name}:#{line}:#{client_width}x#{client_height}:#{client_termname}:#{client_flags}";
     like_3_8(&[
         &[b"list-clients"],
@@ -325,7 +325,7 @@ fn list_clients_like_3_8() {
 }
 
 #[test]
-fn list_keys_like_3_8() {
+fn list_keys_of_a_table_and_their_notes() {
     let f: &[u8] = b"#{key_table}|#{key_string}|#{key_repeat}|#{key_has_repeat}|#{key_note}|#{key_command}|#{key_prefix}|#{key_string_width}|#{key_table_width}|#{notes_only}";
     like_3_8(&[
         &[b"list-keys", b"-T", b"mytable"],
@@ -419,7 +419,7 @@ fn list_keys_like_3_8() {
 }
 
 #[test]
-fn server_access_like_3_8() {
+fn server_access_lists_adds_and_refuses_users() {
     let user = std::process::Command::new("id")
         .arg("-un")
         .output()
@@ -462,7 +462,7 @@ fn server_access_like_3_8() {
 /// Errors print the bytes they were given, as 3.8 does, both on the
 /// command line and in the message log.
 #[test]
-fn errors_keep_their_bytes_like_3_8() {
+fn errors_keep_their_bytes() {
     like_3_8(&[
         &[b"show-options", b"-g", b"nosuch\xff"],
         &[b"set-option", b"-g", b"nosuch\xff", b"1"],
