@@ -2507,19 +2507,15 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
             return;
         }
 
-        // Work out if a redraw is actually needed.
-        let mut needed = false;
-        if (*c).flags.intersects(CLIENT_ALLREDRAWFLAGS) {
-            needed = true;
-        } else {
-            for wp in window_panes(w) {
-                if (*wp).flags.intersects(WindowPaneFlags::PANE_REDRAW) {
-                    needed = true;
-                    client_flags |= ClientFlag::REDRAWWINDOW;
-                    break;
-                }
-            }
+        // Work out if a redraw is actually needed. Panes are looked at
+        // even when the client has other redraw flags: a deferred redraw
+        // must remember them, because their flags are cleared after this
+        // loop (3.8 keeps them in `redraw_panes` whatever else is set).
+        let panes = window_panes(w).any(|wp| (*wp).flags.intersects(WindowPaneFlags::PANE_REDRAW));
+        if panes {
+            client_flags |= ClientFlag::REDRAWWINDOW;
         }
+        let needed = panes || (*c).flags.intersects(CLIENT_ALLREDRAWFLAGS);
         if !needed {
             (*c).flags &= !ClientFlag::STATUSFORCE;
             return;
