@@ -488,3 +488,247 @@ fn known_drawn_cases_exist() {
         );
     }
 }
+
+/// What regress/copy-mode-redraw.sh checks: copy mode redrawn through a
+/// client leaves nothing of what it drew before. Each step waits for the
+/// outer pane to show what it wants, so a stale tail fails by timing out.
+mod redraw {
+    use super::{T, TmuxTestHarness, harness};
+
+    /// The pane of the script's first window: long lines and short lines
+    /// in turn.
+    const LINES: &str = "awk 'BEGIN { for (i = 0; i < 90; i++) { if (i % 2 == 0) printf \"L%03d-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-END\\n\", i; else printf \"S%03d\\n\", i } }'; exec sleep 1000";
+
+    /// A server under test with a client attached in a pane of an outer
+    /// server, whose pane size is the client's size.
+    struct Redraw {
+        inner: TmuxTestHarness,
+        outer: TmuxTestHarness,
+        client: String,
+    }
+
+    impl Redraw {
+        /// Starts the script's servers: a 48x8 pane of `LINES` in vi
+        /// copy mode at the top of its history.
+        fn new() -> Self {
+            let mut inner = TmuxTestHarness::new();
+            inner
+                .new_session()
+                .args(["-x", "48", "-y", "8", LINES])
+                .run()
+                .assert_success();
+            inner.wait_ready(T);
+            for args in [
+                ["status", "off"],
+                ["mode-keys", "vi"],
+                ["copy-mode-line-numbers", "off"],
+                [
+                    "copy-mode-position-format",
+                    "#[align=right][23/100-LONGTAIL]",
+                ],
+            ] {
+                inner
+                    .cmd()
+                    .args(["set", "-g"])
+                    .args(args)
+                    .run()
+                    .assert_success();
+            }
+            let mut outer = TmuxTestHarness::with_bin(harness::reference_bin());
+            let attach = format!(
+                "env TERM=tmux-256color {} -S {} attach",
+                harness::client_bin().display(),
+                inner.socket_path()
+            );
+            outer
+                .new_session()
+                .args([
+                    "-x", "48", "-y", "8", &attach, ";", "set", "-g", "status", "off",
+                ])
+                .run()
+                .assert_success();
+            inner.wait_for("#{session_attached}", |v| v == "1", T);
+            let client = inner
+                .cmd()
+                .args(["list-clients", "-F", "#{client_name}"])
+                .run()
+                .stdout_trimmed();
+            let r = Self {
+                inner,
+                outer,
+                client,
+            };
+            r.run(&["copy-mode"]);
+            r.run(&["send", "-X", "history-top"]);
+            r.wait("the top of the history", |s| s.starts_with("L000-"));
+            r
+        }
+
+        /// Runs a command on the inner server.
+        fn run(&self, args: &[&str]) {
+            self.inner.cmd().args(args).run().assert_success();
+        }
+
+        /// What the client shows.
+        fn screen(&self) -> String {
+            self.outer
+                .cmd()
+                .args(["capture-pane", "-p"])
+                .run()
+                .stdout_str()
+        }
+
+        /// Waits until what the client shows passes `check`, and returns
+        /// it.
+        fn wait(&self, what: &str, check: impl Fn(&str) -> bool) -> String {
+            harness::wait_until(what, T, || {
+                let screen = self.screen();
+                if check(&screen) {
+                    Ok(screen)
+                } else {
+                    Err(screen)
+                }
+            })
+        }
+
+        /// Waits until the client's first row is `want`.
+        fn wait_line(&self, what: &str, want: &str) {
+            self.wait(what, |s| s.lines().next() == Some(want));
+        }
+
+        /// Resizes the client, as the script does, and waits for the
+        /// server to have it.
+        fn resize(&self, width: u16, height: u16) {
+            let (x, y) = (width.to_string(), height.to_string());
+            self.outer
+                .cmd()
+                .args(["resize-window", "-x", &x, "-y", &y])
+                .run()
+                .assert_success();
+            let want = format!("{width}x{height}");
+            harness::wait_until("the client's new size", T, || {
+                let size = self
+                    .inner
+                    .cmd()
+                    .args(["list-clients", "-F", "#{client_width}x#{client_height}"])
+                    .run()
+                    .stdout_trimmed();
+                if size == want { Ok(()) } else { Err(size) }
+            });
+            self.run(&["refresh-client", "-t", &self.client, "-c"]);
+        }
+
+        /// Sets the position format and moves the cursor, which redraws
+        /// the position line.
+        fn position(&self, format: &str) {
+            self.run(&["set", "-g", "copy-mode-position-format", format]);
+            self.run(&["send", "-X", "cursor-right"]);
+        }
+    }
+
+    #[test]
+    fn a_shorter_position_line_leaves_no_tail() {
+        let r = Redraw::new();
+        for width in [20, 48] {
+            r.resize(width, 8);
+            for align in ["left", "centre", "right"] {
+                r.position(&format!("#[align={align}][23/100-LONGTAIL]"));
+                r.wait("the long position", |s| s.contains("[23/100-LONGTAIL]"));
+                r.position(&format!("#[align={align}][1/100]"));
+                r.wait("the short position alone", |s| {
+                    s.contains("[1/100]") && !s.contains("LONGTAIL") && !s.contains("[1/100]]")
+                });
+            }
+            r.position("#[align=right][1/100]");
+            r.wait("[1/100]", |s| s.contains("[1/100]"));
+            r.position("#[align=right][23/100]");
+            r.wait("[23/100]", |s| {
+                s.contains("[23/100]") && !s.contains("[1/100]")
+            });
+        }
+    }
+
+    #[test]
+    fn scrolling_to_a_shorter_line_clears_its_tail() {
+        let r = Redraw::new();
+        r.run(&["send", "-X", "cancel"]);
+        r.run(&["copy-mode", "-H"]);
+        r.run(&["send", "-X", "history-top"]);
+        r.wait_line("the top", "L000-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-END");
+        for want in [
+            "S001",
+            "L002-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-END",
+            "S003",
+        ] {
+            r.run(&["send", "-X", "scroll-down"]);
+            r.wait_line(want, want);
+        }
+    }
+
+    #[test]
+    fn scrolling_to_a_tabbed_line_clears_its_tail() {
+        let r = Redraw::new();
+        r.run(&["send", "-X", "cancel"]);
+        r.resize(40, 8);
+        r.run(&[
+            "new-window",
+            "printf 'LONGTAIL-ABCDEFGHIJKLMNOPQRSTUV\\nA\\tB\\nLONGTAIL-123456789012345678\\nS\\n'; i=0; while [ $i -lt 20 ]; do printf 'FILLER-%02d\\n' $i; i=$((i + 1)); done; exec sleep 1000",
+        ]);
+        r.wait("the window's output", |s| s.contains("FILLER-19"));
+        r.run(&["copy-mode", "-H"]);
+        r.run(&["send", "-X", "history-top"]);
+        r.wait_line("the top", "LONGTAIL-ABCDEFGHIJKLMNOPQRSTUV");
+        r.run(&["send", "-X", "scroll-down"]);
+        r.wait_line("the tabbed line", "A       B");
+    }
+
+    /// The left pane's half of each row of `screen`.
+    fn left(screen: &str) -> Vec<String> {
+        screen
+            .lines()
+            .map(|l| l.chars().take(40).collect())
+            .collect()
+    }
+
+    /// Writes `marker` in the right pane, so a screen that shows it was
+    /// drawn after everything asked before.
+    fn mark(r: &Redraw, marker: &str) -> Vec<String> {
+        r.run(&[
+            "respawn-pane",
+            "-k",
+            "-t",
+            ":.1",
+            &format!("printf {marker}; exec sleep 1000"),
+        ]);
+        left(&r.wait(marker, |s| s.contains(marker)))
+    }
+
+    #[test]
+    fn copy_mode_keeps_reflowed_tab_padding() {
+        let r = Redraw::new();
+        r.run(&["send", "-X", "cancel"]);
+        r.resize(80, 24);
+        // Lines whose tabs reach past column 40, so splitting the window
+        // wraps them with tab padding at the start of a row.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("tabs");
+        let text: String = (30..50)
+            .map(|n| format!("{}{}\tT{n}\tend\n", ["", "\t"][n % 2], "x".repeat(n)))
+            .collect();
+        std::fs::write(&file, text).expect("write tabs");
+        r.run(&[
+            "new-window",
+            &format!("cat {}; printf DONE; exec sleep 1000", file.display()),
+        ]);
+        r.wait("the tabbed text", |s| s.contains("DONE"));
+        r.run(&["split-window", "-hd", "sleep 1000"]);
+        let before = mark(&r, "BEFORE");
+        assert!(
+            before.iter().any(|l| l.starts_with(' ')),
+            "no row starts with tab padding: {before:#?}"
+        );
+        r.run(&["copy-mode", "-H", "-t", ":.0"]);
+        let after = mark(&r, "AFTER");
+        assert_eq!(before, after, "copy mode moved reflowed tab padding");
+    }
+}
