@@ -31,7 +31,8 @@ use crate::compat::imsg::{
 };
 use crate::compat::imsg_buffer::msgbuf_write;
 use crate::compat::{getpeereid, setproctitle_};
-use crate::ffi::_s;
+#[cfg(feature = "utf8proc")]
+use crate::ffi::cstr_to_string_lossy;
 use crate::libc;
 use crate::libc::{
     AF_UNIX, EAGAIN, PF_UNSPEC, SA_RESTART, SIG_DFL, SIG_IGN, SIG_UNBLOCK, SIGCHLD, SIGCONT,
@@ -303,12 +304,12 @@ pub unsafe fn proc_start(name: &'static CStr) {
         );
         log_debug!(
             "using {} {}",
-            _s(event_get_version()),
-            _s(event_get_method())
+            event_get_version(),
+            event_get_method()
         );
         #[cfg(feature = "utf8proc")]
         {
-            log_debug!("using utf8proc {}", _s(utf8proc_version()));
+            log_debug!("using utf8proc {}", cstr_to_string_lossy(utf8proc_version().cast()));
         }
 
         PROC.set(Some(TmuxProc::new(name)));

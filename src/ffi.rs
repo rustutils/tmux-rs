@@ -19,7 +19,6 @@ use std::ffi::CStr;
 use std::path::PathBuf;
 use std::ptr::{NonNull, null_mut};
 
-use crate::libc;
 
 /// The pointer in `value`, or null for None.
 #[inline]
@@ -33,70 +32,6 @@ pub const fn opt_as_ptr<T>(value: Option<NonNull<T>>) -> *mut T {
 #[inline]
 pub const unsafe fn ptr_to_ref<'a, T>(value: *const T) -> Option<&'a T> {
     unsafe { if value.is_null() { None } else { Some(&*value) } }
-}
-
-/// Displays a C string.
-///
-/// # Safety
-///
-/// `ptr` must be null or a NUL terminated string that outlives the result.
-pub unsafe fn _s(ptr: impl ToU8Ptr) -> DisplayCStrPtr {
-    DisplayCStrPtr(ptr.to_u8_ptr())
-}
-pub trait ToU8Ptr {
-    fn to_u8_ptr(self) -> *const u8;
-}
-impl ToU8Ptr for *mut u8 {
-    fn to_u8_ptr(self) -> *const u8 {
-        self.cast()
-    }
-}
-impl ToU8Ptr for *const u8 {
-    fn to_u8_ptr(self) -> *const u8 {
-        self
-    }
-}
-impl ToU8Ptr for *mut i8 {
-    fn to_u8_ptr(self) -> *const u8 {
-        self.cast()
-    }
-}
-impl ToU8Ptr for *const i8 {
-    fn to_u8_ptr(self) -> *const u8 {
-        self.cast()
-    }
-}
-// TODO struct should have some sort of lifetime
-/// Display wrapper for a *`c_char` pointer
-#[repr(transparent)]
-pub struct DisplayCStrPtr(pub *const u8);
-impl std::fmt::Display for DisplayCStrPtr {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.0.is_null() {
-            return f.write_str("(null)");
-        }
-
-        // TODO alignment
-
-        let limit = f.precision().or(f.width());
-        // SAFETY: DisplayCStrPtr is only built by _s, whose caller
-        // guarantees a NUL terminated string. strnlen and strlen stop at
-        // the NUL, so the slice stays inside the string.
-        let s: &[u8] = unsafe {
-            let len = match limit {
-                Some(width) => libc::strnlen(self.0, width),
-                None => libc::strlen(self.0),
-            };
-            std::slice::from_raw_parts(self.0, len)
-        };
-        // Rendered into bytes (an error or message), the string goes as
-        // it is, as C prints it.
-        if crate::text_bytes::write_raw(s) {
-            return Ok(());
-        }
-        let s = std::str::from_utf8(s).unwrap_or("%s-invalid-utf8");
-        f.write_str(s)
-    }
 }
 
 // TOOD make usable in const context
@@ -138,24 +73,6 @@ pub(crate) unsafe fn cstr_to_string_lossy(ptr: *const u8) -> String {
 pub(crate) fn path_from_bytes(bytes: &[u8]) -> PathBuf {
     use std::os::unix::ffi::OsStrExt;
     PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
-}
-
-pub(crate) unsafe fn cstr_to_str<'a>(ptr: *const u8) -> &'a str {
-    unsafe { ptr_to_str(ptr).expect("cstr_to_str: null or non-UTF-8 pointer") }
-}
-
-/// The C string at `ptr` as a str, or None for null or not UTF-8.
-pub(crate) unsafe fn ptr_to_str<'a>(ptr: *const u8) -> Option<&'a str> {
-    unsafe {
-        if ptr.is_null() {
-            return None;
-        }
-        let len = libc::strlen(ptr);
-
-        let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), len);
-
-        std::str::from_utf8(bytes).ok()
-    }
 }
 
 // ideally we could just use c string literal until we transition to &str everywhere

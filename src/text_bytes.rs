@@ -4,8 +4,8 @@
 //! buffer, a session. 3.8 prints such a name as the bytes it was given.
 //! Rust's formatting only carries `str`, so [`text_bytes`] renders
 //! [`fmt::Arguments`] into bytes instead: the text the formatting writes
-//! goes in as it is, and a [`ByteText`] (or a C string shown with `_s`)
-//! adds its own bytes in its place, unchanged. Outside [`text_bytes`]
+//! goes in as it is, and a [`ByteText`] adds its own bytes in its place,
+//! unchanged. Outside [`text_bytes`]
 //! they show as text, with U+FFFD for bytes that are not UTF-8.
 
 #![forbid(unsafe_code)]
@@ -33,8 +33,8 @@ impl Write for Sink {
     }
 }
 
-/// Renders `args` into bytes, with the bytes of each [`ByteText`] (and
-/// each C string shown with `_s`) as they are.
+/// Renders `args` into bytes, with the bytes of each [`ByteText`] as they
+/// are.
 pub fn text_bytes(args: fmt::Arguments<'_>) -> Vec<u8> {
     let outer = SINK.with_borrow_mut(|sink| sink.replace(Vec::new()));
     // Writing to the sink cannot fail, and an error from a Display impl

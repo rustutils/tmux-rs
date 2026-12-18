@@ -29,7 +29,7 @@ use crate::cmd::{cmd_log_argv, cmd_stringify_argv};
 use crate::compat::fdforkpty::fdforkpty;
 use crate::compat::closefrom;
 use crate::environ::{Environ, EnvironFlags, environ_for_session, environ_push};
-use crate::ffi::{_s, c, function_name};
+use crate::ffi::{c, function_name};
 use crate::libc;
 use crate::libc::{
     _PATH_DEVNULL, AF_UNIX, O_RDWR, PF_UNSPEC, SHUT_WR, SIG_BLOCK, SIG_SETMASK, SIGCONT, SIGTERM,
@@ -175,11 +175,11 @@ pub unsafe fn job_run(
                 function_name!(),
                 cmd.to_string_lossy(),
                 cwd_text,
-                _s(shell.as_ptr()),
+                shell.to_string_lossy(),
             );
         } else {
             cmd_log_argv!(argv, "{}", function_name!());
-            log_debug!("{} cwd={} shell={}", function_name!(), cwd_text, _s(shell.as_ptr()));
+            log_debug!("{} cwd={} shell={}", function_name!(), cwd_text, shell.to_string_lossy());
         }
 
         match pid {

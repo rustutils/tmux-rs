@@ -27,7 +27,7 @@ use crate::cmd::parse::cmd_parse_from_arguments;
 use crate::cmd::{CmdFlag, cmd_pack_argv};
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE, Message};
 use crate::compat::{WAIT_ANY, closefrom};
-use crate::ffi::_s;
+use crate::ffi::cstr_to_string_lossy;
 use crate::file::{
     file_read_cancel, file_read_open, file_write_close, file_write_data, file_write_left,
     file_write_open,
@@ -635,7 +635,7 @@ unsafe fn client_signal(sig: i32) {
         let mut status: i32 = 0;
         let mut pid: pid_t;
 
-        log_debug!("{}: {}", "client_signal", _s(strsignal(sig).cast::<u8>()));
+        log_debug!("{}: {}", "client_signal", cstr_to_string_lossy(strsignal(sig).cast()));
         if sig == SIGCHLD {
             loop {
                 pid = waitpid(WAIT_ANY, &raw mut status, WNOHANG);

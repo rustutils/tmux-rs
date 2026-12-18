@@ -34,7 +34,7 @@
 68 src/control.rs
 8 src/environ.rs
 36 src/events.rs
-11 src/ffi.rs
+5 src/ffi.rs
 59 src/file.rs
 1 src/format/draw.rs
 49 src/format/env.rs
@@ -47,7 +47,7 @@
 8 src/keys/bindings.rs
 5 src/keys/string.rs
 40 src/layout.rs
-27 src/libc.rs
+23 src/libc.rs
 2 src/main.rs
 24 src/menu.rs
 2 src/message_log.rs

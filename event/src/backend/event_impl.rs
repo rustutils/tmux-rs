@@ -625,15 +625,14 @@ fn is_cancelled(id: u64) -> bool {
         .unwrap_or(true)
 }
 
-static VERSION_STR: &[u8] = b"calloop-event/1.0\0";
-static METHOD_STR: &[u8] = b"calloop\0";
-
-pub fn event_get_version() -> *const u8 {
-    VERSION_STR.as_ptr()
+/// The name and version of the event loop, for the log.
+pub fn event_get_version() -> &'static str {
+    "calloop-event/1.0"
 }
 
-pub fn event_get_method() -> *const u8 {
-    METHOD_STR.as_ptr()
+/// The method the event loop waits with, for the log.
+pub fn event_get_method() -> &'static str {
+    "calloop"
 }
 
 pub fn event_set_log_callback(_cb: EventLogCb) {
