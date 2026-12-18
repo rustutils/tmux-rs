@@ -355,6 +355,7 @@ regress! {
     #[ignore = "break-pane accepts a name with invalid UTF-8"]
     pane_ops = "pane-ops";
     pipe_pane = "pipe-pane";
+    #[ignore = "replaced by prompt_draw::keys and the tests its doc names"]
     prompt_keys = "prompt-keys";
     #[ignore = "replaced by prompt_draw::mechanics and the tests its doc names"]
     prompt_mechanics = "prompt-mechanics";
