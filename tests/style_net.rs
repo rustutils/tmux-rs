@@ -152,12 +152,12 @@ const PARSED: &[&str] = &[
 ];
 
 #[test]
-fn styles_parse_like_3_8() {
+fn styles_parse() {
     parsed_like_3_8(PARSED);
 }
 
 #[test]
-fn a_long_word_parses_like_3_8() {
+fn a_long_word_parses() {
     let long = format!("fg={}", "x".repeat(300));
     let fits = format!("{}bold", ",".repeat(300));
     parsed_like_3_8(&[&long, &fits, &"a".repeat(255), &"a".repeat(256)]);
@@ -165,7 +165,7 @@ fn a_long_word_parses_like_3_8() {
 
 /// The keywords 3.8 added for themes and scrollbars.
 #[test]
-fn new_keywords_of_3_8_parse_like_3_8() {
+fn new_style_keywords_parse() {
     parsed_like_3_8(&[
         "dim=50%",
         "dim=50",
@@ -190,7 +190,7 @@ fn new_keywords_of_3_8_parse_like_3_8() {
 /// The new keywords inside `#[]` do not spoil the rest of the style.
 /// In a status line they draw nothing themselves, in 3.8 too.
 #[test]
-fn new_keywords_draw_like_3_8() {
+fn new_keywords_draw() {
     drawn_like_3_8(
         "new keywords",
         &[
@@ -218,27 +218,27 @@ fn selection_like_3_8(name: &str, mode_style: &str) {
 }
 
 #[test]
-fn a_selection_keeps_attributes_like_3_8() {
+fn a_selection_keeps_attributes() {
     selection_like_3_8("colours", "bg=yellow,fg=black");
 }
 
 #[test]
-fn a_selection_with_noattr_like_3_8() {
+fn a_selection_with_noattr() {
     selection_like_3_8("noattr", "noattr,bg=yellow,fg=black");
 }
 
 #[test]
-fn a_selection_with_default_colours_like_3_8() {
+fn a_selection_with_default_colours() {
     selection_like_3_8("default colours", "bg=yellow");
 }
 
 #[test]
-fn a_selection_with_attributes_like_3_8() {
+fn a_selection_with_attributes() {
     selection_like_3_8("attributes", "reverse");
 }
 
 #[test]
-fn colours_draw_like_3_8() {
+fn colours_draw() {
     drawn_like_3_8(
         "colours",
         &[
@@ -250,7 +250,7 @@ fn colours_draw_like_3_8() {
 }
 
 #[test]
-fn attributes_draw_like_3_8() {
+fn attributes_draw() {
     drawn_like_3_8(
         "attributes",
         &[
@@ -263,7 +263,7 @@ fn attributes_draw_like_3_8() {
 }
 
 #[test]
-fn defaults_draw_like_3_8() {
+fn defaults_draw() {
     drawn_like_3_8(
         "defaults",
         &[
@@ -274,7 +274,7 @@ fn defaults_draw_like_3_8() {
 }
 
 #[test]
-fn defaults_with_a_status_style_draw_like_3_8() {
+fn defaults_with_a_status_style_draw() {
     drawn_with_like_3_8(
         "status style",
         "fg=red,bg=blue,bold",
@@ -283,7 +283,7 @@ fn defaults_with_a_status_style_draw_like_3_8() {
 }
 
 #[test]
-fn fill_and_align_draw_like_3_8() {
+fn fill_and_align_draw() {
     drawn_like_3_8(
         "fill and align",
         &[
@@ -295,7 +295,7 @@ fn fill_and_align_draw_like_3_8() {
 }
 
 #[test]
-fn bad_styles_draw_like_3_8() {
+fn bad_styles_draw() {
     let long = format!("#[{}]a#[fg=red]b", "x".repeat(300));
     drawn_like_3_8(
         "bad styles",
@@ -309,7 +309,7 @@ fn bad_styles_draw_like_3_8() {
 }
 
 #[test]
-fn ignore_draws_like_3_8() {
+fn ignore_draws() {
     drawn_like_3_8(
         "ignore",
         &["#[ignore]#[fg=red]a#[noignore]#[fg=blue]b#[ignore fg=green]c"],
