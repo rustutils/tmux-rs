@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 
-use crate::arguments::{Args, args_has};
+use crate::arguments::args_has;
 use crate::cmd::CmdRetval;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
@@ -33,14 +33,7 @@ use crate::keys::mouse::MouseEvent;
 use crate::keys::string::key_string_lookup_name;
 use crate::links::{Winlink, WinlinkId};
 use crate::modes::mode_tree::help::TREE;
-use crate::modes::mode_tree::{
-    ChooseMode, ModeMenuItem, ModePromptCallback, ModeTree, ModeTreeCallbacks, TreeItemId,
-    mode_tree_add, mode_tree_arg, mode_tree_build, mode_tree_count_tagged, mode_tree_draw,
-    mode_tree_each_tagged, mode_tree_enter, mode_tree_expand, mode_tree_expand_current,
-    mode_tree_free, mode_tree_get_current, mode_tree_key, mode_tree_leave, mode_tree_of,
-    mode_tree_resize, mode_tree_run_command, mode_tree_set_current, mode_tree_set_prompt,
-    mode_tree_start, mode_tree_template, mode_tree_view_name, mode_tree_zoom, search_contains,
-};
+use crate::modes::mode_tree::{ChooseMode, ModeMenuItem, ModePromptCallback, ModeTree, ModeTreeCallbacks, TreeItemId, mode_tree_add, mode_tree_arg, mode_tree_build, mode_tree_count_tagged, mode_tree_draw, mode_tree_each_tagged, mode_tree_expand, mode_tree_expand_current, mode_tree_get_current, mode_tree_key, mode_tree_run_command, mode_tree_set_current, mode_tree_set_prompt, mode_tree_start, mode_tree_template, mode_tree_view_name, mode_tree_zoom, search_contains, ChooseKind, mode_tree_entry, mode_tree_key_if_shown};
 use crate::options::{Options, options_get_string};
 use crate::osdep::osdep_get_name;
 use crate::prompt::history::PromptType;
@@ -65,9 +58,9 @@ use crate::sort::get::{
 use crate::sort::{SortCriteria, SortOrder};
 use crate::style::style_apply;
 use crate::window::resize::recalculate_sizes;
-use crate::window::mode::{LegacyMode, ModeInit};
+use crate::window::mode::{ModeCtx, ModeInit, ModeStart, WindowModeImpl};
 use crate::window::{
-    PaneId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
+    PaneId, Window, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_count_panes, window_has_pane,
     window_pane_find_by_id, window_pane_index, window_pane_ptr, window_pane_reset_mode,
     window_pane_window, window_panes, winlink_find_by_index, winlink_of, winlink_swap_windows,
@@ -128,17 +121,14 @@ pub static WINDOW_TREE_MODE: WindowMode = WindowMode {
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_TREE_DEFAULT_FORMAT),
     commands: false,
-    init: ModeInit::Legacy(&LegacyMode {
-        init: window_tree_init,
-        free: window_tree_free,
-        resize: window_tree_resize,
-        update: Some(window_tree_update),
-        style_changed: None,
-        key: Some(window_tree_key),
-        key_table: None,
-        command: None,
-        formats: None,
-    }),
+    init: ModeInit::Owned(window_tree_init),
+};
+
+/// What tree mode does besides its tree.
+static WINDOW_TREE_KIND: ChooseKind<Tree, Line> = ChooseKind {
+    key: window_tree_key,
+    update: window_tree_update,
+    leave: None,
 };
 
 /// The orders the O key cycles through, as 3.8's `window_tree_order_seq`.
@@ -766,12 +756,7 @@ unsafe fn window_tree_search(
 
 unsafe fn window_tree_menu(mode: &TreeMode, c: *mut Client, key: KeyCode) {
     unsafe {
-        let wp: NonNull<WindowPane> = NonNull::new_unchecked(pane_ptr_from_id(mode.pane()));
-        if let Some(wme) = NonNull::new((*wp.as_ptr()).mode_ptr())
-            && mode.is((*wme.as_ptr()).data)
-        {
-            window_tree_key(wme, c, null_mut(), None, key, None);
-        }
+        mode_tree_key_if_shown(mode, c, key);
     }
 }
 
@@ -855,13 +840,10 @@ unsafe fn window_tree_get_key(
     }
 }
 
-unsafe fn window_tree_init(
-    wme: NonNull<WindowModeEntry>,
-    fs: *mut CmdFindState,
-    args: Option<&Args>,
-) -> *mut Screen {
+unsafe fn window_tree_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dyn WindowModeImpl>> {
     unsafe {
-        let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);
+        let (fs, args) = (start.fs, start.args);
+        let wp: *mut WindowPane = ctx.pane();
         let has = |flag| args.is_some_and(|a| args_has(a, flag));
 
         let start = if has('s') {
@@ -903,7 +885,6 @@ unsafe fn window_tree_init(
             WINDOW_TREE_MENU_ITEMS.as_slice(),
             &WINDOW_TREE_ORDER_SEQ,
         );
-        let s = mode_tree_enter(wme, &mode);
         mode_tree_zoom(&mode, args);
         mode_tree_view_name(&mode, "preview");
 
@@ -912,34 +893,15 @@ unsafe fn window_tree_init(
 
         mode.data_mut().start = Kind::None;
 
-        s
+        mode_tree_entry(mode, &WINDOW_TREE_KIND)
     }
 }
 
-unsafe fn window_tree_free(wme: NonNull<WindowModeEntry>) {
+unsafe fn window_tree_update(mode: &ChooseMode<Tree, Line>) {
     unsafe {
-        if let Some(mode) = mode_tree_leave::<Tree, Line>(wme) {
-            mode_tree_free(&mode);
-        }
-    }
-}
 
-unsafe fn window_tree_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
-    unsafe {
-        if let Some(mode) = mode_tree_of::<Tree, Line>(wme) {
-            mode_tree_resize(&mode, sx, sy);
-        }
-    }
-}
-
-unsafe fn window_tree_update(wme: NonNull<WindowModeEntry>) {
-    unsafe {
-        let Some(mode) = mode_tree_of::<Tree, Line>(wme) else {
-            return;
-        };
-
-        mode_tree_build(&mode);
-        mode_tree_draw(&mode);
+        mode_tree_build(mode);
+        mode_tree_draw(mode);
         (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
     }
 }
@@ -1148,18 +1110,13 @@ unsafe fn window_tree_kill_tagged_answer(
 
 #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn window_tree_key(
-    wme: NonNull<WindowModeEntry>,
+    mode: Rc<ChooseMode<Tree, Line>>,
     c: *mut Client,
-    _: *mut Session,
-    _: Option<WinlinkId>,
     mut key: KeyCode,
     m: Option<&MouseEvent>,
 ) {
     unsafe {
-        let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-        let Some(mode) = mode_tree_of::<Tree, Line>(wme) else {
-            return;
-        };
+        let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
 
         let mut item = mode_tree_get_current(&mode);
         let (mut finished, at) = mode_tree_key(&mode, c, &mut key, m);

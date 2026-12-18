@@ -11,8 +11,9 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ffi::{CStr, CString, c_void};
-use std::ptr::{NonNull, null_mut};
+use std::any::Any;
+use std::ffi::{CStr, CString};
+use std::ptr::null_mut;
 
 use tmux_grid::GridCell;
 
@@ -46,8 +47,11 @@ use crate::status::status_message_set;
 use crate::style::style_apply;
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_S_OPTIONS;
+use crate::links::WinlinkId;
+use crate::session::Session;
+use crate::window::mode::{ModeCtx, WindowModeImpl, window_pane_mode_as};
 use crate::window::{
-    PaneId, WindowModeEntry, WindowPane, WindowPaneFlags, pane_from_id, pane_id_from_ptr,
+    PaneId, WindowPane, WindowPaneFlags, pane_from_id, pane_id_from_ptr,
     pane_ptr_from_id, window_pane_window, window_zoom,
 };
 
@@ -196,48 +200,110 @@ impl<D, I> ChooseMode<D, I> {
         self.screen.get()
     }
 
-    /// Whether `data` (a mode entry's) is this mode.
-    pub fn is(&self, data: *const c_void) -> bool {
-        std::ptr::eq(data.cast::<Self>(), self)
+}
+
+/// A choose mode's key function: the mode, the client, the key and the
+/// mouse event.
+pub type ChooseKeyFn<D, I> =
+    unsafe fn(Rc<ChooseMode<D, I>>, *mut Client, KeyCode, Option<&MouseEvent>);
+
+/// What a kind of choose mode does besides its tree: its keys, its
+/// update, and what it does as it ends before the tree is closed.
+pub struct ChooseKind<D: 'static, I: 'static> {
+    /// A key for the mode, without its flags.
+    pub key: ChooseKeyFn<D, I>,
+    /// Something the mode shows may have changed.
+    pub update: unsafe fn(&ChooseMode<D, I>),
+    /// Called as the mode ends (an editor it waits for is cancelled).
+    pub leave: Option<unsafe fn(&ChooseMode<D, I>)>,
+}
+
+/// A choose mode as its pane's entry owns it: a handle on the mode and
+/// its kind. Menus and editors may hold other handles, which find the
+/// mode dead once the entry has gone.
+pub struct ChooseEntry<D: 'static, I: 'static> {
+    mode: Rc<ChooseMode<D, I>>,
+    kind: &'static ChooseKind<D, I>,
+}
+
+/// The pane's mode for a choose mode of `kind` that has started.
+pub fn mode_tree_entry<D, I: Clone>(
+    mode: Rc<ChooseMode<D, I>>,
+    kind: &'static ChooseKind<D, I>,
+) -> Option<Box<dyn WindowModeImpl>> {
+    Some(Box::new(ChooseEntry { mode, kind }))
+}
+
+impl<D: 'static, I: Clone + 'static> WindowModeImpl for ChooseEntry<D, I> {
+    fn screen(&mut self) -> *mut Screen {
+        self.mode.screen()
+    }
+
+    unsafe fn resize(&mut self, _ctx: &ModeCtx, sx: u32, sy: u32) {
+        unsafe { mode_tree_resize(&self.mode, sx, sy) }
+    }
+
+    unsafe fn update(&mut self, _ctx: &ModeCtx) {
+        unsafe { (self.kind.update)(&self.mode) }
+    }
+
+    unsafe fn key(
+        &mut self,
+        _ctx: &ModeCtx,
+        c: *mut Client,
+        _s: *mut Session,
+        _wl: Option<WinlinkId>,
+        key: KeyCode,
+        m: Option<&MouseEvent>,
+    ) -> bool {
+        unsafe { (self.kind.key)(Rc::clone(&self.mode), c, key, m) };
+        true
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
     }
 }
 
-/// Puts `mode` in its entry, which holds a handle on it until
-/// [`mode_tree_leave`], and returns the screen for the entry.
-///
-/// # Safety
-/// `wme` must be a valid mode entry without data.
-pub unsafe fn mode_tree_enter<D, I>(wme: NonNull<WindowModeEntry>, mode: &Rc<ChooseMode<D, I>>) -> *mut Screen {
-    unsafe {
-        (*wme.as_ptr()).data = Rc::into_raw(Rc::clone(mode)).cast_mut().cast();
-    }
-    mode.screen()
-}
-
-/// A handle on the mode of an entry, None when it has none.
-///
-/// # Safety
-/// `wme` must be a valid mode entry whose data is null or was put there
-/// by [`mode_tree_enter`] with the same types.
-pub unsafe fn mode_tree_of<D, I>(wme: NonNull<WindowModeEntry>) -> Option<Rc<ChooseMode<D, I>>> {
-    unsafe {
-        let data = (*wme.as_ptr()).data.cast::<ChooseMode<D, I>>().cast_const();
-        if data.is_null() {
-            return None;
+impl<D: 'static, I: 'static> Drop for ChooseEntry<D, I> {
+    fn drop(&mut self) {
+        // SAFETY: a mode is dropped outside the calls into it.
+        unsafe {
+            if let Some(leave) = self.kind.leave {
+                leave(&self.mode);
+            }
+            mode_tree_free(&self.mode);
         }
-        Rc::increment_strong_count(data);
-        Some(Rc::from_raw(data))
     }
 }
 
-/// Takes the entry's handle on its mode back, None when it has none.
+/// A handle on the choose mode of these types that pane `wp` shows.
 ///
 /// # Safety
-/// As [`mode_tree_of`].
-pub unsafe fn mode_tree_leave<D, I>(wme: NonNull<WindowModeEntry>) -> Option<Rc<ChooseMode<D, I>>> {
+/// `wp` must be a valid pane.
+pub unsafe fn mode_tree_current<D: 'static, I: Clone + 'static>(
+    wp: *mut WindowPane,
+) -> Option<Rc<ChooseMode<D, I>>> {
+    unsafe { window_pane_mode_as(wp, |entry: &mut ChooseEntry<D, I>, _| Rc::clone(&entry.mode)) }
+}
+
+/// Gives `key` to `mode` as if it was pressed in it, when the mode's
+/// pane still shows it (an item picked from its menu).
+///
+/// # Safety
+/// `c` must be a valid client.
+pub unsafe fn mode_tree_key_if_shown<D: 'static, I: Clone + 'static>(
+    mode: &ChooseMode<D, I>,
+    c: *mut Client,
+    key: KeyCode,
+) {
     unsafe {
-        let data = std::mem::replace(&mut (*wme.as_ptr()).data, null_mut());
-        (!data.is_null()).then(|| Rc::from_raw(data.cast::<ChooseMode<D, I>>().cast_const()))
+        let Some(wp) = mode.wp.and_then(|id| pane_from_id(id)) else { return };
+        window_pane_mode_as(wp, |entry: &mut ChooseEntry<D, I>, _| {
+            if std::ptr::eq(Rc::as_ptr(&entry.mode), mode) {
+                (entry.kind.key)(Rc::clone(&entry.mode), c, key, None);
+            }
+        });
     }
 }
 
@@ -423,7 +489,7 @@ pub fn mode_tree_template(args: Option<&Args>, default: &str) -> CString {
 
 /// Starts a mode tree on pane `wp` with the mode's callbacks and data,
 /// reading -N, -O, -r and -f from `args`. The mode's entry takes its
-/// handle with [`mode_tree_enter`].
+/// handle with [`mode_tree_entry`].
 ///
 /// # Safety
 /// `wp` must be a valid pane and `args` valid arguments.
@@ -553,17 +619,17 @@ pub unsafe fn mode_tree_build<D, I: Clone>(mode: &ChooseMode<D, I>) {
     }
 }
 
-/// Closes the mode tree: unzooms, closes the prompt, drops the items and
-/// marks it dead. Handles that outlive it find it dead. The caller gives
-/// back the entry's handle ([`mode_tree_leave`]).
+/// Closes the mode tree as its entry goes: unzooms, closes the prompt,
+/// drops the items and marks it dead. Handles that outlive it find it
+/// dead.
 ///
 /// # Safety
-/// The mode's pane must be live.
-pub unsafe fn mode_tree_free<D, I>(mode: &ChooseMode<D, I>) {
+/// The mode's pane must be valid or gone.
+unsafe fn mode_tree_free<D, I>(mode: &ChooseMode<D, I>) {
     unsafe {
-        let wp = pane_ptr_from_id(mode.wp);
-
-        if mode.zoomed.get() == 0 {
+        if mode.zoomed.get() == 0
+            && let Some(wp) = mode.wp.and_then(|id| pane_from_id(id))
+        {
             server_unzoom_window(window_pane_window(wp));
         }
     }

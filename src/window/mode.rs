@@ -518,6 +518,21 @@ pub unsafe fn window_mode_as<T: WindowModeImpl, R>(
     }
 }
 
+/// Runs `f` on the mode the pane shows when it is a `T`; as
+/// [`window_mode_run`].
+///
+/// # Safety
+/// As [`window_mode_run`].
+pub unsafe fn window_pane_mode_as<T: WindowModeImpl, R>(
+    wp: *mut WindowPane,
+    f: impl FnOnce(&mut T, &ModeCtx) -> R,
+) -> Option<R> {
+    unsafe {
+        let id = (*wp).mode()?.id;
+        window_mode_as(wp, id, f)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

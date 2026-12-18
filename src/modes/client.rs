@@ -11,13 +11,13 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ptr::{NonNull, null_mut};
+use std::rc::Rc;
+use std::ptr::null_mut;
 
 use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_protocol::MsgType;
 
-use crate::arguments::{Args, args_has};
-use crate::cmd::find::CmdFindState;
+use crate::arguments::args_has;
 use crate::format::draw::format_draw;
 use crate::format::env::format_engine_expand;
 use crate::format::{
@@ -27,31 +27,22 @@ use crate::format::{
 use crate::keys::codes::{KEYC_NONE, KeyCode};
 use crate::keys::mouse::MouseEvent;
 use crate::keys::string::key_string_lookup_name;
-use crate::links::WinlinkId;
 use crate::modes::mode_tree::help::CLIENT;
-use crate::modes::mode_tree::{
-    ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, mode_tree_add, mode_tree_arg,
-    mode_tree_build, mode_tree_current_line, mode_tree_down, mode_tree_draw, mode_tree_each_tagged,
-    mode_tree_enter, mode_tree_free, mode_tree_is_current, mode_tree_key, mode_tree_leave,
-    mode_tree_of, mode_tree_resize, mode_tree_run_command, mode_tree_start, mode_tree_template,
-    mode_tree_view_name, mode_tree_zoom,
-};
+use crate::modes::mode_tree::{ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, mode_tree_add, mode_tree_arg, mode_tree_build, mode_tree_current_line, mode_tree_down, mode_tree_draw, mode_tree_each_tagged, mode_tree_is_current, mode_tree_key, mode_tree_run_command, mode_tree_start, mode_tree_template, mode_tree_view_name, mode_tree_zoom, ChooseKind, mode_tree_entry, mode_tree_key_if_shown};
 use crate::modes::tree::preview;
-use crate::screen::Screen;
 use crate::screen::write::{BoxLines, PenWriter};
 use crate::server::client::{
     CLIENT_UNATTACHEDFLAGS, Client, client_from_id, client_get_session, server_client_detach,
     server_client_how_many, server_client_suspend,
 };
-use crate::session::Session;
 use crate::sort::get::sort_get_clients;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::status::{status_at_line, status_line_size};
 use crate::style::style_apply;
 use crate::tty::term::TermFlags;
-use crate::window::mode::{LegacyMode, ModeInit};
+use crate::window::mode::{ModeCtx, ModeInit, ModeStart, WindowModeImpl};
 use crate::window::{
-    PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
+    PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_pane_ptr,
     window_pane_reset_mode, winlink_window,
 };
@@ -81,17 +72,14 @@ pub static WINDOW_CLIENT_MODE: WindowMode = WindowMode {
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_CLIENT_DEFAULT_FORMAT),
     commands: false,
-    init: ModeInit::Legacy(&LegacyMode {
-        init: window_client_init,
-        free: window_client_free,
-        resize: window_client_resize,
-        update: Some(window_client_update),
-        style_changed: None,
-        key: Some(window_client_key),
-        key_table: None,
-        command: None,
-        formats: None,
-    }),
+    init: ModeInit::Owned(window_client_init),
+};
+
+/// What client mode does besides its tree.
+static WINDOW_CLIENT_KIND: ChooseKind<Clients, Line> = ChooseKind {
+    key: window_client_key,
+    update: window_client_update,
+    leave: None,
 };
 
 /// The orders the O key cycles through, as 3.8's
@@ -238,13 +226,7 @@ pub unsafe fn window_client_draw(mode: &ClientMode, item: &Line, w: &mut PenWrit
 
 pub unsafe fn window_client_menu(mode: &ClientMode, c: *mut Client, key: KeyCode) {
     unsafe {
-        let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
-
-        if let Some(wme) = NonNull::new((*wp).mode_ptr())
-            && mode.is((*wme.as_ptr()).data)
-        {
-            window_client_key(wme, c, null_mut(), None, key, None);
-        }
+        mode_tree_key_if_shown(mode, c, key);
     }
 }
 
@@ -263,13 +245,10 @@ pub unsafe fn window_client_get_key(
     }
 }
 
-pub unsafe fn window_client_init(
-    wme: NonNull<WindowModeEntry>,
-    _fs: *mut CmdFindState,
-    args: Option<&Args>,
-) -> *mut Screen {
+unsafe fn window_client_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dyn WindowModeImpl>> {
     unsafe {
-        let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);
+        let args = start.args;
+        let wp: *mut WindowPane = ctx.pane();
 
         let preview_is_info = args.is_some_and(|a| args_has(a, 'i'));
         let data = Clients {
@@ -298,41 +277,21 @@ pub unsafe fn window_client_init(
             WINDOW_CLIENT_MENU_ITEMS.as_slice(),
             &WINDOW_CLIENT_ORDER_SEQ,
         );
-        let s = mode_tree_enter(wme, &mode);
         mode_tree_zoom(&mode, args);
         mode_tree_view_name(&mode, mode.data().view());
 
         mode_tree_build(&mode);
         mode_tree_draw(&mode);
 
-        s
+        mode_tree_entry(mode, &WINDOW_CLIENT_KIND)
     }
 }
 
-pub unsafe fn window_client_free(wme: NonNull<WindowModeEntry>) {
+unsafe fn window_client_update(mode: &ChooseMode<Clients, Line>) {
     unsafe {
-        if let Some(mode) = mode_tree_leave::<Clients, Line>(wme) {
-            mode_tree_free(&mode);
-        }
-    }
-}
 
-pub unsafe fn window_client_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
-    unsafe {
-        if let Some(mode) = mode_tree_of::<Clients, Line>(wme) {
-            mode_tree_resize(&mode, sx, sy);
-        }
-    }
-}
-
-pub unsafe fn window_client_update(wme: NonNull<WindowModeEntry>) {
-    unsafe {
-        let Some(mode) = mode_tree_of::<Clients, Line>(wme) else {
-            return;
-        };
-
-        mode_tree_build(&mode);
-        mode_tree_draw(&mode);
+        mode_tree_build(mode);
+        mode_tree_draw(mode);
         (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
     }
 }
@@ -360,19 +319,14 @@ pub unsafe fn window_client_do_detach(
     }
 }
 
-pub unsafe fn window_client_key(
-    wme: NonNull<WindowModeEntry>,
+unsafe fn window_client_key(
+    mode: Rc<ChooseMode<Clients, Line>>,
     c: *mut Client,
-    _: *mut Session,
-    _wl: Option<WinlinkId>,
     mut key: KeyCode,
     m: Option<&MouseEvent>,
 ) {
     unsafe {
-        let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-        let Some(mode) = mode_tree_of::<Clients, Line>(wme) else {
-            return;
-        };
+        let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
 
         let (mut finished, _) = mode_tree_key(&mode, c, &mut key, m);
         let current = mode_tree_current_line(&mode).map(|(line, _)| line);

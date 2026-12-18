@@ -11,12 +11,12 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::rc::Rc;
 use std::ffi::CStr;
 use std::ptr::{NonNull, null_mut};
 
 use tmux_grid::GRID_DEFAULT_CELL;
 
-use crate::arguments::Args;
 use crate::cmd::find::{CmdFindState, cmd_find_copy_state, cmd_find_valid_state};
 use crate::compat::VisFlags;
 use crate::format::{
@@ -26,27 +26,19 @@ use crate::format::{
 use crate::keys::codes::{KEYC_NONE, KeyCode};
 use crate::keys::mouse::MouseEvent;
 use crate::keys::string::key_string_lookup_name;
-use crate::links::WinlinkId;
 use crate::modes::mode_tree::help::BUFFER;
-use crate::modes::mode_tree::{
-    ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, SearchFn, mode_tree_add, mode_tree_arg,
-    mode_tree_build, mode_tree_down, mode_tree_draw, mode_tree_each_tagged, mode_tree_enter,
-    mode_tree_free, mode_tree_get_current, mode_tree_is_current, mode_tree_key, mode_tree_leave,
-    mode_tree_of, mode_tree_resize, mode_tree_run_command, mode_tree_start, mode_tree_template,
-    mode_tree_up, mode_tree_zoom, search_contains,
-};
+use crate::modes::mode_tree::{ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, SearchFn, mode_tree_add, mode_tree_arg, mode_tree_build, mode_tree_down, mode_tree_draw, mode_tree_each_tagged, mode_tree_get_current, mode_tree_is_current, mode_tree_key, mode_tree_run_command, mode_tree_start, mode_tree_template, mode_tree_up, mode_tree_zoom, search_contains, ChooseKind, mode_tree_entry, mode_tree_key_if_shown, mode_tree_current};
 use crate::paste::{paste_free, paste_get_name, paste_is_empty, paste_list, paste_replace};
-use crate::screen::Screen;
 use crate::screen::write::PenWriter;
 use crate::server::client::Client;
-use crate::session::{Session, session_from_id};
+use crate::session::session_from_id;
 use crate::sort::get::sort_buffers;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::spawn;
 use crate::utf8::utf8_stravis;
-use crate::window::mode::{LegacyMode, ModeInit};
+use crate::window::mode::{ModeCtx, ModeInit, ModeStart, WindowModeImpl};
 use crate::window::{
-    WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id,
+    WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id,
     pane_ptr_from_id, window_pane_find_by_id, window_pane_reset_mode,
 };
 
@@ -87,17 +79,14 @@ pub static WINDOW_BUFFER_MODE: WindowMode = WindowMode {
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_BUFFER_DEFAULT_FORMAT),
     commands: false,
-    init: ModeInit::Legacy(&LegacyMode {
-        init: window_buffer_init,
-        free: window_buffer_free,
-        resize: window_buffer_resize,
-        update: Some(window_buffer_update),
-        style_changed: None,
-        key: Some(window_buffer_key),
-        key_table: None,
-        command: None,
-        formats: None,
-    }),
+    init: ModeInit::Owned(window_buffer_init),
+};
+
+/// What buffer mode does besides its tree.
+static WINDOW_BUFFER_KIND: ChooseKind<Buffers, Line> = ChooseKind {
+    key: window_buffer_key,
+    update: window_buffer_update,
+    leave: Some(window_buffer_leave),
 };
 
 /// The orders the O key cycles through, as 3.8's
@@ -198,13 +187,7 @@ fn window_buffer_search(
 
 unsafe fn window_buffer_menu(mode: &BufferMode, c: *mut Client, key: KeyCode) {
     unsafe {
-        let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
-
-        if let Some(wme) = NonNull::new((*wp).mode_ptr())
-            && mode.is((*wme.as_ptr()).data)
-        {
-            window_buffer_key(wme, c, null_mut(), None, key, None);
-        }
+        mode_tree_key_if_shown(mode, c, key);
     }
 }
 
@@ -237,13 +220,10 @@ unsafe fn window_buffer_get_key(
     }
 }
 
-pub unsafe fn window_buffer_init(
-    wme: NonNull<WindowModeEntry>,
-    fs: *mut CmdFindState,
-    args: Option<&Args>,
-) -> *mut Screen {
+unsafe fn window_buffer_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dyn WindowModeImpl>> {
     unsafe {
-        let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
+        let (fs, args) = (start.fs, start.args);
+        let wp = ctx.pane();
         let mut target = CmdFindState::default();
         cmd_find_copy_state(&mut target, &*fs);
         let data = Buffers {
@@ -271,45 +251,31 @@ pub unsafe fn window_buffer_init(
             WINDOW_BUFFER_MENU_ITEMS.as_slice(),
             &WINDOW_BUFFER_ORDER_SEQ,
         );
-        let s = mode_tree_enter(wme, &mode);
         mode_tree_zoom(&mode, args);
 
         mode_tree_build(&mode);
         mode_tree_draw(&mode);
 
-        s
+        mode_tree_entry(mode, &WINDOW_BUFFER_KIND)
     }
 }
 
-pub unsafe fn window_buffer_free(wme: NonNull<WindowModeEntry>) {
+/// Cancels an editor the mode still waits for: it no longer tells the
+/// mode.
+unsafe fn window_buffer_leave(mode: &ChooseMode<Buffers, Line>) {
     unsafe {
-        if let Some(mode) = mode_tree_leave::<Buffers, Line>(wme) {
-            // An editor still running no longer tells the mode.
-            if let Some(editor) = mode.data_mut().editor.take() {
-                spawn::spawn_cancel_editor(window_pane_find_by_id(editor.pane.0).as_mut());
-            }
-            mode_tree_free(&mode);
+        if let Some(editor) = mode.data_mut().editor.take() {
+            spawn::spawn_cancel_editor(window_pane_find_by_id(editor.pane.0).as_mut());
         }
     }
 }
 
-pub unsafe fn window_buffer_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
+unsafe fn window_buffer_update(mode: &ChooseMode<Buffers, Line>) {
     unsafe {
-        if let Some(mode) = mode_tree_of::<Buffers, Line>(wme) {
-            mode_tree_resize(&mode, sx, sy);
-        }
-    }
-}
 
-pub unsafe fn window_buffer_update(wme: NonNull<WindowModeEntry>) {
-    unsafe {
-        let Some(mode) = mode_tree_of::<Buffers, Line>(wme) else {
-            return;
-        };
-
-        mode_tree_build(&mode);
-        mode_tree_draw(&mode);
-        window_buffer_draw_waiting(&mode);
+        mode_tree_build(mode);
+        mode_tree_draw(mode);
+        window_buffer_draw_waiting(mode);
         (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
     }
 }
@@ -361,11 +327,7 @@ unsafe fn window_buffer_edited(ed: Edit, new: Option<Vec<u8>>) {
         // The buffer mode in the pane, if it is in it. A mode that was
         // left cancelled its editor, so this is the mode's own.
         let wp = window_pane_find_by_id(ed.pane.0);
-        let mode = wp
-            .as_mut()
-            .and_then(|wp| NonNull::new(wp.mode_ptr()))
-            .filter(|wme| (*wme.as_ptr()).mode == &raw const WINDOW_BUFFER_MODE)
-            .and_then(|wme| mode_tree_of::<Buffers, Line>(wme));
+        let mode = NonNull::new(wp).and_then(|wp| mode_tree_current::<Buffers, Line>(wp.as_ptr()));
         if let Some(mode) = &mode {
             mode.data_mut().editor = None;
         }
@@ -417,19 +379,14 @@ unsafe fn window_buffer_start_edit(
     }
 }
 
-pub unsafe fn window_buffer_key(
-    wme: NonNull<WindowModeEntry>,
+unsafe fn window_buffer_key(
+    mode: Rc<ChooseMode<Buffers, Line>>,
     c: *mut Client,
-    _s: *mut Session,
-    _wl: Option<WinlinkId>,
     mut key: KeyCode,
     m: Option<&MouseEvent>,
 ) {
     unsafe {
-        let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-        let Some(mode) = mode_tree_of::<Buffers, Line>(wme) else {
-            return;
-        };
+        let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
         let finished = if paste_is_empty() {
             true
         } else if mode.data().editor.is_some() {

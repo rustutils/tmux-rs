@@ -17,7 +17,7 @@ use std::rc::Rc;
 use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_types::Colour;
 
-use crate::arguments::{Args, args_get, args_has};
+use crate::arguments::{args_get, args_has};
 use crate::cmd::cmd_list_print;
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::options_access::{OptionAccess, OptionTree};
@@ -37,16 +37,10 @@ use crate::keys::bindings::{
 use crate::keys::codes::{KEYC_NONE, KeyCode, Keyc};
 use crate::keys::mouse::MouseEvent;
 use crate::keys::string::{key_string_lookup_bytes, key_string_lookup_key};
-use crate::links::WinlinkId;
 use crate::modes::customize::input::{BindingLook, binding_is_changed};
 use crate::modes::customize::preview::{EnvironFacts, KeyFacts, OptionFacts, OptionKind, Para};
 use crate::modes::mode_tree::help::CUSTOMIZE;
-use crate::modes::mode_tree::{
-    ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, mode_tree_build, mode_tree_count_tagged,
-    mode_tree_current_line, mode_tree_draw, mode_tree_each_tagged, mode_tree_enter, mode_tree_free,
-    mode_tree_key, mode_tree_leave, mode_tree_of, mode_tree_resize, mode_tree_set_prompt,
-    mode_tree_start, mode_tree_up, mode_tree_zoom,
-};
+use crate::modes::mode_tree::{ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, mode_tree_build, mode_tree_count_tagged, mode_tree_current_line, mode_tree_draw, mode_tree_each_tagged, mode_tree_key, mode_tree_set_prompt, mode_tree_start, mode_tree_up, mode_tree_zoom, ChooseKind, mode_tree_entry, mode_tree_key_if_shown, mode_tree_current};
 use crate::options::store::{
     OPTIONS_TABLE_IS_ARRAY, OPTIONS_TABLE_IS_COLOUR, OPTIONS_TABLE_IS_HOOK, OPTIONS_TABLE_IS_STYLE,
     OPTIONS_TABLE_PANE, OPTIONS_TABLE_SESSION, OPTIONS_TABLE_WINDOW, OptionType,
@@ -59,17 +53,16 @@ use crate::options::{
 };
 use crate::prompt::history::PromptType;
 use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
-use crate::screen::Screen;
 use crate::screen::write::PenWriter;
 use crate::server::client::Client;
-use crate::session::{Session, session_from_id};
+use crate::session::session_from_id;
 use crate::sort::SortCriteria;
 use crate::spawn;
 use crate::status::status_message_set;
 use crate::style::style_apply;
-use crate::window::mode::{LegacyMode, ModeInit};
+use crate::window::mode::{ModeCtx, ModeInit, ModeStart, WindowModeImpl};
 use crate::window::{
-    PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
+    PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, window_pane_find_by_id, window_pane_index,
     window_pane_reset_mode, winlink_of,
 };
@@ -117,17 +110,14 @@ pub static WINDOW_CUSTOMIZE_MODE: WindowMode = WindowMode {
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_CUSTOMIZE_DEFAULT_FORMAT),
     commands: false,
-    init: ModeInit::Legacy(&LegacyMode {
-        init: window_customize_init,
-        free: window_customize_free,
-        resize: window_customize_resize,
-        update: Some(window_customize_update),
-        style_changed: None,
-        key: Some(window_customize_key),
-        key_table: None,
-        command: None,
-        formats: None,
-    }),
+    init: ModeInit::Owned(window_customize_init),
+};
+
+/// What customize mode does besides its tree.
+static WINDOW_CUSTOMIZE_KIND: ChooseKind<Customize, Option<Item>> = ChooseKind {
+    key: window_customize_key,
+    update: window_customize_update,
+    leave: Some(window_customize_leave),
 };
 
 /// The customize mode: its state is the mode's data. A category's line
@@ -770,17 +760,7 @@ unsafe fn window_customize_draw(
 
 unsafe fn window_customize_menu(mode: &CustomizeMode, c: *mut Client, key: KeyCode) {
     unsafe {
-        let wp: *mut WindowPane = pane_ptr_from_id(mode.data().pane);
-
-        let Some(wme) = NonNull::new((*wp).mode_ptr()) else {
-            return;
-        };
-
-        if !mode.is((*wme.as_ptr()).data) {
-            return;
-        }
-
-        window_customize_key(wme, c, null_mut(), None, key, None);
+        mode_tree_key_if_shown(mode, c, key);
     }
 }
 
@@ -788,13 +768,10 @@ fn window_customize_height(_mode: &CustomizeMode, _height: u32) -> u32 {
     12
 }
 
-pub unsafe fn window_customize_init(
-    wme: NonNull<WindowModeEntry>,
-    fs: *mut CmdFindState,
-    args: Option<&Args>,
-) -> *mut Screen {
+unsafe fn window_customize_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dyn WindowModeImpl>> {
     unsafe {
-        let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
+        let (fs, args) = (start.fs, start.args);
+        let wp = ctx.pane();
 
         let format = match args.and_then(|a| args_get(a, b'F')) {
             Some(format) => format.to_bytes().to_vec(),
@@ -820,42 +797,29 @@ pub unsafe fn window_customize_init(
             WINDOW_CUSTOMIZE_MENU_ITEMS.as_slice(),
             &[],
         );
-        let s = mode_tree_enter(wme, &mode);
         mode_tree_zoom(&mode, args);
 
         mode_tree_build(&mode);
         mode_tree_draw(&mode);
 
-        s
+        mode_tree_entry(mode, &WINDOW_CUSTOMIZE_KIND)
     }
 }
 
-pub unsafe fn window_customize_free(wme: NonNull<WindowModeEntry>) {
+/// Cancels an editor the mode still waits for: it no longer tells the
+/// mode.
+unsafe fn window_customize_leave(mode: &ChooseMode<Customize, Option<Item>>) {
     unsafe {
-        if let Some(mode) = mode_tree_leave::<Customize, Option<Item>>(wme) {
-            // An editor still running no longer tells the mode.
-            if let Some(editor) = mode.data_mut().editor.take() {
-                spawn::spawn_cancel_editor(window_pane_find_by_id(editor.pane.0).as_mut());
-            }
-            mode_tree_free(&mode);
-        }
-    }
-}
-
-pub unsafe fn window_customize_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
-    unsafe {
-        if let Some(mode) = mode_tree_of::<Customize, Option<Item>>(wme) {
-            mode_tree_resize(&mode, sx, sy);
+        if let Some(editor) = mode.data_mut().editor.take() {
+            spawn::spawn_cancel_editor(window_pane_find_by_id(editor.pane.0).as_mut());
         }
     }
 }
 
 /// Draws the editor's waiting box again (`window_customize_update`).
-pub unsafe fn window_customize_update(wme: NonNull<WindowModeEntry>) {
+unsafe fn window_customize_update(mode: &ChooseMode<Customize, Option<Item>>) {
     unsafe {
-        if let Some(mode) = mode_tree_of::<Customize, Option<Item>>(wme) {
-            spawn::spawn_draw_editor_waiting(&mut *mode.screen(), mode.data().editor);
-        }
+        spawn::spawn_draw_editor_waiting(&mut *mode.screen(), mode.data().editor);
     }
 }
 
@@ -869,11 +833,8 @@ unsafe fn window_customize_edited(pane: PaneId, edit: &edit::Edit, text: Option<
     unsafe {
         // The customize mode in the pane, if it is in it. A mode that
         // was left cancelled its editor, so this is the mode's own.
-        let mode = window_pane_find_by_id(pane.0)
-            .as_mut()
-            .and_then(|wp| NonNull::new(wp.mode_ptr()))
-            .filter(|wme| (*wme.as_ptr()).mode == &raw const WINDOW_CUSTOMIZE_MODE)
-            .and_then(|wme| mode_tree_of::<Customize, Option<Item>>(wme));
+        let mode = NonNull::new(window_pane_find_by_id(pane.0))
+            .and_then(|wp| mode_tree_current::<Customize, Option<Item>>(wp.as_ptr()));
         let Some(mode) = mode else {
             return;
         };
@@ -1180,26 +1141,21 @@ unsafe fn window_customize_confirm(
     }
 }
 
-pub unsafe fn window_customize_key(
-    wme: NonNull<WindowModeEntry>,
+unsafe fn window_customize_key(
+    mode: Rc<ChooseMode<Customize, Option<Item>>>,
     c: *mut Client,
-    __s: *mut Session,
-    _wl: Option<WinlinkId>,
     mut key: KeyCode,
     m: Option<&MouseEvent>,
 ) {
     unsafe {
-        let wp: *mut WindowPane = pane_ptr_from_id((*wme.as_ptr()).wp);
-        let Some(mode) = mode_tree_of::<Customize, Option<Item>>(wme) else {
-            return;
-        };
+        let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
         // While an editor runs only q, Escape and C-c do something.
         if mode.data().editor.is_some() {
             if spawn::spawn_editor_leaves_mode(key) {
                 window_pane_reset_mode(wp);
             } else {
                 mode_tree_draw(&mode);
-                window_customize_update(wme);
+                window_customize_update(&mode);
                 (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
             }
             return;
@@ -1268,7 +1224,7 @@ pub unsafe fn window_customize_key(
             window_pane_reset_mode(wp);
         } else {
             mode_tree_draw(&mode);
-            window_customize_update(wme);
+            window_customize_update(&mode);
             (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
         }
     }
