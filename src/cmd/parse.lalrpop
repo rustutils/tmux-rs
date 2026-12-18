@@ -60,8 +60,8 @@ pub Expanded: Vec<u8> = {
         CmdFindState::from_client(c.as_ref(), CmdFindFlags::empty())
           .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
       };
-      let mut ft = format_create(c, (*pi).item, FORMAT_NONE, flags);
-      format_defaults(&mut ft, c, NonNull::new(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())), fs.wl, NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())));
+      let mut ft = format_create(c.as_ref(), (*pi).item, FORMAT_NONE, flags);
+      format_defaults(&mut ft, c.as_ref(), NonNull::new(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())), fs.wl, NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())));
 
       // The word was a C string, so it ends at its first NUL.
       let format = arg1.split(|&b| b == 0).next().unwrap_or_default();

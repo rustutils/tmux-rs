@@ -1289,8 +1289,8 @@ pub(crate) unsafe fn filter_true(
         return true;
     };
     unsafe {
-        let mut ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, FormatFlags::empty());
-        format_defaults(&mut ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
+        let mut ft = format_create(cmdq_get_client(item).as_ref(), item, FORMAT_NONE, FormatFlags::empty());
+        format_defaults(&mut ft, None, NonNull::new(s), wl, NonNull::new(wp));
         let expanded = format_expand(&ft, filter.to_bytes());
         format_true(expanded.as_slice())
     }
@@ -1316,7 +1316,7 @@ pub(crate) unsafe fn print_created(
     wp: *mut WindowPane,
 ) {
     unsafe {
-        let cp = format_single(item, template.unwrap_or(CREATED_TEMPLATE), tc, s, wl, wp);
+        let cp = format_single(item, template.unwrap_or(CREATED_TEMPLATE), tc.as_ref(), s, wl, wp);
         cmdq_print_bytes(item, cp.as_slice());
     }
 }

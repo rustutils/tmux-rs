@@ -147,7 +147,7 @@ pub unsafe fn default_window_name(w: *mut Window) -> String {
 unsafe fn format_window_name(w: *mut Window) -> Vec<u8> {
     unsafe {
         let mut ft = format_create(
-            null_mut(),
+            None,
             null_mut(),
             (FORMAT_WINDOW | (*w).id) as i32,
             FormatFlags::empty(),

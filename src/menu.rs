@@ -141,9 +141,9 @@ pub unsafe fn menu_add_item(
         };
 
         let name = if !fs.is_null() {
-            format_single_from_state(qitem, item.name.as_bytes(), c, fs)
+            format_single_from_state(qitem, item.name.as_bytes(), c.as_ref(), fs)
         } else {
-            format_single(qitem, item.name.as_bytes(), c, null_mut(), None, null_mut())
+            format_single(qitem, item.name.as_bytes(), c.as_ref(), null_mut(), None, null_mut())
         };
         if name.is_empty() {
             return;
@@ -224,7 +224,7 @@ impl MenuData {
             let fs = &self.fs;
             let s = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
             let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-            let ft = format_create_defaults(null_mut(), null_mut(), s, fs.wl, wp);
+            let ft = format_create_defaults(null_mut(), None, s, fs.wl, wp);
 
             menu_apply_style(&mut self.style_gc, o, "menu-style", &ft, self.style.as_deref());
             menu_apply_style(

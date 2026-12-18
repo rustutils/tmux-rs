@@ -92,7 +92,7 @@ unsafe fn hooks_parse(hd: &HookData, fs: &CmdFindState, value: &str) -> CmdParse
         let s = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         let c = hd.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let mut ft = format_create_defaults(null_mut(), c, s, fs.wl, wp);
+        let mut ft = format_create_defaults(null_mut(), c.as_ref(), s, fs.wl, wp);
         format_merge(&mut ft, &hd.formats);
         let expanded = format_expand(&ft, value.as_bytes());
         cmd_parse_from_string(expanded.as_slice(), None)
@@ -225,7 +225,7 @@ pub(crate) unsafe fn hooks_insert_event(
             .get_client("client")
             .and_then(|id| client_from_id(id))
             .unwrap_or(null_mut());
-        let mut ft = format_create(c, item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
+        let mut ft = format_create(c.as_ref(), item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
         for (key, value) in payload.formats("hook_") {
             format_add!(&mut ft, &key, "{}", value);
         }
@@ -312,7 +312,7 @@ pub unsafe fn hooks_run(item: *mut CmdqItem, name: &str) {
         let mut hd = HookData {
             name,
             fs: CmdFindState::default(),
-            formats: format_create(null_mut(), null_mut(), 0, FormatFlags::FORMAT_NOJOBS),
+            formats: format_create(None, null_mut(), 0, FormatFlags::FORMAT_NOJOBS),
             oo: null_mut(),
             client: client_to_id(cmdq_get_client(item)),
             expand: false,

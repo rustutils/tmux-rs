@@ -536,7 +536,7 @@ impl TreeEnv<'_> {
         // registries and sort_get only hand out live entities.
         unsafe {
             let ft = self.ft();
-            format_create(client_of(ft.client), item_of(ft.item), FORMAT_NONE, ft.flags)
+            format_create((client_of(ft.client)).as_ref(), item_of(ft.item), FORMAT_NONE, ft.flags)
         }
     }
 
@@ -548,7 +548,7 @@ impl TreeEnv<'_> {
             let ft = self.ft();
             let s = ft.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
             let wp = ft.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-            format_defaults(nft, client_of(ft.c), NonNull::new(s), ft.wl.map(|wl| wl.id), NonNull::new(wp));
+            format_defaults(nft, (client_of(ft.c)).as_ref(), NonNull::new(s), ft.wl.map(|wl| wl.id), NonNull::new(wp));
         }
     }
 
@@ -868,10 +868,10 @@ impl LoopItem<'_> {
                 SortedLoop::Sessions => {
                     let s = with_loop_lists(|l| l.sessions.get(i).copied()).and_then(|id| session_from_id(id));
                     let current = if client_of(ft.c).is_null() { null_mut() } else { client_get_session(&*client_of(ft.c)) };
-                    let mut nft = format_create(client_of(ft.client), item_of(ft.item), FORMAT_NONE, ft.flags);
+                    let mut nft = format_create((client_of(ft.client)).as_ref(), item_of(ft.item), FORMAT_NONE, ft.flags);
                     format_add!(&mut nft, "loop_index", "{i}");
                     format_add!(&mut nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
-                    format_defaults(&mut nft, client_of(ft.c), s.and_then(NonNull::new), None, None);
+                    format_defaults(&mut nft, (client_of(ft.c)).as_ref(), s.and_then(NonNull::new), None, None);
                     let active = s.is_some_and(|s| !current.is_null() && (*s).id == (*current).id);
                     let message = s.map_or(String::new(), |s| format!("session loop: ${}", (*s).id));
                     (nft, active, message)
@@ -888,7 +888,7 @@ impl LoopItem<'_> {
                     let curw = if s.is_null() { None } else { (*s).curw_id() };
                     let w = wl.map_or(null_mut(), |wl| winlink_window(wl));
                     let tag = if w.is_null() { FORMAT_NONE } else { FORMAT_WINDOW as i32 | (*w).id as i32 };
-                    let mut nft = format_create(client_of(ft.client), item_of(ft.item), tag, ft.flags);
+                    let mut nft = format_create((client_of(ft.client)).as_ref(), item_of(ft.item), tag, ft.flags);
                     format_add!(&mut nft, "loop_index", "{i}");
                     format_add!(&mut nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
                     let after = prev.is_some_and(|p| Some(p.id) == curw);
@@ -903,7 +903,7 @@ impl LoopItem<'_> {
                             add_window_neighbour(&mut nft, prev, s, "prev");
                         }
                     }
-                    format_defaults(&mut nft, client_of(ft.c), NonNull::new(s), wl.map(|wl| wl.id), None);
+                    format_defaults(&mut nft, (client_of(ft.c)).as_ref(), NonNull::new(s), wl.map(|wl| wl.id), None);
                     let active = wl.is_some_and(|wl| Some(wl.id) == curw);
                     let message = match wl {
                         Some(wl) if !w.is_null() => format!("window loop: {} @{}", wl.idx, (*w).id),
@@ -915,12 +915,12 @@ impl LoopItem<'_> {
                     let wp = with_loop_lists(|l| l.panes.get(i).copied()).and_then(|id| pane_from_id(id));
                     let w = ft.w.and_then(|id| window_from_id(id));
                     let tag = wp.map_or(FORMAT_NONE, |wp| FORMAT_PANE as i32 | (*wp).id as i32);
-                    let mut nft = format_create(client_of(ft.client), item_of(ft.item), tag, ft.flags);
+                    let mut nft = format_create((client_of(ft.client)).as_ref(), item_of(ft.item), tag, ft.flags);
                     format_add!(&mut nft, "loop_index", "{i}");
                     format_add!(&mut nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
                     format_defaults(
                         &mut nft,
-                        client_of(ft.c),
+                        (client_of(ft.c)).as_ref(),
                         s_parent.and_then(NonNull::new),
                         ft.wl.map(|wl| wl.id),
                         wp.and_then(NonNull::new),
@@ -934,12 +934,12 @@ impl LoopItem<'_> {
                         .and_then(|id| client_from_id(id))
                         .unwrap_or(null_mut());
                     let wp = ft.wp.and_then(|id| pane_from_id(id));
-                    let mut nft = format_create(c, item_of(ft.item), 0, ft.flags);
+                    let mut nft = format_create(c.as_ref(), item_of(ft.item), 0, ft.flags);
                     format_add!(&mut nft, "loop_index", "{i}");
                     format_add!(&mut nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
                     format_defaults(
                         &mut nft,
-                        c,
+                        c.as_ref(),
                         s_parent.and_then(NonNull::new),
                         ft.wl.map(|wl| wl.id),
                         wp.and_then(NonNull::new),

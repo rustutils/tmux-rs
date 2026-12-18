@@ -401,11 +401,11 @@ impl ItemHost {
     /// `self.item` must be valid or null, the entities valid or gone.
     unsafe fn entities_tree(&self, e: &FormatEntities, flags: FormatFlags) -> FormatTree {
         unsafe {
-            let mut ft = format_create(self.client, self.item, FORMAT_NONE, flags);
+            let mut ft = format_create(self.client.as_ref(), self.item, FORMAT_NONE, flags);
             let c = e.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
             let s = e.session.and_then(|id| session_from_id(id)).and_then(NonNull::new);
             let wp = e.pane.and_then(|id| pane_from_id(id)).and_then(NonNull::new);
-            format_defaults(&mut ft, c, s, e.winlink, wp);
+            format_defaults(&mut ft, c.as_ref(), s, e.winlink, wp);
             ft
         }
     }
@@ -423,13 +423,13 @@ impl ItemHost {
                 FormatScope::Entities(e) => self.entities_tree(e, FormatFlags::empty()),
                 FormatScope::Target if !item.is_null() => format_create_from_target(item),
                 FormatScope::Target => {
-                    let mut ft = format_create(client, item, FORMAT_NONE, FormatFlags::empty());
-                    format_defaults(&mut ft, client, None, None, None);
+                    let mut ft = format_create(client.as_ref(), item, FORMAT_NONE, FormatFlags::empty());
+                    format_defaults(&mut ft, client.as_ref(), None, None, None);
                     ft
                 }
-                FormatScope::Plain => format_create(client, item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS),
+                FormatScope::Plain => format_create(client.as_ref(), item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS),
                 FormatScope::PasteBuffer(pb) => {
-                    let mut ft = format_create(client, item, FORMAT_NONE, FormatFlags::empty());
+                    let mut ft = format_create(client.as_ref(), item, FORMAT_NONE, FormatFlags::empty());
                     format_defaults_paste_buffer(&mut ft, pb.clone());
                     ft
                 }

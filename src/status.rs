@@ -238,8 +238,8 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
         if (*c).flags.intersects(ClientFlag::STATUSFORCE) {
             flags |= FormatFlags::FORMAT_FORCE;
         }
-        let mut ft = format_create(c, null_mut(), FORMAT_NONE, flags);
-        format_defaults(&mut ft, c, None, None, None);
+        let mut ft = format_create(c.as_ref(), null_mut(), FORMAT_NONE, flags);
+        format_defaults(&mut ft, c.as_ref(), None, None, None);
 
         // Set up default colour.
         style_apply(&mut gc, (*s).options, "status-style", Some(&ft));
@@ -427,7 +427,7 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
 
         let (ax, aw) = status_message_area(&*c);
 
-        let mut ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
+        let mut ft = format_create_defaults(null_mut(), c.as_ref(), null_mut(), None, null_mut());
         style_apply(&mut gc, (*s).options, "message-style", Some(&ft));
 
         // With styles ignored, # is doubled so format_draw shows the

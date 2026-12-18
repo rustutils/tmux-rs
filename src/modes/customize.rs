@@ -449,7 +449,7 @@ impl BuildHost for BuildServer {
     fn start_formats(&mut self) {
         // SAFETY: the new tree is made for the target, the old one
         // dropped.
-        self.ft = Some(unsafe { format_create_from_state(null_mut(), null_mut(), &raw mut self.fs) });
+        self.ft = Some(unsafe { format_create_from_state(null_mut(), None, &raw mut self.fs) });
     }
 
     fn add(&mut self, name: &str, value: &[u8]) {
@@ -595,7 +595,7 @@ unsafe fn window_customize_draw_option(
         } else {
             (o.fire_count(), o.fire_time())
         };
-        let ft = format_create_from_state(null_mut(), null_mut(), &raw mut fs);
+        let ft = format_create_from_state(null_mut(), None, &raw mut fs);
 
         let lossy = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
         let mut facts = OptionFacts {
@@ -652,7 +652,7 @@ unsafe fn window_customize_draw_option(
             let (count, time) = fired;
             facts.fire_count = count;
             if time != 0 {
-                let mut tft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
+                let mut tft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
                 format_add_time(&mut tft, b"hook_fire_time", time);
                 let text = format_expand(&tft, b"#{t/p:hook_fire_time}");
                 facts.fire_time = Some(String::from_utf8_lossy(&text).into_owned());

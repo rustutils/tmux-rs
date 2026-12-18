@@ -124,8 +124,8 @@ unsafe fn window_buffer_build(
                 name: pb.name().to_string(),
                 order: pb.order(),
             };
-            let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-            format_defaults(&mut ft, null_mut(), s, wl, wp);
+            let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
+            format_defaults(&mut ft, None, s, wl, wp);
             format_defaults_paste_buffer(&mut ft, pb);
 
             if let Some(filter) = filter {
@@ -209,9 +209,9 @@ unsafe fn window_buffer_get_key(
             return KEYC_NONE;
         };
 
-        let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(&mut ft, null_mut(), None, None, None);
-        format_defaults(&mut ft, null_mut(), s, wl, wp);
+        let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
+        format_defaults(&mut ft, None, None, None, None);
+        format_defaults(&mut ft, None, s, wl, wp);
         format_defaults_paste_buffer(&mut ft, pb);
         format_add!(&mut ft, "line", "{line}");
 

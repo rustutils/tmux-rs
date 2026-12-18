@@ -118,8 +118,8 @@ fn switch_match(filter: &[u8], text: &[u8], sx: u32) -> Option<FuzzyMatch> {
 /// `s` must be a valid session and `format` hold no NUL.
 unsafe fn switch_expand(format: &CStr, s: *mut Session, wl: Option<WinlinkId>) -> Vec<u8> {
     unsafe {
-        let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(&mut ft, null_mut(), NonNull::new(s), wl, None);
+        let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
+        format_defaults(&mut ft, None, NonNull::new(s), wl, None);
         format_expand(&ft, format.to_bytes())
     }
 }

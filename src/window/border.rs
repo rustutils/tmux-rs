@@ -102,12 +102,12 @@ unsafe fn window_set_fill_cell(w: *mut Window, inside: bool) -> GridCell {
         let mut gc = cell::default_fill();
 
         let mut ft = format_create(
-            null_mut(),
+            None,
             null_mut(),
             (FORMAT_WINDOW | (*w).id) as i32,
             FormatFlags::FORMAT_NOJOBS,
         );
-        format_defaults(&mut ft, null_mut(), None, None, NonNull::new(window_active_pane(w)));
+        format_defaults(&mut ft, None, None, None, NonNull::new(window_active_pane(w)));
         format_add!(&mut ft, "is_inside", "{}", i32::from(inside));
         format_add!(&mut ft, "is_outside", "{}", i32::from(!inside));
 
@@ -193,9 +193,9 @@ pub unsafe fn window_pane_get_border_cell(wp: *mut WindowPane, cell_type: CellTy
 ///
 /// # Safety
 /// `wp` must be a valid pane and `c` a valid client with a session.
-pub unsafe fn window_pane_get_border_style(wp: *mut WindowPane, c: *mut Client) -> GridCell {
+pub unsafe fn window_pane_get_border_style(wp: *mut WindowPane, c: &Client) -> GridCell {
     unsafe {
-        let s = client_get_session(&*c);
+        let s = client_get_session(c);
         let active = window_active_pane(winlink_window((*s).curw_id()));
         let (flag, saved, option) = if wp == active {
             (
@@ -207,7 +207,7 @@ pub unsafe fn window_pane_get_border_style(wp: *mut WindowPane, c: *mut Client) 
             (&raw mut (*wp).border_gc_set, &raw mut (*wp).border_gc, "pane-border-style")
         };
         if *flag == 0 {
-            let ft = format_create_defaults(null_mut(), c, s, (*s).curw_id(), wp);
+            let ft = format_create_defaults(null_mut(), Some(c), s, (*s).curw_id(), wp);
             style_apply(&mut *saved, (*wp).options, option, Some(&ft));
             *flag = 1;
         }
@@ -235,12 +235,12 @@ pub unsafe fn window_make_pane_status(
         }
         let s = client_get_session(&*c);
         let mut ft = format_create(
-            c,
+            c.as_ref(),
             null_mut(),
             (FORMAT_PANE | (*wp).id) as i32,
             FormatFlags::FORMAT_STATUS,
         );
-        format_defaults(&mut ft, c, NonNull::new(s), (*s).curw_id(), NonNull::new(wp));
+        format_defaults(&mut ft, c.as_ref(), NonNull::new(s), (*s).curw_id(), NonNull::new(wp));
 
         let fmt = options_get_string((*wp).options, "pane-border-format");
         let expanded = format_expand_time(&ft, fmt.to_bytes());
@@ -253,7 +253,7 @@ pub unsafe fn window_make_pane_status(
 
         // The cells are worked out first: that reads the pane, which
         // holds the screen the writer changes.
-        let mut gc = window_pane_get_border_style(wp, c);
+        let mut gc = window_pane_get_border_style(wp, &*c);
         let cells: Vec<GridCell> = (0..width)
             .map(|i| {
                 window_pane_get_border_cell(wp, cell_type_at(i), &mut gc);

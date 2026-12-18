@@ -418,7 +418,7 @@ pub(crate) use cmdq_add_format;
 fn cmdq_state_formats(state: &mut CmdqState) -> &mut FormatTree {
     // SAFETY: a tree with no client and no item.
     state.formats.get_or_insert_with(|| unsafe {
-        format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty())
+        format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty())
     })
 }
 

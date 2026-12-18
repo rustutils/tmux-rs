@@ -127,7 +127,7 @@ pub unsafe fn window_client_build(
             };
 
             if let Some(filter) = filter {
-                let cp = format_single(null_mut(), filter, c, null_mut(), None, null_mut());
+                let cp = format_single(null_mut(), filter, c.as_ref(), null_mut(), None, null_mut());
                 if !format_true(cp.as_slice()) {
                     continue;
                 }
@@ -136,7 +136,7 @@ pub unsafe fn window_client_build(
             let text = format_single(
                 null_mut(),
                 data.format.to_bytes(),
-                c,
+                c.as_ref(),
                 null_mut(),
                 None,
                 null_mut(),
@@ -160,7 +160,7 @@ unsafe fn window_client_draw_info(c: *mut Client, w: &mut PenWriter<'_>, sx: u32
         let (cx, cy) = (w.screen().cx, w.screen().cy);
         let win = winlink_window((*client_get_session(&*c)).curw_id());
 
-        let mut ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
+        let mut ft = format_create_defaults(null_mut(), c.as_ref(), null_mut(), None, null_mut());
         let invalid = (*c).with_tty_term(|t| t.flags.contains(TermFlags::TERM_INVALIDMS));
         format_add!(&mut ft, "clipboard_invalid", "{}", invalid as i32);
 
@@ -236,8 +236,8 @@ pub unsafe fn window_client_get_key(
     line: u32,
 ) -> KeyCode {
     unsafe {
-        let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(&mut ft, window_client_item_client(item), None, None, None);
+        let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
+        format_defaults(&mut ft, window_client_item_client(item).as_ref(), None, None, None);
         format_add!(&mut ft, "line", "{line}");
 
         let expanded = format_expand(&ft, mode.data().key_format.to_bytes());

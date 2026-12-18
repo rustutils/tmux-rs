@@ -483,7 +483,7 @@ impl WindowCopyModeData {
             let wp = self.wp();
             let expand = |i: u32| {
                 let a = args_string(wargs, i)?;
-                let expanded = self.lend(|| format_single(null_mut(), a.to_bytes(), c, s, wl, wp));
+                let expanded = self.lend(|| format_single(null_mut(), a.to_bytes(), c.as_ref(), s, wl, wp));
                 Some(expanded)
             };
             let (copy_prefix, pipe_command) = match cmd {
@@ -568,7 +568,7 @@ impl WindowCopyModeData {
         }
         let text = unsafe {
             let wp = self.wp();
-            self.lend(|| format_single(null_mut(), arg, null_mut(), null_mut(), None, wp))
+            self.lend(|| format_single(null_mut(), arg, None, null_mut(), None, wp))
         };
         (!text.is_empty()).then_some(text)
     }
@@ -1145,8 +1145,8 @@ impl CopyServerHost {
 /// `wp` must be a registered pane.
 unsafe fn window_copy_format_tree(wp: *mut WindowPane) -> FormatTree {
     unsafe {
-        let mut ft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::FORMAT_NOMODE);
-        format_defaults(&mut ft, null_mut(), None, None, NonNull::new(wp));
+        let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::FORMAT_NOMODE);
+        format_defaults(&mut ft, None, None, None, NonNull::new(wp));
         ft
     }
 }

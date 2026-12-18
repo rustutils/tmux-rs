@@ -70,8 +70,8 @@ unsafe fn monitor_create_formats(
     wp: *mut WindowPane,
 ) -> FormatTree {
     unsafe {
-        let mut ft = format_create(null_mut(), null_mut(), 0, FormatFlags::FORMAT_NOJOBS);
-        format_defaults(&mut ft, c, NonNull::new(s), wl, NonNull::new(wp));
+        let mut ft = format_create(None, null_mut(), 0, FormatFlags::FORMAT_NOJOBS);
+        format_defaults(&mut ft, c.as_ref(), NonNull::new(s), wl, NonNull::new(wp));
         ft
     }
 }

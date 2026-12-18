@@ -91,7 +91,7 @@ pub unsafe fn style_add(gc: &mut GridCell, oo: *mut Options, name: &str, ft: Opt
         let ft = match ft {
             Some(ft) => ft,
             None => {
-                ft0 = format_create(null_mut(), null_mut(), 0, FormatFlags::FORMAT_NOJOBS);
+                ft0 = format_create(None, null_mut(), 0, FormatFlags::FORMAT_NOJOBS);
                 &ft0
             }
         };

@@ -251,7 +251,7 @@ impl ClockMode {
             let wp = ctx.pane();
 
             // A format for the pane, expanded to a colour.
-            let ft = format_create_defaults(null_mut(), null_mut(), null_mut(), None, wp);
+            let ft = format_create_defaults(null_mut(), None, null_mut(), None, wp);
             let mut gc = GRID_DEFAULT_CELL;
             style_apply(&mut gc, (*window_pane_window(wp)).options, "clock-mode-colour", Some(&ft));
             let colour = gc.fg;

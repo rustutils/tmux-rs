@@ -206,8 +206,8 @@ unsafe fn control_notify_layout_changed(w: *mut Window) {
                 continue;
             };
             // The control client made the tree, so it picks the layout format.
-            let mut ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::empty());
-            format_defaults(&mut ft, c, NonNull::new(s), Some(wl.id), None);
+            let mut ft = format_create(c.as_ref(), null_mut(), FORMAT_NONE, FormatFlags::empty());
+            format_defaults(&mut ft, c.as_ref(), NonNull::new(s), Some(wl.id), None);
             let cp = format_expand(&ft, TEMPLATE);
             control_notify_write!(c, "{}", String::from_utf8_lossy(&cp));
         }

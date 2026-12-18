@@ -155,7 +155,7 @@ impl PopupData {
                 return;
             }
             let o = (*winlink_window((*s).curw_id())).options;
-            let ft = format_create_defaults(null_mut(), c, s, (*s).curw_id(), null_mut());
+            let ft = format_create_defaults(null_mut(), c.as_ref(), s, (*s).curw_id(), null_mut());
 
             popup_apply_style(&mut self.defaults, o, "popup-style", &ft, self.style.as_deref());
             popup_apply_style(

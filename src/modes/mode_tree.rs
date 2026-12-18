@@ -687,7 +687,7 @@ impl DrawFormats {
     unsafe fn new(wp: *mut WindowPane, s: &Screen) -> Self {
         unsafe {
             Self {
-                ft: format_create_defaults(null_mut(), null_mut(), null_mut(), None, wp),
+                ft: format_create_defaults(null_mut(), None, null_mut(), None, wp),
                 hyperlinks: s.hyperlinks().cloned(),
             }
         }

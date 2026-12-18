@@ -828,8 +828,8 @@ pub unsafe fn server_client_update_theme_colours(c: *mut Client) {
             return;
         }
 
-        let mut ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
-        format_defaults(&mut ft, c, None, None, None);
+        let mut ft = format_create(c.as_ref(), null_mut(), FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
+        format_defaults(&mut ft, c.as_ref(), None, None, None);
 
         // The theme the terminal reported, else the one its background
         // suggests.
@@ -2590,8 +2590,8 @@ pub unsafe fn server_client_set_title(c: *mut Client) {
 
         let template = options_get_string((*s).options, "set-titles-string");
 
-        let mut ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(&mut ft, c, None, None, None);
+        let mut ft = format_create(c.as_ref(), null_mut(), FORMAT_NONE, FormatFlags::empty());
+        format_defaults(&mut ft, c.as_ref(), None, None, None);
 
         let title = format_expand_time(&ft, template.to_bytes());
         let new_title = String::from_utf8_lossy(&title).into_owned();

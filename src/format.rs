@@ -174,15 +174,14 @@ pub unsafe fn format_create_add_item(ft: &mut FormatTree, item: *mut CmdqItem) {
 /// be null.
 ///
 /// # Safety
-/// `c` and `item` must be null or valid.
+/// `item` must be null or valid.
 pub unsafe fn format_create(
-    c: *mut Client,
+    c: Option<&Client>,
     item: *mut CmdqItem,
     tag: i32,
     flags: FormatFlags,
 ) -> FormatTree {
-    // SAFETY: the caller passes a valid client or null.
-    let client = unsafe { c.as_ref() }.map(|c| c.id);
+    let client = c.map(|c| c.id);
     // SAFETY: the caller passes a valid item or null.
     let item_id = unsafe { item.as_ref() }.map(|item| item.id);
     debug_assert!(item_id.is_none_or(|id| item_from_id(id).is_some()), "a format tree's item is registered");
@@ -263,12 +262,12 @@ pub unsafe fn format_pane_styles(wp: *mut WindowPane) -> ((GridCell, u32), (Grid
     unsafe {
         let oo = (*wp).options;
         let mut ft = format_create(
-            null_mut(),
+            None,
             null_mut(),
             (FORMAT_PANE | (*wp).id) as i32,
             FormatFlags::FORMAT_NOJOBS,
         );
-        format_defaults(&mut ft, null_mut(), None, None, NonNull::new(wp));
+        format_defaults(&mut ft, None, None, None, NonNull::new(wp));
         let mut active = crate::tty::tty_window_default_style(wp);
         let active_dim = style_add(&mut active, oo, "window-active-style", Some(&ft)).dim;
         let mut normal = crate::tty::tty_window_default_style(wp);
@@ -661,7 +660,7 @@ pub unsafe fn format_expand(ft: &FormatTree, fmt: &[u8]) -> Vec<u8> {
 pub unsafe fn format_single(
     item: *mut CmdqItem,
     fmt: &[u8],
-    c: *mut Client,
+    c: Option<&Client>,
     s: *mut Session,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
@@ -678,7 +677,7 @@ pub unsafe fn format_single(
 pub unsafe fn format_single_from_state(
     item: *mut CmdqItem,
     fmt: &[u8],
-    c: *mut Client,
+    c: Option<&Client>,
     fs: *mut CmdFindState,
 ) -> Vec<u8> {
     let end = fmt.iter().position(|&b| b == 0).unwrap_or(fmt.len());
@@ -702,7 +701,7 @@ pub unsafe fn format_single_from_target(item: *mut CmdqItem, fmt: &[u8]) -> Vec<
         format_single(
             item,
             fmt,
-            tc,
+            tc.as_ref(),
             (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()),
             (*fs).wl,
             (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()),
@@ -713,7 +712,7 @@ pub unsafe fn format_single_from_target(item: *mut CmdqItem, fmt: &[u8]) -> Vec<
 /// Create and add defaults.
 pub unsafe fn format_create_defaults(
     item: *mut CmdqItem,
-    c: *mut Client,
+    c: Option<&Client>,
     s: *mut Session,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
@@ -721,13 +720,13 @@ pub unsafe fn format_create_defaults(
     unsafe {
         let mut ft = if !item.is_null() {
             format_create(
-                cmdq_get_client(item),
+                cmdq_get_client(item).as_ref(),
                 item,
                 FORMAT_NONE,
                 FormatFlags::empty(),
             )
         } else {
-            format_create(null_mut(), item, FORMAT_NONE, FormatFlags::empty())
+            format_create(None, item, FORMAT_NONE, FormatFlags::empty())
         };
         format_defaults(&mut ft, c, NonNull::new(s), wl, NonNull::new(wp));
         ft
@@ -737,7 +736,7 @@ pub unsafe fn format_create_defaults(
 /// Create and add defaults using state.
 pub unsafe fn format_create_from_state(
     item: *mut CmdqItem,
-    c: *mut Client,
+    c: Option<&Client>,
     fs: *mut CmdFindState,
 ) -> FormatTree {
     unsafe { format_create_defaults(item, c, (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), (*fs).wl, (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())) }
@@ -748,14 +747,14 @@ pub unsafe fn format_create_from_target(item: *mut CmdqItem) -> FormatTree {
     unsafe {
         let tc = cmdq_get_target_client(item);
 
-        format_create_from_state(item, tc, cmdq_get_target(item))
+        format_create_from_state(item, tc.as_ref(), cmdq_get_target(item))
     }
 }
 
 /// Set defaults for any of arguments that are not NULL.
 pub unsafe fn format_defaults(
     ft: &mut FormatTree,
-    c: *mut Client,
+    c: Option<&Client>,
     s: Option<NonNull<Session>>,
     wl: Option<WinlinkId>,
     wp: Option<NonNull<WindowPane>>,
@@ -765,7 +764,7 @@ pub unsafe fn format_defaults(
         let mut wl = wl.and_then(winlink_get);
         let mut wp = opt_as_ptr(wp);
 
-        if let Some(c) = c.as_ref()
+        if let Some(c) = c
             && !c.name.is_empty()
         {
             log_debug!("{}: c={}", function_name!(), c.name);
@@ -788,7 +787,10 @@ pub unsafe fn format_defaults(
             log_debug!("{}: wp=none", function_name!());
         }
 
-        if !c.is_null() && !s.is_null() && client_get_session(&*c) != s {
+        if let Some(c) = c
+            && !s.is_null()
+            && client_get_session(c) != s
+        {
             log_debug!("{}: session does not match", function_name!());
         }
 
@@ -802,8 +804,10 @@ pub unsafe fn format_defaults(
             FormatType::Unknown
         };
 
-        if s.is_null() && !c.is_null() {
-            s = client_get_session(&*c);
+        if s.is_null()
+            && let Some(c) = c
+        {
+            s = client_get_session(c);
         }
         if wl.is_none() && !s.is_null() {
             wl = (*s).curw();
@@ -815,8 +819,8 @@ pub unsafe fn format_defaults(
             if !w_a.is_null() { wp = window_active_pane(w_a); }
         }
 
-        if !c.is_null() {
-            format_defaults_client(ft, &*c);
+        if let Some(c) = c {
+            format_defaults_client(ft, c);
         }
         if !s.is_null() {
             format_defaults_session(ft, s);
@@ -941,12 +945,12 @@ pub fn fuzz_format_expand(input: &[u8]) {
 
     unsafe {
         let mut ft = format_create(
-            null_mut(),
+            None,
             null_mut(),
             FORMAT_NONE,
             FormatFlags::FORMAT_NOJOBS,
         );
-        format_defaults(&mut ft, null_mut(), None, None, None);
+        format_defaults(&mut ft, None, None, None, None);
         drop(format_expand(&ft, input));
     }
 }

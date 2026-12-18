@@ -430,7 +430,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
         } else if new.select_existing
             && let Some(wname) = wname.as_ref()
         {
-            let expanded = format_single(item, wname.as_bytes(), c, s, None, null_mut());
+            let expanded = format_single(item, wname.as_bytes(), c.as_ref(), s, None, null_mut());
             for wl in (*s).windows() {
                 if (*winlink_window(wl)).name.as_deref().map(str::as_bytes) != Some(expanded.as_slice()) {
                     continue;
