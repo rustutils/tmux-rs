@@ -456,7 +456,7 @@ unsafe fn input_effect(
                     return;
                 }
                 let mut pen = ScreenPen::pane(wp);
-                let mut w = pen.writer(&mut *(*wp).screen);
+                let mut w = pen.writer(&mut *(*wp).active_screen_mut());
                 w.set_selection(&clip, &data);
                 w.finish();
                 events_fire_pane("pane-set-clipboard", wp);

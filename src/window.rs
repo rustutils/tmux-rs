@@ -248,7 +248,6 @@ pub struct WindowPane {
     pub pipe_write: Option<IoHandle>,
     pub pipe_offset: WindowPaneOffset,
 
-    pub screen: *mut Screen,
     /// What the pane's program changes: its screen and palette
     /// (`pane/terminal.rs`).
     pub term: PaneTerminal,
@@ -1637,7 +1636,6 @@ pub unsafe fn window_pane_create(
             pipe_read: None,
             pipe_write: None,
             pipe_offset: WindowPaneOffset { used: 0 },
-            screen: null_mut(),
             term: PaneTerminal {
                 base: Screen::new(sx, sy, hlimit),
                 palette,
@@ -1668,9 +1666,6 @@ pub unsafe fn window_pane_create(
         let wp: *mut WindowPane = &mut **entry;
         (*(&raw mut ALL_WINDOW_PANES)).insert((*wp).id, wp);
 
-        // The pane's screen points into the pane, so it is set once the
-        // pane has its place in the registry.
-        (*wp).screen = &raw mut (*wp).term.base;
         window_pane_default_cursor(wp);
 
         std::ptr::write(&raw mut (*wp).status_screen, Screen::new(1, 1, 0));
@@ -2033,7 +2028,6 @@ pub unsafe fn window_pane_set_mode_with(
             return 1;
         }
         (*wme).kill = args.is_some_and(|a| args_has(a, 'k'));
-        (*wp).screen = (*wme).screen;
         (*wp).flags |= WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_CHANGED;
 
         server_redraw_window_borders(window_pane_window(wp));
@@ -2067,12 +2061,10 @@ pub unsafe fn window_pane_reset_mode(wp: *mut WindowPane) -> bool {
 
         if let Some(next) = (*wp).mode() {
             log_debug!("{}: next mode is {}", func, next.mode.name);
-            (*wp).screen = next.screen;
             window_pane_mode_resize(wp, (*wp).sx, (*wp).sy);
         } else {
             (*wp).flags &= !WindowPaneFlags::PANE_UNSEENCHANGES;
             log_debug!("{}: no next mode", func);
-            (*wp).screen = &raw mut (*wp).term.base;
         }
         (*wp).flags |= WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_CHANGED;
 
@@ -2164,7 +2156,7 @@ pub unsafe fn window_pane_paste(wp: *mut WindowPane, key: KeyCode, buf: &[u8]) {
         }
         let k = key & KEYC_MASK_KEY;
         if (k == Keyc::PasteStart as u64 || k == Keyc::PasteEnd as u64)
-            && !(*(*wp).screen).mode.intersects(ModeFlag::MODE_BRACKETPASTE)
+            && !(*(*wp).active_screen()).mode.intersects(ModeFlag::MODE_BRACKETPASTE)
         {
             return;
         }
@@ -2366,7 +2358,7 @@ pub unsafe fn window_pane_send_theme_update(wp: *mut WindowPane) {
         if !(*wp).flags.intersects(WindowPaneFlags::PANE_THEMECHANGED) {
             return;
         }
-        if !(*(*wp).screen).mode.intersects(ModeFlag::MODE_THEME_UPDATES) {
+        if !(*(*wp).active_screen()).mode.intersects(ModeFlag::MODE_THEME_UPDATES) {
             return;
         }
 
@@ -2604,6 +2596,21 @@ impl WindowPane {
         self.modes.first_mut().map_or(null_mut(), |wme| &raw mut *wme)
     }
 
+    /// The screen the pane shows (3.8's `wp->screen`): that of its first
+    /// mode that has started, or its own. While a new mode's init runs,
+    /// its entry is first but has no screen yet, so the pane goes on
+    /// showing the screen it showed before.
+    pub fn active_screen(&self) -> *const Screen {
+        let mode = self.modes.iter().map(|wme| wme.screen.cast_const()).find(|s| !s.is_null());
+        mode.unwrap_or(&raw const self.term.base)
+    }
+
+    /// As `active_screen`, for writing to the screen.
+    pub fn active_screen_mut(&mut self) -> *mut Screen {
+        let mode = self.modes.iter().map(|wme| wme.screen).find(|s| !s.is_null());
+        mode.unwrap_or(&raw mut self.term.base)
+    }
+
     /// The pane's mode entry named `id`, null when it has none.
     pub fn mode_ptr_by_id(&mut self, id: ModeId) -> *mut WindowModeEntry {
         self.modes.iter_mut().find(|wme| wme.id == id).map_or(null_mut(), |wme| &raw mut *wme)
@@ -2632,7 +2639,7 @@ impl WindowPane {
 /// options.
 pub unsafe fn window_pane_default_cursor(wp: *mut WindowPane) {
     unsafe {
-        screen_set_default_cursor(&mut *(*wp).screen, (*wp).options);
+        screen_set_default_cursor(&mut *(*wp).active_screen_mut(), (*wp).options);
     }
 }
 

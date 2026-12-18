@@ -445,9 +445,9 @@ impl vars::VarsHost for ServerVars {
     }
 
     fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a Screen> {
-        // SAFETY: a pane's screen pointer is its own screen or its
-        // mode's, both valid while the pane lives.
-        unsafe { wp.screen.as_ref() }
+        // SAFETY: a pane's screen is its own or its mode's, both valid
+        // while the pane lives.
+        unsafe { wp.active_screen().as_ref() }
     }
 
     fn pane_mode(&self, wp: &WindowPane) -> Option<&'static WindowMode> {

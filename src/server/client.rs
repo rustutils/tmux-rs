@@ -2176,7 +2176,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
             (cx, cy) = md.state.cursor();
             s = &raw mut md.s;
         } else if (*c).prompt.is_none() {
-            s = (*wp).screen;
+            s = (*wp).active_screen();
         } else {
             // The prompt's screen, whose cursor style the prompt set.
             s = (*c).status.active_mut();
@@ -2249,7 +2249,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
             if (*c).overlay.is_none() && menu.is_none() {
                 mode &= !ALL_MOUSE_MODES;
                 for loop_ in window_panes(w) {
-                    if (*(*loop_).screen)
+                    if (*(*loop_).active_screen())
                         .mode
                         .intersects(ModeFlag::MODE_MOUSE_ALL)
                     {

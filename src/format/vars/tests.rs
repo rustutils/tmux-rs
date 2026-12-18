@@ -634,7 +634,6 @@ fn pane() -> WindowPane {
         pipe_read: None,
         pipe_write: None,
         pipe_offset: crate::window::WindowPaneOffset { used: 0 },
-        screen: std::ptr::null_mut(),
         term: PaneTerminal {
             base,
             palette: crate::colour::colour_palette_init(),

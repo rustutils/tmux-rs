@@ -1550,10 +1550,10 @@ pub unsafe fn tty_window_offset1(c: *mut Client) -> ClientView {
         }
 
         let (mut ox, mut oy) = (0, 0);
-        if (*(*wp).screen).mode.intersects(ModeFlag::MODE_CURSOR) {
+        if (*(*wp).active_screen()).mode.intersects(ModeFlag::MODE_CURSOR) {
             // Unsigned as in C.
-            let cx = ((*wp).xoff as u32).wrapping_add((*(*wp).screen).cx);
-            let cy = ((*wp).yoff as u32).wrapping_add((*(*wp).screen).cy);
+            let cx = ((*wp).xoff as u32).wrapping_add((*(*wp).active_screen()).cx);
+            let cy = ((*wp).yoff as u32).wrapping_add((*(*wp).active_screen()).cy);
 
             if cx < sx {
                 ox = 0;

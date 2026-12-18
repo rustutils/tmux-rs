@@ -167,7 +167,7 @@ impl TargetSink {
                     false,
                     sync
                         || wp != window_active_pane(window_pane_window(wp))
-                        || !std::ptr::eq((*wp).screen, &raw const (*wp).term.base),
+                        || !std::ptr::eq((*wp).active_screen(), &raw const (*wp).term.base),
                 )
             };
             tty_write_sync(self.target, self.geo, pos, overlay, sync);
