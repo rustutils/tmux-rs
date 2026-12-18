@@ -222,7 +222,7 @@ pub(super) fn like_3_8(case: &Case<'_>) -> Outcome {
 /// theme updates (mode 2031) is told the new theme. A report is not a
 /// key, and works while a popup is open.
 #[test]
-fn theme_reports_like_3_8() {
+fn theme_reports() {
     const HOOKS: &[&[&str]] = &[
         &["set", "-g", "@hooks", ""],
         &["set-hook", "-g", "client-light-theme", "set -ga @hooks L"],
@@ -285,19 +285,19 @@ fn the_net_sees_keys() {
 }
 
 #[test]
-fn printable_and_control_bytes_like_3_8() {
+fn printable_and_control_bytes() {
     keys_like_3_8(PLAIN, b"a Z~!\x01\x02\x1a\x1c\x1d\x1e\x1f\t\r\n\x00");
 }
 
 #[test]
-fn backspace_and_delete_like_3_8() {
+fn backspace_and_delete() {
     keys_like_3_8(PLAIN, b"x\x7fy\x08z");
 }
 
 /// A terminal whose erase character is ^H: that byte is the backspace
 /// key, with an escape before it too, and DEL is a key like others.
 #[test]
-fn another_erase_character_like_3_8() {
+fn another_erase_character() {
     for setup in [&[][..], EXTENDED] {
         keys_like_3_8(
             Case {
@@ -311,12 +311,12 @@ fn another_erase_character_like_3_8() {
 }
 
 #[test]
-fn meta_keys_like_3_8() {
+fn meta_keys() {
     keys_like_3_8(PLAIN, b"\x1ba\x1bZ\x1b\x01\x1b\x7f\x1b\x1ba\x1b ");
 }
 
 #[test]
-fn an_escape_alone_like_3_8() {
+fn an_escape_alone() {
     like_3_8(&Case {
         steps: &[
             Send(ANSWERS),
@@ -333,7 +333,7 @@ fn an_escape_alone_like_3_8() {
 /// ms and not for the escape time: an answer may come in pieces. With
 /// a binding for M-a the pane shows which it was.
 #[test]
-fn an_escape_waits_longer_while_answers_are_open_like_3_8() {
+fn an_escape_waits_longer_while_answers_are_open() {
     const BOUND: &[&[&str]] = &[&["bind", "-n", "M-a", "send-keys", "-l", "<M-a>"]];
     // Everything tmux asks at attach, answered.
     let answers: [&[u8]; 7] = [
@@ -408,7 +408,7 @@ fn the_size_question_is_given_up() {
 /// Cursor and function keys, to a pane in its normal modes and to one
 /// with application cursor keys and keypad.
 #[test]
-fn cursor_and_function_keys_like_3_8() {
+fn cursor_and_function_keys() {
     let input = b"\x1b[A\x1b[B\x1b[C\x1b[D\x1bOA\x1bOD\x1b[H\x1b[F\x1b[1~\x1b[4~\x1b[2~\x1b[3~\x1b[5~\x1b[6~\x1bOP\x1bOS\x1b[15~\x1b[24~\x1b[Z";
     keys_like_3_8(PLAIN, input);
     keys_like_3_8(
@@ -421,7 +421,7 @@ fn cursor_and_function_keys_like_3_8() {
 }
 
 #[test]
-fn keys_with_xterm_modifiers_like_3_8() {
+fn keys_with_xterm_modifiers() {
     let input = b"\x1b[1;2A\x1b[1;3B\x1b[1;5C\x1b[1;6D\x1b[1;7H\x1b[1;8F\x1b[3;5~\x1b[5;3~\x1b[15;2~\x1b[1;5P\x1b\x1b[1;3D";
     keys_like_3_8(PLAIN, input);
     keys_like_3_8(
@@ -434,7 +434,7 @@ fn keys_with_xterm_modifiers_like_3_8() {
 }
 
 #[test]
-fn utf8_keys_like_3_8() {
+fn utf8_keys() {
     keys_like_3_8(
         PLAIN,
         "\u{e9}\u{65e5}\u{1f600}\u{1b}\u{e9}e\u{301}".as_bytes(),
@@ -442,14 +442,14 @@ fn utf8_keys_like_3_8() {
 }
 
 #[test]
-fn invalid_utf8_like_3_8() {
+fn invalid_utf8() {
     keys_like_3_8(PLAIN, b"a\xffb\xc3(c\xe6\x97d\x80e");
 }
 
 /// A character whose bytes arrive in two parts, and one that never
 /// ends.
 #[test]
-fn utf8_in_parts_like_3_8() {
+fn utf8_in_parts() {
     like_3_8(&Case {
         steps: &[
             Send(ANSWERS),
@@ -468,7 +468,7 @@ fn utf8_in_parts_like_3_8() {
 
 /// A key cut at every place, sent within the escape time and after it.
 #[test]
-fn a_key_in_parts_like_3_8() {
+fn a_key_in_parts() {
     let key = b"\x1b[1;5D";
     for cut in 1..key.len() {
         for pause in [5, 300] {
@@ -495,7 +495,7 @@ const EXTENDED_CSI_U: &[&[&str]] = &[
 /// Extended keys in both forms a terminal sends, passed on to a pane in
 /// both forms tmux writes.
 #[test]
-fn extended_keys_like_3_8() {
+fn extended_keys() {
     let input = b"\x1b[27;5;97~\x1b[27;2;65~\x1b[27;6;97~\x1b[27;3;120~\x1b[27;5;9~\x1b[27;2;9~\x1b[27;5;13~\x1b[27;5;127~\x1b[27;2;233~\x1b[27;5;233~\
                   \x1b[97;5u\x1b[65;2u\x1b[97;6u\x1b[120;3u\x1b[9;5u\x1b[9;2u\x1b[13;5u\x1b[127;5u\x1b[233;2u\x1b[233;5u\x1b[32;5u\x1b[27;5u\x1b[97;9u\x1b[97;1u";
     for setup in [EXTENDED, EXTENDED_CSI_U] {
@@ -513,7 +513,7 @@ fn extended_keys_like_3_8() {
 }
 
 #[test]
-fn malformed_extended_keys_like_3_8() {
+fn malformed_extended_keys() {
     keys_like_3_8(
         Case {
             setup: EXTENDED,
@@ -530,7 +530,7 @@ fn malformed_extended_keys_like_3_8() {
 /// compared.
 #[cfg(not(target_env = "musl"))]
 #[test]
-fn a_key_number_past_unicode_like_3_8() {
+fn a_key_number_past_unicode() {
     keys_like_3_8(
         Case {
             setup: EXTENDED,
@@ -542,7 +542,7 @@ fn a_key_number_past_unicode_like_3_8() {
 
 /// Paste markers, to a pane with bracketed paste and to one without.
 #[test]
-fn bracketed_paste_like_3_8() {
+fn bracketed_paste() {
     let input = b"a\x1b[200~one\x1b[A\x01\xc3\xa9\rtwo\x1b[201~b\x1b[201~c";
     keys_like_3_8(PLAIN, input);
     keys_like_3_8(
@@ -556,14 +556,14 @@ fn bracketed_paste_like_3_8() {
 
 /// An escape before a paste marker is a key of its own, not meta.
 #[test]
-fn an_escape_before_a_paste_marker_like_3_8() {
+fn an_escape_before_a_paste_marker() {
     for modes in [&b"\x1b[?2004h"[..], b""] {
         keys_like_3_8(Case { modes, ..PLAIN }, b"a\x1b\x1b[200~text\x1b\x1b[201~b");
     }
 }
 
 #[test]
-fn paste_end_in_parts_like_3_8() {
+fn paste_end_in_parts() {
     like_3_8(&Case {
         modes: b"\x1b[?2004h",
         steps: &[
@@ -594,7 +594,7 @@ const MOUSE: &[&[&str]] = &[&["set", "-g", "mouse", "on"]];
 /// Mouse reports in both forms, passed on to a pane that asked for the
 /// mouse in the SGR form and in the old one.
 #[test]
-fn mouse_reports_like_3_8() {
+fn mouse_reports() {
     let input = b"\x1b[<0;5;3M\x1b[<0;5;3m\x1b[<2;80;24M\x1b[<2;80;24m\x1b[<32;6;4M\x1b[<64;1;1M\x1b[<65;1;1M\x1b[<4;2;2M\x1b[<8;2;2M\x1b[<16;2;2M\
                   \x1b[M !!\x1b[M#!!\x1b[M`!!\x1b[Ma!!";
     for modes in [
@@ -614,7 +614,7 @@ fn mouse_reports_like_3_8() {
 }
 
 #[test]
-fn malformed_mouse_reports_like_3_8() {
+fn malformed_mouse_reports() {
     keys_like_3_8(
         Case { setup: MOUSE, modes: b"\x1b[?1000h\x1b[?1006h", ..PLAIN },
         b"\x1b[<0;0;3Ma\x1b[<0;5;0Mb\x1b[<64;1;1mc\x1b[<x;1;1Md\x1b[<0;5Me\x1b[M\x1f!!f\x1b[M !\x1fg\x1b[<99999999999;1;1Mh",
@@ -622,7 +622,7 @@ fn malformed_mouse_reports_like_3_8() {
 }
 
 #[test]
-fn a_mouse_report_in_parts_like_3_8() {
+fn a_mouse_report_in_parts() {
     like_3_8(&Case {
         setup: MOUSE,
         modes: b"\x1b[?1000h\x1b[?1006h",
@@ -641,7 +641,7 @@ fn a_mouse_report_in_parts_like_3_8() {
 
 /// Focus reports change the client's flags and reach a pane that asked.
 #[test]
-fn focus_reports_like_3_8() {
+fn focus_reports() {
     let case = Case {
         setup: &[&["set", "-g", "focus-events", "on"]],
         modes: b"\x1b[?1004h",
@@ -653,7 +653,7 @@ fn focus_reports_like_3_8() {
 
 /// A user key, bound to a command that sends other keys.
 #[test]
-fn user_keys_like_3_8() {
+fn user_keys() {
     keys_like_3_8(
         Case {
             setup: &[
@@ -694,7 +694,7 @@ fn an_empty_user_key() {
 
 /// A user key set while the client is attached is a key at once.
 #[test]
-fn a_user_key_set_later_like_3_8() {
+fn a_user_key_set_later() {
     like_3_8(&Case {
         setup: &[&["bind", "-n", "User1", "send-keys", "-l", "<user1>"]],
         steps: &[
@@ -719,7 +719,7 @@ fn answers_like_3_8(term: &str, answers: &[u8]) -> Outcome {
 }
 
 #[test]
-fn device_attributes_add_features_like_3_8() {
+fn device_attributes_add_features() {
     let got = answers_like_3_8("xterm-256color", b"\x1b[?64;4;21;28c");
     assert!(
         got.client.contains("sixel") || !cfg!(feature = "sixel"),
@@ -740,7 +740,7 @@ fn device_attributes_add_features_like_3_8() {
 /// The answer to the question about synchronized output (DECRQM for
 /// mode 2026) adds the sync feature when the terminal has the mode.
 #[test]
-fn a_mode_report_adds_sync_like_3_8() {
+fn a_mode_report_adds_sync() {
     let got = answers_like_3_8("xterm-256color", b"\x1b[?2026;2$y");
     assert!(got.client.contains("sync"), "{got:?}");
     let got = answers_like_3_8("xterm-256color", b"\x1b[?2026;0$y");
@@ -759,7 +759,7 @@ fn a_mode_report_adds_sync_like_3_8() {
 }
 
 #[test]
-fn secondary_device_attributes_name_a_terminal_like_3_8() {
+fn secondary_device_attributes_name_a_terminal() {
     for answer in [
         &b"\x1b[>77;30600;0c"[..],
         b"\x1b[>84;0;0c",
@@ -772,7 +772,7 @@ fn secondary_device_attributes_name_a_terminal_like_3_8() {
 }
 
 #[test]
-fn extended_device_attributes_name_a_terminal_like_3_8() {
+fn extended_device_attributes_name_a_terminal() {
     for answer in [
         &b"\x1bP>|iTerm2 3.4.19\x1b\\"[..],
         b"\x1bP>|tmux 3.4\x1b\\",
@@ -788,7 +788,7 @@ fn extended_device_attributes_name_a_terminal_like_3_8() {
 /// A terminal without a pixel size (the test's) is asked for its size
 /// in cells and in pixels. The first answer in pixels ends the wait.
 #[test]
-fn window_size_answers_like_3_8() {
+fn window_size_answers() {
     let got = answers_like_3_8("xterm-256color", b"\x1b[4;480;800t");
     assert!(got.client.contains("cell=10x20"), "{got:?}");
     let got = answers_like_3_8("xterm-256color", b"\x1b[8;30;100t");
@@ -808,7 +808,7 @@ fn window_size_answers_like_3_8() {
 
 /// Terminals 3.8 knows by the name they give themselves.
 #[test]
-fn more_terminals_by_name_like_3_8() {
+fn more_terminals_by_name() {
     for answer in [
         &b"\x1bP>|foot(1.16.2)\x1b\\"[..],
         b"\x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\",
@@ -824,7 +824,7 @@ fn more_terminals_by_name_like_3_8() {
 
 /// Answers nobody asked for twice: the second of each kind is keys.
 #[test]
-fn a_second_answer_is_keys_like_3_8() {
+fn a_second_answer_is_keys() {
     like_3_8(&Case {
         steps: &[
             Send(ANSWERS),
@@ -838,7 +838,7 @@ fn a_second_answer_is_keys_like_3_8() {
 }
 
 #[test]
-fn answers_in_parts_like_3_8() {
+fn answers_in_parts() {
     like_3_8(&Case {
         steps: &[
             Send(b"\x1b[?64;2"),
@@ -858,7 +858,7 @@ fn answers_in_parts_like_3_8() {
 /// Colour, palette and clipboard answers that no pane asked for are
 /// taken and dropped, whole or cut short.
 #[test]
-fn unasked_colour_answers_like_3_8() {
+fn unasked_colour_answers() {
     keys_like_3_8(
         PLAIN,
         b"a\x1b]10;rgb:ffff/ffff/ffff\x1b\\b\x1b]11;rgb:0000/0000/0000\x07c\x1b]4;1;rgb:8080/0000/0000\x1b\\d\x1b]52;c;aGVsbG8=\x07e\x1b]52;;\x1b\\f\x1b]4;\x07g\x1b]10;bogus\x07h",
@@ -868,7 +868,7 @@ fn unasked_colour_answers_like_3_8() {
 /// Colour answers with nothing in them. (The one that ends in a BEL
 /// stopped tmux-rs with a panic.)
 #[test]
-fn empty_colour_answers_like_3_8() {
+fn empty_colour_answers() {
     keys_like_3_8(
         PLAIN,
         b"a\x1b]10;\x07b\x1b]11;\x1b\\c\x1b]4;\x1b\\d\x1b]52;\x07e",
@@ -876,7 +876,7 @@ fn empty_colour_answers_like_3_8() {
 }
 
 #[test]
-fn a_colour_answer_that_never_ends_like_3_8() {
+fn a_colour_answer_that_never_ends() {
     like_3_8(&Case {
         steps: &[
             Send(ANSWERS),
@@ -893,7 +893,7 @@ fn a_colour_answer_that_never_ends_like_3_8() {
 /// test is the terminal and answers. The answers come first and soon:
 /// a request is given up after 500 ms.
 #[test]
-fn a_pane_gets_the_terminals_answers_like_3_8() {
+fn a_pane_gets_the_terminals_answers() {
     like_3_8(&Case {
         setup: &[&["set", "-s", "get-clipboard", "request"]],
         modes: b"\x1b]4;5;?\x1b\\\x1b]52;c;?\x1b\\",
@@ -913,7 +913,7 @@ fn a_pane_gets_the_terminals_answers_like_3_8() {
 /// With escape-time 0 a key still arrives whole, and a lone escape at
 /// once.
 #[test]
-fn escape_time_zero_like_3_8() {
+fn escape_time_zero() {
     like_3_8(&Case {
         setup: &[&["set", "-s", "escape-time", "0"]],
         steps: &[
@@ -930,7 +930,7 @@ fn escape_time_zero_like_3_8() {
 /// A terminal without the keys of xterm: only what its terminfo entry
 /// has is a key.
 #[test]
-fn keys_of_other_terminals_like_3_8() {
+fn keys_of_other_terminals() {
     let input = b"\x1b[A\x1bOA\x1b[1~\x1b[H\x1b[1;5C\x1b[11~\x1bOP\x1b[[A\x7f\x08";
     for term in ["vt100", "linux", "screen", "rxvt", "ansi"] {
         keys_like_3_8(Case { term, ..PLAIN }, input);
@@ -939,7 +939,7 @@ fn keys_of_other_terminals_like_3_8() {
 
 /// Keys as bindings see them: each binding sends its own name.
 #[test]
-fn keys_bound_in_a_table_like_3_8() {
+fn keys_bound_in_a_table() {
     keys_like_3_8(
         Case {
             setup: &[
@@ -964,7 +964,7 @@ fn keys_bound_in_a_table_like_3_8() {
 /// repeat-time again, so the last y arrives too late and goes to the
 /// pane as it is.
 #[test]
-fn initial_repeat_time_like_3_8() {
+fn initial_repeat_time() {
     let got = like_3_8(&Case {
         setup: &[
             &["bind", "-r", "x", "send-keys", "-l", "<x>"],
@@ -993,7 +993,7 @@ fn initial_repeat_time_like_3_8() {
 /// records), before and after the mouse moves into the second pane on
 /// the right. Without the option the move selects nothing.
 #[test]
-fn focus_follows_mouse_like_3_8() {
+fn focus_follows_mouse() {
     for (follows, want) in [("on", "P0P1"), ("off", "P0P0")] {
         let got = like_3_8(&Case {
             setup: &[
@@ -1027,7 +1027,7 @@ fn focus_follows_mouse_like_3_8() {
 /// A focus event between the prefix and the key does not end the
 /// prefix (3.8): focus events are not keys and skip the key tables.
 #[test]
-fn a_focus_event_after_the_prefix_like_3_8() {
+fn a_focus_event_after_the_prefix() {
     for focus in [&b"\x1b[I"[..], b"\x1b[O"] {
         let got = like_3_8(&Case {
             setup: &[
@@ -1054,7 +1054,7 @@ fn a_focus_event_after_the_prefix_like_3_8() {
 /// the release, not when the click timer fires the double click of a
 /// second press that went on to drag.
 #[test]
-fn a_double_click_does_not_end_a_drag_like_3_8() {
+fn a_double_click_does_not_end_a_drag() {
     fn send(key: &str) -> [&str; 8] {
         ["bind", "-n", key, "send-keys", "-t", "%0", "-l", key]
     }
@@ -1102,7 +1102,7 @@ fn a_double_click_does_not_end_a_drag_like_3_8() {
 /// them, with the pane border status off, at the top and at the
 /// bottom. F5 types the first pane's height into it before and after.
 #[test]
-fn a_horizontal_border_drag_like_3_8() {
+fn a_horizontal_border_drag() {
     for status in ["off", "top", "bottom"] {
         let got = like_3_8(&Case {
             setup: &[
@@ -1144,7 +1144,7 @@ fn a_horizontal_border_drag_like_3_8() {
 /// key after the prefix that is bound in neither the prefix nor the
 /// root table is dropped.
 #[test]
-fn prefix_and_prefix2_like_3_8() {
+fn prefix_and_prefix2() {
     let got = keys_like_3_8(
         Case {
             setup: &[
@@ -1161,7 +1161,7 @@ fn prefix_and_prefix2_like_3_8() {
 /// prefix-timeout ends the prefix when no key comes in time. Without
 /// it (0) the prefix waits.
 #[test]
-fn prefix_timeout_like_3_8() {
+fn prefix_timeout() {
     for (timeout, want) in [("300", "x"), ("0", "<x>")] {
         let got = like_3_8(&Case {
             setup: &[
@@ -1185,7 +1185,7 @@ fn prefix_timeout_like_3_8() {
 /// -r ends the repeat and is looked up in the root table, so it goes
 /// to the pane. A key after repeat-time has passed goes to the pane.
 #[test]
-fn repeat_ends_on_another_key_like_3_8() {
+fn repeat_ends_on_another_key() {
     let got = like_3_8(&Case {
         setup: &[
             &["bind", "-r", "x", "send-keys", "-l", "<x>"],
@@ -1210,7 +1210,7 @@ fn repeat_ends_on_another_key_like_3_8() {
 /// that is not falls through to the root table, and after one key the
 /// client is back in the root table.
 #[test]
-fn a_switched_key_table_like_3_8() {
+fn a_switched_key_table() {
     let got = keys_like_3_8(
         Case {
             setup: &[
@@ -1229,7 +1229,7 @@ fn a_switched_key_table_like_3_8() {
 /// with mouse on it runs the binding, and the release, bound to
 /// nothing, goes on to the pane.
 #[test]
-fn mouse_option_like_3_8() {
+fn the_mouse_option_makes_reports_keys() {
     for (mouse, want) in [
         ("off", "\\x1b[<0;5;3M\\x1b[<0;5;3m"),
         ("on", "<m>\\x1b[<0;5;3m"),
@@ -1260,7 +1260,7 @@ fn mouse_option_like_3_8() {
 /// in the same read: the keys of one read are queued before any of
 /// them runs, and each reads the options when it runs.
 #[test]
-fn an_option_set_by_a_binding_holds_for_the_next_key_like_3_8() {
+fn an_option_set_by_a_binding_holds_for_the_next_key() {
     let got = keys_like_3_8(
         Case {
             setup: &[
@@ -1280,7 +1280,7 @@ fn an_option_set_by_a_binding_holds_for_the_next_key_like_3_8() {
 /// exited with 0 at once, as failed does, and on keeps a dead pane that
 /// keys do not reach.
 #[test]
-fn remain_on_exit_key_like_3_8() {
+fn remain_on_exit_key() {
     for (remain, exit, want) in [
         ("key", "0", "b"),
         ("failed-key", "3", "b"),
@@ -1318,7 +1318,7 @@ fn remain_on_exit_key_like_3_8() {
 /// mode 2 only) and backspace with modifiers, in the standard mode,
 /// mode 1 and mode 2.
 #[test]
-fn modified_keys_in_each_mode_like_3_8() {
+fn modified_keys_in_each_mode() {
     let input = b"\x1b[97;7u\x1b[120;7u\x1b[50;7u\x1b[65;8u\x1b[Z\x1b[9;2u\x1b[9;6u\x7f\x1b\x7f\x1b[127;5u\x1b[127;3u\x1b[127;2u";
     for setup in [EXTENDED, EXTENDED_CSI_U] {
         for modes in [&b""[..], b"\x1b[>4;2m"] {
@@ -1340,7 +1340,7 @@ fn modified_keys_in_each_mode_like_3_8() {
 /// modifiers 3.8 writes the low byte of its key code, which is a
 /// different byte here (an upstream-report issue).
 #[test]
-fn the_backspace_option_like_3_8() {
+fn the_backspace_option() {
     let input = b"a\x7fb\x1b\x7fc\x1b[127;5ud";
     for value in ["C-h", "C-?", "^H", "a", "C-u"] {
         for setup in [&[][..], EXTENDED] {
