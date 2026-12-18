@@ -255,7 +255,7 @@ fn tree_like_3_8(flags: &[&str], keys: &[&str]) -> View {
 }
 
 #[test]
-fn tree_by_default_like_3_8() {
+fn tree_by_default() {
     let v = tree_like_3_8(&[], &[]);
     assert_eq!(v.sort, "(sort: index)");
     assert!(v.items.len() >= 15, "{v:?}");
@@ -265,7 +265,7 @@ fn tree_by_default_like_3_8() {
 /// without a preview, up from the last line, then everything expanded
 /// again, which builds the tree again.
 #[test]
-fn tree_rebuilt_keeps_its_scroll_like_3_8() {
+fn tree_rebuilt_keeps_its_scroll() {
     let open = ["choose-tree", "-N", "-t", "0:0.0", "-F", TREE_FORMAT];
     let steps = vec![
         Resize(120, 12),
@@ -291,42 +291,42 @@ fn tree_by(order: &str) {
 }
 
 #[test]
-fn tree_by_index_like_3_8() {
+fn tree_by_index() {
     tree_by("index");
 }
 
 #[test]
-fn tree_by_name_like_3_8() {
+fn tree_by_name() {
     tree_by("name");
 }
 
 #[test]
-fn tree_by_activity_like_3_8() {
+fn tree_by_activity() {
     tree_by("activity");
 }
 
 #[test]
-fn tree_by_z_like_3_8() {
+fn tree_by_z() {
     tree_by("z");
 }
 
 #[test]
-fn tree_by_creation_like_3_8() {
+fn tree_by_creation() {
     tree_by("creation");
 }
 
 #[test]
-fn tree_by_size_like_3_8() {
+fn tree_by_size() {
     tree_by("size");
 }
 
 #[test]
-fn tree_by_order_like_3_8() {
+fn tree_by_order() {
     tree_by("order");
 }
 
 #[test]
-fn tree_keys_cycle_the_order_like_3_8() {
+fn tree_keys_cycle_the_order() {
     tree_like_3_8(&[], &["O", "O"]);
     tree_like_3_8(&[], &["O", "O", "O", "O"]);
     tree_like_3_8(&[], &["r"]);
@@ -338,7 +338,7 @@ fn tree_keys_cycle_the_order_like_3_8() {
 /// in the other order: "late" is made first, then "early", and "late"
 /// gets a key later.
 #[test]
-fn tree_by_activity_of_sessions_like_3_8() {
+fn tree_by_activity_of_sessions() {
     let setup: &[&[&str]] = &[
         &["new-session", "-d", "-s", "late", "-n", "w1", "sleep 1000"],
         &["split-window", "-d", "-t", "late:0", "sleep 1000"],
@@ -404,38 +404,38 @@ fn clients_by(order: &str) {
 }
 
 #[test]
-fn clients_by_default_like_3_8() {
+fn clients_by_default() {
     let v = clients_like_3_8(&[], &[]);
     assert_eq!(v.sort, "(sort: name)");
 }
 
 #[test]
-fn clients_by_name_like_3_8() {
+fn clients_by_name() {
     clients_by("name");
 }
 
 #[test]
-fn clients_by_size_like_3_8() {
+fn clients_by_size() {
     clients_by("size");
 }
 
 #[test]
-fn clients_by_creation_like_3_8() {
+fn clients_by_creation() {
     clients_by("creation");
 }
 
 #[test]
-fn clients_by_activity_like_3_8() {
+fn clients_by_activity() {
     clients_by("activity");
 }
 
 #[test]
-fn clients_by_index_like_3_8() {
+fn clients_by_index() {
     clients_by("index");
 }
 
 #[test]
-fn clients_keys_cycle_the_order_like_3_8() {
+fn clients_keys_cycle_the_order() {
     clients_like_3_8(&[], &["O"]);
     clients_like_3_8(&[], &["O", "O", "O"]);
     clients_like_3_8(&[], &["r"]);
@@ -474,33 +474,33 @@ fn buffers_by(order: &str) {
 }
 
 #[test]
-fn buffers_by_default_like_3_8() {
+fn buffers_by_default() {
     let v = buffers_like_3_8(&[], &[]);
     assert_eq!(v.sort, "(sort: creation)");
 }
 
 #[test]
-fn buffers_by_creation_like_3_8() {
+fn buffers_by_creation() {
     buffers_by("creation");
 }
 
 #[test]
-fn buffers_by_name_like_3_8() {
+fn buffers_by_name() {
     buffers_by("name");
 }
 
 #[test]
-fn buffers_by_size_like_3_8() {
+fn buffers_by_size() {
     buffers_by("size");
 }
 
 #[test]
-fn buffers_by_activity_like_3_8() {
+fn buffers_by_activity() {
     buffers_by("activity");
 }
 
 #[test]
-fn buffers_keys_cycle_the_order_like_3_8() {
+fn buffers_keys_cycle_the_order() {
     buffers_like_3_8(&[], &["O"]);
     buffers_like_3_8(&[], &["O", "O", "O"]);
     buffers_like_3_8(&[], &["r"]);
@@ -508,7 +508,7 @@ fn buffers_keys_cycle_the_order_like_3_8() {
 
 /// customize-mode has no sort: its title shows none.
 #[test]
-fn customize_mode_shows_no_sort_like_3_8() {
+fn customize_mode_shows_no_sort() {
     let steps: &[Step<'_>] = &[
         Resize(120, 90),
         Run(&["customize-mode", "-t", "0:0.0"]),
@@ -554,7 +554,7 @@ fn swap_like_3_8(order: &str, keys: &[&str]) -> View {
 }
 
 #[test]
-fn swap_keys_move_a_window_like_3_8() {
+fn swap_keys_move_a_window() {
     let v = swap_like_3_8("index", &["S-Down"]);
     assert_ne!(v.answer, "0main,1b,2c, 0", "{v:?}");
     swap_like_3_8("index", &["J"]);
@@ -565,7 +565,7 @@ fn swap_keys_move_a_window_like_3_8() {
 }
 
 #[test]
-fn swap_keys_refused_when_the_order_would_move_like_3_8() {
+fn swap_keys_refused_when_the_order_would_move() {
     swap_like_3_8("name", &["S-Down"]);
     swap_like_3_8("name", &["K"]);
     swap_like_3_8("creation", &["J"]);
@@ -576,7 +576,7 @@ fn swap_keys_refused_when_the_order_would_move_like_3_8() {
 /// with one, this build does not, ENG-401), so End and Up reach the same
 /// line on both: End then Up twice is window c, five times window b.
 #[test]
-fn swap_keys_over_panes_like_3_8() {
+fn swap_keys_over_panes() {
     let setup: &[&[&str]] = &[
         &["new-window", "-d", "-n", "b", "sleep 1000"],
         &["new-window", "-d", "-n", "c", "sleep 1000"],
