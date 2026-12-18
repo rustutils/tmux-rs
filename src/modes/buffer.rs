@@ -138,7 +138,7 @@ unsafe fn window_buffer_build(
             let text = format_expand(&ft, data.format.to_bytes());
             let tag = u64::from(item.order);
             let name = item.name.clone();
-            mode_tree_add(tree, None, item, tag, &name, text.as_ptr().cast(), None);
+            mode_tree_add(tree, None, item, tag, &name, text.to_bytes(), None);
         }
     }
 }

@@ -109,7 +109,7 @@ pub unsafe fn client_get_lock(lockfile: &CStr) -> i32 {
     }
 }
 
-pub unsafe fn client_connect(path: *const u8, flags: ClientFlag) -> i32 {
+pub unsafe fn client_connect(path: &CStr, flags: ClientFlag) -> i32 {
     unsafe {
         use rustix::io::Errno;
         use rustix::net::{AddressFamily, SocketType, connect, socket};
@@ -124,11 +124,11 @@ pub unsafe fn client_connect(path: *const u8, flags: ClientFlag) -> i32 {
             -1
         };
 
-        let addr = match socket_addr(CStr::from_ptr(path.cast())) {
+        let addr = match socket_addr(path) {
             Ok(addr) => addr,
             Err(e) => return fail(e),
         };
-        log_debug!("socket is {}", _s(path));
+        log_debug!("socket is {}", path.to_string_lossy());
 
         let fd = loop {
             let fd = match socket(AddressFamily::UNIX, SocketType::STREAM, None) {
@@ -153,7 +153,7 @@ pub unsafe fn client_connect(path: *const u8, flags: ClientFlag) -> i32 {
             }
 
             if locked == 0 {
-                let mut name = CStr::from_ptr(path.cast()).to_bytes().to_vec();
+                let mut name = path.to_bytes().to_vec();
                 name.extend_from_slice(b".lock");
                 let name = CString::new(name).unwrap();
                 lockfd = client_get_lock(&name);
@@ -173,7 +173,7 @@ pub unsafe fn client_connect(path: *const u8, flags: ClientFlag) -> i32 {
                 continue;
             }
 
-            if lockfd >= 0 && unlink(path) != 0 && errno!() != ENOENT {
+            if lockfd >= 0 && unlink(path.as_ptr().cast()) != 0 && errno!() != ENOENT {
                 close(lockfd);
                 return -1;
             }
@@ -282,12 +282,12 @@ pub unsafe fn client_main(
             if systemd_activated() != 0 {
                 fd = server_start(flags, 0, None);
             } else {
-                fd = client_connect(socket_path().as_ptr().cast(), CLIENT_FLAGS);
+                fd = client_connect(socket_path(), CLIENT_FLAGS);
             }
         }
         #[cfg(not(feature = "systemd"))]
         {
-            fd = client_connect(socket_path().as_ptr().cast(), CLIENT_FLAGS);
+            fd = client_connect(socket_path(), CLIENT_FLAGS);
         }
         if fd == -1 {
             if errno!() == ECONNREFUSED {

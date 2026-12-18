@@ -20,9 +20,10 @@ use crate::libc::pid_t;
 /// word of its command line. None when there is none.
 ///
 /// # Safety
-/// Takes `_tty` as the other platforms do; it is not read here.
+/// Unsafe as on the other platforms; the terminal's device name is not
+/// read here.
 #[cfg(target_os = "linux")]
-pub unsafe fn osdep_get_name(fd: i32, _tty: *const u8) -> Option<Vec<u8>> {
+pub unsafe fn osdep_get_name(fd: i32, _tty: &[u8]) -> Option<Vec<u8>> {
     // SAFETY: tcgetpgrp only queries the descriptor.
     let pgrp = unsafe { libc::tcgetpgrp(fd) };
     if pgrp == -1 {
@@ -59,7 +60,7 @@ pub fn osdep_get_cwd(fd: i32) -> Option<std::path::PathBuf> {
 // osdep darwin
 
 #[cfg(target_os = "macos")]
-pub unsafe fn osdep_get_name(fd: i32, _tty: *const u8) -> Option<Vec<u8>> {
+pub unsafe fn osdep_get_name(fd: i32, _tty: &[u8]) -> Option<Vec<u8>> {
     // note only bothering to port the version for > Mac OS X 10.7 SDK or later
     unsafe {
         use libc::proc_pidinfo;
@@ -170,10 +171,11 @@ fn osdep_cmp_procs<'a>(p1: &'a libc::kinfo_proc, p2: &'a libc::kinfo_proc) -> &'
 /// device is `tty`: of the processes in its foreground process group on
 /// that terminal, the one `osdep_cmp_procs` picks.
 #[cfg(target_os = "freebsd")]
-pub unsafe fn osdep_get_name(fd: i32, tty: *const u8) -> Option<Vec<u8>> {
+pub unsafe fn osdep_get_name(fd: i32, tty: &[u8]) -> Option<Vec<u8>> {
     unsafe {
+        let tty = std::ffi::CString::new(tty).ok()?;
         let mut sb: libc::stat = std::mem::zeroed();
-        if libc::stat(tty.cast(), &raw mut sb) == -1 {
+        if libc::stat(tty.as_ptr(), &raw mut sb) == -1 {
             return None;
         }
         let pgrp = libc::tcgetpgrp(fd);
