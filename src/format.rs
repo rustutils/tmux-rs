@@ -884,7 +884,7 @@ pub unsafe fn format_defaults_pane(ft: &mut FormatTree, wp: *mut WindowPane) {
         {
             // A copy mode lent out while it runs a command still gives
             // its formats, as in 3.8.
-            copy::window_copy_running_formats(wp, ft);
+            copy::window_copy_lent_formats(wp, ft);
         }
     }
 }
