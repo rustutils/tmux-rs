@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString, c_int, c_void};
+use std::ffi::{CStr, CString, c_int};
 use std::path::PathBuf;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
@@ -1832,10 +1832,9 @@ pub unsafe fn window_pane_arm_read(wp: *mut WindowPane) {
 
 /// Write data to a pane's PTY output buffer and arm the write `IoHandle`.
 /// Drop-in replacement for `bufferevent_write((*wp).event, data, size)`.
-pub unsafe fn window_pane_write_to_pty(wp: *mut WindowPane, data: *const c_void, size: usize) {
+pub unsafe fn window_pane_write_to_pty(wp: *mut WindowPane, data: &[u8]) {
     unsafe {
-        let slice = std::slice::from_raw_parts(data.cast::<u8>(), size);
-        (*wp).event_output.add(slice);
+        (*wp).event_output.add(data);
         window_pane_arm_write(wp);
     }
 }
