@@ -157,11 +157,14 @@ fn ranges_end_where_their_text_ends() {
     n.inner.wait_for("#{window_index}", |v| v == "0", T);
 }
 
+/// A format, what it expands to, and what the status line draws.
+type TrimCase = (&'static str, &'static str, &'static str);
+
 /// Values with `#` and styles in them, from regress/style-trim.sh: for
 /// each value of V, a format with what it expands to and what the
 /// status line draws, written as the script writes it, without the
 /// `ESC [` that starts each style.
-const TRIMMED: &[(&str, &[(&str, &str, &str)])] = &[
+const TRIMMED: &[(&str, &[TrimCase])] = &[
     // Drawn as #0.
     (
         "#0",
