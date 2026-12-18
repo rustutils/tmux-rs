@@ -37,8 +37,7 @@ pub(crate) fn outcome(bin: PathBuf, name: &str, config: &str, ask: &[&[&str]]) -
         .args(["source-file", path.to_str().expect("path")])
         .run();
     let _ = std::fs::remove_file(&path);
-    // New panes start their programs.
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    programs_started(&h);
     let sourced = (
         r.output.stdout.clone(),
         strip_socket(&r.output.stderr, h.socket_path()),
@@ -55,6 +54,29 @@ pub(crate) fn outcome(bin: PathBuf, name: &str, config: &str, ask: &[&[&str]]) -
         alive.stderr_str()
     );
     Outcome { sourced, asked }
+}
+
+/// Waits until the program of every pane has started: its process has
+/// the pane's terminal, so formats such as `pane_current_path` read it,
+/// and runs the program, no longer tmux. A pane whose program has
+/// exited never gets there, so this waits at most 300 ms, the fixed
+/// pause it replaces.
+fn programs_started(h: &TmuxTestHarness) {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_millis(300) {
+        let names = h
+            .cmd()
+            .args(["list-panes", "-a", "-F", "#{pane_current_command}"])
+            .run()
+            .stdout_str();
+        if names
+            .lines()
+            .all(|n| !n.is_empty() && !n.starts_with("tmux"))
+        {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 /// Errors may name the socket, which differs between the two servers.
