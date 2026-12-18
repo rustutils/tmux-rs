@@ -197,7 +197,7 @@ unsafe fn window_buffer_menu(mode: &BufferMode, c: *mut Client, key: KeyCode) {
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
 
-        if let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
+        if let Some(wme) = NonNull::new((*wp).mode_ptr())
             && mode.is((*wme.as_ptr()).data)
         {
             window_buffer_key(wme, c, null_mut(), None, key, None);
@@ -359,8 +359,8 @@ unsafe fn window_buffer_edited(ed: Edit, new: Option<Vec<u8>>) {
         // left cancelled its editor, so this is the mode's own.
         let wp = window_pane_find_by_id(ed.pane.0);
         let mode = wp
-            .as_ref()
-            .and_then(|wp| wp.modes.first().copied().and_then(NonNull::new))
+            .as_mut()
+            .and_then(|wp| NonNull::new(wp.mode_ptr()))
             .filter(|wme| (*wme.as_ptr()).mode == &raw const WINDOW_BUFFER_MODE)
             .and_then(|wme| mode_tree_of::<Buffers, Line>(wme));
         if let Some(mode) = &mode {

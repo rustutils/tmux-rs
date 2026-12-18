@@ -303,9 +303,9 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
                 bracket_paste: (*(*wp).screen)
                     .mode
                     .intersects(ModeFlag::MODE_BRACKETPASTE),
-                mode: (*wp).modes.first().map(|&wme| PaneMode {
-                    name: (*(*wme).mode).name,
-                    has_command: (*(*wme).mode).command.is_some(),
+                mode: (*wp).mode().map(|wme| PaneMode {
+                    name: (*wme.mode).name,
+                    has_command: (*wme.mode).command.is_some(),
                 }),
                 piped: (*wp).pipe_fd != -1,
             })
@@ -599,10 +599,8 @@ impl CmdHost for ItemHost {
             let base = &raw mut (*wp).term.base;
             let sx = (*base).size_x();
             let s = match request.screen {
-                CaptureScreen::Mode => (*wp)
-                    .modes
-                    .first()
-                    .and_then(|&wme| window_copy_get_screen(wme))
+                CaptureScreen::Mode => NonNull::new((*wp).mode_ptr())
+                    .and_then(|wme| window_copy_get_screen(wme.as_ptr()))
                     .unwrap_or(base),
                 CaptureScreen::Base | CaptureScreen::Alternate => base,
             };
@@ -1143,22 +1141,22 @@ unsafe fn cmd_apply_effects(
                 }
                 CmdEffect::SetModePrefix { pane, prefix } => {
                     if let Some(wp) = pane_from_id(pane)
-                        && let Some(&wme) = (*wp).modes.first()
+                        && let Some(wme) = (*wp).modes.first_mut()
                     {
-                        (*wme).prefix = prefix;
+                        wme.prefix = prefix;
                     }
                 }
                 CmdEffect::ModeCommand { pane, client } => {
                     let tc = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
                     if let Some(wp) = pane_from_id(pane)
-                        && let Some(&wme) = (*wp).modes.first()
-                        && let Some(command) = (*(*wme).mode).command
+                        && let Some(wme) = NonNull::new((*wp).mode_ptr())
+                        && let Some(command) = (*(*wme.as_ptr()).mode).command
                     {
                         let target = cmdq_get_target(item);
                         let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
                         let event = cmdq_get_event(item);
                         let m = event.m.valid.then_some(&event.m);
-                        command(NonNull::new_unchecked(wme), tc, s, (*target).wl, Some(cmd_get_args((*item).cmd)), m);
+                        command(wme, tc, s, (*target).wl, Some(cmd_get_args((*item).cmd)), m);
                     }
                 }
                 CmdEffect::MouseKey { client } => {
@@ -1810,7 +1808,7 @@ unsafe fn cmd_send_keys_inject_key(
         };
         let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl = (*target).wl;
-        let wme = (*wp).modes.first().copied().unwrap_or(null_mut());
+        let wme = (*wp).mode_ptr();
         if wme.is_null() || (*(*wme).mode).key_table.is_none() {
             if window_pane_key(wp, tc, s, wl, key, None) != 0 {
                 return null_mut();

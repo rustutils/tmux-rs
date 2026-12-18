@@ -769,7 +769,7 @@ unsafe fn window_customize_menu(mode: &CustomizeMode, c: *mut Client, key: KeyCo
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id(mode.data().pane);
 
-        let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new) else {
+        let Some(wme) = NonNull::new((*wp).mode_ptr()) else {
             return;
         };
 
@@ -867,8 +867,8 @@ unsafe fn window_customize_edited(pane: PaneId, edit: &edit::Edit, text: Option<
         // The customize mode in the pane, if it is in it. A mode that
         // was left cancelled its editor, so this is the mode's own.
         let mode = window_pane_find_by_id(pane.0)
-            .as_ref()
-            .and_then(|wp| wp.modes.first().copied().and_then(NonNull::new))
+            .as_mut()
+            .and_then(|wp| NonNull::new(wp.mode_ptr()))
             .filter(|wme| (*wme.as_ptr()).mode == &raw const WINDOW_CUSTOMIZE_MODE)
             .and_then(|wme| mode_tree_of::<Customize, Option<Item>>(wme));
         let Some(mode) = mode else {

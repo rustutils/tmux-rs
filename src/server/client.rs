@@ -1625,11 +1625,10 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         // that table while the client is in its default table.
         let mode_table = if server_client_is_default_key_table(c, &(*c).keys.table)
             && !wp.is_null()
-            && let Some(&wme) = (*wp).modes.first()
-            && !wme.is_null()
-            && let Some(key_table) = (*(*wme).mode).key_table
+            && let Some(wme) = NonNull::new((*wp).mode_ptr())
+            && let Some(key_table) = (*(*wme.as_ptr()).mode).key_table
         {
-            let name = key_table(wme);
+            let name = key_table(wme.as_ptr());
             Some(KeyTableRef::get_or_create(CStr::from_ptr(name.cast()).to_bytes()))
         } else {
             None
@@ -1898,7 +1897,7 @@ pub unsafe fn server_client_loop() {
         for w in windows_iter() {
             for wp in window_panes(w) {
                 if (*wp).flags.intersects(WindowPaneFlags::PANE_STYLECHANGED)
-                    && let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
+                    && let Some(wme) = NonNull::new((*wp).mode_ptr())
                     && let Some(style_changed) = (*wme.as_ptr()).mode.as_ref().unwrap().style_changed
                 {
                     style_changed(wme);
@@ -2484,7 +2483,7 @@ pub unsafe fn server_client_check_modes(c: *mut Client) {
             return;
         }
         for wp in window_panes(w) {
-            if let Some(wme) = NonNull::new((*wp).modes.first().copied().unwrap_or(null_mut()))
+            if let Some(wme) = NonNull::new((*wp).mode_ptr())
                 && let Some(update) = (*(*wme.as_ptr()).mode).update
             {
                 update(wme);

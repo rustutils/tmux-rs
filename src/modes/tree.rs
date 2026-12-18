@@ -764,7 +764,7 @@ unsafe fn window_tree_search(
 unsafe fn window_tree_menu(mode: &TreeMode, c: *mut Client, key: KeyCode) {
     unsafe {
         let wp: NonNull<WindowPane> = NonNull::new_unchecked(pane_ptr_from_id(mode.pane()));
-        if let Some(wme) = (*wp.as_ptr()).modes.first().copied().and_then(NonNull::new)
+        if let Some(wme) = NonNull::new((*wp.as_ptr()).mode_ptr())
             && mode.is((*wme.as_ptr()).data)
         {
             window_tree_key(wme, c, null_mut(), None, key, None);

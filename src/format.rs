@@ -452,7 +452,7 @@ impl vars::VarsHost for ServerVars {
     fn pane_mode(&self, wp: &WindowPane) -> Option<&'static WindowMode> {
         // SAFETY: a pane's mode entries are valid while it is in the
         // modes, and their modes are statics.
-        wp.modes.first().map(|&wme| unsafe { &*(*wme).mode })
+        wp.mode().map(|wme| unsafe { &*wme.mode })
     }
 
     fn pane_option(&self, wp: &WindowPane, name: &str) -> i64 {
@@ -881,7 +881,7 @@ pub unsafe fn format_defaults_pane(ft: &mut FormatTree, wp: *mut WindowPane) {
         ft.wp = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
 
         if !ft.flags.intersects(FormatFlags::FORMAT_NOMODE)
-            && let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
+            && let Some(wme) = NonNull::new((*wp).mode_ptr())
             && let Some(formats) = (*(*wme.as_ptr()).mode).formats
         {
             formats(wme.as_ptr(), ft);

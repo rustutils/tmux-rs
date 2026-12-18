@@ -85,10 +85,12 @@ use crate::window::border::{
     PANE_STATUS_BOTTOM_FLOATING, PANE_STATUS_TOP_FLOATING, PaneLines, PaneStatus,
     window_set_fill_cells,
 };
+use crate::window::mode::ModeId;
 use crate::window::state::{Direction, PaneSpot, WindowEvent, WindowState};
 use crate::{clean_name, colour, libc};
 
 pub mod border;
+pub mod mode;
 pub mod names;
 pub mod ops;
 pub mod resize;
@@ -153,8 +155,11 @@ pub struct WindowMode {
     pub formats: Option<unsafe fn(*mut WindowModeEntry, &mut FormatTree)>,
 }
 
-// Active window mode.
+/// A mode a pane is in. The pane owns its entries, the one it shows
+/// first.
 pub struct WindowModeEntry {
+    /// Names the entry: timers and callbacks find it again by it.
+    pub id: ModeId,
     pub wp: Option<PaneId>,
     pub swp: Option<PaneId>,
 
@@ -328,7 +333,12 @@ pub struct WindowPane {
     /// format (two cells in). The mouse finds control ranges with them.
     pub status_ranges: Vec<StyleRange>,
 
-    pub modes: Vec<*mut WindowModeEntry>,
+    /// The pane's modes, the one it shows first.
+    #[expect(
+        clippy::vec_box,
+        reason = "a mode's code holds its entry's address while it may start another mode"
+    )]
+    pub modes: Vec<Box<WindowModeEntry>>,
 
     pub searchstr: Option<String>,
     pub searchregex: i32,
@@ -665,8 +675,8 @@ pub unsafe fn pane_ptr_from_id(id: Option<PaneId>) -> *mut WindowPane {
 /// `wp` must be a valid pane of a valid window.
 pub unsafe fn window_pane_get_pane_status(wp: *mut WindowPane) -> PaneStatus {
     unsafe {
-        if let Some(&wme) = (*wp).modes.first()
-            && (*(*wme).mode).flags.intersects(WindowModeFlags::HIDE_PANE_STATUS)
+        if let Some(wme) = (*wp).mode()
+            && (*wme.mode).flags.intersects(WindowModeFlags::HIDE_PANE_STATUS)
             && (*wp).flags.intersects(WindowPaneFlags::PANE_ZOOMED)
         {
             return PaneStatus::Off;
@@ -1992,10 +2002,9 @@ pub unsafe fn window_pane_resize(wp: *mut WindowPane, sx: u32, sy: u32) {
         let reflow = (*wp).term.base.saved_grid.is_none();
         (*wp).term.base.resize(sx, sy, reflow);
 
-        if let Some(&wme) = (*wp).modes.first()
-            && let Some(wme) = NonNull::new(wme) {
-                ((*(*wme.as_ptr()).mode).resize)(wme, sx, sy);
-            }
+        if let Some(wme) = NonNull::new((*wp).mode_ptr()) {
+            ((*(*wme.as_ptr()).mode).resize)(wme, sx, sy);
+        }
 
         let (osx, osy) = (*wp).resize_queue.last().map_or((sx, sy), |r| (r.osx, r.osy));
         let mut payload = crate::events::payload_for_pane(wp);
@@ -2057,34 +2066,29 @@ pub unsafe fn window_pane_set_mode_with(
     start: Option<Box<dyn std::any::Any>>,
 ) -> i32 {
     unsafe {
-        if !(*wp).modes.is_empty() && (*(&(*wp).modes)[0]).mode == mode {
+        if (*wp).mode().is_some_and(|wme| std::ptr::eq(wme.mode, mode)) {
             return 1;
         }
         // A mode that does not stack (panes-mode) is left first. When it
         // was started with -k that kills the pane, and 3.8 goes on with
         // the freed pane: here nothing starts.
-        if let Some(&first) = (*wp).modes.first()
-            && (*(*first).mode).flags.intersects(WindowModeFlags::NO_STACK)
+        if let Some(first) = (*wp).mode()
+            && (*first.mode).flags.intersects(WindowModeFlags::NO_STACK)
             && window_pane_reset_mode(wp)
         {
             return 1;
         }
-        let oname = (*wp).modes.first().map(|&wme| (*(*wme).mode).name);
-
-        let mut found_idx: Option<usize> = None;
-        for (i, &wme) in (*wp).modes.iter().enumerate() {
-            if (*wme).mode == mode {
-                found_idx = Some(i);
-                break;
-            }
-        }
+        let oname = (*wp).mode().map(|wme| (*wme.mode).name);
 
         let wme;
-        if let Some(idx) = found_idx {
-            wme = (*wp).modes.remove(idx);
-            (*wp).modes.insert(0, wme);
+        if let Some(idx) = (*wp).modes.iter().position(|wme| std::ptr::eq(wme.mode, mode)) {
+            let found = (*wp).modes.remove(idx);
+            (*wp).modes.insert(0, found);
+            wme = (*wp).mode_ptr();
         } else {
-            wme = Box::into_raw(Box::new(WindowModeEntry {
+            let id = ModeId::next();
+            (*wp).modes.insert(0, Box::new(WindowModeEntry {
+                id,
                 wp: pane_id_from_ptr(wp),
                 swp: pane_id_from_ptr(swp),
                 mode,
@@ -2094,12 +2098,11 @@ pub unsafe fn window_pane_set_mode_with(
                 kill: false,
                 start,
             }));
-            (*wp).modes.insert(0, wme);
+            wme = (*wp).mode_ptr();
             (*wme).screen = ((*(*wme).mode).init)(NonNull::new_unchecked(wme), fs, args);
             if (*wme).screen.is_null() {
                 // The mode did not start (3.8): nothing was set up to free.
-                (*wp).modes.retain(|&m| m != wme);
-                drop(Box::from_raw(wme));
+                (*wp).modes.retain(|wme| wme.id != id);
                 return 1;
             }
         }
@@ -2128,14 +2131,13 @@ pub unsafe fn window_pane_reset_mode(wp: *mut WindowPane) -> bool {
             return false;
         }
 
-        let wme = (*wp).modes.remove(0);
-        let previous = (*(*wme).mode).name;
-        let kill = (*wme).kill;
-        ((*(*wme).mode).free)(NonNull::new(wme).unwrap());
-        drop(Box::from_raw(wme));
+        let mut wme = (*wp).modes.remove(0);
+        let previous = (*wme.mode).name;
+        let kill = wme.kill;
+        ((*wme.mode).free)(NonNull::from(&mut *wme));
+        drop(wme);
 
-        if let Some(&next) = (*wp).modes.first() {
-            let next = NonNull::new(next).unwrap();
+        if let Some(next) = NonNull::new((*wp).mode_ptr()) {
             log_debug!("{}: next mode is {}", func, (*(*next.as_ptr()).mode).name);
             (*wp).screen = (*next.as_ptr()).screen;
             ((*(*next.as_ptr()).mode).resize)(next, (*wp).sx, (*wp).sy);
@@ -2148,7 +2150,7 @@ pub unsafe fn window_pane_reset_mode(wp: *mut WindowPane) -> bool {
 
         server_redraw_window_borders(window_pane_window(wp));
         server_status_window(window_pane_window(wp));
-        let current = (*wp).modes.first().map(|&wme| (*(*wme).mode).name);
+        let current = (*wp).mode().map(|wme| (*wme.mode).name);
         window_fire_pane_mode_changed("pane-mode-exited", wp, Some(previous), current, false);
         window_fire_pane_mode_changed("pane-mode-changed", wp, Some(previous), current, false);
 
@@ -2176,8 +2178,8 @@ pub unsafe fn window_pane_reset_mode_all(wp: *mut WindowPane) {
 /// and crashes on a respawn.
 pub unsafe fn window_pane_clear_modes(wp: *mut WindowPane) {
     unsafe {
-        for &wme in &(*wp).modes {
-            (*wme).kill = false;
+        for wme in &mut (*wp).modes {
+            wme.kill = false;
         }
         window_pane_reset_mode_all(wp);
     }
@@ -2253,8 +2255,7 @@ pub unsafe fn window_pane_key(
         return -1;
     }
     unsafe {
-        if let Some(&wme) = (*wp).modes.first()
-            && let Some(wme) = NonNull::new(wme)
+        if let Some(wme) = NonNull::new((*wp).mode_ptr())
             && let Some(key_fn) = (*(*wme.as_ptr()).mode).key
             && !c.is_null()
         {
@@ -2661,6 +2662,22 @@ pub unsafe fn window_pane_start_input(
 }
 
 impl WindowPane {
+    /// The mode the pane shows, None when it is in none.
+    pub fn mode(&self) -> Option<&WindowModeEntry> {
+        self.modes.first().map(|wme| &**wme)
+    }
+
+    /// The mode the pane shows, null when it is in none: for the code
+    /// that reaches a mode through its entry.
+    pub fn mode_ptr(&mut self) -> *mut WindowModeEntry {
+        self.modes.first_mut().map_or(null_mut(), |wme| &raw mut **wme)
+    }
+
+    /// The pane's mode entry named `id`, null when it has none.
+    pub fn mode_ptr_by_id(&mut self, id: ModeId) -> *mut WindowModeEntry {
+        self.modes.iter_mut().find(|wme| wme.id == id).map_or(null_mut(), |wme| &raw mut **wme)
+    }
+
     /// The name of the pane's terminal, empty before it has one.
     pub fn tty_name(&self) -> &[u8] {
         let end = self.tty.iter().position(|&b| b == 0).unwrap_or(self.tty.len());

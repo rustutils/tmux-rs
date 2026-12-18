@@ -237,7 +237,7 @@ pub unsafe fn window_client_menu(mode: &ClientMode, c: *mut Client, key: KeyCode
     unsafe {
         let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
 
-        if let Some(wme) = (*wp).modes.first().copied().and_then(NonNull::new)
+        if let Some(wme) = NonNull::new((*wp).mode_ptr())
             && mode.is((*wme.as_ptr()).data)
         {
             window_client_key(wme, c, null_mut(), None, key, None);
