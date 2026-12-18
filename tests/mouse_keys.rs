@@ -143,7 +143,7 @@ const TEXT: &str = "'printf \"hello world\\nsecond line\\n\"; exec sleep 1000'";
 /// second, double and triple clicks, and the sequence reset by another
 /// button, pane or location.
 #[test]
-fn clicks_like_3_8() {
+fn clicks_in_panes_and_on_borders() {
     let got = mouse_like_3_8(
         true,
         SLEEP,
@@ -177,7 +177,7 @@ fn clicks_like_3_8() {
 
 /// The wheel, motion, modifiers and drags on a pane and on the border.
 #[test]
-fn wheel_motion_modifiers_and_drags_like_3_8() {
+fn wheel_motion_modifiers_and_drags() {
     let got = mouse_like_3_8(
         true,
         SLEEP,
@@ -215,7 +215,7 @@ fn wheel_motion_modifiers_and_drags_like_3_8() {
 /// and right parts, the window list, the session, user and window
 /// ranges and the text without a range.
 #[test]
-fn status_line_like_3_8() {
+fn clicks_and_drags_on_the_status_lines() {
     let got = mouse_like_3_8(
         true,
         SLEEP,
@@ -253,7 +253,7 @@ fn status_line_like_3_8() {
 /// double click a word, a triple click a line, and a drag on the border
 /// resizes the panes.
 #[test]
-fn default_bindings_like_3_8() {
+fn default_bindings() {
     let show = ["run", "-C", "send-keys -t %0 -l '[#{buffer_sample}]'"];
     let width = ["run", "-C", "send-keys -t %0 -l '[#{pane_width}]'"];
     let got = mouse_like_3_8(
@@ -284,7 +284,7 @@ fn default_bindings_like_3_8() {
 /// A drag that moves from one pane into the other stays with the pane
 /// it started in (3.8 keeps `mouse_last_pane`).
 #[test]
-fn a_drag_into_another_pane_like_3_8() {
+fn a_drag_into_another_pane() {
     let got = mouse_like_3_8(
         true,
         SLEEP,
@@ -300,7 +300,7 @@ fn a_drag_into_another_pane_like_3_8() {
 /// starts two cells in) in both panes, and on the status line. A click
 /// beside the ranges is on the border.
 #[test]
-fn control_ranges_like_3_8() {
+fn control_ranges() {
     let got = mouse_with_like_3_8(
         true,
         SLEEP,
@@ -334,7 +334,7 @@ fn control_ranges_like_3_8() {
 /// buttons with control ranges: [f] (Control7, floating panes, not
 /// bound yet), [z] zooms the pane and [x] asks whether to kill it.
 #[test]
-fn default_pane_status_buttons_like_3_8() {
+fn default_pane_status_buttons() {
     let zoomed = ["run", "-C", "send-keys -t %0 -l '[#{window_zoomed_flag}]'"];
     let got = mouse_with_like_3_8(
         false,
@@ -369,7 +369,7 @@ fn default_pane_status_buttons_like_3_8() {
 /// control number: a window range for index 3 is Control3. tmux-rs
 /// copies it (an upstream-report issue).
 #[test]
-fn other_ranges_on_a_pane_status_line_like_3_8() {
+fn other_ranges_on_a_pane_status_line() {
     let got = mouse_with_like_3_8(
         true,
         SLEEP,
@@ -391,7 +391,7 @@ fn other_ranges_on_a_pane_status_line_like_3_8() {
 /// C-click on a window in the window list swaps it with the current
 /// window (3.8's C-MouseDown1Status, swap-window -t@).
 #[test]
-fn a_control_click_on_the_window_list_like_3_8() {
+fn a_control_click_on_the_window_list() {
     let windows = [
         "run",
         "-C",
@@ -448,7 +448,7 @@ fn select_window_at_from_a_binding() {
 /// With the status line at the top, clicks, drags and the wheel are
 /// placed below it, and a click on it is on the status line.
 #[test]
-fn status_line_at_the_top_like_3_8() {
+fn status_line_at_the_top() {
     let got = mouse_with_like_3_8(
         true,
         SLEEP,
@@ -481,7 +481,7 @@ fn status_line_at_the_top_like_3_8() {
 /// copy-mode -M puts the pane under the mouse in copy mode, also when
 /// the binding names another target.
 #[test]
-fn copy_mode_takes_the_mouse_pane_like_3_8() {
+fn copy_mode_takes_the_mouse_pane() {
     let modes = [
         "run",
         "-C",
