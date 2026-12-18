@@ -191,7 +191,7 @@ fn array_options() {
     clippy::too_many_lines,
     reason = "predates the lint; splitting it up is separate work"
 )]
-fn hooks_like_3_8() {
+fn set_hook_appends_unsets_and_shows_hooks() {
     like_3_8(&[
         &[b"set-hook", b"-g", b"after-new-window", b"display hi"],
         &[b"show-hooks", b"-g", b"after-new-window"],

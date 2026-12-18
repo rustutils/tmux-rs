@@ -978,7 +978,7 @@ fn join_pane_same_window_fails() {
 const WINDOWS: &[&str] = &["list-windows", "-F", "#{window_index} #{window_active}"];
 
 #[test]
-fn new_window_select_by_index_like_3_8() {
+fn new_window_select_by_index() {
     // 3.8 selects the window -t names when it exists.
     let out = super::not_utf8::like_3_8(
         "nw-S-t",
@@ -989,7 +989,7 @@ fn new_window_select_by_index_like_3_8() {
 }
 
 #[test]
-fn new_window_select_by_index_detached_like_3_8() {
+fn new_window_select_by_index_detached() {
     super::not_utf8::like_3_8(
         "nw-S-t-d",
         "new-window -d 'sleep 1000'\nnew-window -S -d -t :1 'sleep 1000'\n",
@@ -998,7 +998,7 @@ fn new_window_select_by_index_detached_like_3_8() {
 }
 
 #[test]
-fn new_window_select_creates_a_missing_index_like_3_8() {
+fn new_window_select_creates_a_missing_index() {
     let out = super::not_utf8::like_3_8(
         "nw-S-t-new",
         "new-window -S -t :5 -n foo 'sleep 1000'\n",
@@ -1008,7 +1008,7 @@ fn new_window_select_creates_a_missing_index_like_3_8() {
 }
 
 #[test]
-fn new_window_select_by_name_like_3_8() {
+fn new_window_select_by_name() {
     let out = super::not_utf8::like_3_8(
         "nw-S-n",
         "new-window -d -n foo 'sleep 1000'\nnew-window -S -n foo 'sleep 1000'\nnew-window -d -n bar 'sleep 1000'\nnew-window -d -n bar 'sleep 1000'\nnew-window -S -n bar 'sleep 1000'\n",

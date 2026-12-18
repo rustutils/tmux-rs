@@ -652,7 +652,7 @@ fn read_only_steps(bin: &std::path::Path) -> Vec<String> {
 /// the client that ran the command (upstream 90ac7184, after 3.8,
 /// `tests/read_only.rs`).
 #[test]
-fn read_only_copy_mode_like_3_8() {
+fn read_only_copy_mode() {
     let mut want = read_only_steps(&harness::reference_bin());
     let server = harness::server_bin();
     let mut got = read_only_steps(&server);
@@ -676,7 +676,7 @@ fn read_only_copy_mode_like_3_8() {
 /// `WheelDown`, `WheelUp`, `SecondClick`, `DoubleClick`, `TripleClick`), then
 /// button, then location.
 #[test]
-fn list_keys_order_like_3_8() {
+fn list_keys_order() {
     const KEYS: &[&str] = &[
         "TripleClick1Pane",
         "WheelUpPane",

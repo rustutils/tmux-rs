@@ -71,7 +71,7 @@ fn read_only_client_formats_run_no_jobs() {
 }
 
 #[test]
-fn read_only_client_of_the_server_user_may_drop_read_only_like_3_8() {
+fn read_only_client_of_the_server_user_may_drop_read_only() {
     // 3.8 lets only a client of the server's user use -r on a read-only
     // client. Tests run as that user, so this is the case they can see.
     for bin in [harness::reference_bin(), harness::cargo_bin()] {

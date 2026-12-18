@@ -793,7 +793,7 @@ fn table_names_are_all_in_the_net() {
 
 /// Every variable in every place, on 3.8 and on this build.
 #[test]
-fn variables_like_3_8() {
+fn variables() {
     let want = Server::start(&harness::reference_bin()).outcome();
     let got = Server::start(&harness::server_bin()).outcome();
     let show = std::env::var_os("TMUX_NET_SHOW").is_some();

@@ -267,7 +267,7 @@ fn like_3_8(dir: &Path, cases: &[&[Step]]) -> Vec<Vec<String>> {
     clippy::too_many_lines,
     reason = "predates the lint; splitting it up is separate work"
 )]
-fn if_shell_like_3_8() {
+fn if_shell_branches_flags_and_errors() {
     let dir = files("if", &[]);
     let want = like_3_8(
         &dir,
@@ -752,7 +752,7 @@ fn split_window_wait() {
     clippy::too_many_lines,
     reason = "predates the lint; splitting it up is separate work"
 )]
-fn prompts_like_3_8() {
+fn prompts_answers_templates_and_types() {
     let dir = files("prompts", &[]);
     let want = like_3_8(
         &dir,

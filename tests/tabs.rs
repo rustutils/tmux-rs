@@ -421,7 +421,7 @@ fn words_next_to_tabs() {
     clippy::literal_string_with_formatting_args,
     reason = "tmux formats, not Rust format strings"
 )]
-fn a_pane_search_finds_text_with_tabs_like_3_8() {
+fn a_pane_search_finds_text_with_tabs() {
     steps_like_3_8(
         (40, 10),
         TEXT,

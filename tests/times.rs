@@ -109,7 +109,7 @@ fn formats_outcome(bin: &Path) -> Vec<String> {
 }
 
 #[test]
-fn time_formats_like_3_8() {
+fn time_formats() {
     let want = formats_outcome(&harness::reference_bin());
     let got = formats_outcome(&harness::cargo_bin());
     assert_eq!(got, want);
@@ -163,7 +163,7 @@ fn recent_outcome(bin: &Path) -> Vec<String> {
 }
 
 #[test]
-fn most_recent_session_like_3_8() {
+fn most_recent_session() {
     let want = recent_outcome(&harness::reference_bin());
     let got = recent_outcome(&harness::cargo_bin());
     assert_eq!(got, want);
@@ -218,7 +218,7 @@ fn paste_outcome(bin: &Path) -> Vec<String> {
 }
 
 #[test]
-fn assume_paste_time_like_3_8() {
+fn assume_paste_time() {
     let want = paste_outcome(&harness::reference_bin());
     let got = paste_outcome(&harness::cargo_bin());
     assert_eq!(got, want);

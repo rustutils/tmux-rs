@@ -539,7 +539,7 @@ fn kill_pane_all_but_target() {
 /// A new pane's terminal settings (`stty -g`) match 3.8's, which turns on
 /// IUTF8 so line editing erases whole UTF-8 characters.
 #[test]
-fn new_pane_terminal_settings_like_3_8() {
+fn new_pane_terminal_settings() {
     let settings = |bin: std::path::PathBuf| {
         let dir = tempfile::tempdir().expect("temp dir");
         let out = dir.path().join("out");

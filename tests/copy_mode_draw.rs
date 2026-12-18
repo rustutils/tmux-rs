@@ -456,22 +456,22 @@ const VIEWS: &[Case] = &[
 const KNOWN: &[(&str, &str)] = &[];
 
 #[test]
-fn position_drawn_like_3_8() {
+fn position_drawn() {
     like_3_8(POSITION);
 }
 
 #[test]
-fn styles_drawn_like_3_8() {
+fn styles_drawn() {
     like_3_8(STYLED);
 }
 
 #[test]
-fn line_numbers_drawn_like_3_8() {
+fn line_numbers_drawn() {
     like_3_8(NUMBERS);
 }
 
 #[test]
-fn views_drawn_like_3_8() {
+fn views_drawn() {
     like_3_8(VIEWS);
 }
 

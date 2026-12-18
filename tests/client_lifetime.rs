@@ -483,21 +483,21 @@ fn choose_client_keys(s: &Server, keys: &[u8]) -> Vec<String> {
 
 /// d detaches the current client.
 #[test]
-fn choose_client_detaches_like_3_8() {
+fn choose_client_detaches() {
     let got = like_3_8(|s| choose_client_keys(s, b"d"));
     assert!(got.contains(&"second alive false".to_string()), "{got:?}");
 }
 
 /// D detaches the tagged clients.
 #[test]
-fn choose_client_detaches_the_tagged_like_3_8() {
+fn choose_client_detaches_the_tagged() {
     let got = like_3_8(|s| choose_client_keys(s, b"tD"));
     assert!(got.contains(&"second alive false".to_string()), "{got:?}");
 }
 
 /// D with nothing tagged detaches nothing.
 #[test]
-fn choose_client_detaches_nothing_untagged_like_3_8() {
+fn choose_client_detaches_nothing_untagged() {
     let got = like_3_8(|s| choose_client_keys(s, b"D"));
     assert!(got.contains(&"second alive true".to_string()), "{got:?}");
 }

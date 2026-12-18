@@ -812,7 +812,7 @@ fn unzoomed_sizes(bin: &std::path::Path) -> Vec<String> {
 
 /// A pane's size without a zoom, as display-panes-format shows it (3.8).
 #[test]
-fn unzoomed_sizes_like_3_8() {
+fn sizes_without_a_zoom() {
     let want = unzoomed_sizes(&harness::reference_bin());
     assert_eq!(unzoomed_sizes(&harness::server_bin()), want);
     assert_eq!(want[3], "top true: 20x11/11 19x5/5 19x5/5", "{want:?}");
@@ -983,7 +983,7 @@ fn attached_client() {
 /// give escape sequences for its terminal, here with RGB colours from
 /// COLORTERM.
 #[test]
-fn attached_client_3_8() {
+fn client_modifiers_with_an_attached_client() {
     let tmux = server();
     let _client =
         PtyClient::attach_to_with_env(&tmux, "alpha", 80, 24, &[("COLORTERM", "truecolor")]);
@@ -1627,7 +1627,7 @@ fn not_operators() {
 
 /// Since 3.8, `q` also escapes `{`, `}`, newline and tab.
 #[test]
-fn shell_quoting_3_8() {
+fn q_escapes_braces_newlines_and_tabs() {
     let tmux = server();
     check(&tmux, &[("#{q:@special}", "a\\{b\\}c\\\td\\|e\\;f")]);
 }

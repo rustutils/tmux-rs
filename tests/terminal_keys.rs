@@ -1391,7 +1391,7 @@ fn a_backspace_option_that_is_a_key() {
     clippy::too_many_lines,
     reason = "predates the lint; splitting it up is separate work"
 )]
-fn a_drag_keeps_where_it_started_like_3_8() {
+fn a_drag_keeps_where_it_started() {
     let got = like_3_8(&Case {
         setup: &[
             &["set", "-g", "status", "on"],

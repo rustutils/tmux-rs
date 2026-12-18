@@ -722,7 +722,7 @@ fn extended_keys_received(bin: &std::path::Path, format: &str, keys: &[&str]) ->
 /// Extended keys are written to a pane in both formats as 3.8 writes
 /// them. The csi-u form ends in `u`.
 #[test]
-fn extended_keys_are_written_like_3_8() {
+fn extended_keys_are_written() {
     let keys = [
         "C-S-a", "C-Tab", "M-x", "C-S-M-b", "S-Tab", "C-Enter", "C-é",
     ];

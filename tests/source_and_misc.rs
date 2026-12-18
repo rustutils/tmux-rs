@@ -120,7 +120,7 @@ fn source_file_nesting_limit() {
 /// so a configuration that sources 60 files one after another stops at
 /// the 50th. This build copies that.
 #[test]
-fn source_file_depth_during_startup_like_3_8() {
+fn source_file_depth_during_startup() {
     let tmux = TmuxTestHarness::new();
     let dir = nesting_files();
     let path = |name: &str| dir.path().join(name).display().to_string();
@@ -559,7 +559,7 @@ fn wait_for_survives_killed_client() {
 /// U+7FFFFFFF and stores the old five and six byte forms, which are not
 /// characters. tmux-rs refuses them like surrogates.
 #[test]
-fn unicode_escapes_like_3_8() {
+fn unicode_escapes() {
     let escapes = [
         r"\u0041",
         r"\u00e9",
@@ -615,7 +615,7 @@ fn unicode_escapes_like_3_8() {
 /// A NUL inside a `NAME=value` line ends the value there, as C's
 /// strings do in 3.8, and the rest of the file still runs.
 #[test]
-fn assignment_with_a_nul_like_3_8() {
+fn assignment_with_a_nul() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nul.conf");
     std::fs::write(&path, b"a=x\0y\n%hidden b=p\0q\nset -g @after ok\n").unwrap();

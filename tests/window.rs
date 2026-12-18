@@ -326,7 +326,7 @@ fn new_window_current_path_is_set_at_once() {
 /// the same group becomes the window's latest client before the sizes
 /// are worked out again (3.8), so the window takes its size.
 #[test]
-fn window_size_latest_in_a_session_group_like_3_8() {
+fn window_size_latest_in_a_session_group() {
     use harness::PtyClient;
     let t = Duration::from_secs(5);
     let pause = |ms| std::thread::sleep(Duration::from_millis(ms));
@@ -398,7 +398,7 @@ fn window_size_latest_in_a_session_group_like_3_8() {
 /// latest, the default): the new session's window takes the given size
 /// (3.8, where a client attached elsewhere no longer counts).
 #[test]
-fn new_session_size_with_another_client_like_3_8() {
+fn new_session_size_with_another_client() {
     use harness::PtyClient;
     let outcome = |bin: &std::path::Path| {
         let mut h = TmuxTestHarness::with_bin(bin);

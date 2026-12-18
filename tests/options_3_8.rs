@@ -305,7 +305,7 @@ fn lowering_history_limit_drops_lines() {
 /// output, errors and exit status, against 3.8. The default is
 /// new-session, which the other tests use all the time.
 #[test]
-fn default_client_command_like_3_8() {
+fn default_client_command() {
     let outcome = |bin: &std::path::Path| {
         let mut tmux = TmuxTestHarness::with_bin(bin);
         tmux.new_session()

@@ -145,7 +145,7 @@ fn parse_options(out: &str) -> BTreeMap<String, String> {
 }
 
 #[test]
-fn options_match_tmux_3_8() {
+fn options_match_the_reference() {
     let (rust, c) = servers();
     let mut r = BTreeMap::new();
     let mut cc = BTreeMap::new();
@@ -164,7 +164,7 @@ fn options_match_tmux_3_8() {
 /// The hook options, in order. The options test does not see them,
 /// because show-options leaves hooks out.
 #[test]
-fn hooks_match_tmux_3_8() {
+fn hooks_match_the_reference() {
     let (rust, c) = servers();
     for scope in ["-g", "-gw"] {
         assert_eq!(
@@ -176,7 +176,7 @@ fn hooks_match_tmux_3_8() {
 }
 
 #[test]
-fn commands_match_tmux_3_8() {
+fn commands_match_the_reference() {
     let (rust, c) = servers();
     let parse = |out: String| -> BTreeMap<String, String> {
         out.lines()
@@ -193,7 +193,7 @@ fn commands_match_tmux_3_8() {
 }
 
 #[test]
-fn key_bindings_match_tmux_3_8() {
+fn key_bindings_match_the_reference() {
     let (rust, c) = servers();
     // "bind-key [-r] -T table key command": key the map by table and key,
     // and compare the repeat flag and command with whitespace collapsed.

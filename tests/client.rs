@@ -523,7 +523,7 @@ fn server_survives_bad_command_argument_counts() {
 /// A server that cannot create its socket tells the client why, and the
 /// client exits 1, as 3.8 does. The directory of the socket is missing.
 #[test]
-fn server_that_cannot_create_its_socket_fails_like_3_8() {
+fn server_that_cannot_create_its_socket_fails() {
     let dir = std::env::temp_dir().join(format!("tmux-rs-no-such-dir-{}", std::process::id()));
     let socket = dir.join("sock");
     let run = |bin: &std::path::Path| {
@@ -571,7 +571,7 @@ fn detach_client_e_runs_the_command_in_the_client() {
 /// more is "File name too long", for the server creating the socket and
 /// the client connecting to it, as in 3.8.
 #[test]
-fn socket_path_length_like_3_8() {
+fn socket_path_length() {
     let dir = tempfile::tempdir().unwrap();
     let sun_path = if cfg!(target_os = "linux") { 108 } else { 104 };
     let base = dir.path().to_str().unwrap().len() + 1;
