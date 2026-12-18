@@ -70,14 +70,9 @@ pub(crate) unsafe fn client_popup<'a>(cid: ClientId) -> Option<&'a PopupData> {
 
 /// What client `c`'s overlay leaves visible, as the drawing code asks
 /// for it: None when nothing on the client cuts what is drawn.
-///
-/// # Safety
-/// `c` must be a valid client.
-pub(crate) unsafe fn overlay_cut(c: *mut Client) -> Option<OverlayCut> {
-    unsafe {
-        match (*c).overlay.as_ref()? {
-            ClientOverlay::Popup(pd) => Some(OverlayCut::Popup(pd.geo)),
-        }
+pub(crate) fn overlay_cut(c: &Client) -> Option<OverlayCut> {
+    match c.overlay.as_ref()? {
+        ClientOverlay::Popup(pd) => Some(OverlayCut::Popup(pd.geo)),
     }
 }
 
@@ -101,15 +96,10 @@ impl Overlay for OverlayCut {
 /// The parts of `nx` cells from `px` on row `py` of client `c` that its
 /// overlay leaves visible (`tty_check_overlay_range`): all of them
 /// without an overlay that cuts.
-///
-/// # Safety
-/// `c` must be a valid client.
-pub unsafe fn overlay_visible(c: *mut Client, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
-    unsafe {
-        match overlay_cut(c) {
-            Some(cut) => cut.visible(px, py, nx, r),
-            None => r.set_whole(px, nx),
-        }
+pub fn overlay_visible(c: &Client, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
+    match overlay_cut(c) {
+        Some(cut) => cut.visible(px, py, nx, r),
+        None => r.set_whole(px, nx),
     }
 }
 
@@ -117,16 +107,11 @@ pub unsafe fn overlay_visible(c: *mut Client, px: u32, py: u32, nx: u32, r: &mut
 /// is open, with the cursor's place on the terminal (`overlay_mode`).
 /// None without an overlay or for one without a cursor. The screen is
 /// the overlay's, valid while the client keeps it.
-///
-/// # Safety
-/// `c` must be a valid client.
-pub unsafe fn overlay_mode(c: *mut Client) -> Option<(*const Screen, u32, u32)> {
-    unsafe {
-        match (*c).overlay.as_ref()? {
-            ClientOverlay::Popup(pd) => {
-                let (s, cx, cy) = pd.mode_screen();
-                Some((s, cx, cy))
-            }
+pub fn overlay_mode(c: &Client) -> Option<(*const Screen, u32, u32)> {
+    match c.overlay.as_ref()? {
+        ClientOverlay::Popup(pd) => {
+            let (s, cx, cy) = pd.mode_screen();
+            Some((s, cx, cy))
         }
     }
 }

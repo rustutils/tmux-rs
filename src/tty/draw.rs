@@ -60,7 +60,7 @@ pub struct TtyLine {
 /// `c` (with its terminal) must be valid.
 pub unsafe fn tty_draw_line(c: *mut Client, screen: &Screen, line: TtyLine, style: &OutStyle<'_>) {
     unsafe {
-        let overlay = overlay_cut(c).is_some();
+        let overlay = overlay_cut(&*c).is_some();
         (*c).with_tty_out(|o| o.draw_line(screen, line, style, overlay));
     }
 }
@@ -72,7 +72,7 @@ pub unsafe fn tty_draw_line(c: *mut Client, screen: &Screen, line: TtyLine, styl
 /// As [`tty_draw_line`].
 pub unsafe fn tty_draw_line_visible(c: *mut Client, screen: &Screen, line: TtyLine, style: &OutStyle<'_>) {
     unsafe {
-        let cut = overlay_cut(c);
+        let cut = overlay_cut(&*c);
         tty_draw_line_cut((*c).id, cut.as_ref().map(|o| o as &dyn Overlay), screen, line, style);
     }
 }

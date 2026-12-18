@@ -118,15 +118,15 @@ pub unsafe fn status_update_cache(s: *mut Session) {
 }
 
 /// Get screen line of status line. -1 means off.
-pub unsafe fn status_at_line(c: *mut Client) -> i32 {
+pub unsafe fn status_at_line(c: &Client) -> i32 {
     unsafe {
         let s: *mut Session = client_get_session(c);
-        let off = (*c).flags.intersects(ClientFlag::STATUSOFF | ClientFlag::CONTROL);
+        let off = c.flags.intersects(ClientFlag::STATUSOFF | ClientFlag::CONTROL);
         if off {
             return -1;
         }
         // The session is there for a client with a status line.
-        line::at_line(off, (*s).statusat, (*c).tty_size().sy, status_line_size(&*c))
+        line::at_line(off, (*s).statusat, c.tty_size().sy, status_line_size(c))
     }
 }
 
@@ -149,10 +149,10 @@ pub unsafe fn status_line_size(c: &Client) -> u32 {
 }
 
 /// Get the prompt line number for client's session. 1 means at the bottom.
-unsafe fn status_prompt_line_at(c: *mut Client) -> u32 {
+unsafe fn status_prompt_line_at(c: &Client) -> u32 {
     unsafe {
         let s = client_get_session(c);
-        let lines = status_line_size(&*c);
+        let lines = status_line_size(c);
         if lines == 0 {
             return 0;
         }
@@ -166,20 +166,16 @@ unsafe fn status_prompt_line_at(c: *mut Client) -> u32 {
 ///
 /// # Safety
 /// `c` must be a valid client with a session.
-pub unsafe fn status_prompt_screen_line(c: *mut Client) -> u32 {
+pub unsafe fn status_prompt_screen_line(c: &Client) -> u32 {
     unsafe {
         let top = options_get_number((*client_get_session(c)).options, "status-position") == 0;
-        line::prompt_screen_line(top, (*c).tty_size().sy, status_line_size(&*c), status_prompt_line_at(c))
+        line::prompt_screen_line(top, c.tty_size().sy, status_line_size(c), status_prompt_line_at(c))
     }
 }
 
 /// The range of the status line at `x` on line `y`, if any.
-///
-/// # Safety
-///
-/// `c` must be a valid client.
-pub unsafe fn status_get_range(c: *mut Client, x: u32, y: u32) -> Option<StyleRange> {
-    unsafe { (*c).status.range_at(x, y) }
+pub fn status_get_range(c: &Client, x: u32, y: u32) -> Option<StyleRange> {
+    c.status.range_at(x, y)
 }
 
 /// A new screen `sx` by `sy`.
@@ -419,7 +415,7 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
             return 0;
         }
         let lines = line::overlay_lines(status_line_size(&*c));
-        let messageline = line::prompt_line(lines, status_prompt_line_at(c));
+        let messageline = line::prompt_line(lines, status_prompt_line_at(&*c));
         let (base, Some(active)) = (*c).status.base_and_active() else {
             return 0;
         };
@@ -429,7 +425,7 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
         // The assignment drops the screen that was there.
         *active = Screen::new((*c).tty_size().sx, lines, 0);
 
-        let (ax, aw) = status_message_area(c);
+        let (ax, aw) = status_message_area(&*c);
 
         let mut ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
         style_apply(&mut gc, (*s).options, "message-style", Some(&ft));
@@ -583,11 +579,11 @@ pub unsafe fn status_prompt_key(c: *mut Client, key: KeyCode, m: Option<&MouseEv
                 MOUSE_BUTTONS(m.report.b) == MOUSE_BUTTON_1
                     && !MOUSE_DRAG(m.report.b)
                     && !MOUSE_RELEASE(m.report.b)
-                    && m.report.y == status_prompt_screen_line(c)
+                    && m.report.y == status_prompt_screen_line(&*c)
             }) else {
                 return KeyResult::NotHandled;
             };
-            let (ax, aw) = status_message_area(c);
+            let (ax, aw) = status_message_area(&*c);
             // The prompt is not changed while it is laid out.
             let pl = prompt_layout(pr, &raw mut (*c).prompt_state, ax, aw);
             match (*c).prompt.as_mut() {
@@ -629,8 +625,8 @@ pub unsafe fn status_prompt_redraw(c: *mut Client) -> i32 {
             return 0;
         }
         let lines = line::overlay_lines(status_line_size(&*c));
-        let promptline = line::prompt_line(lines, status_prompt_line_at(c));
-        let (ax, aw) = status_message_area(c);
+        let promptline = line::prompt_line(lines, status_prompt_line_at(&*c));
+        let (ax, aw) = status_message_area(&*c);
         let (base, Some(active)) = (*c).status.base_and_active() else {
             return 0;
         };
@@ -660,10 +656,10 @@ pub unsafe fn status_prompt_redraw(c: *mut Client) -> i32 {
 ///
 /// # Safety
 /// `c` must be a valid client with a session.
-unsafe fn status_message_area(c: *mut Client) -> (u32, u32) {
+unsafe fn status_message_area(c: &Client) -> (u32, u32) {
     unsafe {
         let s = client_get_session(c);
         let sy = options_string_to_style((*s).options, "message-style", None);
-        line::message_area((*c).tty_size().sx, sy.as_ref())
+        line::message_area(c.tty_size().sx, sy.as_ref())
     }
 }

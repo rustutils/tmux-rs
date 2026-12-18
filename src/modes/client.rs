@@ -207,7 +207,7 @@ pub unsafe fn window_client_draw(mode: &ClientMode, item: &Line, w: &mut PenWrit
             wp = window_pane_ptr((*win).state.panes.last_active());
         }
 
-        let layout = Layout::new(sy, status_line_size(&*c), status_at_line(c) == 0);
+        let layout = Layout::new(sy, status_line_size(&*c), status_at_line(&*c) == 0);
 
         w.cursor_to(cx, cy + layout.pane_at);
         if !wp.is_null() {

@@ -67,7 +67,7 @@
 37 src/options.rs
 13 src/osdep.rs
 10 src/overlay/ops.rs
-18 src/overlay.rs
+12 src/overlay.rs
 38 src/pane/ops.rs
 8 src/pane/pipe.rs
 24 src/pane/prompt.rs
@@ -88,13 +88,13 @@
 66 src/session.rs
 18 src/sort/get.rs
 10 src/spawn.rs
-48 src/status.rs
+46 src/status.rs
 4 src/style.rs
 13 src/tmux.rs
 4 src/tty/draw.rs
 5 src/tty/keys.rs
 4 src/tty/term.rs
-44 src/tty.rs
+42 src/tty.rs
 5 src/utempter.rs
 2 src/wait_channel.rs
 12 src/window/border.rs

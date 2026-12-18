@@ -141,11 +141,11 @@ pub unsafe fn redraw_invalidate_all_scenes() {
 /// size made as large as the client where the window is smaller, so
 /// that what is outside the window is covered too
 /// (`redraw_get_window_offset`).
-unsafe fn redraw_get_window_offset(c: *mut Client) -> (u32, u32, u32, u32) {
+unsafe fn redraw_get_window_offset(c: &Client) -> (u32, u32, u32, u32) {
     unsafe {
-        let ClientView { ox, oy, sx, sy, .. } = (*c).view;
-        let tty_sx = (*c).tty_size().sx;
-        let tty_sy = (*c).tty_size().sy.saturating_sub(status_line_size(&*c));
+        let ClientView { ox, oy, sx, sy, .. } = c.view;
+        let tty_sx = c.tty_size().sx;
+        let tty_sy = c.tty_size().sy.saturating_sub(status_line_size(c));
         (ox, oy, sx.max(tty_sx), sy.max(tty_sy))
     }
 }
@@ -176,7 +176,7 @@ unsafe fn redraw_check_two_pane_colours(w: *mut Window) -> Option<LayoutType> {
 }
 
 /// Collects what a scene of window `w` for client `c` is built from.
-unsafe fn redraw_scene_input(c: *mut Client, w: *mut Window) -> SceneInput {
+unsafe fn redraw_scene_input(c: &Client, w: *mut Window) -> SceneInput {
     unsafe {
         let wo = (*w).options;
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
@@ -226,7 +226,7 @@ unsafe fn redraw_scene_input(c: *mut Client, w: *mut Window) -> SceneInput {
 pub unsafe fn redraw_get_scene(c: *mut Client) -> Rc<ClientScene> {
     unsafe {
         let w = winlink_window((*client_get_session(c)).curw_id());
-        let (ox, oy, sx, sy) = redraw_get_window_offset(c);
+        let (ox, oy, sx, sy) = redraw_get_window_offset(&*c);
         if let Some(cs) = &(*c).redraw_scene
             && cs.window == (*w).id
             && cs.generation == (*w).redraw_scene_generation.get()
@@ -245,7 +245,7 @@ pub unsafe fn redraw_get_scene(c: *mut Client) -> Rc<ClientScene> {
             (*w).redraw_scene_generation.get()
         );
         let cs = Rc::new(ClientScene {
-            scene: Scene::build(&redraw_scene_input(c, w)),
+            scene: Scene::build(&redraw_scene_input(&*c, w)),
             window: (*w).id,
             generation: (*w).redraw_scene_generation.get(),
         });
@@ -514,7 +514,7 @@ unsafe fn redraw_draw_span(d: &mut DrawCtx, c: *mut Client, span: &Span, y: u32)
         }
 
         let mut r = VisibleRanges::new();
-        tty_check_overlay_range(c, span.x, y, span.width, &mut r);
+        tty_check_overlay_range(&*c, span.x, y, span.width, &mut r);
         for ri in r.iter() {
             let (x, n) = (ri.px, ri.nx);
             match span.data {

@@ -992,7 +992,7 @@ pub unsafe fn server_client_set_session(c: *mut Client, s: *mut Session) {
             (*s).last_attached_time = Timestamp::now();
             winlink_remove_flags((*s).curw_id().expect("current window"), WINLINK_ALERTFLAGS);
             alerts_check_session(&*s);
-            tty_update_client_offset(c);
+            tty_update_client_offset(&mut *c);
             status_timer_start(NonNull::new_unchecked(c));
             server_client_fire_session_changed(c, old);
             server_redraw_client(c);
@@ -1379,7 +1379,7 @@ unsafe fn server_client_mouse_view(c: *mut Client, s: *mut Session) -> MouseView
         });
         MouseView {
             session: SessionId((*s).id),
-            status_at: status_at_line(c),
+            status_at: status_at_line(&*c),
             status_lines: status_line_size(&*c),
             status,
             ox,
@@ -1736,7 +1736,7 @@ unsafe fn server_client_handle_menu_key(c: *mut Client, event: &KeyEvent) -> boo
         let mut new_event = *event;
         if KEYC_IS_MOUSE(event.key) {
             let m = &mut new_event.m;
-            m.statusat = status_at_line(c);
+            m.statusat = status_at_line(&*c);
             m.statuslines = status_line_size(&*c);
 
             let ClientView { ox, oy, .. } = (*c).view;
@@ -2168,7 +2168,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
         // screen.
         let mut menu = window_menu(w);
         if (*c).overlay.is_some() {
-            if let Some((os, ox_, oy_)) = crate::overlay::overlay_mode(c) {
+            if let Some((os, ox_, oy_)) = crate::overlay::overlay_mode(&*c) {
                 (s, cx, cy) = (os, ox_, oy_);
             }
         } else if let Some(md) = &mut menu {
@@ -2189,7 +2189,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
 
         // Move cursor to pane cursor and offset.
         if (*c).prompt.is_some() {
-            cy = status_prompt_screen_line(c);
+            cy = status_prompt_screen_line(&*c);
             cx = (*c).status.prompt_cx;
         } else if (*c).overlay.is_none() && menu.is_some() {
             // The menu's cursor is in the window: on the terminal if the
@@ -2200,7 +2200,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
             } else {
                 cx -= ox;
                 cy -= oy;
-                if status_at_line(c) == 0 {
+                if status_at_line(&*c) == 0 {
                     cy += status_line_size(&*c);
                 }
             }
@@ -2227,7 +2227,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
                 cx = x.wrapping_sub(ox as i32) as u32;
                 cy = y.wrapping_sub(oy as i32) as u32;
 
-                if status_at_line(c) == 0 {
+                if status_at_line(&*c) == 0 {
                     cy += status_line_size(&*c);
                 }
             }

@@ -1833,7 +1833,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
         match change {
             ClientRefresh::PanClear => {
                 (*tc).pan_window = None;
-                tty_update_client_offset(tc);
+                tty_update_client_offset(&mut *tc);
                 server_redraw_client(tc);
             }
             ClientRefresh::Pan(direction, adjust) => {
@@ -1854,7 +1854,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
                         (view.sx, view.sy),
                     );
                 }
-                tty_update_client_offset(tc);
+                tty_update_client_offset(&mut *tc);
                 server_redraw_client(tc);
             }
             ClientRefresh::QueryClipboard => (*tc).with_tty(tty_clipboard_query),

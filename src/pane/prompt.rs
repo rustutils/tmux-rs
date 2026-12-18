@@ -203,7 +203,7 @@ unsafe fn window_pane_prompt_fire(pane: PaneId, fire: prompt::Fire, result: KeyR
 /// `c` must be null or a valid client with a session.
 unsafe fn window_pane_prompt_line(wp: *const WindowPane, c: *mut Client) -> u32 {
     unsafe {
-        if !c.is_null() && status_at_line(c) == 0 {
+        if !c.is_null() && status_at_line(&*c) == 0 {
             0
         } else {
             (*wp).sy.saturating_sub(1)
@@ -361,7 +361,7 @@ pub unsafe fn server_client_prompt_cursor(c: *mut Client, wp: *mut WindowPane) -
             return Some((0, 0, false));
         }
         let mut cy = (py as u32).wrapping_sub(oy);
-        if status_at_line(c) == 0 {
+        if status_at_line(&*c) == 0 {
             cy += status_line_size(&*c);
         }
         Some(((px as u32).wrapping_sub(ox), cy, true))

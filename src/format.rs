@@ -542,7 +542,7 @@ impl vars::VarsHost for ServerVars {
 
     fn status_range(&self, c: &Client, x: u32, y: u32) -> Option<StyleRange> {
         // SAFETY: the client is live, and looking a range up reads only.
-        unsafe { status_get_range((&raw const *c).cast_mut(), x, y) }
+        unsafe { status_get_range(&*(&raw const *c).cast_mut(), x, y) }
     }
 
     fn client_in_default_table(&self, c: &Client) -> bool {

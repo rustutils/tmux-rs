@@ -183,7 +183,7 @@ pub unsafe fn place_view(tc: *mut Client, item: *mut CmdqItem) -> PlaceView {
         let window = (*target).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
-        let at_line = status_at_line(tc);
+        let at_line = status_at_line(&*tc);
         let status = (at_line != -1).then(|| {
             let lines = status_line_size(&*tc);
             let idx = (*target).wl.map(|wl| winlink_of(Some(wl)).idx as u32);

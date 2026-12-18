@@ -1103,7 +1103,7 @@ unsafe fn tty_target_shown(
                 ctx.view = (*c).view;
                 ctx.place.xoff = rxoff;
                 ctx.place.yoff = ryoff;
-                if status_at_line(c) == 0 {
+                if status_at_line(&*c) == 0 {
                     ctx.place.yoff += status_line_size(&*c) as i32;
                 }
                 Shown::Draw(ctx)
@@ -1134,12 +1134,12 @@ unsafe fn tty_target_shown(
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn tty_client_ready(c: *mut Client, invisible: bool) -> bool {
+pub unsafe fn tty_client_ready(c: &Client, invisible: bool) -> bool {
     unsafe {
-        if client_get_session(c).is_null() || !(*c).has_tty_term() {
+        if client_get_session(c).is_null() || !c.has_tty_term() {
             return false;
         }
-        if (*c).flags.intersects(ClientFlag::SUSPENDED) {
+        if c.flags.intersects(ClientFlag::SUSPENDED) {
             return false;
         }
 
@@ -1149,10 +1149,10 @@ pub unsafe fn tty_client_ready(c: *mut Client, invisible: bool) -> bool {
             return true;
         }
 
-        if (*c).flags.intersects(ClientFlag::REDRAWWINDOW) {
+        if c.flags.intersects(ClientFlag::REDRAWWINDOW) {
             return false;
         }
-        if (*c).tty_flags().intersects(TtyFlags::TTY_FREEZE) {
+        if c.tty_flags().intersects(TtyFlags::TTY_FREEZE) {
             return false;
         }
         true
@@ -1168,7 +1168,7 @@ thread_local! {
 ///
 /// # Safety
 /// `c` must be a valid client.
-unsafe fn tty_client_window(c: *mut Client) -> Option<WindowId> {
+unsafe fn tty_client_window(c: &Client) -> Option<WindowId> {
     unsafe {
         let s = client_get_session(c);
         if s.is_null() {
@@ -1194,13 +1194,13 @@ unsafe fn tty_shown_clients(w: WindowId) -> Rc<[ClientId]> {
         };
         if SHOWN.with_borrow(|shown| shown.stale(key)) {
             let clients: Vec<(ClientId, Option<WindowId>)> =
-                clients_iter().map(|c| ((*c).id, tty_client_window(c))).collect();
+                clients_iter().map(|c| ((*c).id, tty_client_window(&*c))).collect();
             SHOWN.with_borrow_mut(|shown| shown.rebuild(key, clients));
         }
         let shown = SHOWN.with_borrow(|shown| shown.clients(w));
         if cfg!(debug_assertions) {
             let walked: Vec<ClientId> = clients_iter()
-                .filter(|&c| tty_client_window(c) == Some(w))
+                .filter(|&c| tty_client_window(&*c) == Some(w))
                 .map(|c| (*c).id)
                 .collect();
             let kept: Vec<ClientId> = shown
@@ -1231,7 +1231,7 @@ unsafe fn tty_each_shown(
 ) {
     unsafe {
         let mut each = |c: *mut Client| -> bool {
-            if !tty_client_ready(c, invisible) {
+            if !tty_client_ready(&*c, invisible) {
                 return true;
             }
             match tty_target_shown(target, geo, pos, c, invisible) {
@@ -1307,7 +1307,7 @@ pub(crate) unsafe fn tty_write(
             // what lies over the client.
             let overlay = match target {
                 WriteTarget::Popup(_) => None,
-                _ => overlay_cut(c),
+                _ => overlay_cut(&*c),
             };
             let draw = Draw {
                 ctx,
@@ -1383,7 +1383,7 @@ pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut WindowPane, s: &mut Scree
                 place: DrawPlace { xoff, yoff, rxoff: xoff, ryoff: yoff },
                 view: (*c).view,
             };
-            if status_at_line(c) == 0 {
+            if status_at_line(&*c) == 0 {
                 ctx.place.yoff += status_line_size(&*c) as i32;
             }
             (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, im));
@@ -1506,12 +1506,12 @@ pub fn tty_update_mode(tty: &mut Tty, mode: ModeFlag, s: Option<&Screen>) {
 }
 
 /// Is this window bigger than the terminal?
-pub unsafe fn tty_window_bigger(c: *mut Client) -> bool {
+pub unsafe fn tty_window_bigger(c: &Client) -> bool {
     unsafe {
-        let size = (*c).tty_size();
+        let size = c.tty_size();
         let w = winlink_window((*client_get_session(c)).curw_id());
 
-        size.sx < (*w).state.sx || size.sy - status_line_size(&*c) < (*w).state.sy
+        size.sx < (*w).state.sx || size.sy - status_line_size(c) < (*w).state.sy
     }
 }
 
@@ -1521,33 +1521,33 @@ pub unsafe fn tty_window_bigger(c: *mut Client) -> bool {
 ///
 /// # Safety
 /// `c` must be a valid client with a current window.
-pub unsafe fn tty_window_offset1(c: *mut Client) -> ClientView {
+pub unsafe fn tty_window_offset1(c: &mut Client) -> ClientView {
     unsafe {
         let w = winlink_window((*client_get_session(c)).curw_id());
         let wp = server_client_get_pane(&*c);
-        let (tsx, tsy) = ((*c).tty_size().sx, (*c).tty_size().sy);
+        let (tsx, tsy) = (c.tty_size().sx, c.tty_size().sy);
         let lines: u32 = status_line_size(&*c);
 
         if tsx >= (*w).state.sx && tsy - lines >= (*w).state.sy {
-            (*c).pan_window = None;
+            c.pan_window = None;
             return ClientView { bigger: false, ox: 0, oy: 0, sx: (*w).state.sx, sy: (*w).state.sy };
         }
 
         let sx = tsx;
         let sy = tsy - lines;
 
-        if (*c).pan_window == Some(WindowId((*w).id)) {
+        if c.pan_window == Some(WindowId((*w).id)) {
             if sx >= (*w).state.sx {
-                (*c).pan_ox = 0;
-            } else if (*c).pan_ox + sx > (*w).state.sx {
-                (*c).pan_ox = (*w).state.sx - sx;
+                c.pan_ox = 0;
+            } else if c.pan_ox + sx > (*w).state.sx {
+                c.pan_ox = (*w).state.sx - sx;
             }
             if sy >= (*w).state.sy {
-                (*c).pan_oy = 0;
-            } else if (*c).pan_oy + sy > (*w).state.sy {
-                (*c).pan_oy = (*w).state.sy - sy;
+                c.pan_oy = 0;
+            } else if c.pan_oy + sy > (*w).state.sy {
+                c.pan_oy = (*w).state.sy - sy;
             }
-            return ClientView { bigger: true, ox: (*c).pan_ox, oy: (*c).pan_oy, sx, sy };
+            return ClientView { bigger: true, ox: c.pan_ox, oy: c.pan_oy, sx, sy };
         }
 
         let (mut ox, mut oy) = (0, 0);
@@ -1574,7 +1574,7 @@ pub unsafe fn tty_window_offset1(c: *mut Client) -> ClientView {
             }
         }
 
-        (*c).pan_window = None;
+        c.pan_window = None;
         ClientView { bigger: true, ox, oy, sx, sy }
     }
 }
@@ -1587,7 +1587,7 @@ pub unsafe fn tty_update_window_offset(w: *mut Window) {
                 && (*client_get_session(c)).curw().is_some()
                 && winlink_window((*client_get_session(c)).curw_id()) == w
             {
-                tty_update_client_offset(c);
+                tty_update_client_offset(&mut *c);
             }
         }
     }
@@ -1597,22 +1597,22 @@ pub unsafe fn tty_update_window_offset(w: *mut Window) {
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn tty_update_client_offset(c: *mut Client) {
+pub unsafe fn tty_update_client_offset(c: &mut Client) {
     unsafe {
-        if !(*c).flags.intersects(ClientFlag::TERMINAL) {
+        if !c.flags.intersects(ClientFlag::TERMINAL) {
             return;
         }
 
-        let old = (*c).view;
+        let old = c.view;
         let new = tty_window_offset1(c);
-        (*c).view = new;
+        c.view = new;
         if (new.ox, new.oy, new.sx, new.sy) == (old.ox, old.oy, old.sx, old.sy) {
             return;
         }
 
         log_debug!(
             "tty_update_client_offset: {} offset has changed ({},{} {}x{} -> {},{} {}x{})",
-            (*c).name,
+            c.name,
             old.ox,
             old.oy,
             old.sx,
@@ -1623,17 +1623,14 @@ pub unsafe fn tty_update_client_offset(c: *mut Client) {
             new.sy,
         );
 
-        (*c).flags |= ClientFlag::REDRAWWINDOW | ClientFlag::REDRAWSTATUS;
+        c.flags |= ClientFlag::REDRAWWINDOW | ClientFlag::REDRAWSTATUS;
     }
 }
 
 /// The parts of `nx` cells from `px` on row `py` of client `c` that its
 /// overlay leaves visible.
-///
-/// # Safety
-/// `c` must be a valid client.
-pub unsafe fn tty_check_overlay_range(c: *mut Client, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
-    unsafe { crate::overlay::overlay_visible(c, px, py, nx, r) }
+pub fn tty_check_overlay_range(c: &Client, px: u32, py: u32, nx: u32, r: &mut VisibleRanges) {
+    crate::overlay::overlay_visible(c, px, py, nx, r);
 }
 
 /// Starts synchronized output, when the terminal has it and it has not
