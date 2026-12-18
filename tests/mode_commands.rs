@@ -153,7 +153,7 @@ fn in_mode(seen: &[String], pane: &str, mode: &str) -> bool {
 }
 
 #[test]
-fn capture_pane_ranges_like_3_8() {
+fn capture_pane_ranges() {
     let seen = like_3_8(&[
         &["capturep", "-p", "-t", "main:0"],
         &["capturep", "-p", "-t", "main:0", "-S", "0", "-E", "3"],
@@ -171,7 +171,7 @@ fn capture_pane_ranges_like_3_8() {
 }
 
 #[test]
-fn capture_pane_flags_like_3_8() {
+fn capture_pane_flags() {
     let seen = like_3_8(&[
         &["capturep", "-p", "-t", "main:1"],
         &["capturep", "-p", "-e", "-t", "main:1"],
@@ -191,7 +191,7 @@ fn capture_pane_flags_like_3_8() {
 }
 
 #[test]
-fn capture_pane_line_numbers_times_and_flags_like_3_8() {
+fn capture_pane_line_numbers_times_and_flags() {
     let seen = like_3_8(&[
         &[
             "capturep", "-p", "-L", "-t", "main:0", "-S", "-3", "-E", "2",
@@ -209,7 +209,7 @@ fn capture_pane_line_numbers_times_and_flags_like_3_8() {
 }
 
 #[test]
-fn capture_pane_hyperlinks_like_3_8() {
+fn capture_pane_hyperlinks() {
     let seen = like_3_8(&[
         &["capturep", "-p", "-H", "-t", "main:1"],
         &["capturep", "-p", "-H", "-L", "-F", "-t", "main:1"],
@@ -232,7 +232,7 @@ fn capture_pane_hyperlinks_like_3_8() {
 /// text, flags, attributes, colours and hyperlink. It ignores -S, -E
 /// and modes.
 #[test]
-fn capture_pane_grid_dump_like_3_8() {
+fn capture_pane_grid_dump() {
     const OSC133: &str = "printf '\\033]133;A\\007$ \\033]133;B\\007ls\\n\\033]133;C\\007out\\n\\033]133;D;7\\007\\n\\033]133;A\\007> \\033]133;P;k=s\\007x\\n'; sleep 1000";
     let seen = like_3_8(&[
         &["capturep", "-p", "-R", "-t", "main:1"],
@@ -257,7 +257,7 @@ fn capture_pane_grid_dump_like_3_8() {
 /// -M takes the screen copy mode shows, the copy it made when it
 /// started (of the -s pane), and the pane's own in other modes.
 #[test]
-fn capture_pane_of_a_mode_like_3_8() {
+fn capture_pane_of_a_mode() {
     let seen = like_3_8(&[
         &["capturep", "-p", "-M", "-t", "main:1"],
         &["copy-mode", "-t", "main:1", "-s", "main:0"],
@@ -275,7 +275,7 @@ fn capture_pane_of_a_mode_like_3_8() {
 }
 
 #[test]
-fn capture_pane_to_buffers_like_3_8() {
+fn capture_pane_to_buffers() {
     let seen = like_3_8(&[
         &["capturep", "-t", "main:0", "-S", "0", "-E", "1"],
         &["capturep", "-t", "main:1", "-b", "named"],
@@ -287,7 +287,7 @@ fn capture_pane_to_buffers_like_3_8() {
 }
 
 #[test]
-fn clear_history_like_3_8() {
+fn clear_history_with_and_without_hyperlinks() {
     let seen = like_3_8(&[
         &["clearhist", "-t", "main:1"],
         &["clear-history", "-t", "main:0"],
@@ -299,7 +299,7 @@ fn clear_history_like_3_8() {
 }
 
 #[test]
-fn copy_mode_like_3_8() {
+fn copy_mode_enters_and_scrolls_up() {
     let seen = like_3_8(&[
         &["copy-mode", "-t", "main:0"],
         &[
@@ -323,7 +323,7 @@ fn copy_mode_like_3_8() {
 }
 
 #[test]
-fn copy_mode_leaves_like_3_8() {
+fn copy_mode_leaves() {
     let seen = like_3_8(&[
         &["copy-mode", "-t", "main:0"],
         &["copy-mode", "-q", "-t", "main:0"],
@@ -337,7 +337,7 @@ fn copy_mode_leaves_like_3_8() {
 }
 
 #[test]
-fn copy_mode_source_pane_like_3_8() {
+fn copy_mode_source_pane() {
     let seen = like_3_8(&[
         &["copy-mode", "-t", "main:1", "-s", "main:0"],
         &["copy-mode", "-t", "main:0", "-s", "nosuch"],
@@ -349,7 +349,7 @@ fn copy_mode_source_pane_like_3_8() {
 /// leaves out the empty lines but keeps one (this build's server
 /// panicked on an empty pane).
 #[test]
-fn copy_mode_from_a_pane_with_empty_lines_like_3_8() {
+fn copy_mode_from_a_pane_with_empty_lines() {
     const ASK: &str =
         "#{copy_cursor_x},#{copy_cursor_y} #{copy_position_limit} [#{copy_cursor_line}]";
     let seen = like_3_8(&[
@@ -380,7 +380,7 @@ fn copy_mode_from_a_pane_with_empty_lines_like_3_8() {
 /// when the cursor was on the last row. A view of another pane is not
 /// refreshed.
 #[test]
-fn copy_mode_refresh_now_like_3_8() {
+fn copy_mode_refresh_now() {
     // The later output is written to the panes' ttys by steps rather
     // than printed after a sleep, so it comes after every copy mode has
     // started however slow the clients are (on a loaded machine the
@@ -419,7 +419,7 @@ fn copy_mode_refresh_now_like_3_8() {
 /// refresh-on brings late output in by itself, but not while a
 /// selection is made (3.8).
 #[test]
-fn copy_mode_refresh_on_like_3_8() {
+fn copy_mode_refresh_on() {
     // The later output is written to the pane's tty by a step rather
     // than printed after a sleep, so it comes in the order of the steps
     // however slow the clients are (under ASan they were slow enough
@@ -455,7 +455,7 @@ fn copy_mode_refresh_on_like_3_8() {
 }
 
 #[test]
-fn clock_mode_like_3_8() {
+fn clock_mode_enters_and_gives_way_to_copy_mode() {
     let seen = like_3_8(&[
         &["clock-mode", "-t", "main:0"],
         &["clock-mode", "-t", "main:0"],
@@ -466,7 +466,7 @@ fn clock_mode_like_3_8() {
 }
 
 #[test]
-fn choose_tree_like_3_8() {
+fn choose_tree_enters_zoomed_and_refuses_a_bad_order() {
     let seen = like_3_8(&[
         &["choose-tree", "-t", "main:0"],
         &["choose-tree", "-Z", "-t", "main:1"],
@@ -477,7 +477,7 @@ fn choose_tree_like_3_8() {
 }
 
 #[test]
-fn choose_tree_flags_like_3_8() {
+fn choose_tree_flags() {
     let seen = like_3_8(&[
         &["choose-tree", "-s", "-t", "main:0"],
         &["send", "-t", "main:0", "q"],
@@ -502,7 +502,7 @@ fn choose_tree_flags_like_3_8() {
 }
 
 #[test]
-fn choose_client_and_buffer_like_3_8() {
+fn choose_client_and_buffer() {
     let seen = like_3_8(&[
         &["choose-client", "-t", "main:0"],
         &["choose-buffer", "-t", "main:1"],
@@ -516,7 +516,7 @@ fn choose_client_and_buffer_like_3_8() {
 }
 
 #[test]
-fn customize_mode_like_3_8() {
+fn customize_mode_enters() {
     let seen = like_3_8(&[
         &["customize-mode", "-t", "main:0"],
         &[
@@ -541,7 +541,7 @@ fn customize_mode_like_3_8() {
 }
 
 #[test]
-fn find_window_like_3_8() {
+fn find_window_matches_content_and_names() {
     let seen = like_3_8(&[
         &["find-window", "-t", "main:0", "styled"],
         &["send", "-t", "main:0", "q"],
@@ -566,7 +566,7 @@ fn find_window_like_3_8() {
 
 /// -k: the pane is killed when its mode exits, however it exits.
 #[test]
-fn modes_with_k_kill_the_pane_like_3_8() {
+fn modes_with_k_kill_the_pane() {
     let seen = like_3_8(&[
         &["splitw", "-d", "-t", "main:0", "exec sleep 1000"],
         &["splitw", "-d", "-t", "main:1", "exec sleep 1000"],
@@ -584,7 +584,7 @@ fn modes_with_k_kill_the_pane_like_3_8() {
 /// copy-mode -k, then the mode left by a page down past the bottom
 /// with -e, and by send-keys -X cancel.
 #[test]
-fn copy_mode_k_left_in_other_ways_like_3_8() {
+fn copy_mode_k_left_in_other_ways() {
     let seen = like_3_8(&[
         &["splitw", "-d", "-t", "main:0", "exec sleep 1000"],
         &["splitw", "-d", "-t", "main:0", "exec sleep 1000"],
