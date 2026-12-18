@@ -1,16 +1,24 @@
 [profile.ci]
+# Each CI job sets NEXTEST_TEST_THREADS for its runner. A job that does
+# not (macos) runs one test per CPU, not the default profile's count.
+test-threads = "num-cpus"
 fail-fast = false
 junit.path = "junit.xml"
 retries = 2
 
 [profile.default]
+# The tests mostly wait on servers and terminals, so many more than the
+# CPUs run at once: on 16 CPUs 64 at once took the integration tests
+# from about 245 s to about 90 s. NEXTEST_TEST_THREADS or -j overrides it.
+test-threads = 64
 slow-timeout = { period = "30s", terminate-after = 2 }
 
-# The byte and copy mode comparisons run every case on two servers in turn, and the
+# The byte and copy mode comparisons run every case on two servers, and the
 # benchmark runs a large file through ten servers. The copy mode net is CPU-bound,
-# and under ASan with twice as many tests as CPUs it took over a minute.
+# and under ASan with twice as many tests as CPUs it took over a minute; the drawn
+# copy mode cases took over a minute with 64 tests at once.
 [[profile.default.overrides]]
-filter = 'test(bytes_match_base_build) | test(cases_match_base_build) | test(bench_large_file) | test(/^copy_mode_net::/)'
+filter = 'test(bytes_match_base_build) | test(cases_match_base_build) | test(bench_large_file) | test(/^copy_mode_net::/) | test(/^copy_mode_draw::\w+_drawn$/)'
 slow-timeout = { period = "60s", terminate-after = 15 }
 
 # The regress scripts run up to two minutes (input-keys) and stop
@@ -18,3 +26,9 @@ slow-timeout = { period = "60s", terminate-after = 15 }
 [[profile.default.overrides]]
 filter = 'test(/^regress::/)'
 slow-timeout = { period = "60s", terminate-after = 6 }
+
+# Modules whose tests run 10 s or more start first, so that they do not
+# make the end of a run wait for them.
+[[profile.default.overrides]]
+filter = 'test(/^(terminal_keys|overlays|choose_order|floating_panes|times|waiting|copy_mode_draw|copy_mode_net|window_size|mouse_keys)::/)'
+priority = 50
