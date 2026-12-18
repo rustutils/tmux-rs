@@ -981,3 +981,546 @@ fn the_buffer_editor_is_a_modal_pane_like_3_8() {
     let got = mouse_like_3_8(&modal, &["e"]);
     assert_eq!(got.matches("f1").count(), 2, "{got}");
 }
+
+// What regress/modal-pane.sh checks that the comparisons above do not:
+// modal panes that are detached, kept, dead or capture keys, the mouse
+// and editors with one, and floating panes over a zoom. These check this
+// build alone, as the script does, and wait for what changes rather than
+// for a time.
+
+mod modal_script {
+    use std::time::Duration;
+
+    use super::super::harness::{PtyClient, TmuxTestHarness, wait_until};
+
+    const T: Duration = Duration::from_secs(10);
+
+    /// Runs `args` and returns its output, trimmed.
+    fn run(h: &TmuxTestHarness, args: &[&str]) -> String {
+        let r = h.cmd().args(args).run();
+        r.assert_success();
+        r.stdout_trimmed()
+    }
+
+    /// `format` expanded for `target`.
+    fn fmt(h: &TmuxTestHarness, target: &str, format: &str) -> String {
+        run(h, &["display-message", "-p", "-t", target, format])
+    }
+
+    /// Waits until `format` for `target` is `want`.
+    fn wait_fmt(h: &TmuxTestHarness, target: &str, format: &str, want: &str) {
+        h.wait_for_in(target, format, |v| v == want, T);
+    }
+
+    /// A server with session `modal`: %0 and %1 side by side in an 80 by
+    /// 24 window, running cat, %0 active.
+    fn server() -> TmuxTestHarness {
+        let mut h = TmuxTestHarness::new();
+        h.new_session()
+            .args(["-s", "modal", "-x", "80", "-y", "24", "cat"])
+            .run()
+            .assert_success();
+        run(&h, &["split-window", "-h", "-t", "%0", "cat"]);
+        run(&h, &["select-pane", "-t", "%0"]);
+        h
+    }
+
+    /// A modal pane 20 by 5 at 20,10 over %0, made with new-pane `flags`
+    /// running `program`. Returns its ID.
+    fn new_modal(h: &TmuxTestHarness, flags: &str, program: &str) -> String {
+        run(
+            h,
+            &[
+                "new-pane",
+                flags,
+                "-P",
+                "-F",
+                "#{pane_id}",
+                "-t",
+                "%0",
+                "-x",
+                "20",
+                "-y",
+                "5",
+                "-X",
+                "20",
+                "-Y",
+                "10",
+                program,
+            ],
+        )
+    }
+
+    /// A client of session `modal` in an 80 by 24 terminal.
+    fn client(h: &TmuxTestHarness) -> PtyClient {
+        let c = PtyClient::attach_to(h, "modal", 80, 24);
+        h.wait_for("#{session_attached}", |v| v == "1", T);
+        c
+    }
+
+    /// An SGR mouse report for `button` at column `col` and row `row`,
+    /// both from 1 as the script writes them.
+    fn mouse(c: &mut PtyClient, button: u32, col: u16, row: u16, press: bool) {
+        c.mouse(button, col - 1, row - 1, press);
+    }
+
+    /// A drag with `button` (0 plain, 8 meta, 16 ctrl) from one cell to
+    /// another, both from 1.
+    fn drag(c: &mut PtyClient, button: u32, from: (u16, u16), to: (u16, u16)) {
+        mouse(c, button, from.0, from.1, true);
+        mouse(c, button + 32, to.0, to.1, true);
+        mouse(c, button, to.0, to.1, false);
+    }
+
+    fn number(h: &TmuxTestHarness, target: &str, format: &str) -> u16 {
+        fmt(h, target, format).parse().expect("a number")
+    }
+
+    #[test]
+    fn a_detached_modal_pane_is_still_the_active_pane() {
+        let h = server();
+        let modal = new_modal(&h, "-Od", "cat");
+        assert_eq!(fmt(&h, &modal, "#{pane_modal_flag}:#{pane_active}"), "1:1");
+        assert_eq!(fmt(&h, "modal:0", "#{window_modal_pane}"), modal);
+        run(&h, &["kill-pane", "-t", &modal]);
+        assert_eq!(fmt(&h, "modal:0", "#{window_modal_pane}"), "");
+        assert_eq!(fmt(&h, "modal:0", "#{pane_id}"), "%0");
+        // -K without -O is ignored.
+        let plain = new_modal(&h, "-Kd", "cat");
+        assert_eq!(fmt(&h, &plain, "#{pane_modal_flag}"), "0");
+    }
+
+    #[test]
+    fn a_pane_cannot_be_joined_into_a_modal_pane() {
+        let h = server();
+        let modal = new_modal(&h, "-O", "cat");
+        let r = h.cmd().args(["join-pane", "-s", "%0", "-t", &modal]).run();
+        r.assert_failure();
+        assert_eq!(r.stderr_str().trim(), "pane is modal");
+    }
+
+    #[test]
+    fn the_modal_pane_stays_active_across_windows_and_takes_keys() {
+        let h = server();
+        let modal = new_modal(&h, "-O", "cat");
+        run(
+            &h,
+            &["new-window", "-d", "-t", "modal:", "-n", "other", "cat"],
+        );
+        run(&h, &["select-window", "-t", "modal:other"]);
+        run(&h, &["select-window", "-t", "modal:0"]);
+        assert_eq!(fmt(&h, "modal:0", "#{pane_id}"), modal);
+        run(&h, &["send-keys", "-t", "modal:0", "modal-key", "Enter"]);
+        wait_until("the key in the modal pane", T, || {
+            let screen = h.capture_pane_target(&modal);
+            if screen.contains("modal-key") {
+                Ok(())
+            } else {
+                Err(screen)
+            }
+        });
+        assert!(!h.capture_pane_target("%0").contains("modal-key"));
+    }
+
+    #[test]
+    fn a_kept_modal_pane_stays_modal_when_dead_and_respawned() {
+        let h = server();
+        run(&h, &["resize-pane", "-Z", "-t", "%0"]);
+        let modal = new_modal(&h, "-Ok", "printf done");
+        wait_fmt(
+            &h,
+            &modal,
+            "#{pane_dead}:#{pane_modal_flag}:#{pane_active}",
+            "1:1:1",
+        );
+        run(&h, &["respawn-pane", "-k", "-t", &modal, "cat"]);
+        assert_eq!(
+            fmt(&h, &modal, "#{pane_dead}:#{pane_modal_flag}:#{pane_active}"),
+            "0:1:1"
+        );
+        run(&h, &["select-pane", "-t", "%1"]);
+        assert_eq!(fmt(&h, "modal:0", "#{pane_id}"), modal);
+        run(&h, &["kill-pane", "-t", &modal]);
+        assert_eq!(fmt(&h, "modal:0", "#{window_modal_pane}"), "");
+        assert_eq!(
+            fmt(
+                &h,
+                "%0",
+                "#{pane_active}:#{window_zoomed_flag}:#{pane_zoomed_flag}"
+            ),
+            "1:1:1"
+        );
+    }
+
+    /// A program that waits for a line and exits with it as its status.
+    const EXIT_WITH_LINE: &str = "sh -c 'read x; exit $x'";
+
+    #[test]
+    fn a_dead_modal_pane_closes_on_a_key_only_as_remain_on_exit_says() {
+        let h = server();
+        let mut c = client(&h);
+
+        // remain-on-exit on: Escape does not close it without -D.
+        let modal = new_modal(&h, "-O", EXIT_WITH_LINE);
+        run(&h, &["set", "-p", "-t", &modal, "remain-on-exit", "on"]);
+        run(&h, &["send-keys", "-t", &modal, "0", "Enter"]);
+        wait_fmt(&h, &modal, "#{pane_dead}:#{pane_modal_flag}", "1:1");
+        // As if typed: on the terminal, the key settle sends would make
+        // this Escape a meta key.
+        let name = run(&h, &["list-clients", "-F", "#{client_name}"]);
+        run(&h, &["send-keys", "-K", "-c", &name, "Escape"]);
+        c.settle(&h);
+        assert_eq!(fmt(&h, "modal:0", "#{window_modal_pane}"), modal);
+        run(&h, &["kill-pane", "-t", &modal]);
+
+        // failed-key: a pane whose program succeeded goes at once.
+        let modal = new_modal(&h, "-O", EXIT_WITH_LINE);
+        run(
+            &h,
+            &["set", "-p", "-t", &modal, "remain-on-exit", "failed-key"],
+        );
+        run(&h, &["send-keys", "-t", &modal, "0", "Enter"]);
+        wait_fmt(&h, "modal:0", "#{window_modal_pane}", "");
+
+        // failed-key: one whose program failed stays until a key.
+        let modal = new_modal(&h, "-O", EXIT_WITH_LINE);
+        run(
+            &h,
+            &["set", "-p", "-t", &modal, "remain-on-exit", "failed-key"],
+        );
+        run(&h, &["send-keys", "-t", &modal, "1", "Enter"]);
+        wait_fmt(&h, &modal, "#{pane_dead}:#{pane_modal_flag}", "1:1");
+        assert_eq!(
+            run(&h, &["show", "-pv", "-t", &modal, "remain-on-exit"]),
+            "failed-key"
+        );
+        c.write(b"a");
+        wait_fmt(&h, "modal:0", "#{window_modal_pane}", "");
+    }
+
+    #[test]
+    fn the_mouse_outside_a_modal_pane_runs_no_binding() {
+        let h = server();
+        run(&h, &["resize-pane", "-Z", "-t", "%0"]);
+        let modal = new_modal(&h, "-O", "cat");
+        run(&h, &["set", "-g", "mouse", "on"]);
+        run(&h, &["set", "-g", "focus-follows-mouse", "on"]);
+        run(&h, &["set", "-g", "@modal-mouse", ""]);
+        run(
+            &h,
+            &[
+                "bind",
+                "-n",
+                "MouseDown1Pane",
+                "set",
+                "-gF",
+                "@modal-mouse",
+                "#{mouse_pane}",
+            ],
+        );
+        run(&h, &["bind", "x", "set", "-g", "@modal-prefix", "yes"]);
+        let mut c = client(&h);
+
+        // A click, a ctrl drag and a move outside it do nothing.
+        let panes = fmt(&h, "modal:0", "#{window_panes}");
+        mouse(&mut c, 0, 1, 1, true);
+        mouse(&mut c, 0, 1, 1, false);
+        drag(&mut c, 16, (1, 1), (8, 3));
+        mouse(&mut c, 35, 1, 1, true);
+        c.settle(&h);
+        assert_eq!(run(&h, &["show", "-gv", "@modal-mouse"]), "");
+        assert_eq!(
+            fmt(&h, "modal:0", "#{window_panes}:#{pane_id}"),
+            format!("{panes}:{modal}")
+        );
+
+        // A click inside runs the binding for it.
+        let left = number(&h, &modal, "#{pane_left}");
+        let top = number(&h, &modal, "#{pane_top}");
+        mouse(&mut c, 0, left + 1, top + 1, true);
+        mouse(&mut c, 0, left + 1, top + 1, false);
+        h.wait_for("#{@modal-mouse}", |v| v == modal, T);
+
+        // A drag of its right border makes it wider.
+        let width = number(&h, &modal, "#{pane_width}");
+        let right = left + width + 1;
+        drag(&mut c, 0, (right, top + 1), (right + 5, top + 1));
+        h.wait_for_in(
+            &modal,
+            "#{pane_width}",
+            |v| v.parse::<u16>().is_ok_and(|w| w > width),
+            T,
+        );
+
+        // The prefix table still works.
+        c.write(b"\x02x");
+        h.wait_for("#{@modal-prefix}", |v| v == "yes", T);
+    }
+
+    #[test]
+    fn the_customize_mode_editor_is_a_modal_pane() {
+        let h = server();
+        run(&h, &["set", "-g", "editor", "sh -c 'exec sleep 1000' sh"]);
+        run(&h, &["set", "-g", "@modal-custom", "old"]);
+        let mut c = client(&h);
+        run(
+            &h,
+            &[
+                "customize-mode",
+                "-t",
+                "%0",
+                "-f",
+                "#{==:#{option_name},@modal-custom}",
+            ],
+        );
+        let panes: u32 = fmt(&h, "modal:0", "#{window_panes}")
+            .parse()
+            .expect("a number");
+        c.write(b"j\x1b[Cje");
+        let editor = h.wait_for_in("modal:0", "#{window_modal_pane}", |v| !v.is_empty(), T);
+        assert_eq!(
+            fmt(&h, "modal:0", "#{window_panes}"),
+            (panes + 1).to_string()
+        );
+        assert_eq!(fmt(&h, &editor, "#{pane_modal_flag}:#{pane_active}"), "1:1");
+        run(&h, &["kill-pane", "-t", &editor]);
+        assert_eq!(fmt(&h, "modal:0", "#{window_modal_pane}"), "");
+    }
+
+    #[test]
+    fn a_key_capturing_modal_pane_gets_the_prefix_and_closes_on_escape() {
+        let h = server();
+        run(&h, &["set", "-g", "mouse", "on"]);
+        run(&h, &["set", "-g", "@modal-prefix", "no"]);
+        run(&h, &["set", "-g", "@modal-root", "no"]);
+        run(&h, &["bind", "x", "set", "-g", "@modal-prefix", "yes"]);
+        run(&h, &["bind", "-n", "z", "set", "-g", "@modal-root", "yes"]);
+        let mut c = client(&h);
+
+        let modal = new_modal(&h, "-ODK", "cat");
+        c.write(b"\x02xz\r");
+        wait_until("the keys in the modal pane", T, || {
+            let screen = h.capture_pane_target(&modal);
+            if screen.contains("xz") {
+                Ok(())
+            } else {
+                Err(screen)
+            }
+        });
+        assert_eq!(run(&h, &["show", "-gv", "@modal-prefix"]), "no");
+        assert_eq!(run(&h, &["show", "-gv", "@modal-root"]), "no");
+
+        // A meta drag still moves it.
+        let left = number(&h, &modal, "#{pane_left}");
+        let top = number(&h, &modal, "#{pane_top}");
+        drag(&mut c, 8, (left + 2, top + 2), (left + 7, top + 4));
+        h.wait_for_in(
+            &modal,
+            "#{pane_left},#{pane_top}",
+            |v| v != format!("{left},{top}"),
+            T,
+        );
+
+        c.write(b"\x1b");
+        wait_fmt(&h, "modal:0", "#{window_modal_pane}", "");
+
+        // So does C-c, even when its program ignores it.
+        new_modal(&h, "-ODK", "trap '' INT; exec cat");
+        c.write(b"\x03");
+        wait_fmt(&h, "modal:0", "#{window_modal_pane}", "");
+    }
+
+    #[test]
+    fn switching_to_and_from_a_float_over_zoom_keeps_the_zoom() {
+        let h = server();
+        let _c = client(&h);
+        run(&h, &["resize-pane", "-Z", "-t", "%0"]);
+        let over = new_modal(&h, "-A", "cat");
+        assert_eq!(
+            fmt(&h, &over, "#{pane_floating_flag}:#{pane_active}"),
+            "1:1"
+        );
+        assert!(fmt(&h, &over, "#{pane_flags}").contains('A'));
+        let name = run(&h, &["list-clients", "-F", "#{client_name}"]);
+        for target in ["%0", over.as_str(), "%0", over.as_str()] {
+            run(&h, &["switch-client", "-c", &name, "-t", target]);
+            assert_eq!(
+                fmt(&h, target, "#{window_zoomed_flag}:#{pane_active}"),
+                "1:1",
+                "{target}"
+            );
+        }
+        run(&h, &["kill-pane", "-t", &over]);
+        assert_eq!(
+            fmt(&h, "%0", "#{window_zoomed_flag}:#{pane_zoomed_flag}"),
+            "1:1"
+        );
+        run(&h, &["resize-pane", "-Z", "-t", "%0"]);
+        // A tiled pane has no A flag.
+        let tiled = new_modal(&h, "-ALd", "cat");
+        assert!(!fmt(&h, &tiled, "#{pane_flags}").contains('A'));
+    }
+
+    #[test]
+    fn zooming_hides_floating_panes_but_those_over_the_zoom() {
+        let h = server();
+        let mut c = client(&h);
+        let over = new_modal(&h, "-Ad", "cat");
+        let under = run(
+            &h,
+            &[
+                "new-pane",
+                "-dP",
+                "-F",
+                "#{pane_id}",
+                "-t",
+                "%0",
+                "-x",
+                "15",
+                "-y",
+                "4",
+                "-X",
+                "2",
+                "-Y",
+                "2",
+                "cat",
+            ],
+        );
+        run(&h, &["resize-pane", "-Z", "-t", "%0"]);
+        assert_eq!(fmt(&h, &over, "#{pane_floating_flag}"), "1");
+        assert_eq!(fmt(&h, &under, "#{pane_floating_flag}"), "0");
+        assert_eq!(
+            fmt(&h, "%0", "#{window_zoomed_flag}:#{pane_zoomed_flag}"),
+            "1:1"
+        );
+
+        // A move while zoomed is kept when the zoom ends.
+        run(&h, &["select-pane", "-t", &over]);
+        let left = number(&h, &over, "#{pane_left}");
+        let top = number(&h, &over, "#{pane_top}");
+        drag(&mut c, 8, (left + 2, top + 2), (left + 7, top + 4));
+        let moved = h.wait_for_in(
+            &over,
+            "#{pane_left}:#{pane_top}",
+            |v| v != format!("{left}:{top}"),
+            T,
+        );
+        assert_eq!(
+            fmt(&h, "%0", "#{window_zoomed_flag}:#{pane_zoomed_flag}"),
+            "1:1"
+        );
+        run(&h, &["resize-pane", "-Z", "-t", "%0"]);
+        assert_eq!(fmt(&h, &over, "#{pane_left}:#{pane_top}"), moved);
+        assert_eq!(fmt(&h, &under, "#{pane_floating_flag}"), "1");
+
+        // A resize with the pane over the zoom active zooms %0 again.
+        run(&h, &["resize-pane", "-Z", "-t", "%0"]);
+        run(&h, &["select-pane", "-t", &over]);
+        run(
+            &h,
+            &["resize-window", "-t", "modal:0", "-x", "90", "-y", "30"],
+        );
+        assert_eq!(
+            fmt(
+                &h,
+                "%0",
+                "#{window_width}x#{window_height}:#{window_zoomed_flag}:#{pane_zoomed_flag}"
+            ),
+            "90x30:1:1"
+        );
+        assert_eq!(
+            fmt(&h, &over, "#{pane_floating_flag}:#{pane_active}"),
+            "1:1"
+        );
+
+        // A pane over the zoom that exits leaves the zoom too.
+        let dying = new_modal(&h, "-Ad", "true");
+        wait_until("the pane to exit", T, || {
+            let panes = run(&h, &["list-panes", "-a", "-F", "#{pane_id}"]);
+            if panes.lines().any(|p| p == dying) {
+                Err(panes)
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(
+            fmt(&h, "%0", "#{window_zoomed_flag}:#{pane_zoomed_flag}"),
+            "1:1"
+        );
+    }
+
+    #[test]
+    fn a_floating_zoom_target_goes_behind_panes_over_the_zoom() {
+        let h = server();
+        let target = run(
+            &h,
+            &[
+                "new-pane",
+                "-dP",
+                "-F",
+                "#{pane_id}",
+                "-t",
+                "%0",
+                "-x",
+                "30",
+                "-y",
+                "10",
+                "-X",
+                "10",
+                "-Y",
+                "5",
+                "cat",
+            ],
+        );
+        let over = run(
+            &h,
+            &[
+                "new-pane",
+                "-AdP",
+                "-F",
+                "#{pane_id}",
+                "-t",
+                "%0",
+                "-x",
+                "15",
+                "-y",
+                "5",
+                "-X",
+                "15",
+                "-Y",
+                "8",
+                "cat",
+            ],
+        );
+        run(&h, &["select-pane", "-t", &target]);
+        assert_eq!(fmt(&h, &target, "#{pane_z}"), "0");
+        assert_eq!(fmt(&h, &over, "#{pane_z}"), "1");
+
+        run(&h, &["resize-pane", "-Z", "-t", &target]);
+        assert_eq!(
+            fmt(
+                &h,
+                &target,
+                "#{window_zoomed_flag}:#{pane_zoomed_flag}:#{pane_floating_flag}:#{pane_z}"
+            ),
+            "1:1:0:2"
+        );
+        assert_eq!(fmt(&h, &over, "#{pane_floating_flag}:#{pane_z}"), "1:0");
+        run(&h, &["select-pane", "-t", &over]);
+        assert_eq!(
+            fmt(&h, &over, "#{window_zoomed_flag}:#{pane_active}"),
+            "1:1"
+        );
+        run(&h, &["resize-pane", "-Z", "-t", &target]);
+        assert_eq!(fmt(&h, &over, "#{pane_active}:#{pane_z}"), "1:0");
+        assert_eq!(fmt(&h, &target, "#{pane_floating_flag}:#{pane_z}"), "1:1");
+
+        // If the target stays active, it comes back to the front.
+        run(&h, &["select-pane", "-t", &target]);
+        run(&h, &["resize-pane", "-Z", "-t", &target]);
+        assert_eq!(fmt(&h, &over, "#{pane_floating_flag}:#{pane_z}"), "1:0");
+        run(&h, &["resize-pane", "-Z", "-t", &target]);
+        assert_eq!(fmt(&h, &target, "#{pane_active}:#{pane_z}"), "1:0");
+        assert_eq!(fmt(&h, &over, "#{pane_z}"), "1");
+    }
+}
