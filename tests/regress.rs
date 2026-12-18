@@ -392,6 +392,7 @@ regress! {
     show_options_output = "show-options-output";
     #[ignore = "needs split-window -W"]
     split_window_wait_kill = "split-window-wait-kill";
+    #[ignore = "replaced by status_draw::trimming_counts_what_a_value_draws"]
     style_trim = "style-trim";
     swap_pane_zoom_error = "swap-pane-zoom-error";
     #[ignore = "needs switch-mode"]

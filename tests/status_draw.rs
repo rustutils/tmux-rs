@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use super::harness::wait_until;
 use super::prompt_draw::{Nested, STATUS, WIDTH};
 
 const T: Duration = Duration::from_secs(5);
@@ -154,4 +155,124 @@ fn ranges_end_where_their_text_ends() {
     assert_eq!(n.inner.query("#{window_index}"), "1");
     n.click(2, STATUS);
     n.inner.wait_for("#{window_index}", |v| v == "0", T);
+}
+
+/// Values with `#` and styles in them, from regress/style-trim.sh: for
+/// each value of V, a format with what it expands to and what the
+/// status line draws, written as the script writes it, without the
+/// `ESC [` that starts each style.
+const TRIMMED: &[(&str, &[(&str, &str, &str)])] = &[
+    // Drawn as #0.
+    (
+        "#0",
+        &[
+            ("#{V} #{w:V}", "#0 2", "#0 2"),
+            ("#{=3:V}", "#0", "#0"),
+            ("#{=-3:V}", "#0", "#0"),
+        ],
+    ),
+    // Drawn as #0.
+    (
+        "###[bg=yellow]0",
+        &[
+            ("#{V} #{w:V}", "###[bg=yellow]0 2", "#43m0 249m"),
+            ("#{=3:V}", "###[bg=yellow]0", "#43m049m"),
+            ("#{=-3:V}", "###[bg=yellow]0", "#43m049m"),
+        ],
+    ),
+    // Drawn as #0123456.
+    (
+        "#0123456",
+        &[
+            ("#{V} #{w:V}", "#0123456 8", "#0123456 8"),
+            ("#{=3:V}", "#01", "#01"),
+            ("#{=-3:V}", "456", "456"),
+        ],
+    ),
+    // Drawn as #0123456.
+    (
+        "##0123456",
+        &[
+            ("#{V} #{w:V}", "##0123456 8", "#0123456 8"),
+            ("#{=3:V}", "##01", "#01"),
+            ("#{=-3:V}", "456", "456"),
+        ],
+    ),
+    // Drawn as ##0123456.
+    (
+        "###0123456",
+        &[
+            ("#{V} #{w:V}", "###0123456 9", "##0123456 9"),
+            ("#{=3:V}", "####0", "##0"),
+            ("#{=-3:V}", "456", "456"),
+        ],
+    ),
+    // Drawn as 0123456.
+    (
+        "#[bg=yellow]0123456",
+        &[
+            ("#{V} #{w:V}", "#[bg=yellow]0123456 7", "43m0123456 749m"),
+            ("#{=3:V}", "#[bg=yellow]012", "43m01249m"),
+            ("#{=-3:V}", "#[bg=yellow]456", "43m45649m"),
+        ],
+    ),
+    // Drawn as #[bg=yellow]0123456.
+    (
+        "##[bg=yellow]0123456",
+        &[
+            ("#{V} #{w:V}", "##[bg=yellow]0123456 19", "#[bg=yellow]0123456 19"),
+            ("#{=3:V}", "##[b", "#[b"),
+            ("#{=-3:V}", "456", "456"),
+        ],
+    ),
+    // Drawn as #0123456.
+    (
+        "###[bg=yellow]0123456",
+        &[
+            ("#{V} #{w:V}", "###[bg=yellow]0123456 8", "#43m0123456 849m"),
+            ("#{=3:V}", "###[bg=yellow]01", "#43m0149m"),
+            ("#{=-3:V}", "#[bg=yellow]456", "43m45649m"),
+        ],
+    ),
+    // Drawn as ##[bg=yellow]0123456.
+    (
+        "####[bg=yellow]0123456",
+        &[
+            ("#{V} #{w:V}", "####[bg=yellow]0123456 20", "##[bg=yellow]0123456 20"),
+            ("#{=3:V}", "####[", "##["),
+            ("#{=-3:V}", "456", "456"),
+        ],
+    ),
+    // Drawn as ###0123456.
+    (
+        "#####[bg=yellow]0123456",
+        &[
+            ("#{V} #{w:V}", "#####[bg=yellow]0123456 9", "##43m0123456 949m"),
+            ("#{=3:V}", "#####[bg=yellow]0", "##43m049m"),
+            ("#{=-3:V}", "#[bg=yellow]456", "43m45649m"),
+        ],
+    ),
+];
+
+/// A value's width and trimming count `##` as the one `#` it draws, and
+/// keep a style whole: what `#{V}`, `#{w:V}`, `#{=3:V}` and `#{=-3:V}`
+/// expand to, and what the status line draws for each.
+#[test]
+fn trimming_counts_what_a_value_draws() {
+    let n = Nested::new(&[&["set", "-g", "status-style", "fg=default,bg=default"]]);
+    for (value, cases) in TRIMMED {
+        n.run(&["setenv", "-g", "V", value]);
+        for (format, expanded, drawn) in *cases {
+            assert_eq!(n.inner.query(format), *expanded, "{format} of {value}");
+            // A line unlike any case first, so the wait below cannot
+            // pass on what the case before drew.
+            n.run(&["set", "-g", "status-format[0]", "-"]);
+            n.wait_line(STATUS, |l| l == "-");
+            n.run(&["set", "-g", "status-format[0]", format]);
+            wait_until(&format!("{format} of {value} to draw {drawn:?}"), T, || {
+                let got = n.styled(STATUS).replace("\x1b[", "");
+                if got == *drawn { Ok(()) } else { Err(got) }
+            });
+        }
+    }
 }
