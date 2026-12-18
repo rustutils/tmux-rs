@@ -144,7 +144,7 @@ fn with_three<'a>(rest: &[&'a [&'a str]]) -> Vec<&'a [&'a str]> {
 // new-window
 
 #[test]
-fn new_window_prints_like_3_8() {
+fn new_window_prints() {
     let out = like_3_8(&[
         &["neww", "-P"],
         &[
@@ -159,7 +159,7 @@ fn new_window_prints_like_3_8() {
 }
 
 #[test]
-fn new_window_places_like_3_8() {
+fn new_window_places() {
     like_3_8(&with_three(&[
         &["neww", "-d", "-a", "-t", ":1", "-n", "after"],
         &["neww", "-d", "-b", "-t", ":0", "-n", "before"],
@@ -171,7 +171,7 @@ fn new_window_places_like_3_8() {
 }
 
 #[test]
-fn new_window_with_a_command_and_environment_like_3_8() {
+fn new_window_with_a_command_and_environment() {
     like_3_8(&[
         &["neww", "-d", "-c", "/tmp", "-e", "FOO=bar", "sleep 999"],
         &["neww", "-d", "-n", "#{session_name}x", "sleep", "998"],
@@ -181,7 +181,7 @@ fn new_window_with_a_command_and_environment_like_3_8() {
 }
 
 #[test]
-fn new_window_names_like_3_8() {
+fn new_window_names() {
     like_3_8(&[
         &["neww", "-d", "-n", ""],
         &["neww", "-d", "-n", "a\u{1}b"],
@@ -191,7 +191,7 @@ fn new_window_names_like_3_8() {
 }
 
 #[test]
-fn new_window_selects_with_s_like_3_8() {
+fn new_window_selects_with_s() {
     like_3_8(&with_three(&[
         &["neww", "-S", "-n", "two"],
         &["neww", "-S", "-t", ":1"],
@@ -204,7 +204,7 @@ fn new_window_selects_with_s_like_3_8() {
 }
 
 #[test]
-fn new_window_empty_like_3_8() {
+fn new_window_empty() {
     like_3_8(&[
         &["neww", "-E", "sleep", "5"],
         &["neww", "-E", "sleep 5"],
@@ -231,7 +231,7 @@ fn new_window_empty_like_3_8() {
 }
 
 #[test]
-fn new_window_errors_like_3_8() {
+fn new_window_errors() {
     like_3_8(&[
         &["neww", "-t", "nosuch:"],
         &["neww", "-t", ":0"],
@@ -243,7 +243,7 @@ fn new_window_errors_like_3_8() {
 // kill-window and unlink-window
 
 #[test]
-fn kill_window_like_3_8() {
+fn kill_window_one_or_all_but_one() {
     like_3_8(&with_three(&[
         &["killw", "-t", ":2"],
         &["killw"],
@@ -253,7 +253,7 @@ fn kill_window_like_3_8() {
 }
 
 #[test]
-fn kill_window_with_a_filter_like_3_8() {
+fn kill_window_with_a_filter() {
     like_3_8(&with_three(&[
         &["killw", "-f", "1"],
         &["killw", "-a", "-t", ":0", "-f", "#{==:#{window_name},two}"],
@@ -265,7 +265,7 @@ fn kill_window_with_a_filter_like_3_8() {
 }
 
 #[test]
-fn kill_window_with_a_filter_keeps_a_linked_target_like_3_8() {
+fn kill_window_with_a_filter_keeps_a_linked_target() {
     like_3_8(&with_three(&[
         &["linkw", "-s", ":0", "-t", ":5"],
         &["killw", "-a", "-t", ":0", "-f", "#{==:#{window_name},one}"],
@@ -273,7 +273,7 @@ fn kill_window_with_a_filter_keeps_a_linked_target_like_3_8() {
 }
 
 #[test]
-fn kill_the_last_window_like_3_8() {
+fn kill_the_last_window() {
     like_3_8(&[
         &["new", "-d", "-s", "other"],
         &["killw", "-t", "main:0"],
@@ -282,7 +282,7 @@ fn kill_the_last_window_like_3_8() {
 }
 
 #[test]
-fn kill_window_in_a_group_like_3_8() {
+fn kill_window_in_a_group() {
     like_3_8(&with_three(&[
         &["new", "-d", "-s", "grp", "-t", "main"],
         &["selectw", "-t", "grp:2"],
@@ -292,7 +292,7 @@ fn kill_window_in_a_group_like_3_8() {
 }
 
 #[test]
-fn kill_a_linked_window_like_3_8() {
+fn kill_a_linked_window() {
     like_3_8(&with_three(&[
         &["new", "-d", "-s", "other"],
         &["linkw", "-s", "main:1", "-t", "other:5"],
@@ -303,7 +303,7 @@ fn kill_a_linked_window_like_3_8() {
 }
 
 #[test]
-fn unlink_window_like_3_8() {
+fn unlink_window_only_when_linked_elsewhere() {
     like_3_8(&with_three(&[
         &["new", "-d", "-s", "other"],
         &["linkw", "-s", "main:1", "-t", "other:5"],
@@ -320,7 +320,7 @@ fn unlink_window_like_3_8() {
 // rename-window
 
 #[test]
-fn rename_window_like_3_8() {
+fn rename_window_with_formats_and_controls() {
     like_3_8(&with_three(&[
         &["renamew", "first"],
         &["renamew", "-t", ":2", "#{session_name}-x"],
@@ -334,7 +334,7 @@ fn rename_window_like_3_8() {
 // select-window, next-window, previous-window, last-window
 
 #[test]
-fn select_window_like_3_8() {
+fn select_window_next_previous_last_and_toggle() {
     like_3_8(&with_three(&[
         &["selectw", "-t", ":2"],
         &["selectw", "-l"],
@@ -348,7 +348,7 @@ fn select_window_like_3_8() {
 }
 
 #[test]
-fn next_previous_and_last_window_like_3_8() {
+fn next_previous_and_last_window() {
     like_3_8(&with_three(&[
         &["next"],
         &["next"],
@@ -364,12 +364,12 @@ fn next_previous_and_last_window_like_3_8() {
 }
 
 #[test]
-fn last_window_errors_like_3_8() {
+fn last_window_errors() {
     like_3_8(&[&["last"], &["selectw", "-l"], &["next"], &["prev"]]);
 }
 
 #[test]
-fn next_window_with_alerts_like_3_8() {
+fn next_window_with_alerts() {
     like_3_8(&with_three(&[
         &["set", "-g", "bell-action", "any"],
         &["neww", "-d", "-n", "bell", "printf '\\a'; sleep 1000"],
@@ -382,7 +382,7 @@ fn next_window_with_alerts_like_3_8() {
 }
 
 #[test]
-fn select_window_in_a_group_like_3_8() {
+fn select_window_in_a_group() {
     like_3_8(&with_three(&[
         &["new", "-d", "-s", "grp", "-t", "main"],
         &["selectw", "-t", "grp:2"],
@@ -395,7 +395,7 @@ fn select_window_in_a_group_like_3_8() {
 // swap-window
 
 #[test]
-fn swap_window_like_3_8() {
+fn swap_window_within_and_between_sessions() {
     like_3_8(&with_three(&[
         &["swapw", "-s", ":1", "-t", ":2"],
         &["swapw", "-d", "-s", ":0", "-t", ":3"],
@@ -407,7 +407,7 @@ fn swap_window_like_3_8() {
 }
 
 #[test]
-fn swap_window_in_a_group_like_3_8() {
+fn swap_window_in_a_group() {
     like_3_8(&with_three(&[
         &["new", "-d", "-s", "grp", "-t", "main"],
         &["new", "-d", "-s", "other"],
@@ -419,7 +419,7 @@ fn swap_window_in_a_group_like_3_8() {
 // move-window and link-window
 
 #[test]
-fn move_window_like_3_8() {
+fn move_window_to_an_index_and_renumbering() {
     like_3_8(&with_three(&[
         &["movew", "-s", ":1", "-t", ":7"],
         &["movew", "-d", "-s", ":2", "-t", ":8"],
@@ -433,7 +433,7 @@ fn move_window_like_3_8() {
 }
 
 #[test]
-fn move_window_renumbers_like_3_8() {
+fn move_window_renumbers() {
     like_3_8(&with_three(&[
         &["killw", "-t", ":1"],
         &["movew", "-r", "-t", "main"],
@@ -444,7 +444,7 @@ fn move_window_renumbers_like_3_8() {
 }
 
 #[test]
-fn link_window_like_3_8() {
+fn link_window_to_free_and_taken_indexes() {
     like_3_8(&with_three(&[
         &["new", "-d", "-s", "other"],
         &["linkw", "-s", "main:1", "-t", "other:"],
@@ -460,7 +460,7 @@ fn link_window_like_3_8() {
 }
 
 #[test]
-fn link_window_into_a_group_like_3_8() {
+fn link_window_into_a_group() {
     like_3_8(&with_three(&[
         &["new", "-d", "-s", "grp", "-t", "main"],
         &["linkw", "-s", "main:1", "-t", "grp:5"],
@@ -473,7 +473,7 @@ fn link_window_into_a_group_like_3_8() {
 // respawn-window
 
 #[test]
-fn respawn_window_like_3_8() {
+fn respawn_window_with_a_command_directory_and_environment() {
     like_3_8(&[
         &["respawnw"],
         &["respawnw", "-k"],
@@ -485,7 +485,7 @@ fn respawn_window_like_3_8() {
 }
 
 #[test]
-fn respawn_a_dead_window_like_3_8() {
+fn respawn_a_dead_window() {
     like_3_8(&[
         &["set", "-g", "remain-on-exit", "on"],
         &["neww", "-d", "true"],
@@ -496,7 +496,7 @@ fn respawn_a_dead_window_like_3_8() {
 }
 
 #[test]
-fn respawn_window_empty_like_3_8() {
+fn respawn_window_empty() {
     // -k over a running program would close the emptied pane, as
     // respawn-pane -k -E does, so the window is dead first.
     like_3_8(&[
@@ -522,7 +522,7 @@ fn respawn_window_empty_like_3_8() {
 // resize-window
 
 #[test]
-fn resize_window_like_3_8() {
+fn resize_window_by_size_direction_and_client() {
     like_3_8(&[
         &["resizew", "-x", "60", "-y", "20"],
         &["resizew", "-L", "5"],
@@ -536,7 +536,7 @@ fn resize_window_like_3_8() {
 }
 
 #[test]
-fn resize_window_errors_like_3_8() {
+fn resize_window_errors() {
     like_3_8(&[
         &["resizew", "-x", "0"],
         &["resizew", "-x", "x"],
@@ -564,7 +564,7 @@ fn with_four<'a>(rest: &[&'a [&'a str]]) -> Vec<&'a [&'a str]> {
 }
 
 #[test]
-fn select_layout_by_name_like_3_8() {
+fn select_layout_by_name() {
     like_3_8(&with_four(&[
         &["selectl", "even-horizontal"],
         &["selectl", "even-vertical"],
@@ -577,7 +577,7 @@ fn select_layout_by_name_like_3_8() {
 }
 
 #[test]
-fn select_layout_shares_what_is_left_like_3_8() {
+fn select_layout_shares_what_is_left() {
     like_3_8(&with_four(&[
         &["splitw", "-d", "-t", ":0.3"],
         &["selectl", "even-horizontal"],
@@ -592,7 +592,7 @@ fn select_layout_shares_what_is_left_like_3_8() {
 }
 
 #[test]
-fn select_layout_steps_like_3_8() {
+fn select_layout_steps() {
     like_3_8(&with_four(&[
         &["selectl", "-n"],
         &["selectl", "-n"],
@@ -604,7 +604,7 @@ fn select_layout_steps_like_3_8() {
 }
 
 #[test]
-fn select_layout_undo_like_3_8() {
+fn select_layout_undo() {
     like_3_8(&with_four(&[
         &["selectl", "tiled"],
         &["selectl", "-o"],
@@ -614,7 +614,7 @@ fn select_layout_undo_like_3_8() {
 }
 
 #[test]
-fn select_layout_spread_out_like_3_8() {
+fn select_layout_spread_out() {
     like_3_8(&with_four(&[
         &["resizep", "-t", ":0.0", "-y", "3"],
         &["selectl", "-E", "-t", ":0.0"],
@@ -634,7 +634,7 @@ fn with_checksum(body: &str) -> String {
 /// (more for the last), sizes from 1 to 10000, offsets up to 10000,
 /// 1000 cells deep, and the white space before it.
 #[test]
-fn select_layout_string_limits_like_3_8() {
+fn select_layout_string_limits() {
     let deep = |n: usize| format!("{}80x24,0,0,0{}", "80x24,0,0[".repeat(n), "]".repeat(n));
     let layouts = [
         with_checksum("000080x24,0,0{40x24,0,0,0,39x24,41,0,1}"),
@@ -671,7 +671,7 @@ fn select_layout_string_limits_like_3_8() {
 }
 
 #[test]
-fn select_layout_strings_like_3_8() {
+fn select_layout_strings() {
     like_3_8(&[
         &["splitw", "-d", "-h"],
         &["selectl", "9a8d,80x24,0,0{40x24,0,0,0,39x24,41,0,1}"],
@@ -693,7 +693,7 @@ fn select_layout_strings_like_3_8() {
 }
 
 #[test]
-fn select_layout_json_like_3_8() {
+fn select_layout_json() {
     const P: &str = "#{pane_index} #{pane_id} #{pane_left},#{pane_top} #{pane_width}x#{pane_height} f=#{pane_floating_flag} z=#{pane_z} a=#{pane_active} l=#{pane_last}";
     // Panes are given to cells by index, the active and last panes and
     // the floating order come back with them.
