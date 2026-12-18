@@ -38,7 +38,7 @@
 59 src/file.rs
 1 src/format/draw.rs
 49 src/format/env.rs
-70 src/format.rs
+69 src/format.rs
 16 src/hooks/monitor.rs
 12 src/hooks.rs
 8 src/input/keys.rs
@@ -82,6 +82,7 @@
 15 src/server/acl.rs
 139 src/server/client.rs
 52 src/server/fns.rs
+2 src/server/state.rs
 35 src/server.rs
 10 src/session/ops.rs
 66 src/session.rs

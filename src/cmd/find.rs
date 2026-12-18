@@ -16,6 +16,7 @@ use std::ptr::{null, null_mut};
 
 use tmux_log::fatalx;
 
+use crate::server::state::server_state;
 use crate::cmd::queue::{CmdqItem, cmdq_error, cmdq_get_client, cmdq_get_current, cmdq_get_event};
 use crate::cmd::{cmd_mouse_pane, cmd_mouse_window};
 use crate::compat::strtonum_;
@@ -32,7 +33,7 @@ use crate::session::{
 use crate::text_bytes::ByteText;
 use crate::window::state::Direction;
 use crate::window::{
-    ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowPane, WinlinkRef, pane_from_id,
+    PaneId, Window, WindowId, WindowPane, WinlinkRef, pane_from_id,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_find_by_id_str,
     window_find_string, window_from_id, window_has_pane, window_pane_at_index, window_pane_find,
     window_pane_find_by_id_str, window_pane_next_by_number, window_pane_previous_by_number,
@@ -125,7 +126,7 @@ pub unsafe fn cmd_find_inside_pane(c: *mut Client) -> *mut WindowPane {
 
         // The pane whose terminal is the client's, or none: C's loop
         // ends with NULL when nothing matched.
-        let mut wp: *mut WindowPane = (*(&raw mut ALL_WINDOW_PANES))
+        let mut wp: *mut WindowPane = (*server_state()).live_panes
             .values()
             .copied()
             .find(|&wp| {

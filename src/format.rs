@@ -15,12 +15,12 @@ use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::ptr::{NonNull, null_mut};
-use std::sync::atomic;
 
 use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
+use crate::server::state::{live_session_count, next_session_id};
 use crate::cfg::CFG_FILES;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::queue::{
@@ -46,7 +46,7 @@ use crate::server::client::{
 };
 use crate::server::{MARKED_PANE, clients_iter, server_check_marked};
 use crate::session::{
-    NEXT_SESSION_ID, SESSIONS, Session, SessionId, session_alive, session_from_id,
+    Session, SessionId, session_alive, session_from_id,
 };
 use crate::status::status_get_range;
 use crate::style::style_add;
@@ -324,12 +324,11 @@ impl vars::VarsHost for ServerVars {
     }
 
     fn next_session_id(&self) -> u32 {
-        NEXT_SESSION_ID.load(atomic::Ordering::Relaxed)
+        next_session_id()
     }
 
     fn session_count(&self) -> usize {
-        // SAFETY: the session list is only changed between turns.
-        unsafe { (*(&raw const SESSIONS)).len() }
+        live_session_count()
     }
 
     fn session_windows(&self, s: SessionId) -> Vec<Winlink> {

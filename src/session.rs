@@ -16,12 +16,11 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
-use std::sync::atomic;
-use std::sync::atomic::AtomicU32;
 use std::time::Duration;
 
 use tmux_event::{TimerHandle, defer, timer_add};
 
+use crate::server::state::server_state;
 use crate::cmd::window_op::Step;
 
 
@@ -56,8 +55,8 @@ pub const SESSION_ALERTED: i32 = 0x2;
 
 /// Unique session identifier, wrapping the existing tmux session `id` field.
 ///
-/// Monotonically increasing via `NEXT_SESSION_ID`, never reused.
-/// Used as the key into `SESSION_REGISTRY` for ID-based ownership.
+/// Monotonically increasing via `Server::next_session_id`, never reused.
+/// Used as the key into `Server::sessions` for ID-based ownership.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SessionId(pub u32);
 
@@ -91,24 +90,15 @@ pub struct Session {
 }
 pub type Sessions = BTreeMap<String, *mut Session>;
 
-pub static mut SESSIONS: Sessions = BTreeMap::new();
-
-/// Central registry owning all session allocations. `Box<Session>` provides a
-/// stable heap address, so `*mut Session` pointers derived from it remain valid
-/// for the lifetime of the registry entry.
-pub static mut SESSION_REGISTRY: BTreeMap<SessionId, Box<Session>> = BTreeMap::new();
-
-pub static NEXT_SESSION_ID: AtomicU32 = AtomicU32::new(0);
-
 /// Iterate over all **alive** sessions as `*mut Session` pointers.
 ///
-/// Uses the `SESSIONS` name index (not `SESSION_REGISTRY`), because
+/// Uses the `Server::sessions_by_name` name index (not `Server::sessions`), because
 /// destroyed sessions remain in the registry until their reference count
 /// drains. Callers expect to only see live, usable sessions.
 #[inline]
 pub unsafe fn sessions_iter() -> impl Iterator<Item = *mut Session> {
     unsafe {
-        (*(&raw mut SESSIONS))
+        (*server_state()).sessions_by_name
             .values()
             .copied()
             .collect::<Vec<_>>()
@@ -119,7 +109,7 @@ pub unsafe fn sessions_iter() -> impl Iterator<Item = *mut Session> {
 /// Look up a session by ID in the global registry.
 pub unsafe fn session_from_id(id: SessionId) -> Option<*mut Session> {
     unsafe {
-        (*(&raw mut SESSION_REGISTRY))
+        (*server_state()).sessions
             .get_mut(&id)
             .map(|b| &raw mut **b)
     }
@@ -127,16 +117,16 @@ pub unsafe fn session_from_id(id: SessionId) -> Option<*mut Session> {
 
 /// Check whether a session is still alive (not yet destroyed).
 ///
-/// Uses the `SESSIONS` name index, not `SESSION_REGISTRY`, because a destroyed
+/// Uses the `Server::sessions_by_name` name index, not `Server::sessions`, because a destroyed
 /// session remains in the registry until its reference count reaches zero and
 /// `session_free` runs.
 pub unsafe fn session_alive(s: *mut Session) -> bool {
-    unsafe { (*(&raw mut SESSIONS)).values().any(|&s_ptr| s_ptr == s) }
+    unsafe { (*server_state()).sessions_by_name.values().any(|&s_ptr| s_ptr == s) }
 }
 
 /// Find session by name.
 pub unsafe fn session_find(name: &str) -> *mut Session {
-    unsafe { (*(&raw mut SESSIONS)).get(name).copied().unwrap_or(null_mut()) }
+    unsafe { (*server_state()).sessions_by_name.get(name).copied().unwrap_or(null_mut()) }
 }
 
 /// Find session by id parsed from a string.
@@ -153,7 +143,7 @@ pub unsafe fn session_find_by_id_str(s: &str) -> *mut Session {
     }
 }
 
-/// Find session by id. O(log n) via `SESSION_REGISTRY`.
+/// Find session by id. O(log n) via `Server::sessions`.
 pub unsafe fn session_find_by_id(id: u32) -> Option<NonNull<Session>> {
     unsafe { session_from_id(SessionId(id)).and_then(NonNull::new) }
 }
@@ -212,21 +202,21 @@ impl Session {
 
             if let Some(name) = name {
                 s.name = name.to_string().into();
-                s.id = NEXT_SESSION_ID.fetch_add(1, atomic::Ordering::Relaxed);
+                s.id = (*server_state()).new_session_id();
             } else {
                 loop {
-                    s.id = NEXT_SESSION_ID.fetch_add(1, atomic::Ordering::Relaxed);
+                    s.id = (*server_state()).new_session_id();
                     s.name = match prefix {
                         Some(prefix) => format!("{prefix}-{}", s.id).into(),
                         None => format!("{}", s.id).into(),
                     };
 
-                    if !(*(&raw mut SESSIONS)).contains_key(&*s.name) {
+                    if !(*server_state()).sessions_by_name.contains_key(&*s.name) {
                         break;
                     }
                 }
             }
-            (*(&raw mut SESSIONS)).insert(s.name.to_string(), s.as_mut());
+            (*server_state()).sessions_by_name.insert(s.name.to_string(), s.as_mut());
 
             log_debug!("new session {} ${}", s.name, s.id);
 
@@ -241,7 +231,7 @@ impl Session {
 
 /// Create a new session.
 ///
-/// Allocates the session in `SESSION_REGISTRY`. The `Box` in the registry
+/// Allocates the session in `Server::sessions`. The `Box` in the registry
 /// provides a stable heap address, so the returned `*mut Session` is valid
 /// for the lifetime of the registry entry.
 pub unsafe fn session_create(
@@ -255,7 +245,7 @@ pub unsafe fn session_create(
     unsafe {
         let boxed = Session::create(prefix, name, cwd, env, oo, tio);
         let id = SessionId(boxed.id);
-        let s = (*(&raw mut SESSION_REGISTRY)).entry(id).or_insert(boxed);
+        let s = (*server_state()).sessions.entry(id).or_insert(boxed);
         &raw mut **s
     }
 }
@@ -265,7 +255,7 @@ pub unsafe fn session_create(
 /// returns. Nothing keeps a session across the loop: everything else
 /// holds its ID, and a stale ID finds nothing.
 ///
-/// Removes the session from `SESSION_REGISTRY`, which drops the `Box<Session>`
+/// Removes the session from `Server::sessions`, which drops the `Box<Session>`
 /// and deallocates the memory.
 unsafe fn session_free_deferred(sid: SessionId) {
     unsafe {
@@ -277,7 +267,7 @@ unsafe fn session_free_deferred(sid: SessionId) {
         (*s).name = Cow::Borrowed("");
         // Drop the Box from the registry. Box drop runs Drop on all fields,
         // including `cwd: Option<PathBuf>` and the environment.
-        let _ = (*(&raw mut SESSION_REGISTRY)).remove(&sid);
+        let _ = (*server_state()).sessions.remove(&sid);
     }
 }
 
@@ -293,7 +283,7 @@ pub unsafe fn session_destroy(s: *mut Session, notify: i32, from: &str) {
             return;
         }
 
-        (*(&raw mut SESSIONS)).remove(&*(*s).name);
+        (*server_state()).sessions_by_name.remove(&*(*s).name);
         if notify != 0 {
             events_fire_session("session-closed", s);
         }
@@ -377,7 +367,7 @@ fn session_neighbour(l: &[*mut Session], s: *mut Session, forward: bool) -> *mut
 /// `s` must be null or a valid session.
 pub unsafe fn session_next_session(s: *mut Session, criteria: &SortCriteria) -> *mut Session {
     unsafe {
-        if (*(&raw const SESSIONS)).is_empty() || !session_alive(s) {
+        if (*server_state()).sessions_by_name.is_empty() || !session_alive(s) {
             return null_mut();
         }
         session_neighbour(&sort_get_sessions(criteria), s, true)
@@ -391,7 +381,7 @@ pub unsafe fn session_next_session(s: *mut Session, criteria: &SortCriteria) -> 
 /// `s` must be null or a valid session.
 pub unsafe fn session_previous_session(s: *mut Session, criteria: &SortCriteria) -> *mut Session {
     unsafe {
-        if (*(&raw const SESSIONS)).is_empty() || !session_alive(s) {
+        if (*server_state()).sessions_by_name.is_empty() || !session_alive(s) {
             return null_mut();
         }
         session_neighbour(&sort_get_sessions(criteria), s, false)

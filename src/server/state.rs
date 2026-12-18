@@ -1,0 +1,156 @@
+// Copyright (c) 2024 Patrick Elsen
+//
+// Permission to use, copy, modify, and distribute this software for any
+// purpose with or without fee is hereby granted, provided that the above
+// copyright notice and this permission notice appear in all copies.
+//
+// THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+// WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
+// IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
+// OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+//! The one value that owns the server's clients, sessions, windows and
+//! panes.
+//!
+//! Each thread has one [`Server`], and the server process only uses its
+//! main thread. Nothing passes the server around: event callbacks, timers
+//! and commands keep ids and reach it through [`server_state`] when they
+//! run. A callback can run a command, which runs a hook, which expands a
+//! format that looks up a pane, so no caller could keep a `&mut Server`
+//! across the calls it makes.
+//!
+//! The entities are boxed, so a pointer to one stays valid until it is
+//! removed. The lookups in the entity modules (`pane_from_id` and the
+//! like) still return such pointers.
+
+use std::cell::UnsafeCell;
+use std::collections::BTreeMap;
+use std::mem::ManuallyDrop;
+
+use crate::server::client::{Client, ClientId};
+use crate::session::{Session, SessionId, Sessions};
+use crate::window::{PaneId, Window, WindowId, WindowPane, WindowPaneTree, Windows};
+
+/// The clients, sessions, windows and panes of a server.
+///
+/// A session, window or pane that has been destroyed stays in its owning
+/// map until the last reference to it is dropped. The `live_*` and
+/// `sessions_by_name` indexes hold only the ones still in use, as C's
+/// trees did.
+pub struct Server {
+    /// Every client, owned.
+    ///
+    /// The lifecycle: `server_client_create` adds a client.
+    /// `server_client_lost` marks it dead (`clients_iter` skips it from
+    /// then on), ends its files, runs its queue a last time and calls
+    /// `server_client_free_when_done`, which removes it in the event
+    /// loop's deferred work once its queue and its files are empty. A
+    /// command left waiting in a dead client's queue keeps it for good,
+    /// as in 3.8. Nothing else holds a client: whatever remembers one
+    /// keeps its `ClientId` and finds nothing after the free, so never
+    /// keep a `*mut Client` across a turn of the event loop.
+    pub clients: BTreeMap<ClientId, Box<Client>>,
+    /// The id the next client gets.
+    pub next_client_id: u64,
+
+    /// Every session, owned.
+    pub sessions: BTreeMap<SessionId, Box<Session>>,
+    /// The sessions that have not been destroyed, by name.
+    pub sessions_by_name: Sessions,
+    /// The id the next session gets.
+    pub next_session_id: u32,
+
+    /// Every window, owned.
+    pub windows: BTreeMap<WindowId, Box<Window>>,
+    /// The windows that have not been destroyed, by id.
+    pub live_windows: Windows,
+    /// The id the next window gets.
+    pub next_window_id: u32,
+
+    /// Every pane, owned.
+    pub panes: BTreeMap<PaneId, Box<WindowPane>>,
+    /// The panes that have not been destroyed, by id.
+    pub live_panes: WindowPaneTree,
+    /// The id the next pane gets.
+    pub next_pane_id: u32,
+}
+
+impl Server {
+    const fn new() -> Self {
+        Self {
+            clients: BTreeMap::new(),
+            next_client_id: 1,
+            sessions: BTreeMap::new(),
+            sessions_by_name: BTreeMap::new(),
+            next_session_id: 0,
+            windows: BTreeMap::new(),
+            live_windows: BTreeMap::new(),
+            next_window_id: 0,
+            panes: BTreeMap::new(),
+            live_panes: BTreeMap::new(),
+            next_pane_id: 0,
+        }
+    }
+
+    /// Takes the id for a new client.
+    pub fn new_client_id(&mut self) -> ClientId {
+        let id = self.next_client_id;
+        self.next_client_id += 1;
+        ClientId(id)
+    }
+
+    /// Takes the id for a new session.
+    pub fn new_session_id(&mut self) -> u32 {
+        let id = self.next_session_id;
+        self.next_session_id += 1;
+        id
+    }
+
+    /// Takes the id for a new window.
+    pub fn new_window_id(&mut self) -> u32 {
+        let id = self.next_window_id;
+        self.next_window_id += 1;
+        id
+    }
+
+    /// Takes the id for a new pane.
+    pub fn new_pane_id(&mut self) -> u32 {
+        let id = self.next_pane_id;
+        self.next_pane_id += 1;
+        id
+    }
+}
+
+thread_local! {
+    /// This thread's server. It is never dropped: dropping the entities
+    /// as the thread ends would reach thread locals that are already
+    /// gone, and the statics this replaced were never dropped either.
+    static SERVER: UnsafeCell<ManuallyDrop<Server>> = const { UnsafeCell::new(ManuallyDrop::new(Server::new())) };
+}
+
+/// This thread's server.
+///
+/// The pointer is valid for as long as the thread runs. Dereferencing it
+/// is up to the caller: hold a reference to a field only for a lookup,
+/// an insert or a removal, never across a call that could reach the
+/// server again.
+pub fn server_state() -> *mut Server {
+    SERVER.with(|s| s.get().cast())
+}
+
+/// The id the next session of this thread's server gets.
+pub fn next_session_id() -> u32 {
+    // SAFETY: the pointer is valid, and reading a number keeps no
+    // reference to the server.
+    unsafe { (*server_state()).next_session_id }
+}
+
+/// How many sessions of this thread's server have not been destroyed.
+pub fn live_session_count() -> usize {
+    // SAFETY: the pointer is valid, and the reference to the index ends
+    // with this call, which reaches nothing else.
+    unsafe { (*server_state()).sessions_by_name.len() }
+}

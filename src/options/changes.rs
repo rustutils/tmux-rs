@@ -22,6 +22,7 @@
 
 use std::ptr::null_mut;
 
+use crate::server::state::server_state;
 use crate::alerts::alerts_reset_all;
 use crate::colour::colour_palette_from_option;
 use crate::layout::layout_fix_panes;
@@ -39,7 +40,7 @@ use crate::tty::{TtyFlags, tty_invalidate};
 use crate::window::border::window_set_fill_cells;
 use crate::window::resize::recalculate_sizes;
 use crate::window::{
-    ALL_WINDOW_PANES, WindowPane, WindowPaneFlags, window_active_pane, window_pane_default_cursor,
+    WindowPane, WindowPaneFlags, window_active_pane, window_pane_default_cursor,
     windows_iter,
 };
 
@@ -163,5 +164,5 @@ pub unsafe fn options_push_changes(name: &str) {
 
 /// Every pane, collected first so the loops above can change panes.
 unsafe fn all_panes() -> Vec<*mut WindowPane> {
-    unsafe { (*(&raw mut ALL_WINDOW_PANES)).values().copied().collect() }
+    unsafe { (*server_state()).live_panes.values().copied().collect() }
 }

@@ -23,6 +23,7 @@
 //! [`LayoutEvent`]s it returns in order with [`layout_apply`]. Cells are
 //! named by [`LayoutCellId`], which find nothing once the cell is gone.
 
+use crate::server::state::server_state;
 use crate::cmd::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
 use crate::cmd::queue::CmdqItem;
 use crate::events::events_fire_window;
@@ -38,7 +39,7 @@ use crate::spawn::{
 use crate::window::border::PaneLines;
 use crate::window::resize::recalculate_sizes;
 use crate::window::{
-    ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowPane, pane_ptr_from_id,
+    PaneId, Window, WindowId, WindowPane, pane_ptr_from_id,
     window_active_pane_is_over_zoom, window_apply, window_get_pane_status,
     window_pane_get_pane_status, window_pane_has_border, window_pane_is_floating, window_pane_ptr,
     window_pane_resize, window_pane_window, window_panes, window_push_zoom, window_resize,
@@ -140,7 +141,7 @@ pub unsafe fn layout_fix_panes(w: &Window, skip: *mut WindowPane) {
         if cfg!(debug_assertions) {
             for &id in w.state.panes.ids() {
                 let wp = window_pane_ptr(Some(id));
-                debug_assert!((*(&raw const ALL_WINDOW_PANES)).contains_key(&id.0), "%{} is not live", id.0);
+                debug_assert!((*server_state()).live_panes.contains_key(&id.0), "%{} is not live", id.0);
                 debug_assert_eq!((*wp).window, Some(WindowId(w.id)), "%{} in @{}", id.0, w.id);
             }
             if let Err(e) = w.state.layout.check() {

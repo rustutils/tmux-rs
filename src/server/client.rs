@@ -29,6 +29,7 @@ use tmux_protocol::{MsgCommand, MsgType};
 use tmux_style::{RangeType, StyleRange};
 use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
 
+use crate::server::state::server_state;
 use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
@@ -105,7 +106,7 @@ use crate::server::fns::{
     server_status_window,
 };
 use crate::server::{
-    CLIENT_REGISTRY, NEXT_CLIENT_ID, clients_iter, server_add_accept, server_update_socket,
+    clients_iter, server_add_accept, server_update_socket,
 };
 use crate::session::{
     Session, SessionId, session_find_by_id, session_from_id, session_theme_changed,
@@ -132,7 +133,7 @@ use crate::window::resize::{recalculate_size, recalculate_sizes, resize_window};
 use crate::window::size::WindowSizeOption;
 use crate::window::mode::window_pane_mode_run;
 use crate::window::{
-    ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowPane, WindowPaneFlags,
+    PaneId, Window, WindowId, WindowPane, WindowPaneFlags,
     pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
     window_pane_arm_read, window_pane_find_by_id, window_pane_get_pane_lines,
     window_pane_get_pane_status, window_pane_is_floating, window_pane_key, window_pane_paste,
@@ -223,7 +224,7 @@ pub const CLIENT_NOSIZEFLAGS: ClientFlag = ClientFlag::DEAD
 /// Unique, monotonically increasing client identifier.
 ///
 /// IDs are never reused (monotonic `u64`), eliminating ABA problems.
-/// Used as the key into `CLIENT_REGISTRY` for ID-based ownership.
+/// Used as the key into `Server::clients` for ID-based ownership.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientId(pub u64);
 
@@ -457,7 +458,7 @@ pub unsafe fn server_client_check_nested(c: *mut Client) -> bool {
             _ => {}
         }
 
-        for wp in (*(&raw mut ALL_WINDOW_PANES)).values().map(|wp| NonNull::new(*wp).unwrap()) {
+        for wp in (*server_state()).live_panes.values().map(|wp| NonNull::new(*wp).unwrap()) {
             if let Some(tn) = (*c).ttyname.as_deref()
                 && (*wp.as_ptr()).tty_name() == tn.as_bytes()
             {
@@ -732,7 +733,7 @@ impl Client {
 
 /// Create a new client.
 ///
-/// Allocates the client in the global `CLIENT_REGISTRY` (as a `Box<Client>`),
+/// Allocates the client in `Server::clients` (as a `Box<Client>`),
 /// assigns a unique `ClientId`, and returns the raw pointer. The `Box` in the
 /// registry provides a stable heap address, so the returned `*mut Client` is
 /// valid for the lifetime of the registry entry.
@@ -740,11 +741,10 @@ pub unsafe fn server_client_create(fd: i32) -> *mut Client {
     unsafe {
         setblocking(fd, 0);
 
-        let id = ClientId(NEXT_CLIENT_ID);
-        NEXT_CLIENT_ID += 1;
+        let id = (*server_state()).new_client_id();
         let mut boxed = Box::new(Client::new(id));
         let c: *mut Client = &raw mut *boxed;
-        (*(&raw mut CLIENT_REGISTRY)).insert(id, boxed);
+        (*server_state()).clients.insert(id, boxed);
         // c remains valid: the registry owns the box, whose heap address
         // is stable.
 
@@ -1140,7 +1140,7 @@ pub unsafe fn client_to_id(c: *const Client) -> Option<ClientId> {
 /// registry entry exists.
 pub unsafe fn client_from_id(id: ClientId) -> Option<*mut Client> {
     unsafe {
-        (*(&raw mut CLIENT_REGISTRY))
+        (*server_state()).clients
             .get_mut(&id)
             .map(|b| &raw mut **b)
     }
@@ -1181,7 +1181,7 @@ unsafe fn server_client_can_free(c: *const Client) -> bool {
     }
 }
 
-/// Frees a lost client: removes it from `CLIENT_REGISTRY`, which drops the
+/// Frees a lost client: removes it from `Server::clients`, which drops the
 /// `Box<Client>`. A client that got work again since it was deferred (a
 /// command appended to its queue) stays.
 unsafe fn server_client_free_deferred(cid: ClientId) {
@@ -1194,7 +1194,7 @@ unsafe fn server_client_free_deferred(cid: ClientId) {
         log_debug!("free client {:p}", c);
 
         // Remove from the registry. The Box drop deallocates the client.
-        let removed = (*(&raw mut CLIENT_REGISTRY)).remove(&cid);
+        let removed = (*server_state()).clients.remove(&cid);
         debug_assert!(removed.is_some(), "client {cid:?} not found in registry");
         // The tty goes after the client, dropped outside the store.
         let tty = with_ttys(|ttys| ttys.remove(cid));

@@ -27,6 +27,7 @@ use tmux_regsub::Regex;
 use tmux_style::StyleRange;
 use tmux_types::Colour;
 
+use crate::server::state::server_state;
 use crate::alerts::alerts_queue;
 use crate::arguments::{Args, args_has};
 use crate::cmd::find::CmdFindState;
@@ -345,15 +346,15 @@ pub type Windows = BTreeMap<u32, *mut Window>;
 
 /// Stable identifier for a window allocation.
 ///
-/// Monotonically increasing via `NEXT_WINDOW_ID`, never reused.
-/// Used as the key into `WINDOW_REGISTRY` for ID-based ownership.
+/// Monotonically increasing via `Server::next_window_id`, never reused.
+/// Used as the key into `Server::windows` for ID-based ownership.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowId(pub u32);
 
 /// Stable identifier for a `window_pane` allocation.
 ///
-/// Monotonically increasing via `NEXT_WINDOW_PANE_ID`, never reused.
-/// Used as the key into `PANE_REGISTRY` for ID-based ownership.
+/// Monotonically increasing via `Server::next_pane_id`, never reused.
+/// Used as the key into `Server::panes` for ID-based ownership.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PaneId(pub u32);
 
@@ -364,33 +365,15 @@ pub const WINDOW_MAXIMUM: u32 = 10_000;
 pub const DEFAULT_XPIXEL: u32 = 16;
 pub const DEFAULT_YPIXEL: u32 = 32;
 
-pub static mut WINDOWS: Windows = BTreeMap::new();
-
-/// Central registry owning all window allocations. `Box<Window>` provides a
-/// stable heap address, so `*mut Window` pointers derived from it remain valid
-/// for the lifetime of the registry entry.
-pub static mut WINDOW_REGISTRY: BTreeMap<WindowId, Box<Window>> = BTreeMap::new();
-
-pub static NEXT_WINDOW_ID: AtomicU32 = AtomicU32::new(0);
-
-pub static mut ALL_WINDOW_PANES: WindowPaneTree = BTreeMap::new();
-
-/// Central registry owning all `window_pane` allocations. `Box<WindowPane>`
-/// provides a stable heap address, so `*mut WindowPane` pointers derived
-/// from it remain valid for the lifetime of the registry entry.
-pub static mut PANE_REGISTRY: BTreeMap<PaneId, Box<WindowPane>> = BTreeMap::new();
-
-pub static NEXT_WINDOW_PANE_ID: AtomicU32 = AtomicU32::new(0);
-
 /// Iterate over all **alive** panes as `*mut WindowPane` pointers.
 ///
-/// Uses `ALL_WINDOW_PANES` (alive set), not `PANE_REGISTRY`, because
+/// Uses `Server::live_panes` (alive set), not `Server::panes`, because
 /// destroyed panes remain in the registry until reclaimed.
 #[cfg_attr(not(fuzzing), expect(dead_code, reason = "not used yet"))]
 #[inline]
 pub unsafe fn panes_iter() -> impl Iterator<Item = *mut WindowPane> {
     unsafe {
-        (*(&raw mut ALL_WINDOW_PANES))
+        (*server_state()).live_panes
             .values()
             .copied()
             .collect::<Vec<_>>()
@@ -402,11 +385,11 @@ pub unsafe fn panes_iter() -> impl Iterator<Item = *mut WindowPane> {
 ///
 /// Returns the registry-stable raw pointer, or `None` if no allocation exists
 /// for that ID. Note: the returned pointer may refer to a destroyed pane that
-/// hasn't yet been reclaimed. Use `ALL_WINDOW_PANES` lookup if you need an
+/// hasn't yet been reclaimed. Use `Server::live_panes` lookup if you need an
 /// *alive* pane.
 pub unsafe fn pane_from_id(id: PaneId) -> Option<*mut WindowPane> {
     unsafe {
-        (*(&raw mut PANE_REGISTRY))
+        (*server_state()).panes
             .get_mut(&id)
             .map(|b| &raw mut **b)
     }
@@ -414,13 +397,13 @@ pub unsafe fn pane_from_id(id: PaneId) -> Option<*mut WindowPane> {
 
 /// Iterate over all **alive** windows as `*mut Window` pointers.
 ///
-/// Uses the `WINDOWS` id index (not `WINDOW_REGISTRY`), because destroyed
+/// Uses the `Server::live_windows` id index (not `Server::windows`), because destroyed
 /// windows remain in the registry until their reference count drains.
 /// Callers expect to only see live, usable windows.
 #[inline]
 pub unsafe fn windows_iter() -> impl Iterator<Item = *mut Window> {
     unsafe {
-        (*(&raw mut WINDOWS))
+        (*server_state()).live_windows
             .values()
             .copied()
             .collect::<Vec<_>>()
@@ -432,11 +415,11 @@ pub unsafe fn windows_iter() -> impl Iterator<Item = *mut Window> {
 ///
 /// Returns the registry-stable raw pointer, or `None` if no allocation exists
 /// for that ID. Note: the returned pointer may refer to a destroyed window
-/// whose reference count has not yet drained. Use `WINDOWS` lookup if you
+/// whose reference count has not yet drained. Use `Server::live_windows` lookup if you
 /// need an *alive* window.
 pub unsafe fn window_from_id(id: WindowId) -> Option<*mut Window> {
     unsafe {
-        (*(&raw mut WINDOW_REGISTRY))
+        (*server_state()).windows
             .get_mut(&id)
             .map(|b| &raw mut **b)
     }
@@ -745,7 +728,7 @@ pub unsafe fn window_find_by_id_str(s: &str) -> *mut Window {
 
 pub unsafe fn window_find_by_id(id: u32) -> *mut Window {
     unsafe {
-        (*(&raw mut WINDOWS))
+        (*server_state()).live_windows
             .get(&id)
             .copied()
             .unwrap_or(null_mut())
@@ -780,7 +763,7 @@ pub unsafe fn window_panes(w: *const Window) -> impl Iterator<Item = *mut Window
 
 /// Create a new window.
 ///
-/// Allocates the window in `WINDOW_REGISTRY`. The `Box` in the registry
+/// Allocates the window in `Server::windows`. The `Box` in the registry
 /// provides a stable heap address, so the returned `*mut Window` is valid
 /// for the lifetime of the registry entry.
 pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) -> *mut Window {
@@ -815,13 +798,13 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
         });
         let w: *mut Window = &mut *boxed;
 
-        (*w).id = NEXT_WINDOW_ID.fetch_add(1, atomic::Ordering::Relaxed);
+        (*w).id = (*server_state()).new_window_id();
         let id = WindowId((*w).id);
 
         // Insert into the registry (owns the Box) and the alive set.
-        let entry = (*(&raw mut WINDOW_REGISTRY)).entry(id).or_insert(boxed);
+        let entry = (*server_state()).windows.entry(id).or_insert(boxed);
         let w_stable: *mut Window = &mut **entry;
-        (*(&raw mut WINDOWS)).insert((*w_stable).id, w_stable);
+        (*server_state()).live_windows.insert((*w_stable).id, w_stable);
 
         window_set_fill_cells(w_stable);
         (*w_stable).creation_time = Timestamp::now();
@@ -842,7 +825,7 @@ pub unsafe fn window_create(sx: u32, sy: u32, mut xpixel: u32, mut ypixel: u32) 
 
 /// Free a window after its reference count drains.
 ///
-/// Removes the window from `WINDOW_REGISTRY`, which drops the `Box<Window>`
+/// Removes the window from `Server::windows`, which drops the `Box<Window>`
 /// and reclaims the allocation. Field cleanup that the old `free()` path did
 /// (panes, layout, options, events) is performed first while the box is still
 /// in the registry.
@@ -855,7 +838,7 @@ unsafe fn window_destroy(w: *mut Window) {
         );
 
         window_unzoom(w, 0);
-        (*(&raw mut WINDOWS)).remove(&(*w).id);
+        (*server_state()).live_windows.remove(&(*w).id);
 
         (*w).state.layout = Layout::new();
         (*w).state.old_layout = None;
@@ -872,11 +855,11 @@ unsafe fn window_destroy(w: *mut Window) {
         options_free((*w).options);
 
         // `name` is `Option<String>` and is dropped automatically by `Box`'s drop
-        // when we remove the entry from `WINDOW_REGISTRY` below. Don't manually
+        // when we remove the entry from `Server::windows` below. Don't manually
         // drop it here because that would double-free.
 
         // Drop the Box from the registry. This deallocates the window.
-        let _ = (*(&raw mut WINDOW_REGISTRY)).remove(&WindowId((*w).id));
+        let _ = (*server_state()).windows.remove(&WindowId((*w).id));
     }
 }
 
@@ -1567,7 +1550,7 @@ pub unsafe fn window_pane_find_by_id_str(s: &str) -> *mut WindowPane {
 
 pub unsafe fn window_pane_find_by_id(id: u32) -> *mut WindowPane {
     unsafe {
-        (*(&raw mut ALL_WINDOW_PANES))
+        (*server_state()).live_panes
             .get(&id)
             .copied()
             .unwrap_or(null_mut())
@@ -1576,7 +1559,7 @@ pub unsafe fn window_pane_find_by_id(id: u32) -> *mut WindowPane {
 
 /// Create a new `window_pane`.
 ///
-/// Allocates the pane in `PANE_REGISTRY`. The `Box` in the registry
+/// Allocates the pane in `Server::panes`. The `Box` in the registry
 /// provides a stable heap address, so the returned `*mut WindowPane`
 /// is valid for the lifetime of the registry entry.
 pub unsafe fn window_pane_create(
@@ -1590,7 +1573,7 @@ pub unsafe fn window_pane_create(
         let mut palette = colour_palette_init();
         colour_palette_from_option(Some(&mut palette), options);
         let boxed = Box::new(WindowPane {
-            id: NEXT_WINDOW_PANE_ID.fetch_add(1, atomic::Ordering::Relaxed),
+            id: (*server_state()).new_pane_id(),
             active_point: 0,
             window: (!w.is_null()).then(|| WindowId((*w).id)),
             options,
@@ -1662,9 +1645,9 @@ pub unsafe fn window_pane_create(
         let pid = PaneId(boxed.id);
 
         // Insert into the registry (owns the Box) and the alive set.
-        let entry = (*(&raw mut PANE_REGISTRY)).entry(pid).or_insert(boxed);
+        let entry = (*server_state()).panes.entry(pid).or_insert(boxed);
         let wp: *mut WindowPane = &mut **entry;
-        (*(&raw mut ALL_WINDOW_PANES)).insert((*wp).id, wp);
+        (*server_state()).live_panes.insert((*wp).id, wp);
 
         window_pane_default_cursor(wp);
 
@@ -1740,15 +1723,15 @@ unsafe fn window_pane_destroy(wp: *mut WindowPane) {
         (*wp).input_timer = None;
         (*wp).resize_queue.clear();
 
-        (*(&raw mut ALL_WINDOW_PANES)).remove(&(*wp).id);
+        (*server_state()).live_panes.remove(&(*wp).id);
 
         options_free((*wp).options);
         // `cwd` and `shell` are `Option<PathBuf>` and are dropped automatically
-        // by Box drop when we remove from PANE_REGISTRY below.
+        // by Box drop when we remove from `Server::panes` below.
         colour_palette_free(Some(&mut (*wp).term.palette));
 
         // Drop the Box from the registry. This deallocates the pane.
-        let _ = (*(&raw mut PANE_REGISTRY)).remove(&PaneId((*wp).id));
+        let _ = (*server_state()).panes.remove(&PaneId((*wp).id));
     }
 }
 

@@ -23,6 +23,7 @@ use std::sync::atomic;
 use tmux_log::fatal;
 use tmux_protocol::MsgType;
 
+use crate::server::state::server_state;
 use crate::cfg::{CFG_FINISHED, cfg_show_causes};
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::queue::{
@@ -55,7 +56,7 @@ use crate::server::fns::{
     server_destroy_session, server_redraw_session, server_redraw_window, server_status_session,
 };
 use crate::session::{
-    SESSIONS, SessionId, session_alive, session_create, session_destroy, session_find,
+    SessionId, session_alive, session_create, session_destroy, session_find,
     session_from_id, session_group_add, session_group_contains, session_group_sessions,
     session_group_synchronize_to, session_next_session, session_previous_session, session_select,
     session_set_current, sessions_iter,
@@ -525,9 +526,9 @@ unsafe fn rename_session(session: SessionId, name: String) -> Result<(), String>
         payload.set_string("old_name", &*(*s).name);
         payload.set_string("new_name", &*name);
 
-        (*(&raw mut SESSIONS)).remove(&*(*s).name);
+        (*server_state()).sessions_by_name.remove(&*(*s).name);
         (*s).name = name.clone().into();
-        (*(&raw mut SESSIONS)).insert(name, s);
+        (*server_state()).sessions_by_name.insert(name, s);
         // The payload was built before the rename, its session item has
         // to carry the new name.
         payload.set("session", crate::events::payload_session(s));

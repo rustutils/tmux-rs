@@ -11,7 +11,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::collections::BTreeMap;
 use std::ffi::{CStr, OsStr};
 use std::os::fd::IntoRawFd as _;
 use std::os::unix::ffi::OsStrExt as _;
@@ -24,6 +23,7 @@ use std::time::Duration;
 use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
+use crate::server::state::server_state;
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::systemd::systemd_create_socket;
@@ -50,18 +50,18 @@ use crate::proc::{
 use crate::prompt::history::prompt_history_save;
 use crate::server::acl::{server_acl_init, server_acl_join};
 use crate::server::client::{
-    Client, ClientFlag, ClientId, ExitType, client_get_session, clients_moved,
+    Client, ClientFlag, ExitType, client_get_session, clients_moved,
     server_client_create, server_client_loop, server_client_lost,
 };
 use crate::server::fns::server_destroy_pane;
 use crate::session::{
-    SESSIONS, Session, SessionId, session_destroy, session_from_id, sessions_iter,
+    Session, SessionId, session_destroy, session_from_id, sessions_iter,
 };
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, START_TIME, get_timer, socket_addr, socket_path};
 use crate::tty::tty_create_log;
 use crate::window::{
-    ALL_WINDOW_PANES, PaneId, WINDOWS, WindowPane, WindowPaneFlags, pane_from_id,
+    PaneId, WindowPane, WindowPaneFlags, pane_from_id,
     window_pane_destroy_ready, window_pane_wait_finish, window_panes, windows_iter, winlink_get,
 };
 use crate::{libc, spawn};
@@ -69,33 +69,17 @@ use crate::{libc, spawn};
 pub mod acl;
 pub mod client;
 pub mod fns;
-
-/// The registry owns every client, by ID. `Box<Client>` gives a stable
-/// heap address, so a `*mut Client` from it is valid while the entry is
-/// there.
-///
-/// The lifecycle: `server_client_create` adds a client.
-/// `server_client_lost` marks it dead (`clients_iter` skips it from then
-/// on), ends its files, runs its queue a last time and calls
-/// `server_client_free_when_done`, which removes it in the event loop's
-/// deferred work once its queue and its files are empty. A command left
-/// waiting in a dead client's queue keeps it for good, as in 3.8.
-/// Nothing else holds a client: whatever remembers one keeps its
-/// `ClientId` and finds nothing after the free, so never keep a
-/// `*mut Client` across a turn of the event loop.
-pub static mut CLIENT_REGISTRY: BTreeMap<ClientId, Box<Client>> = BTreeMap::new();
-/// Monotonically increasing counter for generating unique `ClientId` values.
-pub static mut NEXT_CLIENT_ID: u64 = 1;
+pub mod state;
 
 /// Iterate over all live clients as `*mut Client` pointers.
 ///
-/// A lost client stays in `CLIENT_REGISTRY` until nothing waits on it,
+/// A lost client stays in the server until nothing waits on it,
 /// but C takes it off the client list at once, so dead clients are
 /// skipped. The pointers are collected first, so the loop body may add or
 /// free clients.
 pub unsafe fn clients_iter() -> impl Iterator<Item = *mut Client> {
     unsafe {
-        (*(&raw mut CLIENT_REGISTRY))
+        (*server_state()).clients
             .values_mut()
             .filter(|c| !c.flags.intersects(ClientFlag::DEAD))
             .map(|b| &raw mut **b)
@@ -107,7 +91,7 @@ pub unsafe fn clients_iter() -> impl Iterator<Item = *mut Client> {
 /// Number of live clients, as C's client list would hold.
 pub unsafe fn clients_count() -> usize {
     unsafe {
-        (*(&raw const CLIENT_REGISTRY))
+        (*server_state()).clients
             .values()
             .filter(|c| !c.flags.intersects(ClientFlag::DEAD))
             .count()
@@ -301,10 +285,6 @@ pub unsafe fn server_start(
         // TODO pledge
 
         input_key_build();
-        WINDOWS = BTreeMap::new();
-        ALL_WINDOW_PANES = BTreeMap::new();
-        // CLIENT_REGISTRY is already initialized as BTreeMap::new() in the static.
-        SESSIONS = BTreeMap::new();
         key_bindings_init();
         control_build_events();
         hooks_build_events();
@@ -400,7 +380,7 @@ pub unsafe fn server_loop() -> i32 {
         }
 
         if options_get_number(GLOBAL_OPTIONS, "exit-unattached") == 0
-            && !(*(&raw mut SESSIONS)).is_empty()
+            && !(*server_state()).sessions_by_name.is_empty()
         {
             return 0;
         }
