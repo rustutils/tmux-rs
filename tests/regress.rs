@@ -329,6 +329,7 @@ regress! {
     list_commands = "list-commands";
     list_keys_sort_name = "list-keys-sort-name";
     menu_mouse = "menu-mouse";
+    #[ignore = "replaced by floating_panes::modal_script and the modal pane comparisons in floating_panes"]
     modal_pane = "modal-pane";
     mode_kill = "mode-kill";
     #[ignore = "the server panics on break-pane in customize mode"]

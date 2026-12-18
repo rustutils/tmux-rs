@@ -168,6 +168,28 @@ fn open_pty(winsize: &nix::pty::Winsize) -> nix::pty::OpenptyResult {
     }
 }
 
+/// Polls `check` until it gives `Ok`, and returns what it holds.
+///
+/// Panics after `timeout` with `what` and the last `Err` `check` gave.
+/// For a test that waits on something other than one format of the
+/// current pane: a pane's screen, a file, a process.
+pub fn wait_until<T, L: std::fmt::Debug>(
+    what: &str,
+    timeout: Duration,
+    mut check: impl FnMut() -> Result<T, L>,
+) -> T {
+    let start = Instant::now();
+    loop {
+        match check() {
+            Ok(value) => return value,
+            Err(last) if start.elapsed() >= timeout => {
+                panic!("timed out after {timeout:?} waiting for {what}, last: {last:?}")
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+}
+
 /// A test harness that manages a tmux server with an isolated socket.
 ///
 /// Each instance gets a unique socket path so tests can run in parallel
@@ -394,6 +416,25 @@ impl TmuxTestHarness {
         }
     }
 
+    /// Like [`TmuxTestHarness::wait_for`], with `format` expanded for
+    /// `target` (display-message -t) and not the current pane.
+    pub fn wait_for_in(
+        &self,
+        target: &str,
+        format: &str,
+        pred: impl Fn(&str) -> bool,
+        timeout: Duration,
+    ) -> String {
+        wait_until(&format!("{format:?} of {target} to match"), timeout, || {
+            let val = self
+                .cmd()
+                .args(["display-message", "-p", "-t", target, format])
+                .run()
+                .stdout_trimmed();
+            if pred(&val) { Ok(val) } else { Err(val) }
+        })
+    }
+
     /// Kill the server.
     pub fn kill_server(&self) {
         // Never panic here. This runs from Drop, often while a failed test
@@ -603,6 +644,8 @@ impl TmuxResult {
 pub struct PtyClient {
     master: OwnedFd,
     child: std::process::Child,
+    /// How many times [`PtyClient::settle`] has waited.
+    settled: u64,
 }
 
 impl PtyClient {
@@ -735,6 +778,7 @@ impl PtyClient {
         let mut client = PtyClient {
             master: pty.master,
             child,
+            settled: 0,
         };
 
         // Wait for the client to connect and render initial output
@@ -796,6 +840,35 @@ impl PtyClient {
     pub fn click(&mut self, x: u16, y: u16) {
         self.mouse(0, x, y, true);
         self.mouse(0, x, y, false);
+    }
+
+    /// Waits until the server has handled everything written to this
+    /// client's terminal so far: its keys and mouse events, and the
+    /// commands their bindings run. For a test that wants to see that
+    /// input did *not* change something, where there is nothing to wait
+    /// for.
+    ///
+    /// The terminal sends a user key bound in the root table to count in
+    /// `@settled`. Keys are queued on the client in the order they
+    /// arrive, so the count goes up once the input before it is done. A
+    /// pane that captures keys (`new-pane -K`) or a mode that takes the
+    /// key itself never sees it run. Input that ends in a lone Escape
+    /// would make the user key a meta key: send that Escape with
+    /// `send-keys -K` instead.
+    pub fn settle(&mut self, harness: &TmuxTestHarness) {
+        if self.settled == 0 {
+            harness
+                .cmd()
+                .args(["set", "-s", "user-keys[999]", SETTLE_KEY])
+                .args([";", "bind", "-n", "User999"])
+                .args(["set", "-gF", "@settled", "#{e|+:#{@settled},1}"])
+                .run()
+                .assert_success();
+        }
+        self.settled += 1;
+        self.write_str(SETTLE_KEY);
+        let want = self.settled.to_string();
+        harness.wait_for("#{@settled}", |v| v == want, Duration::from_secs(10));
     }
 
     /// Read everything the client writes until its terminal stays quiet
@@ -973,6 +1046,9 @@ impl Drop for PtyClient {
         let _ = self.child.wait();
     }
 }
+
+/// What the terminal sends for the key [`PtyClient::settle`] binds.
+const SETTLE_KEY: &str = "\x1b[999~";
 
 /// Strip ANSI escape sequences from raw terminal output.
 pub fn strip_ansi_escapes(input: &[u8]) -> String {
