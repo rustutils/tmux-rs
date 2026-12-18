@@ -704,12 +704,14 @@ fn config_client_killed_while_loading() {
         std::fs::create_dir(&first).expect("mkdir");
         std::fs::create_dir(&second).expect("mkdir");
         let conf = dir.path().join("conf");
-        let started = dir.path().join("started");
+        // The configuration loads until the test creates `go`.
+        let (started, go) = (dir.path().join("started"), dir.path().join("go"));
         std::fs::write(
             &conf,
             format!(
-                "run-shell 'touch {}; sleep 1'\nset -g @loaded yes\n",
-                started.display()
+                "run-shell 'touch {}; while [ ! -e {} ]; do sleep 0.02; done'\nset -g @loaded yes\n",
+                started.display(),
+                go.display()
             ),
         )
         .expect("write config");
@@ -743,8 +745,9 @@ fn config_client_killed_while_loading() {
         });
         if kill {
             a.kill().expect("kill the first client");
+            let _ = a.wait();
         }
-        let b = client(&second, &["-f/dev/null"])
+        let mut b = client(&second, &["-f/dev/null"])
             .args([
                 "new-session",
                 "-d",
@@ -755,8 +758,21 @@ fn config_client_killed_while_loading() {
                 "#{session_path} loaded=#{@loaded}",
                 "exec sleep 1000",
             ])
-            .output()
-            .expect("run the second client");
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn the second client");
+        // Without the kill the second client's command does not wait for
+        // the configuration. With it, the command waits, and is given a
+        // second to show that before the configuration ends (it ends the
+        // same way if the command comes later).
+        let start = std::time::Instant::now();
+        while b.try_wait().expect("poll the second client").is_none()
+            && (!kill || start.elapsed() < Duration::from_secs(1))
+        {
+            pause(10);
+        }
+        std::fs::write(&go, "").expect("write go");
+        let b = b.wait_with_output().expect("run the second client");
         let _ = a.wait();
         // The temporary directory may be under a symbolic link (/var is
         // /private/var on macOS) and the session path is the resolved one.
