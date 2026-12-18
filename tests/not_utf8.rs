@@ -580,9 +580,11 @@ fn menu_command_like_3_8() {
     let source = ["source-file", path.as_str()];
     let steps = [Run(&source), Pause(300), Keys(&["a"]), Pause(300)];
     // What the command sets differs from 3.8 while the parser reads such
-    // a byte differently (ENG-390). What counts here is that both
+    // a byte differently (ENG-390): 3.8 shows an error this build has
+    // not, so messages go at once. What counts here is that both
     // servers live.
     let out = super::overlays::like_3_8(Case {
+        setup: &[&["set", "-g", "display-time", "1"]],
         steps: &steps,
         ask: "alive",
         ..PLAIN
