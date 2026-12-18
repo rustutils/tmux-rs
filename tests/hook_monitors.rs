@@ -480,3 +480,107 @@ fn wait_for_sees_monitor_events() {
         assert_eq!(lines.len(), 4, "{lines:?}");
     });
 }
+
+// What regress/set-hook-B.sh checks that the tests above do not. Where a
+// case needs the monitor's first check before a change, it waits a TICK
+// for the hook not to run, which is that check: a monitor has its own
+// timer, and nothing outside the server shows when it has looked.
+
+/// Setting a monitor hook again makes a new monitor, whose first check
+/// is not reported and is the last value of its first change.
+#[test]
+fn a_replaced_monitor_starts_again() {
+    let tmux = server();
+    let mon = "@session-name::#{session_name}";
+    ok(&tmux, &["set-hook", "-g", "-B", mon, "set -g @seen yes"]);
+    let (_, i) = fire(&tmux, "@seen", &NAMES, renamer(&tmux, "main"));
+    ok(
+        &tmux,
+        &[
+            "set-hook",
+            "-g",
+            "-B",
+            mon,
+            "set -g @seen_last '#{hook_last}->#{hook_value}'",
+        ],
+    );
+    assert_eq!(wait_option(&tmux, "@seen_last", TICK), None);
+    ok(&tmux, &["rename-session", "one"]);
+    let want = format!("{}->one", NAMES[i]);
+    tmux.wait_for("#{@seen_last}", |v| v == want, T);
+}
+
+/// A format that is empty at the first check is a last value of nothing.
+#[test]
+fn an_empty_first_value_is_reported_as_the_last_one() {
+    let tmux = server();
+    ok(
+        &tmux,
+        &[
+            "set-hook",
+            "-g",
+            "-B",
+            "@empty::#{@value}",
+            "set -g @seen '#{hook_last}->#{hook_value}'",
+        ],
+    );
+    assert_eq!(wait_option(&tmux, "@seen", TICK), None);
+    ok(&tmux, &["set", "-g", "@value", "changed"]);
+    tmux.wait_for("#{@seen}", |v| v == "->changed", T);
+}
+
+/// A window monitor without a command runs nothing, not the global
+/// option of its name, and runs its own command once it has one (as a
+/// new monitor, which checks once first).
+#[test]
+fn a_window_monitor_runs_only_its_own_command() {
+    let tmux = server();
+    ok(&tmux, &["set", "-g", "@value", "one"]);
+    ok(&tmux, &["set", "-gw", "@foo", "set -g @seen inherited"]);
+    ok(&tmux, &["set-hook", "-w", "-B", "@foo::#{@value}"]);
+    assert_eq!(wait_option(&tmux, "@seen", TICK), None);
+    ok(&tmux, &["set", "-g", "@value", "two"]);
+    assert_eq!(wait_option(&tmux, "@seen", TICK), None);
+    ok(
+        &tmux,
+        &[
+            "set-hook",
+            "-w",
+            "-B",
+            "@foo::#{@value}",
+            "set -g @seen '#{hook_value}'",
+        ],
+    );
+    assert_eq!(wait_option(&tmux, "@seen", TICK), None);
+    ok(&tmux, &["set", "-g", "@value", "three"]);
+    tmux.wait_for("#{@seen}", |v| v == "three", T);
+}
+
+/// A global monitor watches the first session, so when that session is
+/// destroyed it sees the next one.
+#[test]
+fn a_global_monitor_moves_to_the_next_session() {
+    let mut tmux = TmuxTestHarness::new();
+    for s in ["three", "zzz-survivor"] {
+        tmux.new_session()
+            .args(["-s", s, "sleep 1000"])
+            .run()
+            .assert_success();
+    }
+    tmux.wait_ready(T);
+    ok(
+        &tmux,
+        &[
+            "set-hook",
+            "-g",
+            "-t",
+            "three",
+            "-B",
+            "@after::#{session_name}",
+            "set -g @seen '#{hook_last}->#{hook_value}'",
+        ],
+    );
+    assert_eq!(wait_option(&tmux, "@seen", TICK), None);
+    ok(&tmux, &["kill-session", "-t", "three"]);
+    tmux.wait_for("#{@seen}", |v| v == "three->zzz-survivor", T);
+}
