@@ -444,7 +444,7 @@ pub unsafe fn window_copy_view_mode(wp: *mut WindowPane) -> Option<*mut WindowPa
     unsafe {
         let id = pane_id_from_ptr(wp);
         if !(*wp).mode().is_some_and(|wme| std::ptr::eq(wme.mode, &WINDOW_VIEW_MODE)) {
-            window_pane_set_mode(wp, null_mut(), &raw const WINDOW_VIEW_MODE, null_mut(), None);
+            window_pane_set_mode(wp, null_mut(), &WINDOW_VIEW_MODE, null_mut(), None);
         }
         id.and_then(|id| pane_from_id(id))
     }

@@ -598,7 +598,7 @@ pub unsafe fn pane_ptr_from_id(id: Option<PaneId>) -> *mut WindowPane {
 pub unsafe fn window_pane_get_pane_status(wp: *mut WindowPane) -> PaneStatus {
     unsafe {
         if let Some(wme) = (*wp).mode()
-            && (*wme.mode).flags.intersects(WindowModeFlags::HIDE_PANE_STATUS)
+            && wme.mode.flags.intersects(WindowModeFlags::HIDE_PANE_STATUS)
             && (*wp).flags.intersects(WindowPaneFlags::PANE_ZOOMED)
         {
             return PaneStatus::Off;
@@ -1964,7 +1964,7 @@ unsafe fn window_fire_pane_mode_changed(
 pub unsafe fn window_pane_set_mode(
     wp: *mut WindowPane,
     swp: *mut WindowPane,
-    mode: *const WindowMode,
+    mode: &'static WindowMode,
     fs: *mut CmdFindState,
     args: Option<&Args>,
 ) -> i32 {
@@ -1980,7 +1980,7 @@ pub unsafe fn window_pane_set_mode(
 pub unsafe fn window_pane_set_mode_with(
     wp: *mut WindowPane,
     swp: *mut WindowPane,
-    mode: *const WindowMode,
+    mode: &'static WindowMode,
     fs: *mut CmdFindState,
     args: Option<&Args>,
     start: Option<Box<dyn std::any::Any>>,
@@ -1993,12 +1993,12 @@ pub unsafe fn window_pane_set_mode_with(
         // was started with -k that kills the pane, and 3.8 goes on with
         // the freed pane: here nothing starts.
         if let Some(first) = (*wp).mode()
-            && (*first.mode).flags.intersects(WindowModeFlags::NO_STACK)
+            && first.mode.flags.intersects(WindowModeFlags::NO_STACK)
             && window_pane_reset_mode(wp)
         {
             return 1;
         }
-        let oname = (*wp).mode().map(|wme| (*wme.mode).name);
+        let oname = (*wp).mode().map(|wme| wme.mode.name);
 
         let id;
         if let Some(idx) = (*wp).modes.iter().position(|wme| std::ptr::eq(wme.mode, mode)) {
@@ -2038,7 +2038,7 @@ pub unsafe fn window_pane_set_mode_with(
 
         server_redraw_window_borders(window_pane_window(wp));
         server_status_window(window_pane_window(wp));
-        let name = (*mode).name;
+        let name = mode.name;
         window_fire_pane_mode_changed("pane-mode-entered", wp, oname, Some(name), true);
         window_fire_pane_mode_changed("pane-mode-changed", wp, oname, Some(name), true);
 
@@ -2060,13 +2060,13 @@ pub unsafe fn window_pane_reset_mode(wp: *mut WindowPane) -> bool {
         // The mode is freed with its entry, or when it is running, once
         // it has returned.
         let wme = (*wp).modes.remove(0);
-        let previous = (*wme.mode).name;
+        let previous = wme.mode.name;
         let kill = wme.kill;
         let busy = wme.imp.is_none().then_some(wme.id);
         drop(wme);
 
         if let Some(next) = (*wp).mode() {
-            log_debug!("{}: next mode is {}", func, (*next.mode).name);
+            log_debug!("{}: next mode is {}", func, next.mode.name);
             (*wp).screen = next.screen;
             window_pane_mode_resize(wp, (*wp).sx, (*wp).sy);
         } else {
@@ -2078,7 +2078,7 @@ pub unsafe fn window_pane_reset_mode(wp: *mut WindowPane) -> bool {
 
         server_redraw_window_borders(window_pane_window(wp));
         server_status_window(window_pane_window(wp));
-        let current = (*wp).mode().map(|wme| (*wme.mode).name);
+        let current = (*wp).mode().map(|wme| wme.mode.name);
         window_fire_pane_mode_changed("pane-mode-exited", wp, Some(previous), current, false);
         window_fire_pane_mode_changed("pane-mode-changed", wp, Some(previous), current, false);
 

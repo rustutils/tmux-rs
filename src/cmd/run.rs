@@ -305,8 +305,8 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
                     .mode
                     .intersects(ModeFlag::MODE_BRACKETPASTE),
                 mode: (*wp).mode().map(|wme| PaneMode {
-                    name: (*wme.mode).name,
-                    has_command: (*wme.mode).commands,
+                    name: wme.mode.name,
+                    has_command: wme.mode.commands,
                 }),
                 piped: (*wp).pipe_fd != -1,
             })
@@ -1148,7 +1148,7 @@ unsafe fn cmd_apply_effects(
                 CmdEffect::ModeCommand { pane, client } => {
                     let tc = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
                     if let Some(wp) = pane_from_id(pane)
-                        && (*wp).mode().is_some_and(|wme| (*wme.mode).commands)
+                        && (*wp).mode().is_some_and(|wme| wme.mode.commands)
                     {
                         let target = cmdq_get_target(item);
                         let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());

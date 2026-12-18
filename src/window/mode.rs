@@ -212,7 +212,7 @@ pub struct WindowModeEntry {
     pub wp: Option<PaneId>,
     pub swp: Option<PaneId>,
 
-    pub mode: *const WindowMode,
+    pub mode: &'static WindowMode,
     /// The mode, None while one of its methods runs or before it
     /// started.
     pub imp: Option<Box<dyn WindowModeImpl>>,
@@ -250,7 +250,7 @@ pub unsafe fn window_mode_start(
     unsafe {
         let ctx = (*wme).ctx();
         let start = ModeStart { fs, args, start: (*wme).start.take() };
-        let Some(mut imp) = ((*(*wme).mode).init)(&ctx, start) else { return false };
+        let Some(mut imp) = ((*wme).mode.init)(&ctx, start) else { return false };
         // Starting may have changed the pane's modes.
         let wme = ctx.entry();
         if wme.is_null() {

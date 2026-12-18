@@ -451,9 +451,7 @@ impl vars::VarsHost for ServerVars {
     }
 
     fn pane_mode(&self, wp: &WindowPane) -> Option<&'static WindowMode> {
-        // SAFETY: a pane's mode entries are valid while it is in the
-        // modes, and their modes are statics.
-        wp.mode().map(|wme| unsafe { &*wme.mode })
+        wp.mode().map(|wme| wme.mode)
     }
 
     fn pane_option(&self, wp: &WindowPane, name: &str) -> i64 {

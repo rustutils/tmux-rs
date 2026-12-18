@@ -57,17 +57,17 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                 let target = cmdq_get_target(item);
                 let args = Some(cmd_get_args((*item).cmd));
                 let (mode, target, args) = match mode {
-                    Mode::Clock => (&raw const WINDOW_CLOCK_MODE, null_mut(), None),
-                    Mode::Tree => (&raw const WINDOW_TREE_MODE, target, args),
+                    Mode::Clock => (&WINDOW_CLOCK_MODE, null_mut(), None),
+                    Mode::Tree => (&WINDOW_TREE_MODE, target, args),
                     Mode::Client => {
                         if server_client_how_many() == 0 {
                             return;
                         }
-                        (&raw const WINDOW_CLIENT_MODE, target, args)
+                        (&WINDOW_CLIENT_MODE, target, args)
                     }
-                    Mode::Buffer => (&raw const WINDOW_BUFFER_MODE, target, args),
-                    Mode::Customize => (&raw const WINDOW_CUSTOMIZE_MODE, target, args),
-                    Mode::Switch => (&raw const WINDOW_SWITCH_MODE, target, args),
+                    Mode::Buffer => (&WINDOW_BUFFER_MODE, target, args),
+                    Mode::Customize => (&WINDOW_CUSTOMIZE_MODE, target, args),
+                    Mode::Switch => (&WINDOW_SWITCH_MODE, target, args),
                 };
                 window_pane_set_mode(wp, null_mut(), mode, target, args);
             }
@@ -96,7 +96,7 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                     args_set(&mut new_args, b'Z', None, 0);
                 }
                 args_set(&mut new_args, b'f', Some(ArgsValue::String { string: filter }), 0);
-                window_pane_set_mode(wp, null_mut(), &raw const WINDOW_TREE_MODE, cmdq_get_target(item), Some(&new_args));
+                window_pane_set_mode(wp, null_mut(), &WINDOW_TREE_MODE, cmdq_get_target(item), Some(&new_args));
             }
             ModeOp::Panes(start) => {
                 let Some(wp) = pane_from_id(start.pane) else { return };
@@ -104,7 +104,7 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                 window_pane_set_mode_with(
                     wp,
                     null_mut(),
-                    &raw const WINDOW_PANES_MODE,
+                    &WINDOW_PANES_MODE,
                     cmdq_get_target(item),
                     Some(args),
                     Some(Box::new(start)),
@@ -120,7 +120,7 @@ unsafe fn copy_mode(item: *mut CmdqItem, copy: CopyMode) {
         let Some(wp) = pane_from_id(copy.pane) else { return };
         let swp = pane_from_id(copy.source).unwrap_or(wp);
         let args = cmd_get_args((*item).cmd);
-        let started = window_pane_set_mode(wp, swp, &raw const WINDOW_COPY_MODE, null_mut(), Some(args)) == 0;
+        let started = window_pane_set_mode(wp, swp, &WINDOW_COPY_MODE, null_mut(), Some(args)) == 0;
         // Leaving a mode started with -k may have killed the pane (3.8
         // goes on with the freed pane).
         let Some(wp) = pane_from_id(copy.pane) else { return };
