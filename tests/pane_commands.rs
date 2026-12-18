@@ -117,7 +117,7 @@ fn like_3_8(steps: &[&[&str]]) -> Vec<String> {
 // split-window
 
 #[test]
-fn split_window_prints_like_3_8() {
+fn split_window_prints() {
     let out = like_3_8(&[
         &["splitw", "-P"],
         &["splitw", "-h", "-P", "-F", "#{pane_id} #{pane_width}"],
@@ -128,7 +128,7 @@ fn split_window_prints_like_3_8() {
 }
 
 #[test]
-fn split_window_errors_like_3_8() {
+fn split_window_errors() {
     like_3_8(&[
         &["splitw", "-l", "x"],
         &["splitw", "-l", "1000"],
@@ -144,7 +144,7 @@ fn split_window_errors_like_3_8() {
 }
 
 #[test]
-fn split_window_until_there_is_no_space_like_3_8() {
+fn split_window_until_there_is_no_space() {
     let mut steps: Vec<&[&str]> = Vec::new();
     for _ in 0..14 {
         steps.push(&["splitw", "-d", "-t", ":0.0"]);
@@ -153,7 +153,7 @@ fn split_window_until_there_is_no_space_like_3_8() {
 }
 
 #[test]
-fn split_window_with_a_command_and_environment_like_3_8() {
+fn split_window_with_a_command_and_environment() {
     like_3_8(&[
         &["splitw", "-d", "-e", "A=1", "-c", "/tmp", "sleep", "999"],
         &["splitw", "-d", "-I"],
@@ -163,7 +163,7 @@ fn split_window_with_a_command_and_environment_like_3_8() {
 }
 
 #[test]
-fn split_window_zoomed_like_3_8() {
+fn split_window_zoomed() {
     like_3_8(&[
         &["splitw"],
         &["resizep", "-Z"],
@@ -175,7 +175,7 @@ fn split_window_zoomed_like_3_8() {
 /// split-window works out the new pane's size before it unzooms, so a
 /// percentage is of the zoomed pane, the whole window (3.8).
 #[test]
-fn split_window_percentage_when_zoomed_like_3_8() {
+fn split_window_percentage_when_zoomed() {
     like_3_8(&[
         &["splitw"],
         &["resizep", "-Z", "-t", ":0.0"],
@@ -189,7 +189,7 @@ fn split_window_percentage_when_zoomed_like_3_8() {
 /// `pane_height` variable is the zoomed pane's. A trailing % is looked for
 /// before the expansion: a format that makes one is invalid (3.8).
 #[test]
-fn split_window_sizes_as_formats_like_3_8() {
+fn split_window_sizes_as_formats() {
     let out = like_3_8(&[
         &["splitw"],
         &["resizep", "-Z", "-t", ":0.0"],
@@ -228,7 +228,7 @@ fn split_window_sizes_as_formats_like_3_8() {
 /// A split that fails after the unzoom leaves the window unzoomed, and
 /// -I refuses a command (3.8).
 #[test]
-fn split_window_failures_unzoom_like_3_8() {
+fn split_window_failures_unzoom() {
     let out = like_3_8(&[
         &["splitw"],
         &["resizep", "-Z"],
@@ -250,7 +250,7 @@ fn split_window_failures_unzoom_like_3_8() {
 /// the target), firing pane-title-changed. 3.8 takes a style that does
 /// not parse as it is.
 #[test]
-fn split_window_styles_and_title_like_3_8() {
+fn split_window_styles_and_title() {
     let out = like_3_8(&[
         &[
             "set-hook",
@@ -295,7 +295,7 @@ fn split_window_styles_and_title_like_3_8() {
 }
 
 #[test]
-fn kill_pane_like_3_8() {
+fn kill_pane_one_or_all_but_one() {
     like_3_8(&[
         &["splitw"],
         &["splitw"],
@@ -306,7 +306,7 @@ fn kill_pane_like_3_8() {
 }
 
 #[test]
-fn kill_pane_with_a_filter_like_3_8() {
+fn kill_pane_with_a_filter() {
     // The filter is expanded for each pane as the kills before left the
     // window: after pane 2 goes, pane 3 is pane 2 and goes too.
     like_3_8(&[
@@ -322,12 +322,12 @@ fn kill_pane_with_a_filter_like_3_8() {
 }
 
 #[test]
-fn kill_the_last_pane_of_a_window_like_3_8() {
+fn kill_the_last_pane_of_a_window() {
     like_3_8(&[&["neww", "-d"], &["killp", "-t", ":1.0"], &["killp", "-a"]]);
 }
 
 #[test]
-fn kill_pane_when_zoomed_like_3_8() {
+fn kill_pane_when_zoomed() {
     like_3_8(&[
         &["splitw"],
         &["splitw"],
@@ -339,7 +339,7 @@ fn kill_pane_when_zoomed_like_3_8() {
 // swap-pane and rotate-window
 
 #[test]
-fn swap_pane_with_zoom_like_3_8() {
+fn swap_pane_with_zoom() {
     like_3_8(&[
         &["splitw"],
         &["resizep", "-Z"],
@@ -351,7 +351,7 @@ fn swap_pane_with_zoom_like_3_8() {
 }
 
 #[test]
-fn rotate_window_with_zoom_like_3_8() {
+fn rotate_window_with_zoom() {
     like_3_8(&[
         &["splitw"],
         &["splitw", "-h"],
@@ -365,7 +365,7 @@ fn rotate_window_with_zoom_like_3_8() {
 // join-pane, move-pane and break-pane
 
 #[test]
-fn join_pane_errors_like_3_8() {
+fn join_pane_errors() {
     like_3_8(&[
         &["splitw"],
         &["joinp", "-s", ":0.0", "-t", ":0.0"],
@@ -378,7 +378,7 @@ fn join_pane_errors_like_3_8() {
 }
 
 #[test]
-fn join_pane_sizes_like_3_8() {
+fn join_pane_sizes() {
     like_3_8(&[
         &["neww", "-d"],
         &["neww", "-d"],
@@ -388,7 +388,7 @@ fn join_pane_sizes_like_3_8() {
 }
 
 #[test]
-fn join_pane_by_percentage_like_3_8() {
+fn join_pane_by_percentage() {
     like_3_8(&[
         &["neww", "-d"],
         &["neww", "-d"],
@@ -399,7 +399,7 @@ fn join_pane_by_percentage_like_3_8() {
 }
 
 #[test]
-fn join_pane_into_a_zoomed_window_like_3_8() {
+fn join_pane_into_a_zoomed_window() {
     like_3_8(&[
         &["splitw"],
         &["resizep", "-Z"],
@@ -409,7 +409,7 @@ fn join_pane_into_a_zoomed_window_like_3_8() {
 }
 
 #[test]
-fn join_pane_until_too_small_like_3_8() {
+fn join_pane_until_too_small() {
     let mut steps: Vec<&[&str]> = Vec::new();
     for _ in 0..12 {
         steps.push(&["neww", "-d"]);
@@ -419,7 +419,7 @@ fn join_pane_until_too_small_like_3_8() {
 }
 
 #[test]
-fn move_pane_like_3_8() {
+fn move_pane_between_windows() {
     like_3_8(&[
         &["splitw"],
         &["neww", "-d"],
@@ -429,7 +429,7 @@ fn move_pane_like_3_8() {
 }
 
 #[test]
-fn break_pane_prints_and_names_like_3_8() {
+fn break_pane_prints_and_names() {
     let out = like_3_8(&[
         &["splitw"],
         &["splitw"],
@@ -452,7 +452,7 @@ fn break_pane_prints_and_names_like_3_8() {
 /// A pane alone in its window moves with the window, and -P prints it
 /// (3.8).
 #[test]
-fn break_pane_alone_prints_like_3_8() {
+fn break_pane_alone_prints() {
     let out = like_3_8(&[
         &["neww", "-d"],
         &["breakp", "-P", "-s", ":1.0", "-t", ":4"],
@@ -470,7 +470,7 @@ fn break_pane_alone_prints_like_3_8() {
 }
 
 #[test]
-fn break_pane_to_an_index_like_3_8() {
+fn break_pane_to_an_index() {
     like_3_8(&[
         &["splitw"],
         &["splitw"],
@@ -484,7 +484,7 @@ fn break_pane_to_an_index_like_3_8() {
 // select-pane and last-pane
 
 #[test]
-fn select_pane_titles_marks_and_input_like_3_8() {
+fn select_pane_titles_marks_and_input() {
     like_3_8(&[
         &["splitw"],
         &["selectp", "-T", "top", "-t", ":0.0"],
@@ -498,7 +498,7 @@ fn select_pane_titles_marks_and_input_like_3_8() {
 }
 
 #[test]
-fn select_pane_directions_like_3_8() {
+fn select_pane_directions() {
     like_3_8(&[
         &["splitw", "-h"],
         &["splitw", "-v"],
@@ -512,7 +512,7 @@ fn select_pane_directions_like_3_8() {
 }
 
 #[test]
-fn select_pane_with_zoom_like_3_8() {
+fn select_pane_with_zoom() {
     like_3_8(&[
         &["splitw"],
         &["resizep", "-Z"],
@@ -524,7 +524,7 @@ fn select_pane_with_zoom_like_3_8() {
 }
 
 #[test]
-fn select_pane_styles_like_3_8() {
+fn select_pane_styles() {
     like_3_8(&[
         &["selectp", "-P", "bg=red"],
         &["selectp", "-P", "nonsense"],
@@ -533,7 +533,7 @@ fn select_pane_styles_like_3_8() {
 }
 
 #[test]
-fn last_pane_like_3_8() {
+fn last_pane_and_its_input_flags() {
     like_3_8(&[
         &["lastp"],
         &["splitw"],
@@ -550,7 +550,7 @@ fn last_pane_like_3_8() {
 // resize-pane
 
 #[test]
-fn resize_pane_like_3_8() {
+fn resize_pane_by_size_and_direction() {
     like_3_8(&[
         &["splitw"],
         &["splitw", "-h"],
@@ -566,7 +566,7 @@ fn resize_pane_like_3_8() {
 }
 
 #[test]
-fn resize_pane_errors_like_3_8() {
+fn resize_pane_errors() {
     like_3_8(&[
         &["splitw"],
         &["resizep", "-x", "x"],
@@ -578,7 +578,7 @@ fn resize_pane_errors_like_3_8() {
 }
 
 #[test]
-fn resize_pane_zoom_and_trim_like_3_8() {
+fn resize_pane_zoom_and_trim() {
     like_3_8(&[
         &["splitw"],
         &["resizep", "-Z"],
@@ -622,7 +622,7 @@ fn walk_steps(status: &'static str) -> Vec<Vec<&'static str>> {
 }
 
 #[test]
-fn select_pane_in_each_direction_like_3_8() {
+fn select_pane_in_each_direction() {
     for status in ["off", "top", "bottom"] {
         let steps = walk_steps(status);
         let steps: Vec<&[&str]> = steps.iter().map(Vec::as_slice).collect();
@@ -631,7 +631,7 @@ fn select_pane_in_each_direction_like_3_8() {
 }
 
 #[test]
-fn resize_pane_with_a_status_line_in_a_small_window_like_3_8() {
+fn resize_pane_with_a_status_line_in_a_small_window() {
     like_3_8(&[
         &["set", "-g", "window-size", "manual"],
         &["set", "-g", "pane-border-status", "top"],
@@ -648,7 +648,7 @@ fn resize_pane_with_a_status_line_in_a_small_window_like_3_8() {
 // respawn-pane
 
 #[test]
-fn respawn_pane_like_3_8() {
+fn respawn_pane_with_a_command_directory_and_environment() {
     like_3_8(&[
         &["respawnp"],
         &["respawnp", "-k", "-c", "/tmp", "-e", "B=2", "sleep", "998"],
@@ -661,7 +661,7 @@ fn respawn_pane_like_3_8() {
 }
 
 #[test]
-fn respawn_pane_empty_like_3_8() {
+fn respawn_pane_empty() {
     // respawn-pane -k -E over a running program closes the pane (see
     // below), so the pane is dead first.
     like_3_8(&[
@@ -692,7 +692,7 @@ fn respawn_pane_empty_like_3_8() {
 }
 
 #[test]
-fn respawn_pane_empty_over_a_running_program_like_3_8() {
+fn respawn_pane_empty_over_a_running_program() {
     // The killed program's exit closes the pane that was made empty,
     // in 3.8 too (upstream report). Another session keeps the server.
     like_3_8(&[
@@ -704,7 +704,7 @@ fn respawn_pane_empty_over_a_running_program_like_3_8() {
 }
 
 #[test]
-fn respawn_a_dead_pane_like_3_8() {
+fn respawn_a_dead_pane() {
     like_3_8(&[
         &["set", "-g", "remain-on-exit", "on"],
         &["splitw", "-d", "sh", "-c", "exit 3"],
@@ -715,7 +715,7 @@ fn respawn_a_dead_pane_like_3_8() {
 }
 
 #[test]
-fn resize_pane_directions_with_values_like_3_8() {
+fn resize_pane_directions_with_values() {
     like_3_8(&[
         &["splitw"],
         &["splitw", "-h"],
@@ -731,7 +731,7 @@ fn resize_pane_directions_with_values_like_3_8() {
 }
 
 #[test]
-fn split_window_reads_input_into_the_pane_like_3_8() {
+fn split_window_reads_input_into_the_pane() {
     let out = like_3_8(&[
         &[
             "STDIN",
