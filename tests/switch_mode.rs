@@ -82,22 +82,22 @@ const SESSIONS: &[&str] = &["switch-mode", "-t", "0:0.0"];
 const WINDOWS: &[&str] = &["switch-mode", "-w", "-t", "0:0.0"];
 
 #[test]
-fn sessions_listed_like_3_8() {
+fn sessions_listed() {
     switch_like_3_8(&[Run(SESSIONS)]);
 }
 
 #[test]
-fn windows_listed_like_3_8() {
+fn windows_listed() {
     switch_like_3_8(&[Run(WINDOWS)]);
 }
 
 #[test]
-fn a_search_ranks_and_marks_matches_like_3_8() {
+fn a_search_ranks_and_marks_matches() {
     switch_like_3_8(&[Run(WINDOWS), Pause(200), Keys(&["g", "w"])]);
 }
 
 #[test]
-fn a_search_edited_like_3_8() {
+fn a_search_edited() {
     switch_like_3_8(&[
         Run(WINDOWS),
         Pause(200),
@@ -106,7 +106,7 @@ fn a_search_edited_like_3_8() {
 }
 
 #[test]
-fn nothing_matches_and_enter_stays_like_3_8() {
+fn nothing_matches_and_enter_stays() {
     switch_like_3_8(&[
         Run(WINDOWS),
         Pause(200),
@@ -115,7 +115,7 @@ fn nothing_matches_and_enter_stays_like_3_8() {
 }
 
 #[test]
-fn moving_wraps_round_like_3_8() {
+fn moving_wraps_round() {
     switch_like_3_8(&[
         Run(WINDOWS),
         Pause(200),
@@ -124,7 +124,7 @@ fn moving_wraps_round_like_3_8() {
 }
 
 #[test]
-fn pages_in_a_small_pane_like_3_8() {
+fn pages_in_a_small_pane() {
     let split: &[&str] = &[
         "split-window",
         "-d",
@@ -152,12 +152,12 @@ fn pages_in_a_small_pane_like_3_8() {
 }
 
 #[test]
-fn enter_switches_to_a_session_like_3_8() {
+fn enter_switches_to_a_session() {
     switch_like_3_8(&[Run(SESSIONS), Pause(200), Keys(&["g", "a", "m", "Enter"])]);
 }
 
 #[test]
-fn enter_switches_to_a_window_like_3_8() {
+fn enter_switches_to_a_window() {
     switch_like_3_8(&[
         Run(WINDOWS),
         Pause(200),
@@ -166,7 +166,7 @@ fn enter_switches_to_a_window_like_3_8() {
 }
 
 #[test]
-fn a_format_and_command_of_our_own_like_3_8() {
+fn a_format_and_command_of_our_own() {
     let own: &[&str] = &[
         "switch-mode",
         "-w",
@@ -180,39 +180,39 @@ fn a_format_and_command_of_our_own_like_3_8() {
 }
 
 #[test]
-fn a_command_that_does_not_parse_like_3_8() {
+fn a_command_that_does_not_parse() {
     let own: &[&str] = &["switch-mode", "-t", "0:0.0", "set -g @chosen '"];
     switch_like_3_8(&[Run(own), Pause(200), Keys(&["Enter"])]);
 }
 
 #[test]
-fn leaving_keys_like_3_8() {
+fn leaving_keys() {
     for key in ["Escape", "C-c", "C-g", "q"] {
         switch_like_3_8(&[Run(SESSIONS), Pause(200), Keys(&[key])]);
     }
 }
 
 #[test]
-fn zoomed_while_open_like_3_8() {
+fn zoomed_while_open() {
     let split: &[&str] = &["split-window", "-d", "-t", "0:0.0", "exec sleep 1000"];
     let zoomed: &[&str] = &["switch-mode", "-Z", "-t", "0:0.0"];
     switch_like_3_8(&[Run(split), Run(zoomed), Pause(200)]);
 }
 
 #[test]
-fn unzoomed_after_like_3_8() {
+fn unzoomed_after() {
     let split: &[&str] = &["split-window", "-d", "-t", "0:0.0", "exec sleep 1000"];
     let zoomed: &[&str] = &["switch-mode", "-Z", "-t", "0:0.0"];
     switch_like_3_8(&[Run(split), Run(zoomed), Pause(200), Keys(&["Escape"])]);
 }
 
 #[test]
-fn resized_like_3_8() {
+fn resized() {
     switch_like_3_8(&[Run(WINDOWS), Pause(200), Keys(&["Up"]), Resize(60, 6)]);
 }
 
 #[test]
-fn the_wheel_and_a_click_like_3_8() {
+fn the_wheel_and_a_click() {
     switch_like_3_8(&[
         Run(WINDOWS),
         Pause(200),
@@ -226,7 +226,7 @@ fn the_wheel_and_a_click_like_3_8() {
 }
 
 #[test]
-fn a_double_click_chooses_like_3_8() {
+fn a_double_click_chooses() {
     switch_like_3_8(&[
         Run(WINDOWS),
         Pause(200),
@@ -238,7 +238,7 @@ fn a_double_click_chooses_like_3_8() {
 }
 
 #[test]
-fn a_click_on_the_prompt_like_3_8() {
+fn a_click_on_the_prompt() {
     switch_like_3_8(&[
         Run(WINDOWS),
         Pause(200),
@@ -251,12 +251,12 @@ fn a_click_on_the_prompt_like_3_8() {
 }
 
 #[test]
-fn prefix_tab_opens_the_windows_like_3_8() {
+fn prefix_tab_opens_the_windows() {
     switch_like_3_8(&[Keys(&["C-b", "Tab"]), Pause(300)]);
 }
 
 #[test]
-fn prefix_btab_opens_the_sessions_and_goes_away_like_3_8() {
+fn prefix_btab_opens_the_sessions_and_goes_away() {
     switch_like_3_8(&[
         Keys(&["C-b", "BTab"]),
         Pause(300),
@@ -265,6 +265,6 @@ fn prefix_btab_opens_the_sessions_and_goes_away_like_3_8() {
 }
 
 #[test]
-fn prefix_tab_left_with_escape_like_3_8() {
+fn prefix_tab_left_with_escape() {
     switch_like_3_8(&[Keys(&["C-b", "Tab"]), Pause(300), Keys(&["Escape"])]);
 }
