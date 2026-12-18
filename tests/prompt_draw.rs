@@ -164,11 +164,34 @@ impl Nested {
             }
             assert!(
                 start.elapsed() < T,
-                "row {y} is {line:?}, screen:\n{}",
-                screen.join("\n")
+                "row {y} is {line:?}, screen:\n{}\n{}",
+                screen.join("\n"),
+                self.inner_state()
             );
             std::thread::sleep(Duration::from_millis(30));
         }
+    }
+
+    /// What the inner server holds, for a failure: the active pane's
+    /// text and how many bytes the client was sent and was not.
+    fn inner_state(&self) -> String {
+        let pane = self
+            .inner
+            .cmd()
+            .args(["capture-pane", "-p"])
+            .run()
+            .stdout_str();
+        let client = self
+            .inner
+            .cmd()
+            .args([
+                "list-clients",
+                "-F",
+                "written #{client_written}, discarded #{client_discarded}",
+            ])
+            .run()
+            .stdout_str();
+        format!("inner pane:\n{pane}inner client: {client}")
     }
 
     /// Waits until the outer pane's `format` (cursor formats) is `want`.
