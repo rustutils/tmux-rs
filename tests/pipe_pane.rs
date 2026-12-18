@@ -141,7 +141,7 @@ fn like_3_8(case: &Case<'_>) -> Vec<String> {
 /// Output goes to the pipe (the default and -O), and `#{pane_pipe}` says
 /// there is one.
 #[test]
-fn output_to_the_pipe_like_3_8() {
+fn output_to_the_pipe() {
     let out = like_3_8(&Case {
         steps: &[
             Step::Run(&["pipe-pane", "-t", "main", "cat > @DIR@/out"]),
@@ -171,7 +171,7 @@ fn output_to_the_pipe_like_3_8() {
 
 /// -I sends the program's output to the pane as input, -I -O does both.
 #[test]
-fn input_from_the_pipe_like_3_8() {
+fn input_from_the_pipe() {
     let out = like_3_8(&Case {
         steps: &[
             Step::Run(&[
@@ -218,7 +218,7 @@ fn input_from_the_pipe_like_3_8() {
 /// and -o toggles: it closes a pipe that was open and opens one only if
 /// none was.
 #[test]
-fn closing_and_toggling_like_3_8() {
+fn closing_and_toggling() {
     like_3_8(&Case {
         steps: &[
             Step::Run(&["pipe-pane", "-t", "main", "cat > @DIR@/one"]),
@@ -243,7 +243,7 @@ fn closing_and_toggling_like_3_8() {
 
 /// A pane whose program has exited takes no pipe.
 #[test]
-fn dead_pane_like_3_8() {
+fn a_dead_pane_takes_no_pipe() {
     let out = like_3_8(&Case {
         program: "true",
         setup: &[&["set", "-g", "remain-on-exit", "on"]],
@@ -262,7 +262,7 @@ fn dead_pane_like_3_8() {
 /// The command is expanded for the target, with strftime, before it
 /// runs.
 #[test]
-fn expanded_command_like_3_8() {
+fn expanded_command() {
     let out = like_3_8(&Case {
         steps: &[
             Step::Run(&[
