@@ -590,7 +590,11 @@ fn socket_path_length_like_3_8() {
                         .env_remove("TMUX")
                         .output()
                         .unwrap();
-                    let stderr = String::from_utf8_lossy(&out.stderr).replace(path, "PATH");
+                    // musl's strerror differs from glibc's, where
+                    // /usr/bin/tmux runs.
+                    let stderr = String::from_utf8_lossy(&out.stderr)
+                        .replace(path, "PATH")
+                        .replace("Filename too long", "File name too long");
                     (out.status.success(), stderr)
                 };
                 // The client connects to nothing, then the server creates
