@@ -20,7 +20,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::harness::{PtyClient, TmuxTestHarness, cargo_bin, reference_bin, strip_ansi_escapes};
+use super::harness::{PtyClient, TmuxTestHarness, on_both, strip_ansi_escapes};
 
 /// The events whose hooks record themselves. 3.8 has after hooks only
 /// for new-session and rename-session among these commands.
@@ -220,8 +220,7 @@ fn outcome(bin: &Path, steps: &[Step<'_>]) -> Vec<String> {
 /// Runs `steps` on 3.8 and this build, wants the same outcome and
 /// returns it.
 fn like_3_8(steps: &[Step<'_>]) -> Vec<String> {
-    let want = outcome(&reference_bin(), steps);
-    let got = outcome(&cargo_bin(), steps);
+    let (want, got) = on_both(|bin| outcome(bin, steps));
     let mut diff = String::new();
     for i in 0..got.len().max(want.len()) {
         let g = got.get(i).map_or("(nothing)", String::as_str);

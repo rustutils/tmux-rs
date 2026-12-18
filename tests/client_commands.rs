@@ -242,8 +242,7 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Vec<String> {
 /// Runs `case` on 3.8 and on this build, wants the same outcome and
 /// returns it.
 fn like_3_8(case: &Case<'_>) -> Vec<String> {
-    let want = outcome(&harness::reference_bin(), case);
-    let got = outcome(&harness::cargo_bin(), case);
+    let (want, got) = harness::on_both(|bin| outcome(bin, case));
     assert_eq!(got, want);
     got
 }
@@ -470,8 +469,7 @@ fn display_message_all_formats() {
             .map(|l| l.split_once('=').map_or(l.as_str(), |(n, _)| n).to_string())
             .collect::<Vec<_>>()
     };
-    let want = names(&harness::reference_bin());
-    let got = names(&harness::cargo_bin());
+    let (want, got) = harness::on_both(names);
     assert!(want.len() > 50, "{want:?}");
     assert_eq!(got, want);
 }

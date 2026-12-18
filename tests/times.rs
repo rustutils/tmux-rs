@@ -110,8 +110,7 @@ fn formats_outcome(bin: &Path) -> Vec<String> {
 
 #[test]
 fn time_formats() {
-    let want = formats_outcome(&harness::reference_bin());
-    let got = formats_outcome(&harness::cargo_bin());
+    let (want, got) = harness::on_both(formats_outcome);
     assert_eq!(got, want);
     assert!(
         got.iter().filter(|l| l.ends_with("= now")).count() >= 7,
@@ -164,8 +163,7 @@ fn recent_outcome(bin: &Path) -> Vec<String> {
 
 #[test]
 fn most_recent_session() {
-    let want = recent_outcome(&harness::reference_bin());
-    let got = recent_outcome(&harness::cargo_bin());
+    let (want, got) = harness::on_both(recent_outcome);
     assert_eq!(got, want);
     assert_eq!(got[1], "after attaching b: b", "{got:?}");
 }
@@ -219,8 +217,7 @@ fn paste_outcome(bin: &Path) -> Vec<String> {
 
 #[test]
 fn assume_paste_time() {
-    let want = paste_outcome(&harness::reference_bin());
-    let got = paste_outcome(&harness::cargo_bin());
+    let (want, got) = harness::on_both(paste_outcome);
     assert_eq!(got, want);
     assert!(got[0].contains('x'), "no key was taken as a paste: {got:?}");
 }

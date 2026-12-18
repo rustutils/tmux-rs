@@ -1,7 +1,7 @@
 use std::env;
 use std::io::{BufReader, Read as _, Write as _};
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -94,7 +94,7 @@ fn pin_terminfo() {
             "/usr/local/opt/ncurses/share/terminfo",
         ]
         .into_iter()
-        .filter(|dir| std::path::Path::new(dir).is_dir())
+        .filter(|dir| Path::new(dir).is_dir())
         .collect();
         if !dirs.is_empty() {
             // SAFETY: the test process reads its environment only through
@@ -111,6 +111,21 @@ pub fn cargo_bin() -> PathBuf {
     pin_terminfo();
     // cargo sets this for integration tests
     env!("CARGO_BIN_EXE_tmux-rs").into()
+}
+
+/// Runs `f` with tmux 3.8 and with this build at the same time, and
+/// returns what each gave as (3.8, this build).
+///
+/// Each run must start its own servers and use its own files.
+pub fn on_both<T: Send>(f: impl Fn(&Path) -> T + Sync) -> (T, T) {
+    // Both paths are looked up first, so that the terminfo setup they
+    // share is done before either thread starts a tmux.
+    let (reference, ours) = (reference_bin(), cargo_bin());
+    std::thread::scope(|scope| {
+        let want = scope.spawn(|| f(&reference));
+        let got = f(&ours);
+        (want.join().expect("the run with 3.8 panicked"), got)
+    })
 }
 
 /// A PTY pair whose descriptors are close-on-exec.
@@ -253,7 +268,7 @@ impl TmuxTestHarness {
     /// socket yet, uses the server binary instead, so `TMUX_SERVER_BIN` also
     /// applies to tests that start their server this way.
     pub fn cmd(&self) -> TmuxCommandBuilder<'_> {
-        if std::path::Path::new(&self.socket_path).exists() {
+        if Path::new(&self.socket_path).exists() {
             self.client_cmd()
         } else {
             self.server_cmd()
@@ -452,7 +467,7 @@ impl Drop for TmuxTestHarness {
         // A test may start its server with `cmd()` and not `new_session()`,
         // so the socket decides. Without one there is nothing to kill, and
         // kill-server would only start a server.
-        if self.server_started || std::path::Path::new(&self.socket_path).exists() {
+        if self.server_started || Path::new(&self.socket_path).exists() {
             self.kill_server();
         }
         // Clean up the socket file
@@ -810,7 +825,7 @@ impl PtyClient {
     /// server refuses the terminal.
     pub fn spawn_bin(
         harness: &TmuxTestHarness,
-        bin: &std::path::Path,
+        bin: &Path,
         args: &[&str],
         cols: u16,
         rows: u16,
@@ -823,7 +838,7 @@ impl PtyClient {
     /// (termios VERASE) is `erase` when one is given.
     pub fn spawn_bin_erase(
         harness: &TmuxTestHarness,
-        bin: &std::path::Path,
+        bin: &Path,
         args: &[&str],
         cols: u16,
         rows: u16,

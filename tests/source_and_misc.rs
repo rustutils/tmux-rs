@@ -593,8 +593,7 @@ fn unicode_escapes() {
             })
             .collect::<Vec<_>>()
     };
-    let want = run(harness::reference_bin(), &escapes);
-    let got = run(harness::cargo_bin(), &escapes);
+    let (want, got) = harness::on_both(|bin| run(bin.to_path_buf(), &escapes));
     assert_eq!(got, want);
 
     let got = run(harness::cargo_bin(), &beyond);

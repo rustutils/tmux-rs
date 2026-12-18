@@ -16,7 +16,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use super::harness::{TmuxTestHarness, cargo_bin, reference_bin};
+use super::harness::{TmuxTestHarness, on_both};
 
 /// The events whose hooks record themselves. 3.8 has no after hook for
 /// the other window commands.
@@ -110,8 +110,7 @@ fn outcome(bin: &Path, steps: &[&[&str]]) -> Vec<String> {
 /// Runs `steps` on 3.8 and this build, wants the same outcome and
 /// returns it.
 fn like_3_8(steps: &[&[&str]]) -> Vec<String> {
-    let want = outcome(&reference_bin(), steps);
-    let got = outcome(&cargo_bin(), steps);
+    let (want, got) = on_both(|bin| outcome(bin, steps));
     let mut diff = String::new();
     for (i, (g, w)) in got.iter().zip(&want).enumerate() {
         if g != w {

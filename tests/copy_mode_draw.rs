@@ -147,8 +147,7 @@ fn drawn(bin: &Path, keys: &str, steps: &[&str]) -> Vec<String> {
 fn like_3_8(cases: &[Case]) {
     let mut failures = String::new();
     for (name, keys, steps) in cases {
-        let want = drawn(&harness::reference_bin(), keys, steps);
-        let got = drawn(&harness::cargo_bin(), keys, steps);
+        let (want, got) = harness::on_both(|bin| drawn(bin, keys, steps));
         if std::env::var_os("TMUX_NET_SHOW").is_some() {
             println!("{name}:\n{}", got.join("\n"));
         }

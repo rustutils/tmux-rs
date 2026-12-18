@@ -157,8 +157,7 @@ fn outcome(bin: &Path, setup: &[&str], steps: &[Step<'_>]) -> Vec<String> {
 /// Runs the case on 3.8 and on this build, wants the same outcome and
 /// returns it.
 fn like_3_8(setup: &[&str], steps: &[Step<'_>]) -> Vec<String> {
-    let want = outcome(&harness::reference_bin(), setup, steps);
-    let got = outcome(&harness::cargo_bin(), setup, steps);
+    let (want, got) = harness::on_both(|bin| outcome(bin, setup, steps));
     assert_eq!(got, want);
     got
 }

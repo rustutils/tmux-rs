@@ -16,7 +16,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use super::harness::{TmuxTestHarness, cargo_bin, reference_bin};
+use super::harness::{TmuxTestHarness, cargo_bin, on_both};
 
 /// The events whose hooks record themselves. 3.8 has no after hook
 /// for clear-history, clock-mode or the choose commands.
@@ -125,8 +125,7 @@ fn times(text: &str) -> String {
 /// Runs `steps` on 3.8 and this build, wants the same outcome and
 /// returns it.
 fn like_3_8(steps: &[&[&str]]) -> Vec<String> {
-    let want = outcome(&reference_bin(), steps);
-    let got = outcome(&cargo_bin(), steps);
+    let (want, got) = on_both(|bin| outcome(bin, steps));
     if std::env::var_os("TMUX_NET_SHOW").is_some() {
         eprintln!("{}", got.join("\n"));
     }

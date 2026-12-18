@@ -195,8 +195,7 @@ fn like_3_8(cases: &[Case]) {
     let mut failures = String::new();
     for case in cases {
         for (name, keys) in runs(case) {
-            let want = outcome(&harness::reference_bin(), keys, case.1);
-            let got = outcome(&harness::cargo_bin(), keys, case.1);
+            let (want, got) = harness::on_both(|bin| outcome(bin, keys, case.1));
             let differs = if want.state != got.state {
                 Some(Part::State)
             } else if want.styled != got.styled {

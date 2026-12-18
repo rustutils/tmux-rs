@@ -132,8 +132,7 @@ fn outcome(bin: &Path, case: &Case<'_>) -> Vec<String> {
 /// Runs `case` on 3.8 and on this build, wants the same outcome and
 /// returns it.
 fn like_3_8(case: &Case<'_>) -> Vec<String> {
-    let want = outcome(&harness::reference_bin(), case);
-    let got = outcome(&harness::cargo_bin(), case);
+    let (want, got) = harness::on_both(|bin| outcome(bin, case));
     assert_eq!(got, want);
     got
 }
