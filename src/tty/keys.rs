@@ -274,9 +274,7 @@ fn tty_keys_timer_fire(cid: ClientId) {
 /// when it is none.
 fn tty_keys_colour(text: &[u8]) -> Option<i32> {
     let text = CString::new(text).ok()?;
-    // SAFETY: the pointer is to a NUL terminated string that lives for
-    // the call.
-    let colour = unsafe { colour_parse_x11(text.as_ptr().cast()) };
+    let colour = colour_parse_x11(&text);
     (!colour.is_none()).then_some(colour.raw())
 }
 

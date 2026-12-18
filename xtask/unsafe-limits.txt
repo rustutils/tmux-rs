@@ -29,7 +29,7 @@
 66 src/cmd/queue.rs
 87 src/cmd/run.rs
 16 src/cmd.rs
-4 src/colour.rs
+3 src/colour.rs
 12 src/control/notify.rs
 68 src/control.rs
 8 src/environ.rs
@@ -42,7 +42,7 @@
 16 src/hooks/monitor.rs
 12 src/hooks.rs
 8 src/input/keys.rs
-59 src/input.rs
+58 src/input.rs
 17 src/job.rs
 8 src/keys/bindings.rs
 5 src/keys/string.rs
@@ -91,7 +91,7 @@
 4 src/style.rs
 13 src/tmux.rs
 4 src/tty/draw.rs
-6 src/tty/keys.rs
+5 src/tty/keys.rs
 4 src/tty/term.rs
 44 src/tty.rs
 5 src/utempter.rs

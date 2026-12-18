@@ -206,8 +206,7 @@ impl InputHost for PaletteHost {
         let Ok(s) = CString::new(s) else {
             return -1;
         };
-        // SAFETY: a NUL terminated string that lives through the call.
-        unsafe { colour_parse_x11(s.as_ptr().cast()) }.raw()
+        colour_parse_x11(&s).raw()
     }
 }
 

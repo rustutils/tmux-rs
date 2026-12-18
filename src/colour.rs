@@ -14,8 +14,8 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use tmux_types::{Colour, ThemeColours};
 
-use crate::ffi::_s;
-use crate::libc::{sscanf, strlen};
+use std::ffi::CStr;
+use crate::libc::sscanf;
 use crate::options::{ArrayKey, Options, options_get};
 use crate::tty::term::TermFlags;
 
@@ -172,8 +172,13 @@ pub unsafe fn colour_palette_from_option(p: Option<&mut ColourPalette>, oo: *mut
     }
 }
 
-// below has the auto generated code I haven't bothered to translate yet
-pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
+/// The colour an X11 colour specification names (`colour_parseX11`):
+/// rgb:, #, cmyk: and cmy: forms, r,g,b, or a colour name. NONE when it
+/// names none. The forms are read with sscanf, as 3.8 reads them.
+pub fn colour_parse_x11(text: &CStr) -> Colour {
+    let p = text.as_ptr();
+    // SAFETY: `p` is NUL terminated, and every out-pointer is to a local
+    // of the type its conversion writes.
     unsafe {
         let mut c: f64 = 0.0;
         let mut m: f64 = 0.0;
@@ -184,10 +189,10 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
         let mut g: u32 = 0;
         let mut b: u32 = 0;
 
-        let mut len = strlen(p);
+        let len = text.to_bytes().len();
         let colour: Colour = if len == 12
             && sscanf(
-                p.cast(),
+                p,
                 c"rgb:%02x/%02x/%02x".as_ptr(),
                 &raw mut r,
                 &raw mut g,
@@ -195,14 +200,14 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
             ) == 3
             || len == 7
                 && sscanf(
-                    p.cast(),
+                    p,
                     c"#%02x%02x%02x".as_ptr(),
                     &raw mut r,
                     &raw mut g,
                     &raw mut b,
                 ) == 3
             || sscanf(
-                p.cast(),
+                p,
                 c"%d,%d,%d".as_ptr(),
                 &raw mut r,
                 &raw mut g,
@@ -212,7 +217,7 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
             Colour::rgb(r as u8, g as u8, b as u8)
         } else if len == 18
             && sscanf(
-                p.cast(),
+                p,
                 c"rgb:%04x/%04x/%04x".as_ptr(),
                 &raw mut r,
                 &raw mut g,
@@ -220,7 +225,7 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
             ) == 3
             || len == 13
                 && sscanf(
-                    p.cast(),
+                    p,
                     c"#%04x%04x%04x".as_ptr(),
                     &raw mut r,
                     &raw mut g,
@@ -229,7 +234,7 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
         {
             Colour::rgb((r >> 8) as u8, (g >> 8) as u8, (b >> 8) as u8)
         } else if (sscanf(
-            p.cast(),
+            p,
             c"cmyk:%lf/%lf/%lf/%lf".as_ptr(),
             &raw mut c,
             &raw mut m,
@@ -237,7 +242,7 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
             &raw mut k,
         ) == 4
             || sscanf(
-                p.cast(),
+                p,
                 c"cmy:%lf/%lf/%lf".as_ptr(),
                 &raw mut c,
                 &raw mut m,
@@ -254,17 +259,12 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
                 ((1f64 - y) * (1f64 - k) * 255f64) as u8,
             )
         } else {
-            while len != 0 && *p == b' ' {
-                p = p.add(1);
-                len = len.wrapping_sub(1);
-            }
-            while len != 0 && *p.add(len - 1) == b' ' {
-                len = len.wrapping_sub(1);
-            }
-            let bytes = std::slice::from_raw_parts(p, len);
-            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-            // A name that is not UTF-8 is no colour.
-            std::str::from_utf8(&bytes[..end])
+            // The name without the spaces around it. A name that is not
+            // UTF-8 is no colour.
+            let name = text.to_bytes();
+            let start = name.iter().position(|&b| b != b' ').unwrap_or(name.len());
+            let end = name.iter().rposition(|&b| b != b' ').map_or(start, |i| i + 1);
+            std::str::from_utf8(&name[start..end])
                 .ok()
                 .and_then(Colour::by_name)
                 .unwrap_or(Colour::NONE)
@@ -272,7 +272,7 @@ pub unsafe fn colour_parse_x11(mut p: *const u8) -> Colour {
         log_debug!(
             "{}: {} = {}",
             "colour_parseX11",
-            _s(p),
+            text.to_string_lossy(),
             colour
         );
         colour
@@ -284,6 +284,22 @@ mod tests {
     use tmux_types::{COLOUR_FLAG_256, COLOUR_FLAG_RGB};
 
     use super::*;
+
+    /// Each form of an X11 colour gives the colour it names.
+    #[test]
+    fn x11_colour_forms_parse() {
+        let orange = Colour::rgb(255, 128, 0);
+        for text in [c"rgb:ff/80/00", c"#ff8000", c"255,128,0", c"rgb:ffff/8000/0000", c"#ffff80000000"] {
+            assert_eq!(colour_parse_x11(text), orange, "{text:?}");
+        }
+        assert_eq!(colour_parse_x11(c"cmyk:0/0/0/1"), Colour::rgb(0, 0, 0));
+        assert_eq!(colour_parse_x11(c"cmy:0/1/1"), Colour::rgb(255, 0, 0));
+        assert_eq!(colour_parse_x11(c"  red  "), Colour::by_name("red").unwrap());
+        assert_eq!(colour_parse_x11(c"cmyk:2/0/0/0"), Colour::NONE);
+        assert_eq!(colour_parse_x11(c"not a colour"), Colour::NONE);
+        assert_eq!(colour_parse_x11(c""), Colour::NONE);
+    }
+
     #[test]
     fn test_colour_tostring_256_palette() {
         let c = 100 | COLOUR_FLAG_256;
