@@ -460,6 +460,119 @@ impl Drop for TmuxTestHarness {
     }
 }
 
+/// A client of the server under test attached in a pane of an outer
+/// server.
+///
+/// The outer server is always 3.8 (`reference_bin`) and serves as the
+/// client's terminal: capture-pane of the outer pane is what the client
+/// drew, and the outer pane's size is the client's size.
+pub struct Attached {
+    pub inner: TmuxTestHarness,
+    pub outer: TmuxTestHarness,
+    /// The client's name on the inner server.
+    pub client: String,
+}
+
+impl Attached {
+    /// How long a wait of these methods may take.
+    const T: Duration = Duration::from_secs(5);
+
+    /// Attaches a client to `inner`, which has a session, from an outer
+    /// pane of `width` by `height` without a status line.
+    pub fn new(inner: TmuxTestHarness, width: u16, height: u16) -> Self {
+        let mut outer = TmuxTestHarness::with_bin(reference_bin());
+        let attach = format!(
+            "env TERM=tmux-256color {} -S {} attach",
+            client_bin().display(),
+            inner.socket_path()
+        );
+        let (x, y) = (width.to_string(), height.to_string());
+        outer
+            .new_session()
+            .args([
+                "-x", &x, "-y", &y, &attach, ";", "set", "-g", "status", "off",
+            ])
+            .run()
+            .assert_success();
+        inner.wait_for("#{session_attached}", |v| v == "1", Self::T);
+        let client = inner
+            .cmd()
+            .args(["list-clients", "-F", "#{client_name}"])
+            .run()
+            .stdout_trimmed();
+        Self {
+            inner,
+            outer,
+            client,
+        }
+    }
+
+    /// Runs a command on the inner server.
+    pub fn run(&self, args: &[&str]) {
+        self.inner.cmd().args(args).run().assert_success();
+    }
+
+    /// What the client shows: capture-pane of the outer pane, with
+    /// `flags` (such as -e or -N).
+    pub fn screen_with(&self, flags: &[&str]) -> String {
+        self.outer
+            .cmd()
+            .args(["capture-pane", "-p"])
+            .args(flags)
+            .run()
+            .stdout_str()
+    }
+
+    /// What the client shows, as text.
+    pub fn screen(&self) -> String {
+        self.screen_with(&[])
+    }
+
+    /// Waits until what the client shows passes `check`, and returns it.
+    pub fn wait(&self, what: &str, check: impl Fn(&str) -> bool) -> String {
+        self.wait_with(&[], what, check)
+    }
+
+    /// Waits until capture-pane with `flags` passes `check`, and returns
+    /// it.
+    pub fn wait_with(&self, flags: &[&str], what: &str, check: impl Fn(&str) -> bool) -> String {
+        wait_until(what, Self::T, || {
+            let screen = self.screen_with(flags);
+            if check(&screen) {
+                Ok(screen)
+            } else {
+                Err(screen)
+            }
+        })
+    }
+
+    /// Waits until the client's row `y` (from 0) is `want`.
+    pub fn wait_row(&self, y: usize, want: &str) {
+        self.wait(want, |s| s.lines().nth(y) == Some(want));
+    }
+
+    /// Resizes the client and waits for the inner server to have the new
+    /// size.
+    pub fn resize(&self, width: u16, height: u16) {
+        let (x, y) = (width.to_string(), height.to_string());
+        self.outer
+            .cmd()
+            .args(["resize-window", "-x", &x, "-y", &y])
+            .run()
+            .assert_success();
+        let want = format!("{width}x{height}");
+        wait_until("the client's new size", Self::T, || {
+            let size = self
+                .inner
+                .cmd()
+                .args(["list-clients", "-F", "#{client_width}x#{client_height}"])
+                .run()
+                .stdout_trimmed();
+            if size == want { Ok(()) } else { Err(size) }
+        });
+    }
+}
+
 /// Builder for a tmux command invocation.
 pub struct TmuxCommandBuilder<'a> {
     harness: &'a TmuxTestHarness,

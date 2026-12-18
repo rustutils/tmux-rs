@@ -493,18 +493,22 @@ fn known_drawn_cases_exist() {
 /// client leaves nothing of what it drew before. Each step waits for the
 /// outer pane to show what it wants, so a stale tail fails by timing out.
 mod redraw {
-    use super::{T, TmuxTestHarness, harness};
+    use super::harness::Attached;
+    use super::{T, TmuxTestHarness};
 
     /// The pane of the script's first window: long lines and short lines
     /// in turn.
     const LINES: &str = "awk 'BEGIN { for (i = 0; i < 90; i++) { if (i % 2 == 0) printf \"L%03d-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-END\\n\", i; else printf \"S%03d\\n\", i } }'; exec sleep 1000";
 
-    /// A server under test with a client attached in a pane of an outer
-    /// server, whose pane size is the client's size.
-    struct Redraw {
-        inner: TmuxTestHarness,
-        outer: TmuxTestHarness,
-        client: String,
+    /// The script's servers.
+    struct Redraw(Attached);
+
+    impl std::ops::Deref for Redraw {
+        type Target = Attached;
+
+        fn deref(&self) -> &Attached {
+            &self.0
+        }
     }
 
     impl Redraw {
@@ -534,61 +538,11 @@ mod redraw {
                     .run()
                     .assert_success();
             }
-            let mut outer = TmuxTestHarness::with_bin(harness::reference_bin());
-            let attach = format!(
-                "env TERM=tmux-256color {} -S {} attach",
-                harness::client_bin().display(),
-                inner.socket_path()
-            );
-            outer
-                .new_session()
-                .args([
-                    "-x", "48", "-y", "8", &attach, ";", "set", "-g", "status", "off",
-                ])
-                .run()
-                .assert_success();
-            inner.wait_for("#{session_attached}", |v| v == "1", T);
-            let client = inner
-                .cmd()
-                .args(["list-clients", "-F", "#{client_name}"])
-                .run()
-                .stdout_trimmed();
-            let r = Self {
-                inner,
-                outer,
-                client,
-            };
+            let r = Self(Attached::new(inner, 48, 8));
             r.run(&["copy-mode"]);
             r.run(&["send", "-X", "history-top"]);
             r.wait("the top of the history", |s| s.starts_with("L000-"));
             r
-        }
-
-        /// Runs a command on the inner server.
-        fn run(&self, args: &[&str]) {
-            self.inner.cmd().args(args).run().assert_success();
-        }
-
-        /// What the client shows.
-        fn screen(&self) -> String {
-            self.outer
-                .cmd()
-                .args(["capture-pane", "-p"])
-                .run()
-                .stdout_str()
-        }
-
-        /// Waits until what the client shows passes `check`, and returns
-        /// it.
-        fn wait(&self, what: &str, check: impl Fn(&str) -> bool) -> String {
-            harness::wait_until(what, T, || {
-                let screen = self.screen();
-                if check(&screen) {
-                    Ok(screen)
-                } else {
-                    Err(screen)
-                }
-            })
         }
 
         /// Waits until the client's first row is `want`.
@@ -596,25 +550,9 @@ mod redraw {
             self.wait(what, |s| s.lines().next() == Some(want));
         }
 
-        /// Resizes the client, as the script does, and waits for the
-        /// server to have it.
+        /// Resizes the client, as the script does.
         fn resize(&self, width: u16, height: u16) {
-            let (x, y) = (width.to_string(), height.to_string());
-            self.outer
-                .cmd()
-                .args(["resize-window", "-x", &x, "-y", &y])
-                .run()
-                .assert_success();
-            let want = format!("{width}x{height}");
-            harness::wait_until("the client's new size", T, || {
-                let size = self
-                    .inner
-                    .cmd()
-                    .args(["list-clients", "-F", "#{client_width}x#{client_height}"])
-                    .run()
-                    .stdout_trimmed();
-                if size == want { Ok(()) } else { Err(size) }
-            });
+            self.0.resize(width, height);
             self.run(&["refresh-client", "-t", &self.client, "-c"]);
         }
 
