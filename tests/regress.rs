@@ -356,6 +356,7 @@ regress! {
     pane_ops = "pane-ops";
     pipe_pane = "pipe-pane";
     prompt_keys = "prompt-keys";
+    #[ignore = "replaced by prompt_draw::mechanics and the tests its doc names"]
     prompt_mechanics = "prompt-mechanics";
     prompt_words_history = "prompt-words-history";
     renumber_window_limit = "renumber-window-limit";
