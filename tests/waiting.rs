@@ -400,7 +400,7 @@ fn if_shell_like_3_8() {
 /// run-shell: output, exit status and signals, -d, -C, -E, -c, the
 /// arguments after the command, and errors.
 #[test]
-fn run_shell_like_3_8() {
+fn run_shell_output_status_and_flags() {
     let dir = files("run", &[]);
     let want = like_3_8(
         &dir,
@@ -490,7 +490,7 @@ fn run_shell_like_3_8() {
 /// (ENG-384), escape sequences are parsed with the state kept from one
 /// line to the next, long lines wrap.
 #[test]
-fn run_shell_in_view_mode_like_3_8() {
+fn run_shell_in_view_mode() {
     let dir = files("view", &[]);
     const SHOW: Step = Run(&["capture-pane", "-p", "-M", "-e", "-t", "%0"]);
     let want = like_3_8(
@@ -531,7 +531,7 @@ fn run_shell_in_view_mode_like_3_8() {
 /// source-file: order of the files' commands, globs, missing files, -q,
 /// -n, -v, -F, errors in a file and nesting.
 #[test]
-fn source_file_like_3_8() {
+fn source_file_order_globs_and_errors() {
     let dir = files(
         "source",
         &[
@@ -637,7 +637,7 @@ fn source_file_like_3_8() {
 /// wait-for: channels (signal, lock and unlock, wake), events and the
 /// errors.
 #[test]
-fn wait_for_like_3_8() {
+fn wait_for_channels_events_and_errors() {
     let dir = files("wait", &[]);
     let want = like_3_8(
         &dir,
@@ -712,7 +712,7 @@ fn wait_for_like_3_8() {
 /// the signal for a signal, 129 for a pane killed first), also with -d
 /// and with remain-on-exit.
 #[test]
-fn split_window_wait_like_3_8() {
+fn split_window_wait() {
     let dir = files("splitw-wait", &[]);
     let want = like_3_8(
         &dir,
