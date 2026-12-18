@@ -54,7 +54,7 @@
 24 src/modes/buffer.rs
 20 src/modes/client.rs
 11 src/modes/clock.rs
-100 src/modes/copy.rs
+96 src/modes/copy.rs
 64 src/modes/customize.rs
 72 src/modes/mode_tree.rs
 4 src/modes/ops.rs
