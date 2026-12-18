@@ -170,59 +170,59 @@ const DEFAULT: Setup<'static> = Setup {
 };
 
 described_like_3_8! {
-    screen_like_3_8 => DEFAULT,
-    xterm_256color_like_3_8 => Setup { term: "xterm-256color", ..DEFAULT },
-    tmux_256color_like_3_8 => Setup { term: "tmux-256color", ..DEFAULT },
-    linux_like_3_8 => Setup { term: "linux", ..DEFAULT },
-    a_terminal_without_clear_like_3_8 => Setup { term: "dumb", ..DEFAULT },
-    a_terminal_that_is_not_known_like_3_8 => Setup { term: "no-such-terminal", ..DEFAULT },
-    features_from_the_option_like_3_8 => Setup {
+    screen_described => DEFAULT,
+    xterm_256color_described => Setup { term: "xterm-256color", ..DEFAULT },
+    tmux_256color_described => Setup { term: "tmux-256color", ..DEFAULT },
+    linux_described => Setup { term: "linux", ..DEFAULT },
+    a_terminal_without_clear => Setup { term: "dumb", ..DEFAULT },
+    a_terminal_that_is_not_known => Setup { term: "no-such-terminal", ..DEFAULT },
+    features_from_the_option => Setup {
         commands: &[&["set", "-as", "terminal-features", ",screen*:RGB:usstyle:sync"]],
         ..DEFAULT
     },
-    features_for_another_terminal_like_3_8 => Setup {
+    features_for_another_terminal => Setup {
         commands: &[&["set", "-as", "terminal-features", ",xterm*:RGB:usstyle"]],
         ..DEFAULT
     },
-    every_feature_like_3_8 => Setup {
+    every_feature => Setup {
         commands: &[&[
             "set", "-as", "terminal-features",
             ",screen:256:bpaste:ccolour:clipboard:cstyle:extkeys:focus:hyperlinks:ignorefkeys:margins:mouse:osc7:overline:rectfill:RGB:sixel:strikethrough:sync:title:usstyle:appesc:progressbar",
         ]],
         ..DEFAULT
     },
-    the_utf8_feature_like_3_8 => Setup {
+    the_utf8_feature => Setup {
         env: &[("LANG", "C"), ("LC_ALL", "C")],
         commands: &[&["set", "-as", "terminal-features", ",screen:utf8"]],
         ..DEFAULT
     },
-    no_utf8_without_the_feature_like_3_8 => Setup {
+    no_utf8_without_the_feature => Setup {
         env: &[("LANG", "C"), ("LC_ALL", "C")],
         ..DEFAULT
     },
     // A name with an at sign takes a feature out, also one that the
     // terminal would get by itself (title, from being like a VT100),
     // and it stays out when a later entry names it again.
-    features_taken_out_like_3_8 => Setup {
+    features_taken_out => Setup {
         commands: &[
             &["set", "-as", "terminal-features", ",screen:RGB:title@:sync"],
             &["set", "-as", "terminal-features", ",scr*:title:sync@:usstyle"],
         ],
         ..DEFAULT
     },
-    a_feature_taken_out_of_the_command_line_like_3_8 => Setup {
+    a_feature_taken_out_of_the_command_line => Setup {
         client_args: &["-T", "RGB,sync,RGB@,256"],
         commands: &[&["set", "-as", "terminal-features", ",screen:256@"]],
         ..DEFAULT
     },
     // The cursor style feature does not replace Ss and Se that the
     // terminal has, from terminfo or from an override.
-    cstyle_on_a_terminal_with_a_cursor_style_like_3_8 => Setup {
+    cstyle_on_a_terminal_with_a_cursor_style => Setup {
         term: "tmux-256color",
         commands: &[&["set", "-as", "terminal-features", ",tmux*:cstyle"]],
         ..DEFAULT
     },
-    cstyle_after_an_override_like_3_8 => Setup {
+    cstyle_after_an_override => Setup {
         commands: &[
             &["set", "-as", "terminal-features", ",screen:cstyle"],
             &["set", "-as", "terminal-overrides", ",screen:Ss=mine"],
@@ -230,66 +230,66 @@ described_like_3_8! {
         ..DEFAULT
     },
     // An Ms that writes nothing is removed and the terminal flagged.
-    an_ms_that_writes_nothing_like_3_8 => Setup {
+    an_ms_that_writes_nothing => Setup {
         term: "xterm-256color",
         commands: &[&["set", "-as", "terminal-overrides", ",xterm*:Ms"]],
         ..DEFAULT
     },
-    an_ms_of_our_own_like_3_8 => Setup {
+    an_ms_of_our_own => Setup {
         commands: &[&["set", "-as", "terminal-overrides", ",screen:Ms=\\E]52;%p1%s;%p2%s\\a"]],
         ..DEFAULT
     },
-    features_that_do_not_exist_like_3_8 => Setup {
+    features_that_do_not_exist => Setup {
         commands: &[&["set", "-as", "terminal-features", ",screen:nothing:RGB::256"]],
         ..DEFAULT
     },
-    an_override_of_a_string_like_3_8 => Setup {
+    an_override_of_a_string => Setup {
         commands: &[&["set", "-as", "terminal-overrides", ",screen:Ss=\\E[%p1%d q:Se=\\E[2 q:bel=X::Y"]],
         ..DEFAULT
     },
     // The list shows at most 127 bytes of a string, with control
     // characters in their escaped form.
-    an_override_of_a_long_string_like_3_8 => Setup {
+    an_override_of_a_long_string => Setup {
         commands: &[&[
             "set", "-as", "terminal-overrides",
             ",screen:bel=\\E[1m\\E[2m\\E[3m\\E[4m\\E[5m\\E[6m\\E[7m\\E[8m\\E[9m\\E[10m\\E[11m\\E[12m\\E[13m\\E[14m\\E[15m\\E[16m\\E[17m\\E[18m\\E[19m\\E[20m\\E[21m\\E[22m\\E[23m\\E[24m\\E[25m\\E[26m\\E[27m\\E[28m\\E[29m\\E[30m",
         ]],
         ..DEFAULT
     },
-    an_override_of_a_number_like_3_8 => Setup {
+    an_override_of_a_number => Setup {
         commands: &[&["set", "-as", "terminal-overrides", ",screen:colors=88:U8=0:it=x"]],
         ..DEFAULT
     },
-    an_override_that_removes_like_3_8 => Setup {
+    an_override_that_removes => Setup {
         commands: &[&["set", "-as", "terminal-overrides", ",*:am@:smcup@:rmcup@:colors@:nothing@"]],
         ..DEFAULT
     },
-    an_override_of_a_flag_like_3_8 => Setup {
+    an_override_of_a_flag => Setup {
         commands: &[&["set", "-as", "terminal-overrides", ",screen*:Tc:XT:am=0:bce"]],
         ..DEFAULT
     },
-    overrides_for_another_terminal_like_3_8 => Setup {
+    overrides_for_another_terminal => Setup {
         commands: &[&["set", "-as", "terminal-overrides", ",xterm*:Tc:colors=3"]],
         ..DEFAULT
     },
-    an_override_of_the_line_drawing_set_like_3_8 => Setup {
+    an_override_of_the_line_drawing_set => Setup {
         commands: &[&["set", "-as", "terminal-overrides", ",screen:acsc=qXxY:setrgbf=F%p1%d:setrgbb=B%p1%d"]],
         ..DEFAULT
     },
-    several_overrides_in_order_like_3_8 => Setup {
+    several_overrides_in_order => Setup {
         commands: &[
             &["set", "-as", "terminal-overrides", ",screen:colors=16:Tc"],
             &["set", "-as", "terminal-overrides", ",scr*:colors=32:Tc@"],
         ],
         ..DEFAULT
     },
-    colorterm_truecolor_like_3_8 => Setup { env: &[("COLORTERM", "truecolor")], ..DEFAULT },
-    colorterm_24bit_like_3_8 => Setup { env: &[("COLORTERM", "24BIT")], ..DEFAULT },
-    colorterm_with_256_like_3_8 => Setup { env: &[("COLORTERM", "xterm-256color")], ..DEFAULT },
-    colorterm_of_something_else_like_3_8 => Setup { env: &[("COLORTERM", "yes")], ..DEFAULT },
-    the_256_colour_flag_like_3_8 => Setup { client_args: &["-2"], ..DEFAULT },
-    features_on_the_command_line_like_3_8 => Setup { client_args: &["-T", "RGB,usstyle:sync"], ..DEFAULT },
-    features_everywhere_like_3_8 => Setup {
+    colorterm_truecolor => Setup { env: &[("COLORTERM", "truecolor")], ..DEFAULT },
+    colorterm_24bit => Setup { env: &[("COLORTERM", "24BIT")], ..DEFAULT },
+    colorterm_with_256 => Setup { env: &[("COLORTERM", "xterm-256color")], ..DEFAULT },
+    colorterm_of_something_else => Setup { env: &[("COLORTERM", "yes")], ..DEFAULT },
+    the_256_colour_flag => Setup { client_args: &["-2"], ..DEFAULT },
+    features_on_the_command_line => Setup { client_args: &["-T", "RGB,usstyle:sync"], ..DEFAULT },
+    features_everywhere => Setup {
         term: "xterm-256color",
         env: &[("COLORTERM", "truecolor")],
         client_args: &["-T", "margins"],
@@ -321,7 +321,7 @@ fn compiled(source: &str) -> Option<tempfile::TempDir> {
 /// messages. No such entry is installed everywhere, so the test
 /// compiles its own.
 #[test]
-fn hardcopy_and_generic_terminals_like_3_8() {
+fn hardcopy_and_generic_terminals() {
     let Some(dir) = compiled(concat!(
         "tmuxtest-hc|a hardcopy terminal,\n\thc, cols#80, clear=\\E[H\\E[J, cup=\\E[%i%p1%d;%p2%dH,\n",
         "tmuxtest-gn|a generic terminal,\n\tgn, cols#80, clear=\\E[H\\E[J, cup=\\E[%i%p1%d;%p2%dH,\n",
@@ -344,7 +344,7 @@ fn hardcopy_and_generic_terminals_like_3_8() {
 /// bits, one for each place in the table of features. Both binaries
 /// must mean the same feature by a bit, in both directions.
 #[test]
-fn features_cross_between_3_8_and_this_build() {
+fn features_cross_between_the_two_builds() {
     let reference = harness::reference_bin();
     let reference = reference.as_path();
     let ours = harness::server_bin();
@@ -391,7 +391,7 @@ fn features_cross_between_3_8_and_this_build() {
 /// the Se that it lacks. The entry is compiled here, because the
 /// installed ones have the same Ss as the feature.
 #[test]
-fn cstyle_keeps_what_terminfo_has_like_3_8() {
+fn cstyle_keeps_what_terminfo_has() {
     let Some(dir) = compiled(
         "tmuxtest-ss|a terminal with a cursor style of its own,\n\tam, cols#80, clear=\\E[H\\E[J, cup=\\E[%i%p1%d;%p2%dH, Ss=\\E[%p1%d;9 q,\n",
     ) else {
@@ -461,7 +461,7 @@ fn features_inside_tmux(bin: &Path) -> String {
 }
 
 #[test]
-fn the_features_of_a_client_inside_tmux_like_3_8() {
+fn the_features_of_a_client_inside_tmux() {
     // tmux asks the terminal whether it has synchronized output and
     // adds sync from the answer.
     let want = features_inside_tmux(&harness::reference_bin());
@@ -530,7 +530,7 @@ fn attach_and_detach_bytes(
 /// off only for a terminal with the appesc feature, with the Enesc and
 /// Dsesc capabilities. Before 3.8 every VT100 like terminal got it.
 #[test]
-fn application_escape_mode_needs_its_feature_like_3_8() {
+fn application_escape_mode_needs_its_feature() {
     for (args, wanted) in [(&[][..], false), (&["-T", "appesc"][..], true)] {
         let mut seen = Vec::new();
         for bin in [&harness::reference_bin(), &harness::server_bin()] {
@@ -546,7 +546,7 @@ fn application_escape_mode_needs_its_feature_like_3_8() {
 /// screen and scrolls what it shows away. With it on, the alternate
 /// screen is entered, cleared, and left again at the end.
 #[test]
-fn clear_on_attach_like_3_8() {
+fn clear_on_attach() {
     let off: &[&[&str]] = &[&["set", "-s", "clear-on-attach", "off"]];
     for (commands, wanted) in [(&[][..], (true, false, true)), (off, (false, true, false))] {
         let mut seen = Vec::new();
@@ -585,7 +585,7 @@ fn clear_on_attach_like_3_8() {
 /// all motion when focus-follows-mouse is on (3.8), to see the mouse
 /// move into a pane.
 #[test]
-fn focus_follows_mouse_mode_like_3_8() {
+fn focus_follows_mouse_mode() {
     let mouse: &[&[&str]] = &[&["set", "-g", "mouse", "on"]];
     let follows: &[&[&str]] = &[
         &["set", "-g", "mouse", "on"],
