@@ -249,7 +249,7 @@ const F2: &[u8] = b"\x1bOQ";
 // new-session and has-session
 
 #[test]
-fn new_session_names_like_3_8() {
+fn new_session_names() {
     let out = like_3_8(&[
         Run(&["new", "-d", "-s", "two"]),
         Run(&["new", "-d"]),
@@ -268,7 +268,7 @@ fn new_session_names_like_3_8() {
 }
 
 #[test]
-fn new_session_command_and_environment_like_3_8() {
+fn new_session_command_and_environment() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "cwd", "-c", "/tmp"]),
         Run(&["new", "-d", "-s", "env", "-e", "FOO=bar", "-e", "BAZ=1"]),
@@ -286,7 +286,7 @@ fn new_session_command_and_environment_like_3_8() {
 }
 
 #[test]
-fn new_session_sizes_like_3_8() {
+fn new_session_sizes() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "big", "-x", "100", "-y", "30"]),
         Run(&["new", "-d", "-s", "wide", "-x", "120"]),
@@ -300,7 +300,7 @@ fn new_session_sizes_like_3_8() {
 }
 
 #[test]
-fn new_session_size_errors_like_3_8() {
+fn new_session_size_errors() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "zero", "-x", "0"]),
         Run(&["new", "-d", "-s", "word", "-x", "abc"]),
@@ -310,7 +310,7 @@ fn new_session_size_errors_like_3_8() {
 }
 
 #[test]
-fn new_session_prints_like_3_8() {
+fn new_session_prints() {
     let out = like_3_8(&[
         Run(&["new", "-d", "-P", "-s", "p"]),
         Run(&[
@@ -328,7 +328,7 @@ fn new_session_prints_like_3_8() {
 }
 
 #[test]
-fn new_session_groups_like_3_8() {
+fn new_session_groups() {
     like_3_8(&[
         Run(&["neww", "-d", "-t", "main:3", "-n", "three"]),
         Run(&["new", "-d", "-s", "g1", "-t", "main"]),
@@ -345,7 +345,7 @@ fn new_session_groups_like_3_8() {
 }
 
 #[test]
-fn new_session_attach_or_create_like_3_8() {
+fn new_session_attach_or_create() {
     like_3_8(&[
         Run(&["new", "-d", "-A", "-s", "main"]),
         Run(&["new", "-d", "-A", "-s", "fresh"]),
@@ -356,7 +356,7 @@ fn new_session_attach_or_create_like_3_8() {
 }
 
 #[test]
-fn new_session_attach_with_a_directory_like_3_8() {
+fn new_session_attach_with_a_directory() {
     like_3_8(&[
         Client(&["new", "-A", "-s", "main", "-c", "/tmp"]),
         Run(&["display", "-p", "-t", "main", "#{session_path}"]),
@@ -366,7 +366,7 @@ fn new_session_attach_with_a_directory_like_3_8() {
 }
 
 #[test]
-fn has_session_like_3_8() {
+fn has_session_with_exact_and_prefix_names() {
     like_3_8(&[
         Run(&["has", "-t", "main"]),
         Run(&["has", "-t", "nosuch"]),
@@ -378,7 +378,7 @@ fn has_session_like_3_8() {
 }
 
 #[test]
-fn new_session_from_a_client_like_3_8() {
+fn new_session_from_a_client() {
     like_3_8(&[
         Client(&["new", "-s", "x"]),
         Client(&["new", "-A", "-s", "x"]),
@@ -392,7 +392,7 @@ fn new_session_from_a_client_like_3_8() {
 }
 
 #[test]
-fn new_session_detaches_others_like_3_8() {
+fn new_session_detaches_others() {
     like_3_8(&[
         Client(&["attach", "-t", "main"]),
         Client(&["new", "-s", "x"]),
@@ -405,7 +405,7 @@ fn new_session_detaches_others_like_3_8() {
 // kill-session
 
 #[test]
-fn kill_session_like_3_8() {
+fn kill_session_one_or_all_but_one() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "a"]),
         Run(&["new", "-d", "-s", "b"]),
@@ -419,7 +419,7 @@ fn kill_session_like_3_8() {
 }
 
 #[test]
-fn kill_session_with_clients_like_3_8() {
+fn kill_session_with_clients() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "other"]),
         Client(&["attach", "-t", "main"]),
@@ -430,7 +430,7 @@ fn kill_session_with_clients_like_3_8() {
 }
 
 #[test]
-fn kill_session_in_a_group_like_3_8() {
+fn kill_session_in_a_group() {
     like_3_8(&[
         Run(&["neww", "-d", "-n", "one"]),
         Run(&["new", "-d", "-s", "g1", "-t", "main"]),
@@ -442,7 +442,7 @@ fn kill_session_in_a_group_like_3_8() {
 }
 
 #[test]
-fn kill_session_group_like_3_8() {
+fn kill_session_group() {
     like_3_8(&[
         Run(&["neww", "-d", "-n", "one"]),
         Run(&["new", "-d", "-s", "g1", "-t", "main"]),
@@ -457,7 +457,7 @@ fn kill_session_group_like_3_8() {
 }
 
 #[test]
-fn kill_session_group_with_a_like_3_8() {
+fn kill_session_group_with_a() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "g1", "-t", "main"]),
         Run(&["new", "-d", "-s", "other"]),
@@ -466,7 +466,7 @@ fn kill_session_group_with_a_like_3_8() {
 }
 
 #[test]
-fn kill_session_filter_like_3_8() {
+fn kill_session_filter() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "a"]),
         Run(&["new", "-d", "-s", "b"]),
@@ -489,7 +489,7 @@ fn kill_session_filter_like_3_8() {
 }
 
 #[test]
-fn kill_session_clears_alerts_like_3_8() {
+fn kill_session_clears_alerts() {
     like_3_8(&[
         Run(&[
             "neww",
@@ -516,7 +516,7 @@ fn kill_session_clears_alerts_like_3_8() {
 // rename-session
 
 #[test]
-fn rename_session_like_3_8() {
+fn rename_session_cleans_and_refuses_names() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "other"]),
         Run(&["rename", "-t", "main", "renamed"]),
@@ -531,7 +531,7 @@ fn rename_session_like_3_8() {
 }
 
 #[test]
-fn rename_session_in_a_group_like_3_8() {
+fn rename_session_in_a_group() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "g1", "-t", "main"]),
         Run(&["rename", "-t", "main", "lead"]),
@@ -543,7 +543,7 @@ fn rename_session_in_a_group_like_3_8() {
 // attach-session
 
 #[test]
-fn attach_session_like_3_8() {
+fn attach_session_picks_a_session() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "other"]),
         Client(&["attach", "-t", "main"]),
@@ -554,7 +554,7 @@ fn attach_session_like_3_8() {
 }
 
 #[test]
-fn attach_session_to_a_missing_session_like_3_8() {
+fn attach_session_to_a_missing_session() {
     like_3_8(&[
         Client(&["attach", "-t", "nosuch"]),
         Client(&["attach", "-t", "mai"]),
@@ -564,7 +564,7 @@ fn attach_session_to_a_missing_session_like_3_8() {
 }
 
 #[test]
-fn attach_session_to_a_window_or_pane_like_3_8() {
+fn attach_session_to_a_window_or_pane() {
     like_3_8(&[
         Run(&["neww", "-d", "-n", "one"]),
         Run(&["splitw", "-d", "-t", "main:1"]),
@@ -579,7 +579,7 @@ fn attach_session_to_a_window_or_pane_like_3_8() {
 /// Attaching to a pane that a zoom hides: 3.8 unzooms the window when
 /// it makes the pane active.
 #[test]
-fn attach_session_to_a_hidden_pane_like_3_8() {
+fn attach_session_to_a_hidden_pane() {
     like_3_8(&[
         Run(&["splitw", "-d", "-t", "main:0"]),
         Run(&["splitw", "-d", "-t", "main:0"]),
@@ -591,7 +591,7 @@ fn attach_session_to_a_hidden_pane_like_3_8() {
 }
 
 #[test]
-fn attach_session_flags_like_3_8() {
+fn attach_session_flags() {
     like_3_8(&[
         Client(&["attach", "-t", "main"]),
         Client(&["attach", "-d", "-t", "main"]),
@@ -604,7 +604,7 @@ fn attach_session_flags_like_3_8() {
 }
 
 #[test]
-fn attach_session_from_a_client_like_3_8() {
+fn attach_session_from_a_client() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "other"]),
         Client(&["attach", "-t", "main"]),
@@ -617,7 +617,7 @@ fn attach_session_from_a_client_like_3_8() {
 }
 
 #[test]
-fn attach_session_with_no_sessions_like_3_8() {
+fn attach_session_with_no_sessions() {
     like_3_8(&[
         Run(&["set", "-s", "exit-empty", "off"]),
         Run(&["kill-session", "-t", "main"]),
@@ -629,7 +629,7 @@ fn attach_session_with_no_sessions_like_3_8() {
 // switch-client
 
 #[test]
-fn switch_client_like_3_8() {
+fn switch_client_to_a_session_or_the_next_or_last() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "b"]),
         Run(&["new", "-d", "-s", "a"]),
@@ -648,7 +648,7 @@ fn switch_client_like_3_8() {
 }
 
 #[test]
-fn switch_client_last_session_like_3_8() {
+fn switch_client_last_session() {
     like_3_8(&[
         Client(&["attach", "-t", "main"]),
         Run(&["switchc", "-c", "{c0}", "-l"]),
@@ -660,7 +660,7 @@ fn switch_client_last_session_like_3_8() {
 }
 
 #[test]
-fn switch_client_to_a_window_or_pane_like_3_8() {
+fn switch_client_to_a_window_or_pane() {
     like_3_8(&[
         Run(&["neww", "-d", "-n", "one"]),
         Run(&["splitw", "-d", "-t", "main:1"]),
@@ -679,7 +679,7 @@ fn switch_client_to_a_window_or_pane_like_3_8() {
 }
 
 #[test]
-fn switch_client_flags_like_3_8() {
+fn switch_client_flags() {
     like_3_8(&[
         Run(&["bind", "-T", "mytable", "x", "display", "hi"]),
         Client(&["attach", "-t", "main"]),
@@ -693,7 +693,7 @@ fn switch_client_flags_like_3_8() {
 }
 
 #[test]
-fn switch_client_from_a_client_like_3_8() {
+fn switch_client_from_a_client() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "b"]),
         Client(&["attach", "-t", "main"]),
@@ -708,7 +708,7 @@ fn switch_client_from_a_client_like_3_8() {
 // Which session a command from outside picks (ENG-380).
 
 #[test]
-fn a_command_from_outside_picks_a_session_like_3_8() {
+fn a_command_from_outside_picks_a_session() {
     like_3_8(&[
         Run(&["new", "-d", "-s", "b"]),
         Run(&["new", "-d", "-s", "a"]),
