@@ -442,7 +442,7 @@ pub unsafe fn menu_display(
         };
 
         let (sx, sy) = state.size();
-        let md = Box::new(MenuData {
+        let mut md = Box::new(MenuData {
             w: WindowId((*w).id),
             state,
             style: style.map(CStr::to_owned),
@@ -458,21 +458,19 @@ pub unsafe fn menu_display(
             s: Screen::new(sx, sy, 0),
             owner,
         });
-        let md = Box::into_raw(md);
-
         if !fs.is_null() {
-            cmd_find_copy_state(&mut (*md).fs, &*fs);
+            cmd_find_copy_state(&mut md.fs, &*fs);
         } else {
-            (*md).fs = CmdFindState::from_window(w, CmdFindFlags::empty())
+            md.fs = CmdFindState::from_window(w, CmdFindFlags::empty())
                 .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
         }
         if !flags.intersects(MenuFlags::MENU_NOMOUSE) {
-            (*md).s.mode |= ModeFlag::MODE_MOUSE_ALL | ModeFlag::MODE_MOUSE_BUTTON;
+            md.s.mode |= ModeFlag::MODE_MOUSE_ALL | ModeFlag::MODE_MOUSE_BUTTON;
         }
-        (*md).s.mode &= !ModeFlag::MODE_CURSOR;
+        md.s.mode &= !ModeFlag::MODE_CURSOR;
 
         menu_close(w);
-        (*w).menu = Some(Box::from_raw(md));
+        (*w).menu = Some(md);
 
         redraw_invalidate_scene(&*w);
         window_update_focus(w);

@@ -21,7 +21,7 @@
 109 protocol/src/imsg_buffer.rs
 4 regsub/src/lib.rs
 26 src/alerts.rs
-25 src/arguments.rs
+16 src/arguments.rs
 21 src/cfg.rs
 33 src/client.rs
 60 src/cmd/find.rs
