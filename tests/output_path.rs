@@ -2,7 +2,7 @@
 //! combined characters, cursor moves, erases, line feeds and scrolling
 //! that the screen writer handles.
 //!
-//! The tests named `*_like_3_8` check what a client shows, against tmux
+//! The screen tests check what a client shows, against tmux
 //! 3.8, with the nested harness of `prompt/draw.rs`: the client under test
 //! runs in a pane of an outer 3.8 server, and capture-pane of the outer
 //! pane is the client's screen. The pane under test prints a first part,
@@ -193,7 +193,7 @@ fn output_under_a_popup_is_drawn_around_it() {
 /// characters, styles, wide characters in the middle of a line and
 /// empty lines.
 #[test]
-fn a_redraw_draws_each_line_like_3_8() {
+fn a_redraw_draws_each_line() {
     let input = format!(
         concat!(
             "\x1b[2J\x1b[H{}\u{4e2d}\r\n{}\r\n",
@@ -238,7 +238,7 @@ fn a_redraw_draws_each_line_like_3_8() {
 /// fills that space when it is one column wide. An empty value and a
 /// wide character give a space. pane-border-lines has the value spaces.
 #[test]
-fn the_space_outside_a_window_is_filled_like_3_8() {
+fn the_space_outside_a_window_is_filled() {
     let n = Nested::new(&[]);
     n.run(&["set", "-g", "status", "off"]);
     n.run(&["set", "-g", "window-size", "manual"]);
@@ -464,7 +464,7 @@ fn terminal_after_like_3_8(
 /// client that shows the pane as its active one (3.8), when the
 /// terminal has the progressbar feature.
 #[test]
-fn a_progress_bar_reaches_the_terminal_like_3_8() {
+fn a_progress_bar_reaches_the_terminal() {
     let seen = terminal_after_like_3_8(
         "progress",
         &[],
@@ -492,7 +492,7 @@ fn numbered_rows() -> String {
 /// that the cursor's row is the last one it shows (3.8). Before, the
 /// cursor's row was in the middle.
 #[test]
-fn a_bigger_window_scrolls_with_the_cursor_at_the_edge_like_3_8() {
+fn a_bigger_window_scrolls_with_the_cursor_at_the_edge() {
     let later = numbered_rows() + "\x1b[16;1H";
     screen_after_like_3_8("offset", &BIGGER, &[later.as_bytes()]);
 }
@@ -501,7 +501,7 @@ fn a_bigger_window_scrolls_with_the_cursor_at_the_edge_like_3_8() {
 /// the top, clears the rows the client shows and leaves the status
 /// line alone.
 #[test]
-fn clearing_a_bigger_window_under_a_status_line_like_3_8() {
+fn clearing_a_bigger_window_under_a_status_line() {
     let setup: [&[&str]; 6] = [
         BIGGER[0],
         BIGGER[1],
@@ -589,101 +589,101 @@ const THEMED_STATUS: &[&str] = &[
 ];
 
 screens_like_3_8! {
-    borders_of_two_panes_side_by_side_like_3_8 => &[SPLIT_H],
-    borders_of_two_panes_side_by_side_other_active_like_3_8 =>
+    borders_of_two_panes_side_by_side => &[SPLIT_H],
+    borders_of_two_panes_side_by_side_other_active =>
         &[SPLIT_H, &["select-pane", "-t", ":.1"]],
-    borders_of_two_panes_above_each_other_like_3_8 => &[SPLIT_V],
-    borders_of_two_panes_above_each_other_other_active_like_3_8 =>
+    borders_of_two_panes_above_each_other => &[SPLIT_V],
+    borders_of_two_panes_above_each_other_other_active =>
         &[SPLIT_V, &["select-pane", "-t", ":.1"]],
-    borders_of_three_panes_like_3_8 => &[SPLIT_H, SPLIT_V],
-    borders_of_three_panes_second_active_like_3_8 =>
+    borders_of_three_panes => &[SPLIT_H, SPLIT_V],
+    borders_of_three_panes_second_active =>
         &[SPLIT_H, SPLIT_V, &["select-pane", "-t", ":.1"]],
-    borders_of_three_panes_third_active_like_3_8 =>
+    borders_of_three_panes_third_active =>
         &[SPLIT_H, SPLIT_V, &["select-pane", "-t", ":.2"]],
-    borders_of_four_panes_like_3_8 => &[SPLIT_H, SPLIT_V, SPLIT_V2, &["select-pane", "-t", ":.3"]],
-    borders_with_double_lines_like_3_8 =>
+    borders_of_four_panes => &[SPLIT_H, SPLIT_V, SPLIT_V2, &["select-pane", "-t", ":.3"]],
+    borders_with_double_lines =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-lines", "double"]],
-    borders_with_heavy_lines_like_3_8 =>
+    borders_with_heavy_lines =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-lines", "heavy"]],
-    borders_with_simple_lines_like_3_8 =>
+    borders_with_simple_lines =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-lines", "simple"]],
-    borders_with_numbers_like_3_8 =>
+    borders_with_numbers =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-lines", "number"]],
-    borders_of_spaces_like_3_8 =>
+    borders_of_spaces =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-lines", "spaces"],
           &["set", "-g", "pane-border-style", "bg=blue"],
           &["set", "-g", "pane-active-border-style", "bg=green"]],
-    pane_status_at_the_top_like_3_8 =>
+    pane_status_at_the_top =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-status", "top"],
           &["set", "-g", "pane-border-format", "#[fg=red]#{pane_index}#[default] #{?pane_active,#[bold]act,oth} "]],
-    pane_status_at_the_bottom_like_3_8 =>
+    pane_status_at_the_bottom =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-status", "bottom"],
           &["set", "-g", "pane-border-format", "#[fg=red]#{pane_index}#[default] #{?pane_active,#[bold]act,oth} "],
           &["select-pane", "-t", ":.2"]],
-    pane_status_with_the_default_format_and_the_mouse_like_3_8 =>
+    pane_status_with_the_default_format_and_the_mouse =>
         &[SPLIT_H, &["set", "-g", "pane-border-status", "bottom"], &["set", "-g", "mouse", "on"]],
-    pane_status_of_one_pane_like_3_8 =>
+    pane_status_of_one_pane =>
         &[&["set", "-g", "pane-border-status", "top"],
           &["set", "-g", "pane-border-format", " #{pane_index} #[fg=red]one "]],
-    theme_colours_of_a_terminal_like_3_8 =>
+    theme_colours_of_a_terminal =>
         &[SPLIT_H, &["set", "-s", "theme", "terminal"], THEMED_BORDER, THEMED_ACTIVE, THEMED_STATUS],
-    theme_colours_of_a_dark_theme_like_3_8 =>
+    theme_colours_of_a_dark_theme =>
         &[SPLIT_H, &["set", "-s", "theme", "dark"], THEMED_BORDER, THEMED_ACTIVE, THEMED_STATUS],
-    theme_colours_of_a_light_theme_like_3_8 =>
+    theme_colours_of_a_light_theme =>
         &[SPLIT_H, &["set", "-s", "theme", "light"], THEMED_BORDER, THEMED_ACTIVE, THEMED_STATUS],
-    theme_colours_detected_like_3_8 =>
+    theme_colours_detected =>
         &[SPLIT_H, THEMED_BORDER, THEMED_ACTIVE, THEMED_STATUS],
-    theme_colours_set_after_drawing_like_3_8 =>
+    theme_colours_set_after_drawing =>
         &[SPLIT_H, &["set", "-s", "theme", "dark"], THEMED_BORDER, THEMED_ACTIVE, THEMED_STATUS,
           &["set", "-s", "dark-theme-cyan", "#{?client_utf8,colour100,blue}"],
           &["set", "-s", "dark-theme-green", "#102030"],
           &["set", "-s", "dark-theme-dark-grey", "themered"],
           &["set", "-s", "dark-theme-light-grey", "nonsense#{e|+:1,1}"]],
-    border_indicators_off_like_3_8 =>
+    border_indicators_off =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-indicators", "off"]],
-    border_indicators_arrows_like_3_8 =>
+    border_indicators_arrows =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-indicators", "arrows"]],
-    border_indicators_both_like_3_8 =>
+    border_indicators_both =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-indicators", "both"], &["select-pane", "-t", ":.1"]],
-    the_marked_pane_has_reversed_borders_like_3_8 =>
+    the_marked_pane_has_reversed_borders =>
         &[SPLIT_H, SPLIT_V, &["select-pane", "-m", "-t", ":.1"]],
-    a_zoomed_pane_has_no_borders_like_3_8 =>
+    a_zoomed_pane_has_no_borders =>
         &[SPLIT_H, SPLIT_V, &["resize-pane", "-Z", "-t", ":.0"]],
-    a_window_smaller_than_the_client_like_3_8 =>
+    a_window_smaller_than_the_client =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "fill-character", "x"], &["set", "-g", "window-size", "manual"],
           &["resize-window", "-x", "30", "-y", "8"]],
-    a_window_larger_than_the_client_like_3_8 =>
+    a_window_larger_than_the_client =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "window-size", "manual"],
           &["resize-window", "-x", "60", "-y", "20"]],
-    a_window_larger_than_the_client_with_pane_status_like_3_8 =>
+    a_window_larger_than_the_client_with_pane_status =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-status", "top"],
             &["set", "-g", "pane-border-format", " #{pane_index} #[fg=red]p "], &["set", "-g", "window-size", "manual"],
           &["resize-window", "-x", "60", "-y", "20"], &["select-pane", "-t", ":.2"]],
-    floating_panes_like_3_8 =>
+    floating_panes_over_two_tiled_panes =>
         &[SPLIT_H, FLOAT, &["new-pane", "-d", "-x", "12", "-y", "4", "-X", "20", "-Y", "6", "sleep 1000"]],
-    a_raised_floating_pane_like_3_8 =>
+    a_raised_floating_pane =>
         &[FLOAT, &["new-pane", "-x", "12", "-y", "4", "-X", "6", "-Y", "4", "sleep 1000"],
           &["select-pane", "-t", ":.1"]],
-    a_pane_floating_over_a_zoom_like_3_8 =>
+    a_pane_floating_over_a_zoom =>
         &[SPLIT_H, &["resize-pane", "-Z"],
           &["new-pane", "-A", "-x", "16", "-y", "5", "-X", "2", "-Y", "1", "sleep 1000"]],
-    only_floating_panes_left_like_3_8 =>
+    only_floating_panes_left =>
         &[FLOAT, &["set", "-g", "fill-character", "#{?is_inside,i,o}"], &["kill-pane", "-t", ":.0"]],
-    a_floating_pane_without_a_border_like_3_8 =>
+    a_floating_pane_without_a_border =>
         &[SPLIT_H, FLOAT_NONE, &["select-pane", "-t", ":.0"]],
-    a_floating_pane_without_a_border_on_top_like_3_8 =>
+    a_floating_pane_without_a_border_on_top =>
         &[SPLIT_H, FLOAT, FLOAT_NONE],
-    tiled_panes_with_no_border_lines_like_3_8 =>
+    tiled_panes_with_no_border_lines =>
         &[SPLIT_H, SPLIT_V, &["set", "-g", "pane-border-lines", "none"]],
-    floating_status_lines_at_the_top_like_3_8 =>
+    floating_status_lines_at_the_top =>
         &[SPLIT_H, FLOAT, FLOAT_NONE, &["set", "-g", "pane-border-status", "top-floating"]],
-    floating_status_lines_at_the_bottom_like_3_8 =>
+    floating_status_lines_at_the_bottom =>
         &[SPLIT_H, FLOAT, &["set", "-g", "pane-border-status", "bottom-floating"]],
-    status_lines_of_floating_and_tiled_panes_like_3_8 =>
+    status_lines_of_floating_and_tiled_panes =>
         &[SPLIT_H, FLOAT, &["set", "-g", "pane-border-status", "top"]],
-    arrows_on_a_floating_pane_like_3_8 =>
+    arrows_on_a_floating_pane =>
         &[SPLIT_H, FLOAT, &["set", "-g", "pane-border-indicators", "arrows"]],
-    a_floating_pane_with_its_own_border_lines_like_3_8 =>
+    a_floating_pane_with_its_own_border_lines =>
         &[SPLIT_H, &["new-pane", "-B", "double", "-x", "16", "-y", "5", "-X", "2", "-Y", "1", "sleep 1000"]],
 }
 
@@ -734,9 +734,9 @@ macro_rules! tab_screens_like_3_8 {
 }
 
 tab_screens_like_3_8! {
-    tabs_after_a_redraw_like_3_8 => &[],
-    tabs_in_a_split_like_3_8 => &[SPLIT_H],
-    tabs_under_a_selection_like_3_8 => &[
+    tabs_after_a_redraw => &[],
+    tabs_in_a_split => &[SPLIT_H],
+    tabs_under_a_selection => &[
         &["set", "-g", "mode-style", "bg=yellow,fg=black"],
         &["copy-mode"],
         &["send-keys", "-X", "history-top"],
@@ -750,7 +750,7 @@ tab_screens_like_3_8! {
 /// With arrows as indicators and the third pane active, 3.8 draws an
 /// arrow on the border below the first pane too.
 #[test]
-fn border_indicators_arrows_third_active_like_3_8() {
+fn border_indicators_arrows_third_active() {
     screen_like_3_8(
         "arrows",
         &[
@@ -765,7 +765,7 @@ fn border_indicators_arrows_third_active_like_3_8() {
 /// With numbered border lines, the border of a single pane in a window
 /// smaller than the client shows the pane's number in 3.8.
 #[test]
-fn numbered_border_of_a_single_pane_like_3_8() {
+fn numbered_border_of_a_single_pane() {
     screen_like_3_8(
         "numbers",
         &[
@@ -780,7 +780,7 @@ fn numbered_border_of_a_single_pane_like_3_8() {
 /// Synchronized output (DECSET 2026) holds a pane's changes back until
 /// the program ends the mode, then draws the lines that changed.
 #[test]
-fn synchronized_output_is_drawn_when_it_ends_like_3_8() {
+fn synchronized_output_is_drawn_when_it_ends() {
     let first = "top\r\nsecond\r\nthird\x1b[?2026h";
     let second = concat!(
         "\x1b[1;1HTOP\x1b[2;3H\x1b[K\x1b[5;4Hfar",
@@ -797,7 +797,7 @@ fn synchronized_output_is_drawn_when_it_ends_like_3_8() {
 /// A program that leaves synchronized output on gets it ended after a
 /// second, so the pane does not stay frozen.
 #[test]
-fn synchronized_output_ends_after_a_second_like_3_8() {
+fn synchronized_output_ends_after_a_second() {
     // The mode starts in a second part, when the pane's first redraw is
     // done: a redraw of the pane ends the mode.
     let (n, _p) = nested_output(&[], &[b"shown\r\n", b"\x1b[?2026hheld"], 0, "shown");
@@ -818,7 +818,7 @@ fn synchronized_output_ends_after_a_second_like_3_8() {
 }
 
 #[test]
-fn text_wraps_with_wide_and_combined_like_3_8() {
+fn text_wraps_with_wide_and_combined() {
     // 38 columns of text, then a wide character that does not fit in the
     // two columns left before the edge after one more, so it wraps.
     // Then combining marks, an emoji with VS16 and a regional indicator
@@ -838,7 +838,7 @@ fn text_wraps_with_wide_and_combined_like_3_8() {
 }
 
 #[test]
-fn overwriting_wide_characters_like_3_8() {
+fn overwriting_wide_characters() {
     // A narrow character over the second half of a wide one, and a wide
     // one over two narrow ones.
     let first = "\u{4e2d}\u{6587}\u{5b57}abcd";
@@ -848,7 +848,7 @@ fn overwriting_wide_characters_like_3_8() {
 }
 
 #[test]
-fn cursor_moves_and_erases_like_3_8() {
+fn cursor_moves_and_erases() {
     // Ten rows of 30 digits, then: EL 0, 1 and 2, cursor moves relative
     // and absolute, a tab, backspace, and ED 1 and 0 with a background.
     let mut first = Vec::new();
@@ -891,7 +891,7 @@ fn cursor_moves_and_erases_like_3_8() {
 }
 
 #[test]
-fn line_feeds_scroll_like_3_8() {
+fn line_feeds_scroll() {
     // Thirty numbered lines in an eleven row pane, then a scroll region
     // of rows 3 to 6 with line feeds at its bottom.
     let first: Vec<u8> = (0..30)
@@ -912,7 +912,7 @@ fn line_feeds_scroll_like_3_8() {
 }
 
 #[test]
-fn scrolling_a_narrow_pane_like_3_8() {
+fn scrolling_a_narrow_pane() {
     // Two panes side by side: scrolling the left one cannot use the
     // terminal's scroll region, so its lines are redrawn.
     let first: Vec<u8> = (0..15)
@@ -1961,94 +1961,94 @@ macro_rules! like_3_8 {
 }
 
 like_3_8! {
-    bytes_of_a_sixel_image_as_text_like_3_8 => "sixel",
-    bytes_of_a_sixel_image_like_3_8 => "sixel-drawn",
-    bytes_of_a_scrolled_sixel_image_like_3_8 => "sixel-scrolled",
-    bytes_of_a_clipped_sixel_image_like_3_8 => "sixel-clipped",
-    bytes_of_a_menu_like_3_8 => "menu",
-    bytes_of_a_popup_like_3_8 => "popup",
-    bytes_of_text_in_a_popup_like_3_8 => "popup-text",
-    bytes_of_edits_in_a_popup_like_3_8 => "popup-edit",
-    bytes_of_the_parser_in_a_popup_like_3_8 => "popup-parser",
-    bytes_of_a_popup_redrawn_like_3_8 => "popup-parser-redraw",
-    bytes_of_a_redraw_under_a_popup_like_3_8 => "under-popup-redraw",
-    bytes_of_a_split_redraw_under_a_popup_like_3_8 => "split-under-popup-redraw",
-    bytes_of_wide_characters_like_3_8 => "wide",
-    bytes_of_the_parser_like_3_8 => "parser",
-    bytes_of_the_parser_in_a_split_like_3_8 => "split-parser",
-    bytes_of_moves_like_3_8 => "moves",
-    bytes_of_a_region_like_3_8 => "region",
-    bytes_of_scrolling_like_3_8 => "scroll",
-    bytes_of_the_alternate_screen_like_3_8 => "alternate",
-    bytes_of_the_alternate_screen_twice_like_3_8 => "alternate-twice",
-    bytes_of_the_status_line_like_3_8 => "status",
-    bytes_of_moves_in_a_split_like_3_8 => "split-moves",
-    bytes_of_moves_in_a_bigger_window_like_3_8 => "bigger-moves",
-    bytes_of_wide_characters_in_an_inactive_pane_like_3_8 => "inactive-wide",
-    bytes_of_moves_in_an_inactive_pane_like_3_8 => "inactive-moves",
-    bytes_of_text_over_wide_characters_like_3_8 => "overwrite-runs",
-    bytes_of_text_over_wide_characters_in_an_inactive_pane_like_3_8 => "inactive-overwrite-runs",
-    bytes_of_moves_under_a_popup_like_3_8 => "under-popup-moves",
-    bytes_of_wide_characters_under_a_popup_like_3_8 => "under-popup-wide",
-    bytes_of_moves_in_a_split_under_a_popup_like_3_8 => "split-under-popup-moves",
-    bytes_of_emulated_repeats_like_3_8 => "repeats",
-    bytes_of_styled_underlines_like_3_8 => "underlines",
-    bytes_of_tabs_like_3_8 => "tabs",
-    bytes_of_tabs_in_a_split_like_3_8 => "split-tabs",
-    bytes_of_tabs_in_an_inactive_pane_like_3_8 => "inactive-tabs",
-    bytes_of_tabs_in_a_bigger_window_like_3_8 => "bigger-tabs",
-    bytes_of_tabs_under_synchronized_output_like_3_8 => "tabs-sync",
-    bytes_of_a_redraw_with_tabs_like_3_8 => "tabs-redraw",
-    bytes_of_a_redraw_with_tabs_in_a_split_like_3_8 => "split-tabs-redraw",
-    bytes_of_a_redraw_like_3_8 => "redraw",
-    bytes_of_links_like_3_8 => "links",
-    bytes_of_links_in_a_split_like_3_8 => "split-links",
-    bytes_of_a_redraw_with_links_like_3_8 => "links-redraw",
-    bytes_of_a_redraw_in_a_bigger_window_like_3_8 => "bigger-redraw",
-    bytes_of_broken_wide_characters_like_3_8 => "overwrite",
-    bytes_of_broken_wide_characters_in_a_split_like_3_8 => "split-overwrite",
-    bytes_of_broken_wide_characters_in_an_inactive_pane_like_3_8 => "inactive-overwrite",
-    bytes_of_synchronized_output_like_3_8 => "sync",
-    bytes_of_synchronized_output_in_a_split_like_3_8 => "split-sync",
-    bytes_of_synchronized_output_in_an_inactive_pane_like_3_8 => "inactive-sync",
-    bytes_of_inserts_and_deletes_like_3_8 => "edit",
-    bytes_of_inserts_and_deletes_in_a_bigger_window_like_3_8 => "bigger-edit",
-    bytes_of_modes_like_3_8 => "modes",
-    bytes_of_the_tree_mode_like_3_8 => "tree",
-    bytes_of_a_redraw_in_a_split_like_3_8 => "split-redraw",
-    bytes_of_a_redraw_in_an_inactive_pane_like_3_8 => "inactive-redraw",
-    bytes_of_inserts_and_deletes_in_a_split_like_3_8 => "split-edit",
-    bytes_of_scrolling_in_a_split_like_3_8 => "split-scroll",
-    bytes_of_the_alternate_screen_in_a_split_like_3_8 => "split-alternate",
-    bytes_of_modes_in_a_split_like_3_8 => "split-modes",
-    bytes_of_a_region_in_a_split_like_3_8 => "split-region",
-    bytes_of_inserts_and_deletes_under_a_popup_like_3_8 => "under-popup-edit",
-    bytes_of_scrolling_under_a_popup_like_3_8 => "under-popup-scroll",
-    bytes_of_inserts_and_deletes_in_a_split_under_a_popup_like_3_8 => "split-under-popup-edit",
-    bytes_of_scrolling_in_a_split_under_a_popup_like_3_8 => "split-under-popup-scroll",
-    bytes_of_borders_side_by_side_like_3_8 => "border-h",
-    bytes_of_borders_above_each_other_like_3_8 => "border-v",
-    bytes_of_borders_of_three_panes_like_3_8 => "border-three",
-    bytes_of_borders_of_four_panes_like_3_8 => "border-four",
-    bytes_of_borders_with_a_marked_pane_like_3_8 => "border-marked",
-    bytes_of_borders_with_zoom_like_3_8 => "border-zoom",
-    bytes_of_borders_after_a_resize_like_3_8 => "border-resize",
-    bytes_of_borders_in_an_offset_view_like_3_8 => "border-offset",
-    bytes_of_double_borders_like_3_8 => "border-lines-double",
-    bytes_of_heavy_borders_like_3_8 => "border-lines-heavy",
-    bytes_of_simple_borders_like_3_8 => "border-lines-simple",
-    bytes_of_numbered_borders_like_3_8 => "border-lines-number",
-    bytes_of_borders_of_spaces_like_3_8 => "border-lines-spaces",
-    bytes_of_pane_status_at_the_top_like_3_8 => "border-status-top",
-    bytes_of_pane_status_at_the_bottom_like_3_8 => "border-status-bottom",
-    bytes_of_borders_without_indicators_like_3_8 => "border-indicators-off",
-    bytes_of_borders_with_colour_indicators_like_3_8 => "border-indicators-colour",
-    bytes_of_borders_with_arrows_like_3_8 => "border-indicators-arrows",
-    bytes_of_borders_with_both_indicators_like_3_8 => "border-indicators-both",
-    bytes_of_borders_when_the_active_pane_changes_like_3_8 => "border-active",
-    bytes_of_borders_of_a_smaller_window_like_3_8 => "border-smaller",
-    bytes_of_borders_of_a_bigger_window_like_3_8 => "border-bigger",
-    bytes_of_borders_of_two_panes_with_colours_like_3_8 => "border-two-colours",
+    bytes_of_a_sixel_image_as_text => "sixel",
+    bytes_of_a_sixel_image => "sixel-drawn",
+    bytes_of_a_scrolled_sixel_image => "sixel-scrolled",
+    bytes_of_a_clipped_sixel_image => "sixel-clipped",
+    bytes_of_a_menu => "menu",
+    bytes_of_a_popup => "popup",
+    bytes_of_text_in_a_popup => "popup-text",
+    bytes_of_edits_in_a_popup => "popup-edit",
+    bytes_of_the_parser_in_a_popup => "popup-parser",
+    bytes_of_a_popup_redrawn => "popup-parser-redraw",
+    bytes_of_a_redraw_under_a_popup => "under-popup-redraw",
+    bytes_of_a_split_redraw_under_a_popup => "split-under-popup-redraw",
+    bytes_of_wide_characters => "wide",
+    bytes_of_the_parser => "parser",
+    bytes_of_the_parser_in_a_split => "split-parser",
+    bytes_of_moves => "moves",
+    bytes_of_a_region => "region",
+    bytes_of_scrolling => "scroll",
+    bytes_of_the_alternate_screen => "alternate",
+    bytes_of_the_alternate_screen_twice => "alternate-twice",
+    bytes_of_the_status_line => "status",
+    bytes_of_moves_in_a_split => "split-moves",
+    bytes_of_moves_in_a_bigger_window => "bigger-moves",
+    bytes_of_wide_characters_in_an_inactive_pane => "inactive-wide",
+    bytes_of_moves_in_an_inactive_pane => "inactive-moves",
+    bytes_of_text_over_wide_characters => "overwrite-runs",
+    bytes_of_text_over_wide_characters_in_an_inactive_pane => "inactive-overwrite-runs",
+    bytes_of_moves_under_a_popup => "under-popup-moves",
+    bytes_of_wide_characters_under_a_popup => "under-popup-wide",
+    bytes_of_moves_in_a_split_under_a_popup => "split-under-popup-moves",
+    bytes_of_emulated_repeats => "repeats",
+    bytes_of_styled_underlines => "underlines",
+    bytes_of_tabs => "tabs",
+    bytes_of_tabs_in_a_split => "split-tabs",
+    bytes_of_tabs_in_an_inactive_pane => "inactive-tabs",
+    bytes_of_tabs_in_a_bigger_window => "bigger-tabs",
+    bytes_of_tabs_under_synchronized_output => "tabs-sync",
+    bytes_of_a_redraw_with_tabs => "tabs-redraw",
+    bytes_of_a_redraw_with_tabs_in_a_split => "split-tabs-redraw",
+    bytes_of_a_redraw => "redraw",
+    bytes_of_links => "links",
+    bytes_of_links_in_a_split => "split-links",
+    bytes_of_a_redraw_with_links => "links-redraw",
+    bytes_of_a_redraw_in_a_bigger_window => "bigger-redraw",
+    bytes_of_broken_wide_characters => "overwrite",
+    bytes_of_broken_wide_characters_in_a_split => "split-overwrite",
+    bytes_of_broken_wide_characters_in_an_inactive_pane => "inactive-overwrite",
+    bytes_of_synchronized_output => "sync",
+    bytes_of_synchronized_output_in_a_split => "split-sync",
+    bytes_of_synchronized_output_in_an_inactive_pane => "inactive-sync",
+    bytes_of_inserts_and_deletes => "edit",
+    bytes_of_inserts_and_deletes_in_a_bigger_window => "bigger-edit",
+    bytes_of_modes => "modes",
+    bytes_of_the_tree_mode => "tree",
+    bytes_of_a_redraw_in_a_split => "split-redraw",
+    bytes_of_a_redraw_in_an_inactive_pane => "inactive-redraw",
+    bytes_of_inserts_and_deletes_in_a_split => "split-edit",
+    bytes_of_scrolling_in_a_split => "split-scroll",
+    bytes_of_the_alternate_screen_in_a_split => "split-alternate",
+    bytes_of_modes_in_a_split => "split-modes",
+    bytes_of_a_region_in_a_split => "split-region",
+    bytes_of_inserts_and_deletes_under_a_popup => "under-popup-edit",
+    bytes_of_scrolling_under_a_popup => "under-popup-scroll",
+    bytes_of_inserts_and_deletes_in_a_split_under_a_popup => "split-under-popup-edit",
+    bytes_of_scrolling_in_a_split_under_a_popup => "split-under-popup-scroll",
+    bytes_of_borders_side_by_side => "border-h",
+    bytes_of_borders_above_each_other => "border-v",
+    bytes_of_borders_of_three_panes => "border-three",
+    bytes_of_borders_of_four_panes => "border-four",
+    bytes_of_borders_with_a_marked_pane => "border-marked",
+    bytes_of_borders_with_zoom => "border-zoom",
+    bytes_of_borders_after_a_resize => "border-resize",
+    bytes_of_borders_in_an_offset_view => "border-offset",
+    bytes_of_double_borders => "border-lines-double",
+    bytes_of_heavy_borders => "border-lines-heavy",
+    bytes_of_simple_borders => "border-lines-simple",
+    bytes_of_numbered_borders => "border-lines-number",
+    bytes_of_borders_of_spaces => "border-lines-spaces",
+    bytes_of_pane_status_at_the_top => "border-status-top",
+    bytes_of_pane_status_at_the_bottom => "border-status-bottom",
+    bytes_of_borders_without_indicators => "border-indicators-off",
+    bytes_of_borders_with_colour_indicators => "border-indicators-colour",
+    bytes_of_borders_with_arrows => "border-indicators-arrows",
+    bytes_of_borders_with_both_indicators => "border-indicators-both",
+    bytes_of_borders_when_the_active_pane_changes => "border-active",
+    bytes_of_borders_of_a_smaller_window => "border-smaller",
+    bytes_of_borders_of_a_bigger_window => "border-bigger",
+    bytes_of_borders_of_two_panes_with_colours => "border-two-colours",
 }
 
 /// Starts a server whose pane cats `first`, waits for the returned file
@@ -2385,7 +2385,7 @@ fn cursor_after(vs_wide: &str, text: &str) -> String {
 /// only with the variation-selector-always-wide option, which is on by
 /// default.
 #[test]
-fn variation_selector_widens_with_the_option_like_3_8() {
+fn variation_selector_widens_with_the_option() {
     // A heart is one column wide on its own.
     assert_eq!(cursor_after("on", "\u{2764}\u{fe0f}|"), "3");
     assert_eq!(cursor_after("off", "\u{2764}\u{fe0f}|"), "2");
