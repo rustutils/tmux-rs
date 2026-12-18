@@ -82,7 +82,7 @@ fn marked<'a>(panes: &'a str, w: u32, mark: &str) -> Option<&'a str> {
 // Splits.
 
 #[test]
-fn split_window_places_like_3_8() {
+fn split_window_places() {
     let p = order_like_3_8(
         "split",
         "splitw\nsplitw -b\nsplitw -f\nsplitw -bf\nsplitw -h -t :0.2\n",
@@ -91,14 +91,14 @@ fn split_window_places_like_3_8() {
 }
 
 #[test]
-fn split_window_before_the_first_pane_like_3_8() {
+fn split_window_before_the_first_pane() {
     order_like_3_8("split-b-first", "splitw -t :0.0 -b\nsplitw -t :0.0 -b -h\n");
 }
 
 // Kills.
 
 #[test]
-fn kill_the_active_pane_makes_the_last_active_like_3_8() {
+fn kill_the_active_pane_makes_the_last_active() {
     let p = order_like_3_8(
         "kill-active",
         "splitw\nsplitw\nsplitw\nselectp -t :0.1\nselectp -t :0.3\nkillp -t :0.3\n",
@@ -107,7 +107,7 @@ fn kill_the_active_pane_makes_the_last_active_like_3_8() {
 }
 
 #[test]
-fn kill_the_last_pane_like_3_8() {
+fn kill_the_last_pane() {
     let p = order_like_3_8(
         "kill-last",
         "splitw\nsplitw\nselectp -t :0.1\nselectp -t :0.2\nkillp -t :0.1\n",
@@ -116,7 +116,7 @@ fn kill_the_last_pane_like_3_8() {
 }
 
 #[test]
-fn kill_pane_with_a_stack_of_last_panes_like_3_8() {
+fn kill_pane_with_a_stack_of_last_panes() {
     // The active pane goes, then the next one: the stack decides both.
     order_like_3_8(
         "kill-stack",
@@ -125,7 +125,7 @@ fn kill_pane_with_a_stack_of_last_panes_like_3_8() {
 }
 
 #[test]
-fn kill_all_other_panes_like_3_8() {
+fn kill_all_other_panes() {
     let p = order_like_3_8("kill-a", "splitw\nsplitw\nselectp -t :0.1\nkillp -a\n");
     assert_eq!(ids(&p, 0), ["%1"]);
 }
@@ -133,7 +133,7 @@ fn kill_all_other_panes_like_3_8() {
 // Swaps.
 
 #[test]
-fn swap_pane_up_and_down_like_3_8() {
+fn swap_pane_up_and_down() {
     order_like_3_8(
         "swap-ud",
         "splitw\nsplitw\nselectp -t :0.1\nswapp -U\nswapp -D\nswapp -D\nswapp -D\n",
@@ -141,7 +141,7 @@ fn swap_pane_up_and_down_like_3_8() {
 }
 
 #[test]
-fn swap_pane_up_from_the_first_pane_like_3_8() {
+fn swap_pane_up_from_the_first_pane() {
     order_like_3_8(
         "swap-u-first",
         "splitw\nsplitw\nselectp -t :0.0\nswapp -U\n",
@@ -149,7 +149,7 @@ fn swap_pane_up_from_the_first_pane_like_3_8() {
 }
 
 #[test]
-fn swap_pane_with_a_target_like_3_8() {
+fn swap_pane_with_a_target() {
     order_like_3_8(
         "swap-st",
         "splitw\nsplitw\nswapp -s :0.0 -t :0.2\nswapp -d -s :0.1 -t :0.0\n",
@@ -157,7 +157,7 @@ fn swap_pane_with_a_target_like_3_8() {
 }
 
 #[test]
-fn swap_pane_across_windows_like_3_8() {
+fn swap_pane_across_windows() {
     // The last pane of each window is the one that moves.
     order_like_3_8(
         "swap-win",
@@ -166,7 +166,7 @@ fn swap_pane_across_windows_like_3_8() {
 }
 
 #[test]
-fn swap_pane_across_windows_then_last_pane_like_3_8() {
+fn swap_pane_across_windows_then_last_pane() {
     order_like_3_8(
         "swap-win-last",
         "splitw\nselectp -t :0.1\nselectp -t :0.0\nneww\nsplitw\nselectp -t :1.0\nselectp -t :1.1\nswapp -d -s :0.1 -t :1.0\nselectw -t :0\nlastp\nselectw -t :1\nlastp\n",
@@ -174,7 +174,7 @@ fn swap_pane_across_windows_then_last_pane_like_3_8() {
 }
 
 #[test]
-fn swap_the_active_pane_across_windows_like_3_8() {
+fn swap_the_active_pane_across_windows() {
     // %1 moves to window 1 and leaves window 0's stack, so %0 is still
     // window 0's last pane.
     let p = order_like_3_8(
@@ -187,12 +187,12 @@ fn swap_the_active_pane_across_windows_like_3_8() {
 // Rotations.
 
 #[test]
-fn rotate_window_like_3_8() {
+fn rotate_window_moves_the_panes_round() {
     order_like_3_8("rotate", "splitw\nsplitw -h\nsplitw\nrotatew\nrotatew\n");
 }
 
 #[test]
-fn rotate_window_down_like_3_8() {
+fn rotate_window_down() {
     order_like_3_8(
         "rotate-d",
         "splitw\nsplitw -h\nsplitw\nselectp -t :0.1\nrotatew -D\n",
@@ -200,7 +200,7 @@ fn rotate_window_down_like_3_8() {
 }
 
 #[test]
-fn rotate_window_up_with_a_last_pane_like_3_8() {
+fn rotate_window_up_with_a_last_pane() {
     order_like_3_8(
         "rotate-u",
         "splitw\nsplitw\nselectp -t :0.0\nselectp -t :0.2\nrotatew -U\nlastp\n",
@@ -210,12 +210,12 @@ fn rotate_window_up_with_a_last_pane_like_3_8() {
 // Joins, moves and breaks.
 
 #[test]
-fn join_pane_like_3_8() {
+fn join_pane_orders_the_panes() {
     order_like_3_8("join", "splitw\nneww\nsplitw\njoinp -s :1.0 -t :0.0\n");
 }
 
 #[test]
-fn join_pane_before_and_full_like_3_8() {
+fn join_pane_before_and_full() {
     order_like_3_8(
         "join-bf",
         "splitw\nneww\nsplitw\nsplitw\njoinp -b -s :1.0 -t :0.1\njoinp -f -s :1.0 -t :0.0\n",
@@ -223,7 +223,7 @@ fn join_pane_before_and_full_like_3_8() {
 }
 
 #[test]
-fn join_pane_before_full_like_3_8() {
+fn join_pane_before_full() {
     order_like_3_8(
         "join-b-f",
         "splitw\nneww\nsplitw\njoinp -bf -s :1.1 -t :0.1\n",
@@ -231,7 +231,7 @@ fn join_pane_before_full_like_3_8() {
 }
 
 #[test]
-fn join_pane_keeps_the_last_pane_like_3_8() {
+fn join_pane_keeps_the_last_pane() {
     order_like_3_8(
         "join-last",
         "splitw\nselectp -t :0.0\nneww\nsplitw\nselectp -t :1.0\nselectp -t :1.1\njoinp -d -s :1.0 -t :0.1\nselectw -t :0\nlastp\nselectw -t :1\n",
@@ -239,12 +239,12 @@ fn join_pane_keeps_the_last_pane_like_3_8() {
 }
 
 #[test]
-fn move_pane_like_3_8() {
+fn move_pane_orders_the_panes() {
     order_like_3_8("move", "splitw\nneww\nsplitw\nmovep -s :0.1 -t :1.0\n");
 }
 
 #[test]
-fn break_pane_like_3_8() {
+fn break_pane_leaves_an_active_pane() {
     order_like_3_8(
         "break",
         "splitw\nsplitw\nselectp -t :0.0\nselectp -t :0.2\nbreakp -s :0.2\n",
@@ -252,7 +252,7 @@ fn break_pane_like_3_8() {
 }
 
 #[test]
-fn break_pane_detached_like_3_8() {
+fn break_pane_detached() {
     order_like_3_8(
         "break-d",
         "splitw\nsplitw\nselectp -t :0.1\nbreakp -d -s :0.0\n",
@@ -262,7 +262,7 @@ fn break_pane_detached_like_3_8() {
 // Selecting by position and the last pane.
 
 #[test]
-fn select_pane_last_and_last_pane_like_3_8() {
+fn select_pane_last_and_last_pane() {
     order_like_3_8(
         "select-last",
         "splitw\nsplitw\nselectp -t :0.0\nselectp -l\nlastp\nlastp\nselectp -t :0.1\nselectp -l\n",
@@ -270,7 +270,7 @@ fn select_pane_last_and_last_pane_like_3_8() {
 }
 
 #[test]
-fn select_next_and_previous_pane_like_3_8() {
+fn select_next_and_previous_pane() {
     let p = order_like_3_8(
         "select-next",
         "splitw\nsplitw\nselectp -t :0.2\nselectp -t :.+\nselectp -t :.-\nselectp -t :.-\n",
@@ -280,7 +280,7 @@ fn select_next_and_previous_pane_like_3_8() {
 }
 
 #[test]
-fn pane_base_index_like_3_8() {
+fn pane_base_index() {
     let config = format!(
         "{SETUP}set -g pane-base-index 1\nsplitw\nsplitw\nselectp -t :0.1\nselectp -t :.+\n"
     );
@@ -297,13 +297,13 @@ fn pane_base_index_like_3_8() {
 // Respawning a window keeps its first pane.
 
 #[test]
-fn respawn_window_keeps_the_first_pane_like_3_8() {
+fn respawn_window_keeps_the_first_pane() {
     let p = order_like_3_8("respawn", "splitw\nsplitw\nselectp -t :0.1\nrespawnw -k\n");
     assert_eq!(ids(&p, 0), ["%0"]);
 }
 
 #[test]
-fn break_the_active_pane_without_a_last_pane_like_3_8() {
+fn break_the_active_pane_without_a_last_pane() {
     // split-window -d leaves the stack empty, so the pane after the one
     // that breaks away becomes active. This crashed the server before.
     let p = order_like_3_8("break-no-last", "splitw -d\nbreakp -d -s :0.0\n");
@@ -311,7 +311,7 @@ fn break_the_active_pane_without_a_last_pane_like_3_8() {
 }
 
 #[test]
-fn break_a_middle_pane_without_a_last_pane_like_3_8() {
+fn break_a_middle_pane_without_a_last_pane() {
     // The active pane %2 is in the middle and the stack is empty: the
     // pane before it becomes active.
     let p = order_like_3_8(
