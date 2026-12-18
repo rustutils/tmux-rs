@@ -14,7 +14,7 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, c_int};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 use std::sync::atomic;
@@ -2576,7 +2576,7 @@ pub unsafe fn window_pane_start_input(
         let (item, wp) = ((*item).id, (*wp).id);
         let key = file.clone();
         let cb: FileCb = Box::new(move |ev| window_pane_input_callback(ev, item, wp, key.get()));
-        file.set(file_read(c, c"-", Some(cb)));
+        file.set(file_read(c, Path::new("-"), Some(cb)));
 
         Ok(0)
     }

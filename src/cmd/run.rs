@@ -26,6 +26,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
@@ -75,6 +76,7 @@ use crate::control::{
 };
 use crate::environ::{Environ, EnvironFlags, global_environ_change};
 use crate::events::{Payload, events_remove_sink};
+use crate::ffi::path_from_bytes;
 use crate::file::{FileCb, file_can_print, file_print, file_print_buffer, file_read, file_write};
 use crate::format::env::format_engine_expand;
 use crate::format::{
@@ -1328,7 +1330,8 @@ unsafe fn cmd_report_error(place: Place, error: &dyn std::fmt::Display) {
 unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
     unsafe {
         let item = waiter_item(place.item);
-        let file_path = |path: Vec<u8>| CString::new(path).unwrap_or_default();
+        // A path with a NUL in it is empty, as a C string of it would be.
+        let file_path = |path: Vec<u8>| if path.contains(&0) { PathBuf::new() } else { path_from_bytes(&path) };
         match result {
             Err(error) if error.is::<QuietError>() => CmdRetval::Error,
             Err(error) => {
@@ -1494,7 +1497,7 @@ fn cmd_file_wait(place: Place, then: FileThen) -> FileCb {
             let done = if ev.error != 0 {
                 Err(FileError {
                     message: strerror(ev.error).to_string(),
-                    path: ev.path.to_bytes().into(),
+                    path: ev.path.as_os_str().as_bytes().into(),
                 })
             } else {
                 Ok(ev.buffer.as_slice().to_vec())
