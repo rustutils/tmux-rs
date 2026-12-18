@@ -15,7 +15,7 @@ const SPLIT: &[&str] = &["split-window", "-h", "-t", "main", COLOURS];
 
 /// The other pane is dimmed, the active one is not.
 #[test]
-fn the_other_pane_is_dimmed_like_3_8() {
+fn the_other_pane_is_dimmed() {
     like_3_8(Case {
         setup: &[&["set", "-g", "window-style", "dim=50"], SPLIT],
         pane: COLOURS,
@@ -26,7 +26,7 @@ fn the_other_pane_is_dimmed_like_3_8() {
 
 /// The active pane's own dim, and black at 100.
 #[test]
-fn the_active_style_dims_and_100_is_black_like_3_8() {
+fn the_active_style_dims_and_100_is_black() {
     like_3_8(Case {
         setup: &[
             &["set", "-g", "window-style", "dim=100"],
@@ -41,7 +41,7 @@ fn the_active_style_dims_and_100_is_black_like_3_8() {
 
 /// Selecting the other pane redraws both, as only the dims differ.
 #[test]
-fn another_active_pane_redraws_like_3_8() {
+fn another_active_pane_redraws() {
     like_3_8(Case {
         setup: &[&["set", "-g", "window-style", "dim=40"], SPLIT],
         pane: COLOURS,
@@ -56,7 +56,7 @@ fn another_active_pane_redraws_like_3_8() {
 
 /// A dim set after the panes drew them again.
 #[test]
-fn a_new_dim_redraws_like_3_8() {
+fn a_new_dim_redraws() {
     like_3_8(Case {
         setup: &[SPLIT],
         pane: COLOURS,
@@ -75,7 +75,7 @@ fn a_new_dim_redraws_like_3_8() {
 /// terminal; half of white (silver) is 96 grey, as the foreground for
 /// dark and the background for light.
 #[test]
-fn default_colours_dim_from_the_theme_like_3_8() {
+fn default_colours_dim_from_the_theme() {
     for report in ["\x1b[?997;1n", "\x1b[?997;2n"] {
         let o = like_3_8(Case {
             setup: &[&["set", "-g", "window-style", "dim=50"], SPLIT],
