@@ -484,7 +484,7 @@ fn mouse_like_3_8(extra: &[&[&str]], reports: &[&str]) -> String {
 /// `mouse_like_3_8` with `pause` milliseconds before the dump. A lone
 /// Escape takes longer than escape-time to arrive in both.
 fn reports_like_3_8(extra: &[&[&str]], reports: &[&str], pause: u64) -> String {
-    use super::terminal_keys::{ANSWERS, Case, PLAIN, Pause, Run, Send, like_3_8};
+    use super::terminal_keys::{ANSWERED, ANSWERS, Case, PLAIN, Pause, Run, Send, like_3_8};
 
     let mut setup: Vec<&[&str]> = vec![
         &["set", "-g", "mouse", "on"],
@@ -494,7 +494,7 @@ fn reports_like_3_8(extra: &[&[&str]], reports: &[&str], pause: u64) -> String {
         ],
     ];
     setup.extend_from_slice(extra);
-    let mut steps = vec![Send(ANSWERS), Pause(300)];
+    let mut steps = vec![Send(ANSWERS), ANSWERED];
     for report in reports {
         steps.push(Send(report.as_bytes()));
         steps.push(Pause(50));

@@ -17,7 +17,7 @@
 use std::fmt::Write as _;
 
 use super::terminal_keys::{
-    ANSWERS, Case, Outcome, PLAIN, Pause, Run, Send, Step, like_3_8, outcome,
+    ANSWERED, ANSWERS, Case, Outcome, PLAIN, Pause, Run, Send, Step, like_3_8, outcome,
 };
 
 /// The kinds of mouse key with a button.
@@ -124,7 +124,7 @@ fn mouse_case(
     let source = ["source-file", path.as_str()];
     let mouse = ["set", "-g", "mouse", "on"];
     let setup: [&[&str]; 2] = [&mouse, &source];
-    let mut all = vec![Send(ANSWERS), Pause(300)];
+    let mut all = vec![Send(ANSWERS), ANSWERED];
     all.extend_from_slice(steps);
     run(&Case {
         setup: &setup,
