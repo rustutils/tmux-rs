@@ -390,6 +390,7 @@ regress! {
     session_group_resize = "session-group-resize";
     #[ignore = "new-session accepts a name with invalid UTF-8"]
     session_ops = "session-ops";
+    #[ignore = "replaced by hook_monitors, from a_replaced_monitor_starts_again on"]
     set_hook_b = "set-hook-B";
     set_hook_e = "set-hook-E";
     set_hook_r = "set-hook-R";
