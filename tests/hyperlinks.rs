@@ -131,7 +131,7 @@ const CAPTURE_H: Step<'static> = Run(&["capture-pane", "-p", "-H", "-S", "-"]);
 /// share one link, another address makes another), links across a
 /// wrapped line, and addresses and IDs with bytes that are escaped.
 #[test]
-fn links_in_captures_like_3_8() {
+fn links_in_captures() {
     let input = [
         anonymous("http://a/", "anon"),
         " ".into(),
@@ -170,7 +170,7 @@ fn links_in_captures_like_3_8() {
 
 /// Copy mode's cursor shows the link under it.
 #[test]
-fn the_link_under_copy_mode_s_cursor_like_3_8() {
+fn the_link_under_copy_mode_s_cursor() {
     let input = [
         "plain ".into(),
         anonymous("http://a/", "anon"),
@@ -207,7 +207,7 @@ fn the_link_under_copy_mode_s_cursor_like_3_8() {
 /// count 5000, so the first goes, and the 5001st takes the second). A
 /// named link printed again after its first went is a new link.
 #[test]
-fn the_oldest_links_go_like_3_8() {
+fn the_oldest_links_go() {
     let input = [
         with_id("first", "http://first/", "f"),
         "\r\n".into(),
@@ -227,7 +227,7 @@ fn the_oldest_links_go_like_3_8() {
 /// The 5000 links are for every screen together: a second pane's links
 /// make the first pane's oldest go.
 #[test]
-fn links_go_across_panes_like_3_8() {
+fn links_go_across_panes() {
     let input = many(0, 10);
     let o = like_3_8(
         (50, 20),
@@ -248,7 +248,7 @@ fn links_go_across_panes_like_3_8() {
 /// A full reset (RIS) keeps the screen's links, clear-history -H forgets
 /// all of them, also those of lines still on the screen.
 #[test]
-fn a_reset_keeps_the_links_and_clear_history_forgets_them_like_3_8() {
+fn a_reset_keeps_the_links_and_clear_history_forgets_them() {
     let input = [
         many(0, 80),
         "\r\n".into(),
@@ -276,7 +276,7 @@ fn a_reset_keeps_the_links_and_clear_history_forgets_them_like_3_8() {
 
 /// An address longer than 1024 bytes once escaped makes no link.
 #[test]
-fn a_long_address_makes_no_link_like_3_8() {
+fn a_long_address_makes_no_link() {
     let long = |n: usize| format!("http://x/{}", "a".repeat(n - 9));
     let mut input = [
         anonymous(&long(1024), "fits"),
