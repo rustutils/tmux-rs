@@ -1046,6 +1046,9 @@ impl KeyParser {
 }
 
 #[cfg(test)]
+mod key_names;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::screen::write::test_utf8_locale;

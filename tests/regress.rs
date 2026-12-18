@@ -13,7 +13,9 @@
 //!
 //! A script that fails on this build is ignored with the reason, so that
 //! `cargo nextest run --run-ignored only -E 'test(/^regress::/)'` lists
-//! what is left.
+//! what is left. A script transcribed into Rust tests, which check the
+//! same and run faster, is ignored too, with a reason that starts with
+//! "replaced by" and names them.
 
 use std::fs;
 use std::io::Read;
@@ -408,6 +410,7 @@ regress! {
     theme_report = "theme-report";
     tty_clamp_area_status_top = "tty-clamp-area-status-top";
     tty_draw_line = "tty-draw-line";
+    #[ignore = "replaced by tty::keys::parser::key_names::bytes_from_the_terminal_read_as_named_keys and terminal_keys::a_focus_event_after_the_prefix_like_3_8"]
     tty_keys = "tty-keys";
     utf8_test = "utf8-test";
     wait_for_e = "wait-for-E";
