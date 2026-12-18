@@ -95,7 +95,7 @@ unsafe fn hooks_parse(hd: &HookData, fs: &CmdFindState, value: &str) -> CmdParse
         let mut ft = format_create_defaults(null_mut(), c, s, fs.wl, wp);
         format_merge(&mut ft, &hd.formats);
         let expanded = format_expand(&ft, value.as_bytes());
-        cmd_parse_from_string(expanded.to_bytes(), None)
+        cmd_parse_from_string(expanded.as_slice(), None)
     }
 }
 

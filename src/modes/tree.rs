@@ -187,7 +187,7 @@ unsafe fn window_tree_expand(
     s: *mut Session,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
-) -> CString {
+) -> Vec<u8> {
     unsafe {
         let mut ft = format_create(null_mut(), null_mut(), tag, FormatFlags::empty());
         format_defaults(&mut ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
@@ -229,7 +229,7 @@ unsafe fn window_tree_build_pane(
             item,
             pane_tag(PaneId((*wp).id)),
             &name,
-            text.to_bytes(),
+            &text,
             None,
         );
         tree.item_mut(mti).align = 1;
@@ -248,7 +248,7 @@ unsafe fn window_tree_filter_pane(
         };
 
         let cp = format_single(null_mut(), filter, null_mut(), s, Some(wl.id), wp);
-        format_true(cp.to_bytes())
+        format_true(cp.as_slice())
     }
 }
 
@@ -294,7 +294,7 @@ unsafe fn window_tree_build_window(
             item,
             winlink_tag(wl.id),
             &name,
-            text.to_bytes(),
+            &text,
             Some(expanded),
         );
         tree.item_mut(mti).align = 1;
@@ -349,7 +349,7 @@ unsafe fn window_tree_build_session(
             item,
             session_tag(SessionId((*s).id)),
             &(*s).name,
-            text.to_bytes(),
+            &text,
             Some(expanded),
         );
 
@@ -523,7 +523,7 @@ unsafe fn window_tree_draw_picture(
         if !format.is_empty() {
             let label = format_expand(ft, format.to_bytes());
             if !label.is_empty() {
-                let bytes = label.to_bytes();
+                let bytes = label.as_slice();
                 window_tree_draw_label(w, cx + offset, cy, width, sy, &gc, &label_gc, bytes);
             }
         }
@@ -836,7 +836,7 @@ unsafe fn window_tree_get_key(
         format_add!(&mut ft, "line", "{line}");
 
         let expanded = format_expand(&ft, mode.data().key_format.to_bytes());
-        key_string_lookup_name(expanded.to_bytes())
+        key_string_lookup_name(expanded.as_slice())
     }
 }
 

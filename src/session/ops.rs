@@ -179,7 +179,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         let cwd = match &op.spawn.cwd {
             Some(template) => {
                 let expanded = format_single(item, template, c, null_mut(), None, null_mut());
-                path_from_bytes(expanded.to_bytes())
+                path_from_bytes(expanded.as_slice())
             }
             None => server_client_get_cwd(c, null_mut()),
         };
@@ -343,7 +343,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
 
         if let Some(template) = op.cwd {
             let cwd = format_single(item, &template, c, s, wl, wp);
-            (*s).cwd = Some(path_from_bytes(cwd.to_bytes()));
+            (*s).cwd = Some(path_from_bytes(cwd.as_slice()));
         }
         if let Some(flags) = op.flags {
             server_client_set_flags(c, &flags);

@@ -140,12 +140,11 @@ pub unsafe fn menu_add_item(
             return;
         };
 
-        let s0 = if !fs.is_null() {
+        let name = if !fs.is_null() {
             format_single_from_state(qitem, item.name.as_bytes(), c, fs)
         } else {
             format_single(qitem, item.name.as_bytes(), c, null_mut(), None, null_mut())
         };
-        let name = s0.into_bytes();
         if name.is_empty() {
             return;
         }

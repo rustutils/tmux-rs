@@ -847,7 +847,7 @@ pub unsafe fn server_client_update_theme_colours(c: *mut Client) {
             let name = if light { slot.light_option } else { slot.dark_option };
             let value = options_get_string(GLOBAL_OPTIONS, name);
             let expanded = format_expand(&ft, value.to_bytes());
-            let parsed = Colour::parse(&expanded.to_string_lossy());
+            let parsed = Colour::parse(&String::from_utf8_lossy(&expanded));
             if let Some(parsed) = parsed
                 && !parsed.is_theme()
             {
@@ -2586,12 +2586,10 @@ pub unsafe fn server_client_set_title(c: *mut Client) {
         let mut ft = format_create(c, null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(&mut ft, c, None, None, None);
 
-        let title_ptr = format_expand_time(&ft, template.to_bytes());
-        let new_title = title_ptr.as_c_str()
-            .to_string_lossy()
-            .into_owned();
+        let title = format_expand_time(&ft, template.to_bytes());
+        let new_title = String::from_utf8_lossy(&title).into_owned();
         if (*c).title.as_deref() != Some(new_title.as_str()) {
-            (*c).with_tty(|tty| tty_set_title(tty, title_ptr.to_bytes()));
+            (*c).with_tty(|tty| tty_set_title(tty, &title));
             (*c).title = Some(new_title);
         }
     }

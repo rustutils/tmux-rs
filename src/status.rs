@@ -293,8 +293,7 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
                     }
                     continue;
                 };
-                let expanded = format_expand_time(&ft, value.to_bytes());
-                let text = expanded.to_bytes().to_vec();
+                let text = format_expand_time(&ft, value.to_bytes());
                 let Some(line_ranges) = (*c).status.update_line(i as usize, text, force) else {
                     continue;
                 };
@@ -448,7 +447,7 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
         let mut w = pen.writer(&mut *active);
         w.fast_copy(&*base, 0, 0, (*c).tty_size().sx, lines);
         w.cursor_to(ax, messageline);
-        format_draw(&mut w, &gc, aw, expanded.to_bytes(), None, false);
+        format_draw(&mut w, &gc, aw, expanded.as_slice(), None, false);
         w.finish();
 
         if (*active).grid.visible_eq(&old_grid) {

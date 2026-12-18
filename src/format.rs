@@ -29,7 +29,7 @@ use crate::cmd::queue::{
 };
 use crate::cmd::{cmd_mouse_pane, cmd_stringify_argv};
 use crate::ffi::{function_name, opt_as_ptr};
-use crate::format::env::{format_engine_expand, format_to_cstring};
+use crate::format::env::{format_engine_expand, format_until_nul};
 use crate::global::with_links;
 use crate::keys::mouse::MouseEvent;
 use crate::libc::{getuid, time_t, uid_t};
@@ -644,14 +644,14 @@ pub fn format_true(s: &[u8]) -> bool {
 
 /// Expand keys in a template, passing through strftime first. The
 /// template is bytes, which need not be UTF-8.
-pub unsafe fn format_expand_time(ft: &FormatTree, fmt: &[u8]) -> CString {
-    unsafe { format_to_cstring(format_engine_expand(ft, fmt, true)) }
+pub unsafe fn format_expand_time(ft: &FormatTree, fmt: &[u8]) -> Vec<u8> {
+    unsafe { format_until_nul(format_engine_expand(ft, fmt, true)) }
 }
 
 /// Expand keys in a template. The template is bytes, which need not be
 /// UTF-8.
-pub unsafe fn format_expand(ft: &FormatTree, fmt: &[u8]) -> CString {
-    unsafe { format_to_cstring(format_engine_expand(ft, fmt, false)) }
+pub unsafe fn format_expand(ft: &FormatTree, fmt: &[u8]) -> Vec<u8> {
+    unsafe { format_until_nul(format_engine_expand(ft, fmt, false)) }
 }
 
 /// Expand a single string, which may hold bytes that are not UTF-8
@@ -666,7 +666,7 @@ pub unsafe fn format_single(
     s: *mut Session,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
-) -> CString {
+) -> Vec<u8> {
     unsafe {
         let ft = format_create_defaults(item, c, s, wl, wp);
         format_expand(&ft, fmt)
@@ -681,7 +681,7 @@ pub unsafe fn format_single_from_state(
     fmt: &[u8],
     c: *mut Client,
     fs: *mut CmdFindState,
-) -> CString {
+) -> Vec<u8> {
     let end = fmt.iter().position(|&b| b == 0).unwrap_or(fmt.len());
     unsafe {
         format_single(
@@ -696,7 +696,7 @@ pub unsafe fn format_single_from_state(
 }
 
 /// Expand a single string using target.
-pub unsafe fn format_single_from_target(item: *mut CmdqItem, fmt: &[u8]) -> CString {
+pub unsafe fn format_single_from_target(item: *mut CmdqItem, fmt: &[u8]) -> Vec<u8> {
     unsafe {
         let tc = cmdq_get_target_client(item);
         let fs = cmdq_get_target(item);

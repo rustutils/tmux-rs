@@ -130,7 +130,7 @@ unsafe fn window_buffer_build(
 
             if let Some(filter) = filter {
                 let cp = format_expand(&ft, filter);
-                if !format_true(cp.to_bytes()) {
+                if !format_true(cp.as_slice()) {
                     continue;
                 }
             }
@@ -138,7 +138,7 @@ unsafe fn window_buffer_build(
             let text = format_expand(&ft, data.format.to_bytes());
             let tag = u64::from(item.order);
             let name = item.name.clone();
-            mode_tree_add(tree, None, item, tag, &name, text.to_bytes(), None);
+            mode_tree_add(tree, None, item, tag, &name, text.as_slice(), None);
         }
     }
 }
@@ -216,7 +216,7 @@ unsafe fn window_buffer_get_key(
         format_add!(&mut ft, "line", "{line}");
 
         let expanded = format_expand(&ft, data.key_format.to_bytes());
-        key_string_lookup_name(expanded.to_bytes())
+        key_string_lookup_name(expanded.as_slice())
     }
 }
 

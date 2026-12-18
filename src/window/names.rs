@@ -26,7 +26,6 @@
 //! - [`default_window_name`]: Returns the default name for a window based on
 //!   the active pane's command or shell.
 
-use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt as _;
 use std::ptr::null_mut;
 use std::time::Duration;
@@ -111,11 +110,11 @@ pub unsafe fn check_window_name(w: *mut Window) {
         (*active).flags &= !WindowPaneFlags::PANE_CHANGED;
 
         let name = format_window_name(w);
-        let name_str = name.to_string_lossy();
+        let name_str = String::from_utf8_lossy(&name);
         let cur = (*w).name.as_deref().unwrap_or("");
         if name_str != cur {
             log_debug!("@{} name {} (was {})", (*w).id, name_str, cur);
-            window_set_name(w, name.to_bytes(), true);
+            window_set_name(w, &name, true);
             server_redraw_window_borders(w);
             server_status_window(w);
         } else {
@@ -145,7 +144,7 @@ pub unsafe fn default_window_name(w: *mut Window) -> String {
     }
 }
 
-unsafe fn format_window_name(w: *mut Window) -> CString {
+unsafe fn format_window_name(w: *mut Window) -> Vec<u8> {
     unsafe {
         let mut ft = format_create(
             null_mut(),
