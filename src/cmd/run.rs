@@ -301,7 +301,7 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
                 id,
                 exited: window_pane_exited(wp),
                 input_off: (*wp).flags.intersects(WindowPaneFlags::PANE_INPUTOFF),
-                bracket_paste: (*(*wp).screen)
+                bracket_paste: (*(*wp).active_screen())
                     .mode
                     .intersects(ModeFlag::MODE_BRACKETPASTE),
                 mode: (*wp).mode().map(|wme| PaneMode {

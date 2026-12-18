@@ -137,8 +137,8 @@ const WINDOW_COPY_DRAG_REPEAT_TIME: Duration = Duration::from_millis(50);
 /// What copy mode and view mode keep for one pane: the safe core, and
 /// what the server side of the mode needs.
 ///
-/// The mode's entry owns it in a Box, which must not move: the entry and
-/// the pane's screen pointer point at the core's `screen` field.
+/// The mode's entry owns it in a Box. The entry keeps a pointer to the
+/// core's `screen` field, which the Box keeps in place.
 ///
 /// Its methods reach the pane by id. They are unsafe because the pane
 /// must be registered, which it is while its mode is.
@@ -637,7 +637,7 @@ impl WindowCopyModeData {
             let wp = self.wp();
             // The pane shows the mode's screen: C wrote to the pane's screen.
             debug_assert!(
-                matches!(target, WriteTarget::None) || std::ptr::eq((*wp).screen, &raw const self.mode.screen)
+                matches!(target, WriteTarget::None) || std::ptr::eq((*wp).active_screen(), &raw const self.mode.screen)
             );
             let look = self.look();
             let mut sink = TargetSink::new(target, None);

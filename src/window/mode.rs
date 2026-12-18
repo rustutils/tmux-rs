@@ -217,6 +217,11 @@ pub struct WindowModeEntry {
     /// started.
     pub imp: Option<Box<dyn WindowModeImpl>>,
 
+    /// The screen of the mode, which the pane shows while the mode is
+    /// first (`WindowPane::active_screen`); null until it started. It
+    /// points into the mode's Box, so it stays valid while the mode is
+    /// out of the entry running one of its methods, which is why the
+    /// entry keeps it rather than asking the mode.
     pub screen: *mut Screen,
     pub prefix: u32,
     /// -k: the pane is killed when the mode exits (3.8).

@@ -121,7 +121,7 @@ pub unsafe fn sort_get_panes_window(w: *mut Window, criteria: &SortCriteria) -> 
                     // Floating panes by their place in the stack, tiled
                     // ones under all of them (`window_pane_zindex`).
                     z: (*w).state.zindex(PaneId((*wp).id)).unwrap_or(0),
-                    title: (*(*wp).screen).title.to_string_lossy().into_owned(),
+                    title: (*(*wp).active_screen()).title.to_string_lossy().into_owned(),
                 };
                 (key, wp)
             })

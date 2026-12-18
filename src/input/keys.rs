@@ -235,7 +235,7 @@ pub unsafe fn input_key_pane(wp: *mut WindowPane, key: KeyCode, m: Option<&Mouse
             }
             return 0;
         }
-        let ret = input_key(&*(*wp).screen, &mut (*wp).event_output, key);
+        let ret = input_key(&*(*wp).active_screen(), &mut (*wp).event_output, key);
         // Arm the write IoHandle to flush output to the PTY fd.
         if !(*wp).event_output.is_empty() {
             window_pane_arm_write(wp);
@@ -647,7 +647,7 @@ pub fn input_key_get_mouse(s: &Screen, m: &MouseEvent, x: u32, y: u32) -> Option
 /// Translate mouse and output.
 pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: &MouseEvent) {
     unsafe {
-        let s = (*wp).screen;
+        let s = (*wp).active_screen();
         // Ignore events if no mouse mode or the pane is not visible.
         if m.ignore || !(*s).mode.intersects(ALL_MOUSE_MODES) {
             return;

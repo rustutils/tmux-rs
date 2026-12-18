@@ -322,7 +322,7 @@ unsafe fn redraw_draw_pane_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u32
         let Some(wp) = redraw_pane_of(d.w, pane) else {
             return;
         };
-        let s = (*wp).screen;
+        let s = (*wp).active_screen();
         let (defaults, dim) = tty_default_colours(wp);
         let style = out::OutStyle {
             dim,
@@ -733,7 +733,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
         #[cfg(feature = "sixel")]
         for &loop_ in &panes {
             if wp.is_null() || loop_ == wp {
-                crate::tty::tty_draw_images(c, loop_, &mut *(*loop_).screen);
+                crate::tty::tty_draw_images(c, loop_, &mut *(*loop_).active_screen_mut());
             }
         }
     }
