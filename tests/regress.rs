@@ -233,6 +233,7 @@ regress! {
     copy_mode_commands = "copy-mode-commands";
     #[ignore = "needs copy-mode -S"]
     copy_mode_no_client_scroll = "copy-mode-no-client-scroll";
+    #[ignore = "replaced by copy_mode_draw::redraw"]
     copy_mode_redraw = "copy-mode-redraw";
     copy_mode_scroll_exit = "copy-mode-scroll-exit";
     #[ignore = "fails on 3.8 as well"]
