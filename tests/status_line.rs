@@ -89,21 +89,21 @@ const THREE_LINES: &[&[&str]] = &[
 // Lines.
 
 #[test]
-fn one_status_line_like_3_8() {
+fn one_status_line() {
     let out = status_like_3_8(&[], &[], "");
     shows(&out, "[left]");
     shows(&out, "[right]");
 }
 
 #[test]
-fn three_status_lines_like_3_8() {
+fn three_status_lines() {
     let out = status_like_3_8(THREE_LINES, &[], "");
     shows(&out, "second 0");
     shows(&out, "third");
 }
 
 #[test]
-fn five_status_lines_with_one_missing_format_like_3_8() {
+fn five_status_lines_with_one_missing_format() {
     let out = status_like_3_8(
         &[
             &["set", "-g", "status", "5"],
@@ -120,13 +120,13 @@ fn five_status_lines_with_one_missing_format_like_3_8() {
 }
 
 #[test]
-fn status_at_the_top_like_3_8() {
+fn status_at_the_top() {
     let out = status_like_3_8(&[&["set", "-g", "status-position", "top"]], &[], "");
     assert!(text(&out).starts_with("[left]"), "{}", text(&out));
 }
 
 #[test]
-fn three_status_lines_at_the_top_like_3_8() {
+fn three_status_lines_at_the_top() {
     let more: Vec<&[&str]> = THREE_LINES
         .iter()
         .copied()
@@ -137,7 +137,7 @@ fn three_status_lines_at_the_top_like_3_8() {
 }
 
 #[test]
-fn status_turned_off_and_on_like_3_8() {
+fn status_turned_off_and_on() {
     let out = status_like_3_8(
         &[],
         &[
@@ -153,7 +153,7 @@ fn status_turned_off_and_on_like_3_8() {
 }
 
 #[test]
-fn status_lines_after_a_resize_like_3_8() {
+fn status_lines_after_a_resize() {
     let out = status_like_3_8(THREE_LINES, &[Resize(30, 9)], "");
     shows(&out, "third");
 }
@@ -161,7 +161,7 @@ fn status_lines_after_a_resize_like_3_8() {
 // Messages.
 
 #[test]
-fn message_over_the_status_line_like_3_8() {
+fn message_over_the_status_line() {
     let out = status_like_3_8(
         &[],
         &[Run(&[
@@ -179,7 +179,7 @@ fn message_over_the_status_line_like_3_8() {
 }
 
 #[test]
-fn message_goes_after_its_delay_like_3_8() {
+fn message_goes_after_its_delay() {
     let out = status_like_3_8(
         &[],
         &[
@@ -193,7 +193,7 @@ fn message_goes_after_its_delay_like_3_8() {
 }
 
 #[test]
-fn message_with_the_status_line_at_the_top_like_3_8() {
+fn message_with_the_status_line_at_the_top() {
     let out = status_like_3_8(
         &[&["set", "-g", "status-position", "top"]],
         &[Run(&[
@@ -210,7 +210,7 @@ fn message_with_the_status_line_at_the_top_like_3_8() {
 }
 
 #[test]
-fn message_on_message_line_one_of_three_like_3_8() {
+fn message_on_message_line_one_of_three() {
     let more: Vec<&[&str]> = THREE_LINES
         .iter()
         .copied()
@@ -234,7 +234,7 @@ fn message_on_message_line_one_of_three_like_3_8() {
 }
 
 #[test]
-fn message_line_past_the_last_line_like_3_8() {
+fn message_line_past_the_last_line() {
     let more: Vec<&[&str]> = THREE_LINES
         .iter()
         .copied()
@@ -260,7 +260,7 @@ fn message_line_past_the_last_line_like_3_8() {
 }
 
 #[test]
-fn message_with_the_status_line_off_like_3_8() {
+fn message_with_the_status_line_off() {
     let out = status_like_3_8(
         &[&["set", "-g", "status", "off"]],
         &[Run(&[
@@ -277,7 +277,7 @@ fn message_with_the_status_line_off_like_3_8() {
 }
 
 #[test]
-fn message_over_an_open_prompt_like_3_8() {
+fn message_over_an_open_prompt() {
     let out = status_like_3_8(
         &[],
         &[
@@ -307,7 +307,7 @@ fn message_over_an_open_prompt_like_3_8() {
 }
 
 #[test]
-fn prompt_comes_back_after_a_message_like_3_8() {
+fn prompt_comes_back_after_a_message() {
     let out = status_like_3_8(
         &[],
         &[
@@ -339,7 +339,7 @@ fn prompt_comes_back_after_a_message_like_3_8() {
 }
 
 #[test]
-fn a_key_clears_a_message_like_3_8() {
+fn a_key_clears_a_message() {
     let out = status_like_3_8(
         &[],
         &[
@@ -360,7 +360,7 @@ fn a_key_clears_a_message_like_3_8() {
 }
 
 #[test]
-fn dash_n_keeps_a_message_over_a_key_like_3_8() {
+fn dash_n_keeps_a_message_over_a_key() {
     let out = status_like_3_8(
         &[],
         &[
@@ -382,7 +382,7 @@ fn dash_n_keeps_a_message_over_a_key_like_3_8() {
 }
 
 #[test]
-fn dash_n_without_a_delay_like_3_8() {
+fn dash_n_without_a_delay() {
     // -d 0 waits for a key, and -N is not kept then.
     let out = status_like_3_8(
         &[],
@@ -405,7 +405,7 @@ fn dash_n_without_a_delay_like_3_8() {
 }
 
 #[test]
-fn error_of_a_binding_shows_its_hashes_like_3_8() {
+fn error_of_a_binding_shows_its_hashes() {
     // An error is a message with its styles ignored, so the # shows. It
     // stays until a key (display-time 0): with the default of 750ms it
     // could go while a busy machine waited for the screen to settle.
@@ -428,7 +428,7 @@ fn error_of_a_binding_shows_its_hashes_like_3_8() {
 }
 
 #[test]
-fn status_position_changed_during_a_message_like_3_8() {
+fn status_position_changed_during_a_message() {
     let out = status_like_3_8(
         &[],
         &[
@@ -442,7 +442,7 @@ fn status_position_changed_during_a_message_like_3_8() {
 }
 
 #[test]
-fn status_lines_changed_during_a_message_like_3_8() {
+fn status_lines_changed_during_a_message() {
     let more: Vec<&[&str]> = THREE_LINES
         .iter()
         .copied()
@@ -461,7 +461,7 @@ fn status_lines_changed_during_a_message_like_3_8() {
 }
 
 #[test]
-fn resize_during_a_message_like_3_8() {
+fn resize_during_a_message() {
     let out = status_like_3_8(
         &[],
         &[
@@ -482,7 +482,7 @@ fn resize_during_a_message_like_3_8() {
 }
 
 #[test]
-fn message_style_aligned_right_like_3_8() {
+fn message_style_aligned_right() {
     let out = status_like_3_8(
         &[&[
             "set",
@@ -564,7 +564,7 @@ macro_rules! click {
 }
 
 #[test]
-fn click_on_the_left_range_like_3_8() {
+fn click_on_the_left_range() {
     let out = like_3_8(Case {
         setup: &setup(RANGES),
         steps: &[click!(2, 11), Pause(300)],
@@ -575,7 +575,7 @@ fn click_on_the_left_range_like_3_8() {
 }
 
 #[test]
-fn click_on_the_right_range_like_3_8() {
+fn click_on_the_right_range() {
     let out = like_3_8(Case {
         setup: &setup(RANGES),
         steps: &[click!(38, 11), Pause(300)],
@@ -586,7 +586,7 @@ fn click_on_the_right_range_like_3_8() {
 }
 
 #[test]
-fn click_on_a_window_range_like_3_8() {
+fn click_on_a_window_range() {
     // "[left]0:main* 1:two": window 1 starts at column 14.
     let out = like_3_8(Case {
         setup: &setup(RANGES),
@@ -598,7 +598,7 @@ fn click_on_a_window_range_like_3_8() {
 }
 
 #[test]
-fn click_on_user_ranges_like_3_8() {
+fn click_on_user_ranges() {
     for (steps, want) in [
         (&[click!(2, 12), Pause(300)], "alpha"),
         (&[click!(8, 12), Pause(300)], "beta"),
@@ -614,7 +614,7 @@ fn click_on_user_ranges_like_3_8() {
 }
 
 #[test]
-fn click_on_a_range_at_the_top_like_3_8() {
+fn click_on_a_range_at_the_top() {
     let more: Vec<&[&str]> = RANGES
         .iter()
         .copied()
@@ -641,7 +641,7 @@ fn config(name: &str, text: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn status_line_with_a_byte_that_is_not_utf8_like_3_8() {
+fn status_line_with_a_byte_that_is_not_utf8() {
     // The server used to panic drawing it.
     let path = config(
         "status-ff",
@@ -655,7 +655,7 @@ fn status_line_with_a_byte_that_is_not_utf8_like_3_8() {
 }
 
 #[test]
-fn remain_on_exit_format_with_a_byte_that_is_not_utf8_like_3_8() {
+fn remain_on_exit_format_with_a_byte_that_is_not_utf8() {
     // The server used to panic drawing it in the dead pane.
     let path = config(
         "remain-ff",
@@ -681,7 +681,7 @@ const LATER: &str = "printf 'the pane'; while [ ! -e \"${TMUX%%,*}.go\" ]; do sl
 const NOW: Step<'static> = Run(&["run-shell", "touch '#{socket_path}.go'"]);
 
 #[test]
-fn message_freezes_pane_output_like_3_8() {
+fn message_freezes_pane_output() {
     let out = like_3_8(Case {
         setup: &setup(&[]),
         pane: LATER,
@@ -697,7 +697,7 @@ fn message_freezes_pane_output_like_3_8() {
 }
 
 #[test]
-fn message_with_c_lets_pane_output_through_like_3_8() {
+fn message_with_c_lets_pane_output_through() {
     let out = like_3_8(Case {
         setup: &setup(&[]),
         pane: LATER,
@@ -725,7 +725,7 @@ fn message_with_c_lets_pane_output_through_like_3_8() {
 // shows the area is where a long message is cut.
 
 #[test]
-fn message_cut_to_an_area_of_fixed_width_like_3_8() {
+fn message_cut_to_an_area_of_fixed_width() {
     let out = status_like_3_8(
         &[&["set", "-g", "message-style", "fg=black,bg=yellow,width=10"]],
         &[Run(&[
@@ -743,7 +743,7 @@ fn message_cut_to_an_area_of_fixed_width_like_3_8() {
 }
 
 #[test]
-fn message_cut_to_a_centred_area_of_a_percentage_like_3_8() {
+fn message_cut_to_a_centred_area_of_a_percentage() {
     let out = status_like_3_8(
         &[&[
             "set",
@@ -765,7 +765,7 @@ fn message_cut_to_a_centred_area_of_a_percentage_like_3_8() {
 }
 
 #[test]
-fn prompt_cut_to_a_right_area_like_3_8() {
+fn prompt_cut_to_a_right_area() {
     let out = status_like_3_8(
         &[&[
             "set",
@@ -783,7 +783,7 @@ fn prompt_cut_to_a_right_area_like_3_8() {
 }
 
 #[test]
-fn default_three_status_lines_like_3_8() {
+fn default_three_status_lines() {
     // The windows, the panes of the window and the sessions, each in the
     // list of its line, the current one underlined.
     let out = status_like_3_8(
