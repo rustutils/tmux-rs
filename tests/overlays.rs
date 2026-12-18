@@ -287,7 +287,6 @@ pub(crate) fn outcome(bin: &Path, case: &Case<'_>) -> Outcome {
             }
         }
     }
-    std::thread::sleep(Duration::from_millis(200));
     let busy = inner_pids(&inner);
     let screen = settle(&outer, "one", &busy);
     let second = if second {
