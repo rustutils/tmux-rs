@@ -35,7 +35,7 @@ use tmux_grid::{Grid, HyperlinkLookup};
 use tmux_protocol::MsgType;
 
 use crate::arguments::{
-    Args, ArgsValue, CommandsState, args_count, args_make_commands_prepare, args_string,
+    Args, ArgsValue, args_count, args_make_commands_prepare, args_string,
     args_value, args_value_as_string, args_values,
 };
 use crate::cfg::{
@@ -756,8 +756,7 @@ impl CmdHost for ItemHost {
     fn prepare_commands(&mut self, idx: usize, default: Option<&[u8]>, wait: bool, expand: bool) -> PreparedCommands {
         assert!(!self.item.is_null(), "commands are prepared while the command runs");
         // SAFETY: the item is valid while the command runs (see
-        // ItemHost), and the state it returns is owned by the
-        // CommandsState.
+        // ItemHost), and runs its command.
         unsafe {
             let state = args_make_commands_prepare(
                 (*self.item).cmd,
@@ -767,7 +766,7 @@ impl CmdHost for ItemHost {
                 wait,
                 expand,
             );
-            PreparedCommands::new(CommandsState::from_raw(state))
+            PreparedCommands::new(state)
         }
     }
 

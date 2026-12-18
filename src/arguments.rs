@@ -30,14 +30,14 @@
 
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
-use std::ptr::{NonNull, null_mut};
-use std::sync::atomic;
+use std::ptr::null_mut;
+use std::sync::atomic::AtomicU32;
 
 use tmux_log::fatalx;
 
 use crate::cmd::context::CmdArgs;
-use crate::cmd::find::cmd_find_copy_state;
-use crate::cmd::parse::{CmdParseInput, CmdParseResult, cmd_parse_from_string};
+use crate::cmd::find::{CmdFindState, cmd_find_copy_state};
+use crate::cmd::parse::{CmdParseInput, cmd_parse_from_string};
 use crate::cmd::queue::{CmdqItem, cmdq_get_target, cmdq_get_target_client};
 use crate::cmd::{
     Cmd, cmd_get_args, cmd_get_source, cmd_list_copy, cmd_list_print, cmd_log_argv,
@@ -47,7 +47,7 @@ use crate::compat::VisFlags;
 use crate::ffi::function_name;
 use crate::format::format_single_from_target;
 use crate::options::CmdList;
-use crate::server::client::client_to_id;
+use crate::server::client::{ClientId, client_to_id};
 use crate::utf8::utf8_stravis;
 
 /// Argument value (tagged union as Rust enum).
@@ -132,16 +132,6 @@ pub struct ArgsEntry {
 pub struct Args {
     pub tree: BTreeMap<u8, ArgsEntry>,
     pub values: Vec<ArgsValue>,
-}
-
-pub struct ArgsCommandState<'a> {
-    pub cmdlist: Option<CmdList>,
-    /// The command as a string, when it is not a command block.
-    pub cmd: Vec<u8>,
-    pub pi: CmdParseInput<'a>,
-    /// Whether the commands are parsed for the item that runs on when
-    /// they are made (the waiting command's), as C keeps `pi.item`.
-    pub wait: bool,
 }
 
 pub fn args_find_ref(args: &Args, flag: u8) -> Option<&ArgsEntry> {
@@ -596,32 +586,42 @@ pub fn args_string(args: &Args, idx: u32) -> Option<&CStr> {
     args.values.get(idx as usize).map(args_value_as_string)
 }
 
-/// Save bits to make a command later.
-pub unsafe fn args_make_commands_prepare<'a>(
+/// Saves what a command argument needs to be made into commands later
+/// (`args_make_commands_prepare`): a command block as it is, otherwise
+/// the string, expanded with `expand`, and where the command came from.
+/// With `wait` the commands are parsed for the item that runs on when
+/// they are made.
+///
+/// # Safety
+/// `self_` must be the command `item` runs, and `item` valid.
+pub unsafe fn args_make_commands_prepare(
     self_: *const Cmd,
     item: *mut CmdqItem,
     idx: u32,
     default_command: Option<&[u8]>,
     wait: bool,
     expand: bool,
-) -> *mut ArgsCommandState<'a> {
+) -> CommandsState {
     unsafe {
         let args = cmd_get_args(self_);
         let target = cmdq_get_target(item);
         let tc = cmdq_get_target_client(item);
 
-        let state = Box::into_raw(Box::new(ArgsCommandState {
+        let mut state = CommandsState {
             cmdlist: None,
             cmd: Vec::new(),
-            pi: CmdParseInput::default(),
             wait: false,
-        }));
+            file: None,
+            line: 0,
+            c: None,
+            fs: CmdFindState::default(),
+        };
 
         let cmd = if (idx as usize) < args.values.len() {
             let value = &args.values[idx as usize];
             match value {
                 ArgsValue::Commands { cmdlist, .. } => {
-                    (*state).cmdlist = Some(cmdlist.clone());
+                    state.cmdlist = Some(cmdlist.clone());
                     return state;
                 }
                 ArgsValue::String { string } => string.to_bytes(),
@@ -631,88 +631,17 @@ pub unsafe fn args_make_commands_prepare<'a>(
             default_command.unwrap_or_else(|| fatalx("argument out of range"))
         };
 
-        if expand {
-            let expanded = format_single_from_target(item, cmd);
-            (*state).cmd = expanded.to_bytes().to_vec();
-        } else {
-            (*state).cmd = cmd.to_vec();
-        }
-        log_debug!("{}: {}", function_name!(), String::from_utf8_lossy(&(*state).cmd));
+        state.cmd = if expand { format_single_from_target(item, cmd).to_bytes().to_vec() } else { cmd.to_vec() };
+        log_debug!("{}: {}", function_name!(), String::from_utf8_lossy(&state.cmd));
 
-        (*state).wait = wait;
+        state.wait = wait;
         let (file, line) = cmd_get_source(self_);
-        (*state).pi.line.store(line, atomic::Ordering::SeqCst);
-        // Leaked here and taken back by args_make_commands_free: the
-        // parse input borrows it for as long as the state lives.
-        (*state).pi.file = file.map(|f| &*Box::leak(Box::<str>::from(f)));
-        (*state).pi.c = client_to_id(tc);
-        cmd_find_copy_state(&mut (*state).pi.fs, &*target);
+        state.file = file.map(Box::from);
+        state.line = line;
+        state.c = client_to_id(tc);
+        cmd_find_copy_state(&mut state.fs, &*target);
 
         state
-    }
-}
-
-/// Return argument as command.
-pub unsafe fn args_make_commands(
-    state: *mut ArgsCommandState,
-    item: *mut CmdqItem,
-    argv: &[CString],
-) -> CmdParseResult {
-    unsafe {
-        // The caller always gets its own reference to the list.
-        if let Some(cmdlist) = &(*state).cmdlist {
-            if argv.is_empty() {
-                return Ok(cmdlist.clone());
-            }
-            return Ok(cmd_list_copy(cmdlist, argv));
-        }
-
-        let mut cmd = (*state).cmd.clone();
-        log_debug!("{}: {}", function_name!(), String::from_utf8_lossy(&cmd));
-        cmd_log_argv!(argv, "args_make_commands");
-        for (i, arg) in (1..).zip(argv) {
-            let arg = arg.to_bytes();
-            cmd = template_replace(&cmd, arg, i);
-            log_debug!(
-                "{}: %%{} {}: {}",
-                function_name!(),
-                i,
-                String::from_utf8_lossy(arg),
-                String::from_utf8_lossy(&cmd)
-            );
-        }
-        log_debug!("{}: {}", function_name!(), String::from_utf8_lossy(&cmd));
-
-        // The item is lent to the parser for this call only.
-        if (*state).wait {
-            (*state).pi.item = item;
-        }
-        let pr = cmd_parse_from_string(&cmd, Some(&(*state).pi));
-        (*state).pi.item = null_mut();
-        pr
-    }
-}
-
-/// Free commands state.
-pub unsafe fn args_make_commands_free(state: *mut ArgsCommandState) {
-    unsafe {
-        if let Some(file) = (*state).pi.file.take() {
-            drop(Box::from_raw(std::ptr::from_ref(file).cast_mut()));
-        }
-        drop(Box::from_raw(state));
-    }
-}
-
-/// Get prepared command.
-pub unsafe fn args_make_commands_get_command(state: *mut ArgsCommandState) -> Vec<u8> {
-    unsafe {
-        if let Some(cmdlist) = &(*state).cmdlist {
-            return cmdlist.first_name().unwrap_or_default().as_bytes().to_vec();
-        }
-        // Up to the first space or comma.
-        let cmd = &(*state).cmd;
-        let n = cmd.iter().position(|b| b" ,".contains(b)).unwrap_or(cmd.len());
-        cmd[..n].to_vec()
     }
 }
 
@@ -746,21 +675,28 @@ pub fn string_percentage(value: &[u8], minval: i64, maxval: i64, curval: i64) ->
     }
 }
 
-/// A command argument kept to be parsed later (`args_make_commands_prepare`),
-/// owned: dropping it frees the state. Commands that wait hold one in
-/// their continuation and parse it when they go on.
-pub struct CommandsState(NonNull<ArgsCommandState<'static>>);
+/// A command argument kept to be parsed later
+/// ([`args_make_commands_prepare`]): a command block as it is, or the
+/// command as a string with where it came from. Commands that wait hold
+/// one in their continuation and parse it when they go on.
+pub struct CommandsState {
+    /// The command block, when the argument is one.
+    cmdlist: Option<CmdList>,
+    /// The command as a string, when it is not a command block.
+    cmd: Vec<u8>,
+    /// Whether the commands are parsed for the item that runs on when
+    /// they are made (the waiting command's), as C keeps `pi.item`.
+    wait: bool,
+    /// The file and line the command came from.
+    file: Option<Box<str>>,
+    line: u32,
+    /// The client the command came from.
+    c: Option<ClientId>,
+    /// The target of the command.
+    fs: CmdFindState,
+}
 
 impl CommandsState {
-    /// Takes over `state`.
-    ///
-    /// # Safety
-    /// `state` must come from `args_make_commands_prepare` and not be
-    /// freed by anything else.
-    pub unsafe fn from_raw(state: *mut ArgsCommandState<'static>) -> Self {
-        Self(NonNull::new(state).expect("args_make_commands_prepare returned null"))
-    }
-
     /// Parses the command with `%1`, `%2` and so on replaced by `argv`
     /// (a command block is copied with them instead), for no item.
     /// Returns a new reference to the list, or the parse error.
@@ -770,36 +706,62 @@ impl CommandsState {
     }
 
     /// As [`CommandsState::make`], for `item` when the state was
-    /// prepared to wait (its formats in %if, source-file -v's prints).
+    /// prepared to wait (its formats in %if, source-file -v's prints)
+    /// (`args_make_commands`).
     ///
     /// # Safety
     /// `item` must be null or a valid queue item.
     pub unsafe fn make_for(&self, item: *mut CmdqItem, argv: &[Vec<u8>]) -> Result<CmdList, String> {
-        // SAFETY: the state is owned and valid until drop, the caller
-        // passes a valid item or null.
-        unsafe {
-            let strings: Vec<CString> = argv
-                .iter()
-                .map(|a| CString::new(a.as_slice()).unwrap_or_default())
-                .collect();
-            match args_make_commands(self.0.as_ptr(), item, &strings) {
-                Ok(list) => Ok(list),
-                Err(error) => Err(String::from_utf8_lossy(error.as_bytes()).into_owned()),
+        // An argument with a NUL in it is empty.
+        let argv: Vec<CString> = argv.iter().map(|a| CString::new(a.as_slice()).unwrap_or_default()).collect();
+        // The caller always gets its own reference to the list.
+        if let Some(cmdlist) = &self.cmdlist {
+            if argv.is_empty() {
+                return Ok(cmdlist.clone());
             }
+            return Ok(cmd_list_copy(cmdlist, &argv));
         }
+
+        let mut cmd = self.cmd.clone();
+        log_debug!("{}: {}", function_name!(), String::from_utf8_lossy(&cmd));
+        cmd_log_argv!(&argv, "args_make_commands");
+        for (i, arg) in (1..).zip(&argv) {
+            let arg = arg.to_bytes();
+            cmd = template_replace(&cmd, arg, i);
+            log_debug!(
+                "{}: %%{} {}: {}",
+                function_name!(),
+                i,
+                String::from_utf8_lossy(arg),
+                String::from_utf8_lossy(&cmd)
+            );
+        }
+        log_debug!("{}: {}", function_name!(), String::from_utf8_lossy(&cmd));
+
+        let pi = CmdParseInput {
+            file: self.file.as_deref(),
+            line: AtomicU32::new(self.line),
+            // The item is lent to the parser for this call only.
+            item: if self.wait { item } else { null_mut() },
+            c: self.c,
+            fs: self.fs,
+            ..CmdParseInput::default()
+        };
+        // SAFETY: the caller passes a valid item or null.
+        unsafe { cmd_parse_from_string(&cmd, Some(&pi)) }
+            .map_err(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
     }
 
-    /// The name of the first command, for a prompt (`args_make_commands_get_command`).
+    /// The name of the first command, for a prompt
+    /// (`args_make_commands_get_command`): up to the first space or comma
+    /// of a string.
     pub fn command_name(&self) -> Vec<u8> {
-        // SAFETY: the state is owned and valid.
-        unsafe { args_make_commands_get_command(self.0.as_ptr()) }
-    }
-}
-
-impl Drop for CommandsState {
-    fn drop(&mut self) {
-        // SAFETY: the state is owned, nothing else frees it.
-        unsafe { args_make_commands_free(self.0.as_ptr()) }
+        if let Some(cmdlist) = &self.cmdlist {
+            return cmdlist.first_name().unwrap_or_default().as_bytes().to_vec();
+        }
+        let cmd = &self.cmd;
+        let n = cmd.iter().position(|b| b" ,".contains(b)).unwrap_or(cmd.len());
+        cmd[..n].to_vec()
     }
 }
 
