@@ -53,6 +53,7 @@ use crate::session::{Session, SessionId, session_from_id};
 use crate::sort::get::{sort_get_sessions, sort_get_winlinks};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::style::{style_apply, style_parse};
+use crate::window::mode::{LegacyMode, ModeInit};
 use crate::window::{
     PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, pane_ptr_from_id,
     window_pane_reset_mode, window_pane_window, window_zoom, winlink_find_by_index,
@@ -78,16 +79,18 @@ pub static WINDOW_SWITCH_MODE: WindowMode = WindowMode {
     name: "switch-mode",
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_SWITCH_DEFAULT_FORMAT),
-
-    init: window_switch_init,
-    free: window_switch_free,
-    resize: window_switch_resize,
-    key: Some(window_switch_key),
-    update: None,
-    style_changed: None,
-    key_table: None,
-    command: None,
-    formats: None,
+    commands: false,
+    init: ModeInit::Legacy(&LegacyMode {
+        init: window_switch_init,
+        free: window_switch_free,
+        resize: window_switch_resize,
+        update: None,
+        style_changed: None,
+        key: Some(window_switch_key),
+        key_table: None,
+        command: None,
+        formats: None,
+    }),
 };
 
 /// The mode's data (`window_switch_modedata`).

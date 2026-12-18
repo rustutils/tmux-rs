@@ -54,6 +54,7 @@ use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_S_OPTIONS, START_TIME, getversion, socket_path, user_name};
 use crate::window::names::parse_window_name;
 use crate::window::state::WindowState;
+use crate::window::mode::window_pane_mode_run;
 use crate::window::{
     PaneId, Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, pane_from_id,
     window_active_pane, window_from_id, window_linked_anywhere, window_linked_sessions,
@@ -880,11 +881,8 @@ pub unsafe fn format_defaults_pane(ft: &mut FormatTree, wp: *mut WindowPane) {
         }
         ft.wp = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
 
-        if !ft.flags.intersects(FormatFlags::FORMAT_NOMODE)
-            && let Some(wme) = NonNull::new((*wp).mode_ptr())
-            && let Some(formats) = (*(*wme.as_ptr()).mode).formats
-        {
-            formats(wme.as_ptr(), ft);
+        if !ft.flags.intersects(FormatFlags::FORMAT_NOMODE) {
+            window_pane_mode_run(wp, |mode, ctx| mode.formats(ctx, ft));
         }
     }
 }

@@ -143,6 +143,7 @@ use crate::tty::{tty_clipboard_query, tty_set_selection, tty_set_size, tty_updat
 use crate::wait_channel::{EventWaiter, WaitOutcome, Waiter, wait_channel_start, wait_event_start};
 use crate::window::ops::window_op_apply;
 use crate::window::resize::{recalculate_sizes, recalculate_sizes_now};
+use crate::window::mode::window_pane_mode_run;
 use crate::window::{
     PaneId, WindowId, WindowPaneFlags, pane_from_id, window_active_pane, window_from_id,
     window_pane_exited, window_pane_find_by_id, window_pane_key, window_pane_start_input,
@@ -305,7 +306,7 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
                     .intersects(ModeFlag::MODE_BRACKETPASTE),
                 mode: (*wp).mode().map(|wme| PaneMode {
                     name: (*wme.mode).name,
-                    has_command: (*wme.mode).command.is_some(),
+                    has_command: (*wme.mode).commands,
                 }),
                 piped: (*wp).pipe_fd != -1,
             })
@@ -1149,14 +1150,15 @@ unsafe fn cmd_apply_effects(
                 CmdEffect::ModeCommand { pane, client } => {
                     let tc = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
                     if let Some(wp) = pane_from_id(pane)
-                        && let Some(wme) = NonNull::new((*wp).mode_ptr())
-                        && let Some(command) = (*(*wme.as_ptr()).mode).command
+                        && (*wp).mode().is_some_and(|wme| (*wme.mode).commands)
                     {
                         let target = cmdq_get_target(item);
                         let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
                         let event = cmdq_get_event(item);
                         let m = event.m.valid.then_some(&event.m);
-                        command(wme, tc, s, (*target).wl, Some(cmd_get_args((*item).cmd)), m);
+                        let wl = (*target).wl;
+                        let args = cmd_get_args((*item).cmd);
+                        window_pane_mode_run(wp, |mode, ctx| mode.command(ctx, tc, s, wl, Some(args), m));
                     }
                 }
                 CmdEffect::MouseKey { client } => {
@@ -1808,15 +1810,13 @@ unsafe fn cmd_send_keys_inject_key(
         };
         let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl = (*target).wl;
-        let wme = (*wp).mode_ptr();
-        if wme.is_null() || (*(*wme).mode).key_table.is_none() {
+        let Some(name) = window_pane_mode_run(wp, |mode, ctx| mode.key_table(ctx)).flatten() else {
             if window_pane_key(wp, tc, s, wl, key, None) != 0 {
                 return null_mut();
             }
             return item;
-        }
-        let name = ((*(*wme).mode).key_table.unwrap())(wme);
-        let table = KeyTableRef::get_or_create(CStr::from_ptr(name.cast()).to_bytes());
+        };
+        let table = KeyTableRef::get_or_create(name.as_bytes());
         if let Some(bd) = key_bindings_get(&table, key) {
             after = key_bindings_dispatch(&bd, after, tc, None, target);
         }

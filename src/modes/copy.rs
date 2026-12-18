@@ -37,6 +37,7 @@ use crate::status::status_message_set;
 use crate::style::style_apply;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::window::mode::ModeId;
+use crate::window::mode::{LegacyMode, ModeInit};
 use crate::window::{
     PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, screen_set_default_cursor,
@@ -67,7 +68,6 @@ use self::search::SavedSearch;
 pub(crate) use self::state::CopyMode;
 use self::state::{CopyEffect, CopyHost, CopyLook, LineNumbers, WindowCopy, clone_screen};
 use crate::events::events_fire_pane;
-use crate::ffi::c;
 use crate::format::env::format_engine_expand;
 use crate::links::WinlinkId;
 use crate::options::{Options, options_get_number, options_get_string};
@@ -75,16 +75,19 @@ use crate::options::{Options, options_get_number, options_get_string};
 pub static WINDOW_COPY_MODE: WindowMode = WindowMode {
     name: "copy-mode",
     flags: WindowModeFlags::empty(),
-    init: window_copy_init,
-    free: window_copy_free,
-    resize: window_copy_resize,
-    key_table: Some(window_copy_key_table),
-    command: Some(window_copy_command),
-    formats: Some(window_copy_formats),
     default_format: None,
-    update: None,
-    style_changed: Some(window_copy_style_changed),
-    key: None,
+    commands: true,
+    init: ModeInit::Legacy(&LegacyMode {
+        init: window_copy_init,
+        free: window_copy_free,
+        resize: window_copy_resize,
+        update: None,
+        style_changed: Some(window_copy_style_changed),
+        key: None,
+        key_table: Some(window_copy_key_table),
+        command: Some(window_copy_command),
+        formats: Some(window_copy_formats),
+    }),
 };
 
 /// Whether `mode` is copy mode or view mode, which share their data.
@@ -107,16 +110,19 @@ pub unsafe fn window_copy_get_screen(wme: *mut WindowModeEntry) -> Option<*mut S
 pub static WINDOW_VIEW_MODE: WindowMode = WindowMode {
     name: "view-mode",
     flags: WindowModeFlags::empty(),
-    init: window_copy_view_init,
-    free: window_copy_free,
-    resize: window_copy_resize,
-    key_table: Some(window_copy_key_table),
-    command: Some(window_copy_command),
-    formats: Some(window_copy_formats),
     default_format: None,
-    update: None,
-    style_changed: Some(window_copy_style_changed),
-    key: None,
+    commands: true,
+    init: ModeInit::Legacy(&LegacyMode {
+        init: window_copy_view_init,
+        free: window_copy_free,
+        resize: window_copy_resize,
+        update: None,
+        style_changed: Some(window_copy_style_changed),
+        key: None,
+        key_table: Some(window_copy_key_table),
+        command: Some(window_copy_command),
+        formats: Some(window_copy_formats),
+    }),
 };
 
 
@@ -582,7 +588,7 @@ pub unsafe fn window_copy_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32
     }
 }
 
-pub unsafe fn window_copy_key_table(wme: *mut WindowModeEntry) -> *const u8 {
+pub unsafe fn window_copy_key_table(wme: *mut WindowModeEntry) -> &'static str {
     unsafe {
         if matches!(
             ModeKey::try_from(
@@ -590,9 +596,9 @@ pub unsafe fn window_copy_key_table(wme: *mut WindowModeEntry) -> *const u8 {
             ),
             Ok(ModeKey::Vi)
         ) {
-            c!("copy-mode-vi")
+            "copy-mode-vi"
         } else {
-            c!("copy-mode")
+            "copy-mode"
         }
     }
 }

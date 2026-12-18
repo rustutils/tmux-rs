@@ -67,6 +67,7 @@ use crate::sort::SortCriteria;
 use crate::spawn;
 use crate::status::status_message_set;
 use crate::style::style_apply;
+use crate::window::mode::{LegacyMode, ModeInit};
 use crate::window::{
     PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, window_pane_find_by_id, window_pane_index,
@@ -115,16 +116,18 @@ pub static WINDOW_CUSTOMIZE_MODE: WindowMode = WindowMode {
     name: "options-mode",
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_CUSTOMIZE_DEFAULT_FORMAT),
-
-    init: window_customize_init,
-    free: window_customize_free,
-    resize: window_customize_resize,
-    key: Some(window_customize_key),
-    update: Some(window_customize_update),
-    style_changed: None,
-    key_table: None,
-    command: None,
-    formats: None,
+    commands: false,
+    init: ModeInit::Legacy(&LegacyMode {
+        init: window_customize_init,
+        free: window_customize_free,
+        resize: window_customize_resize,
+        update: Some(window_customize_update),
+        style_changed: None,
+        key: Some(window_customize_key),
+        key_table: None,
+        command: None,
+        formats: None,
+    }),
 };
 
 /// The customize mode: its state is the mode's data. A category's line

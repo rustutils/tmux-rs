@@ -65,6 +65,7 @@ use crate::sort::get::{
 use crate::sort::{SortCriteria, SortOrder};
 use crate::style::style_apply;
 use crate::window::resize::recalculate_sizes;
+use crate::window::mode::{LegacyMode, ModeInit};
 use crate::window::{
     PaneId, Window, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_count_panes, window_has_pane,
@@ -126,16 +127,18 @@ pub static WINDOW_TREE_MODE: WindowMode = WindowMode {
     name: "tree-mode",
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_TREE_DEFAULT_FORMAT),
-
-    init: window_tree_init,
-    free: window_tree_free,
-    resize: window_tree_resize,
-    update: Some(window_tree_update),
-    style_changed: None,
-    key: Some(window_tree_key),
-    key_table: None,
-    command: None,
-    formats: None,
+    commands: false,
+    init: ModeInit::Legacy(&LegacyMode {
+        init: window_tree_init,
+        free: window_tree_free,
+        resize: window_tree_resize,
+        update: Some(window_tree_update),
+        style_changed: None,
+        key: Some(window_tree_key),
+        key_table: None,
+        command: None,
+        formats: None,
+    }),
 };
 
 /// The orders the O key cycles through, as 3.8's `window_tree_order_seq`.

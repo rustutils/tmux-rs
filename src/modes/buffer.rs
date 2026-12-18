@@ -44,6 +44,7 @@ use crate::sort::get::sort_buffers;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::spawn;
 use crate::utf8::utf8_stravis;
+use crate::window::mode::{LegacyMode, ModeInit};
 use crate::window::{
     WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id,
     pane_ptr_from_id, window_pane_find_by_id, window_pane_reset_mode,
@@ -85,16 +86,18 @@ pub static WINDOW_BUFFER_MODE: WindowMode = WindowMode {
     name: "buffer-mode",
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_BUFFER_DEFAULT_FORMAT),
-
-    init: window_buffer_init,
-    free: window_buffer_free,
-    resize: window_buffer_resize,
-    update: Some(window_buffer_update),
-    style_changed: None,
-    key: Some(window_buffer_key),
-    key_table: None,
-    command: None,
-    formats: None,
+    commands: false,
+    init: ModeInit::Legacy(&LegacyMode {
+        init: window_buffer_init,
+        free: window_buffer_free,
+        resize: window_buffer_resize,
+        update: Some(window_buffer_update),
+        style_changed: None,
+        key: Some(window_buffer_key),
+        key_table: None,
+        command: None,
+        formats: None,
+    }),
 };
 
 /// The orders the O key cycles through, as 3.8's

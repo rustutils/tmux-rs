@@ -130,6 +130,7 @@ use crate::window::border::PaneLines;
 use crate::window::names::check_window_name;
 use crate::window::resize::{recalculate_size, recalculate_sizes, resize_window};
 use crate::window::size::WindowSizeOption;
+use crate::window::mode::window_pane_mode_run;
 use crate::window::{
     ALL_WINDOW_PANES, PaneId, Window, WindowId, WindowPane, WindowPaneFlags,
     pane_from_id, pane_ptr_from_id, window_active_pane, window_get_pane_status,
@@ -1625,11 +1626,9 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         // that table while the client is in its default table.
         let mode_table = if server_client_is_default_key_table(c, &(*c).keys.table)
             && !wp.is_null()
-            && let Some(wme) = NonNull::new((*wp).mode_ptr())
-            && let Some(key_table) = (*(*wme.as_ptr()).mode).key_table
+            && let Some(name) = window_pane_mode_run(wp, |mode, ctx| mode.key_table(ctx)).flatten()
         {
-            let name = key_table(wme.as_ptr());
-            Some(KeyTableRef::get_or_create(CStr::from_ptr(name.cast()).to_bytes()))
+            Some(KeyTableRef::get_or_create(name.as_bytes()))
         } else {
             None
         };
@@ -1896,11 +1895,8 @@ pub unsafe fn server_client_loop() {
         // Notify modes that pane styles may have changed.
         for w in windows_iter() {
             for wp in window_panes(w) {
-                if (*wp).flags.intersects(WindowPaneFlags::PANE_STYLECHANGED)
-                    && let Some(wme) = NonNull::new((*wp).mode_ptr())
-                    && let Some(style_changed) = (*wme.as_ptr()).mode.as_ref().unwrap().style_changed
-                {
-                    style_changed(wme);
+                if (*wp).flags.intersects(WindowPaneFlags::PANE_STYLECHANGED) {
+                    window_pane_mode_run(wp, |mode, ctx| mode.style_changed(ctx));
                 }
             }
         }
@@ -2483,11 +2479,7 @@ pub unsafe fn server_client_check_modes(c: *mut Client) {
             return;
         }
         for wp in window_panes(w) {
-            if let Some(wme) = NonNull::new((*wp).mode_ptr())
-                && let Some(update) = (*(*wme.as_ptr()).mode).update
-            {
-                update(wme);
-            }
+            window_pane_mode_run(wp, |mode, ctx| mode.update(ctx));
         }
     }
 }

@@ -49,6 +49,7 @@ use crate::sort::{SortCriteria, SortOrder};
 use crate::status::{status_at_line, status_line_size};
 use crate::style::style_apply;
 use crate::tty::term::TermFlags;
+use crate::window::mode::{LegacyMode, ModeInit};
 use crate::window::{
     PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_pane_ptr,
@@ -79,16 +80,18 @@ pub static WINDOW_CLIENT_MODE: WindowMode = WindowMode {
     name: "client-mode",
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_CLIENT_DEFAULT_FORMAT),
-
-    init: window_client_init,
-    free: window_client_free,
-    resize: window_client_resize,
-    update: Some(window_client_update),
-    style_changed: None,
-    key: Some(window_client_key),
-    key_table: None,
-    command: None,
-    formats: None,
+    commands: false,
+    init: ModeInit::Legacy(&LegacyMode {
+        init: window_client_init,
+        free: window_client_free,
+        resize: window_client_resize,
+        update: Some(window_client_update),
+        style_changed: None,
+        key: Some(window_client_key),
+        key_table: None,
+        command: None,
+        formats: None,
+    }),
 };
 
 /// The orders the O key cycles through, as 3.8's

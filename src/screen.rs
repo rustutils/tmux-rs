@@ -195,11 +195,9 @@ pub struct ScreenSel {
     pub cell: GridCell,
 }
 
-/// A screen that holds nothing: no rows, no tab stops, no hyperlinks.
-///
-/// It is a valid value that drops like any other. It exists so that a
-/// struct literal can have a `screen` field before the real screen is
-/// known. Assign a [`Screen::new`] over it before the screen is used.
+/// A screen that holds nothing, for tests: no rows, no tab stops, no
+/// hyperlinks.
+#[cfg(test)]
 pub fn screen_placeholder() -> Screen {
     Screen::with_grid(Grid::new(0, 0, 0))
 }

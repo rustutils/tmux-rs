@@ -53,7 +53,7 @@
 2 src/message_log.rs
 26 src/modes/buffer.rs
 24 src/modes/client.rs
-14 src/modes/clock.rs
+11 src/modes/clock.rs
 88 src/modes/copy.rs
 66 src/modes/customize.rs
 64 src/modes/mode_tree.rs
@@ -97,8 +97,9 @@
 5 src/utempter.rs
 2 src/wait_channel.rs
 12 src/window/border.rs
+50 src/window/mode.rs
 6 src/window/names.rs
 16 src/window/ops.rs
 16 src/window/resize.rs
-189 src/window.rs
+180 src/window.rs
 51 utf8/src/lib.rs

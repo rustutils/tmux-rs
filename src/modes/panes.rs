@@ -56,6 +56,7 @@ use crate::server::fns::{
 use crate::session::{Session, SessionId, session_from_id};
 use crate::style::style_apply;
 use crate::window::border::{CELL_BORDERS, PaneStatus};
+use crate::window::mode::{LegacyMode, ModeInit};
 use crate::window::{
     PaneId, Window, WindowId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
     WindowPaneFlags, pane_from_id, pane_ptr_from_id, window_from_id, window_get_pane_status,
@@ -69,17 +70,19 @@ pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
         .union(WindowModeFlags::NO_STACK)
         .union(WindowModeFlags::FILL_WINDOW)
         .union(WindowModeFlags::HIDE_SCROLLBARS),
-
-    init: window_panes_init,
-    free: window_panes_free,
-    resize: window_panes_resize,
-    key: Some(window_panes_key),
     default_format: None,
-    update: None,
-    style_changed: None,
-    key_table: None,
-    command: None,
-    formats: None,
+    commands: false,
+    init: ModeInit::Legacy(&LegacyMode {
+        init: window_panes_init,
+        free: window_panes_free,
+        resize: window_panes_resize,
+        update: None,
+        style_changed: None,
+        key: Some(window_panes_key),
+        key_table: None,
+        command: None,
+        formats: None,
+    }),
 };
 
 /// The mode's data (`window_panes_modedata`).

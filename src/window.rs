@@ -39,7 +39,6 @@ use crate::control::control_write_output;
 use crate::events::{events_fire_pane, events_fire_window};
 use crate::ffi::ptr_to_ref;
 use crate::file::{FileCb, FileEvent, FileKey, file_cancel, file_read};
-use crate::format::FormatTree;
 use crate::global::with_links;
 use crate::input::keys::input_key_pane;
 use crate::input::parser::InputParser;
@@ -85,7 +84,9 @@ use crate::window::border::{
     PANE_STATUS_BOTTOM_FLOATING, PANE_STATUS_TOP_FLOATING, PaneLines, PaneStatus,
     window_set_fill_cells,
 };
-use crate::window::mode::ModeId;
+use crate::window::mode::{
+    ModeId, window_mode_start, window_pane_mode_resize, window_pane_mode_run,
+};
 use crate::window::state::{Direction, PaneSpot, WindowEvent, WindowState};
 use crate::{clean_name, colour, libc};
 
@@ -98,83 +99,7 @@ pub mod size;
 pub mod state;
 pub mod visible;
 
-bitflags::bitflags! {
-    /// What a mode asks of the pane and window it is in (3.8's
-    /// WINDOW_MODE_* flags).
-    #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-    pub struct WindowModeFlags: u32 {
-        /// A zoomed pane in the mode shows no pane status line.
-        const HIDE_PANE_STATUS = 0x1;
-        /// Another mode replaces the mode instead of stacking on it.
-        const NO_STACK = 0x2;
-        /// Never read in 3.8.
-        const FILL_WINDOW = 0x4;
-        /// A zoomed active pane in the mode hides the window's
-        /// scrollbars. Scrollbars are not ported.
-        const HIDE_SCROLLBARS = 0x8;
-    }
-}
-
-#[expect(clippy::type_complexity)]
-/// Window mode. Windows can be in several modes and this is used to call the
-/// right function to handle input and output.
-pub struct WindowMode {
-    pub name: &'static str,
-    pub flags: WindowModeFlags,
-    pub default_format: Option<&'static str>,
-
-    pub init: unsafe fn(NonNull<WindowModeEntry>, *mut CmdFindState, Option<&Args>) -> *mut Screen,
-    pub free: unsafe fn(NonNull<WindowModeEntry>),
-    pub resize: unsafe fn(NonNull<WindowModeEntry>, u32, u32),
-    pub update: Option<unsafe fn(NonNull<WindowModeEntry>)>,
-    /// Called when the pane's styles may have changed, so the mode can
-    /// redraw what it drew with them.
-    pub style_changed: Option<unsafe fn(NonNull<WindowModeEntry>)>,
-    pub key: Option<
-        unsafe fn(
-            NonNull<WindowModeEntry>,
-            *mut Client,
-            *mut Session,
-            Option<WinlinkId>,
-            KeyCode,
-            Option<&MouseEvent>,
-        ),
-    >,
-
-    pub key_table: Option<unsafe fn(*mut WindowModeEntry) -> *const u8>,
-    pub command: Option<
-        unsafe fn(
-            NonNull<WindowModeEntry>,
-            *mut Client,
-            *mut Session,
-            Option<WinlinkId>,
-            Option<&Args>,
-            Option<&MouseEvent>,
-        ),
-    >,
-    pub formats: Option<unsafe fn(*mut WindowModeEntry, &mut FormatTree)>,
-}
-
-/// A mode a pane is in. The pane owns its entries, the one it shows
-/// first.
-pub struct WindowModeEntry {
-    /// Names the entry: timers and callbacks find it again by it.
-    pub id: ModeId,
-    pub wp: Option<PaneId>,
-    pub swp: Option<PaneId>,
-
-    pub mode: *const WindowMode,
-    pub data: *mut c_void,
-
-    pub screen: *mut Screen,
-    pub prefix: u32,
-    /// -k: the pane is killed when the mode exits (3.8).
-    pub kill: bool,
-    /// What the command worked out for the mode's start, taken by its
-    /// init (panes-mode's PanesStart): 3.8's inits read the queue item,
-    /// which a mode here never sees.
-    pub start: Option<Box<dyn std::any::Any>>,
-}
+pub use self::mode::{WindowMode, WindowModeEntry, WindowModeFlags};
 
 /// Offsets into pane buffer.
 
@@ -2002,9 +1927,7 @@ pub unsafe fn window_pane_resize(wp: *mut WindowPane, sx: u32, sy: u32) {
         let reflow = (*wp).term.base.saved_grid.is_none();
         (*wp).term.base.resize(sx, sy, reflow);
 
-        if let Some(wme) = NonNull::new((*wp).mode_ptr()) {
-            ((*(*wme.as_ptr()).mode).resize)(wme, sx, sy);
-        }
+        window_pane_mode_resize(wp, sx, sy);
 
         let (osx, osy) = (*wp).resize_queue.last().map_or((sx, sy), |r| (r.osx, r.osy));
         let mut payload = crate::events::payload_for_pane(wp);
@@ -2097,10 +2020,12 @@ pub unsafe fn window_pane_set_mode_with(
                 prefix: 1,
                 kill: false,
                 start,
+                imp: None,
+                legacy_started: false,
+                resize_pending: false,
             }));
             wme = (*wp).mode_ptr();
-            (*wme).screen = ((*(*wme).mode).init)(NonNull::new_unchecked(wme), fs, args);
-            if (*wme).screen.is_null() {
+            if !window_mode_start(wme, fs, args) {
                 // The mode did not start (3.8): nothing was set up to free.
                 (*wp).modes.retain(|wme| wme.id != id);
                 return 1;
@@ -2131,16 +2056,17 @@ pub unsafe fn window_pane_reset_mode(wp: *mut WindowPane) -> bool {
             return false;
         }
 
-        let mut wme = (*wp).modes.remove(0);
+        // The mode is freed with its entry, or when it is running, once
+        // it has returned.
+        let wme = (*wp).modes.remove(0);
         let previous = (*wme.mode).name;
         let kill = wme.kill;
-        ((*wme.mode).free)(NonNull::from(&mut *wme));
         drop(wme);
 
-        if let Some(next) = NonNull::new((*wp).mode_ptr()) {
-            log_debug!("{}: next mode is {}", func, (*(*next.as_ptr()).mode).name);
-            (*wp).screen = (*next.as_ptr()).screen;
-            ((*(*next.as_ptr()).mode).resize)(next, (*wp).sx, (*wp).sy);
+        if let Some(next) = (*wp).mode() {
+            log_debug!("{}: next mode is {}", func, (*next.mode).name);
+            (*wp).screen = next.screen;
+            window_pane_mode_resize(wp, (*wp).sx, (*wp).sy);
         } else {
             (*wp).flags &= !WindowPaneFlags::PANE_UNSEENCHANGES;
             log_debug!("{}: no next mode", func);
@@ -2248,19 +2174,18 @@ pub unsafe fn window_pane_key(
     c: *mut Client,
     s: *mut Session,
     wl: Option<WinlinkId>,
-    mut key: KeyCode,
+    key: KeyCode,
     m: Option<&MouseEvent>,
 ) -> i32 {
     if KEYC_IS_MOUSE(key) && m.is_none() {
         return -1;
     }
     unsafe {
-        if let Some(wme) = NonNull::new((*wp).mode_ptr())
-            && let Some(key_fn) = (*(*wme.as_ptr()).mode).key
-            && !c.is_null()
+        if !c.is_null()
+            && window_pane_mode_run(wp, |mode, ctx| {
+                mode.key(ctx, c, s, wl, key & !KEYC_MASK_FLAGS, m)
+            }) == Some(true)
         {
-            key &= !KEYC_MASK_FLAGS;
-            key_fn(wme, c, s, wl, key, m);
             return 0;
         }
 
