@@ -16,7 +16,7 @@ use super::harness;
 use super::list_commands::like_3_8;
 
 #[test]
-fn set_and_show_user_options_like_3_8() {
+fn set_and_show_user_options() {
     like_3_8(&[
         &[b"set", b"-g", b"@u", b"hello"],
         &[b"show", b"-g", b"@u"],
@@ -61,7 +61,7 @@ fn set_and_show_user_options_like_3_8() {
 }
 
 #[test]
-fn set_and_show_table_options_like_3_8() {
+fn set_and_show_table_options() {
     like_3_8(&[
         &[b"set", b"-g", b"status-left", b"abc"],
         &[b"show", b"-g", b"status-left"],
@@ -111,7 +111,7 @@ fn set_and_show_table_options_like_3_8() {
 }
 
 #[test]
-fn window_and_pane_options_like_3_8() {
+fn window_and_pane_options() {
     like_3_8(&[
         &[b"setw", b"-g", b"mode-keys", b"vi"],
         &[b"showw", b"-g", b"mode-keys"],
@@ -142,7 +142,7 @@ fn window_and_pane_options_like_3_8() {
 }
 
 #[test]
-fn array_options_like_3_8() {
+fn array_options() {
     like_3_8(&[
         &[b"set", b"-g", b"command-alias[100]", b"foo=list-keys"],
         &[b"show", b"-g", b"command-alias[100]"],
@@ -303,7 +303,7 @@ fn hooks_like_3_8() {
 }
 
 #[test]
-fn bind_key_like_3_8() {
+fn bind_key_with_tables_and_notes() {
     like_3_8(&[
         &[
             b"bind-key",
