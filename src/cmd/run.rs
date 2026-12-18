@@ -843,7 +843,7 @@ impl CmdHost for ItemHost {
 
     fn source_depth(&mut self, client: Option<ClientId>) -> u32 {
         // SAFETY: the registry holds valid clients while a command runs.
-        unsafe { source_file_depth(client) }
+        source_file_depth(client)
     }
 
     fn config_loaded(&mut self) -> bool {

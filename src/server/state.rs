@@ -22,13 +22,21 @@
 //! format that looks up a pane, so no caller could keep a `&mut Server`
 //! across the calls it makes.
 //!
-//! The entities are boxed, so a pointer to one stays valid until it is
-//! removed. The lookups in the entity modules (`pane_from_id` and the
-//! like) still return such pointers.
+//! A client is in a `RefCell` behind an `Rc`. [`with_client`] borrows one
+//! by id for as long as a closure runs. Borrowing the same client again
+//! inside the closure panics, so the closure works on the client it was
+//! given and calls nothing that could look the client up again. Code
+//! that calls out keeps the `ClientId` and borrows for each access.
+//!
+//! The other entities are boxed. A pointer to an entity stays valid
+//! until it is removed, and the lookups in the entity modules
+//! (`client_from_id`, `pane_from_id` and the like) still return such
+//! pointers for the code that is not converted yet.
 
-use std::cell::UnsafeCell;
+use std::cell::{RefCell, UnsafeCell};
 use std::collections::BTreeMap;
 use std::mem::ManuallyDrop;
+use std::rc::Rc;
 
 use crate::server::client::{Client, ClientId};
 use crate::session::{Session, SessionId, Sessions};
@@ -52,7 +60,7 @@ pub struct Server {
     /// as in 3.8. Nothing else holds a client: whatever remembers one
     /// keeps its `ClientId` and finds nothing after the free, so never
     /// keep a `*mut Client` across a turn of the event loop.
-    pub clients: BTreeMap<ClientId, Box<Client>>,
+    pub clients: BTreeMap<ClientId, Rc<RefCell<Client>>>,
     /// The id the next client gets.
     pub next_client_id: u64,
 
@@ -153,4 +161,19 @@ pub fn live_session_count() -> usize {
     // SAFETY: the pointer is valid, and the reference to the index ends
     // with this call, which reaches nothing else.
     unsafe { (*server_state()).sessions_by_name.len() }
+}
+
+/// Runs `f` on the client `id` of this thread's server, or returns
+/// `None` if there is no such client. A lost client is still there until
+/// nothing waits on it.
+///
+/// # Panics
+/// If the client is already borrowed: `f` must not reach the same client
+/// again (see the module rules).
+pub fn with_client<R>(id: ClientId, f: impl FnOnce(&mut Client) -> R) -> Option<R> {
+    // SAFETY: the pointer is valid, and the reference to the map ends
+    // when the handle has been cloned, before `f` runs.
+    let client = unsafe { (*server_state()).clients.get(&id).cloned() }?;
+    let mut client = client.borrow_mut();
+    Some(f(&mut client))
 }

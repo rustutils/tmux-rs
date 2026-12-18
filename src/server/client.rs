@@ -12,6 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString, OsStr};
 use std::os::unix::ffi::OsStrExt as _;
@@ -253,7 +254,7 @@ pub struct Client {
     pub source_file_depth: u32,
     /// The redraw scene of what this client shows, kept until the
     /// window, its layout or the visible part changes.
-    pub redraw_scene: Option<std::rc::Rc<ClientScene>>,
+    pub redraw_scene: Option<Rc<ClientScene>>,
     /// The client's name: its terminal's path, or client-PID when it has
     /// none (control clients and clients without a terminal). Empty until
     /// the client is identified.
@@ -732,20 +733,18 @@ impl Client {
 }
 
 /// Create a new client.
-///
-/// Allocates the client in `Server::clients` (as a `Box<Client>`),
-/// assigns a unique `ClientId`, and returns the raw pointer. The `Box` in the
-/// registry provides a stable heap address, so the returned `*mut Client` is
+/// Adds the client to `Server::clients` with a new `ClientId`, and
+/// returns a pointer to it, which is valid until the client is freed.
 /// valid for the lifetime of the registry entry.
 pub unsafe fn server_client_create(fd: i32) -> *mut Client {
     unsafe {
         setblocking(fd, 0);
 
         let id = (*server_state()).new_client_id();
-        let mut boxed = Box::new(Client::new(id));
-        let c: *mut Client = &raw mut *boxed;
-        (*server_state()).clients.insert(id, boxed);
-        // c remains valid: the registry owns the box, whose heap address
+        let client = Rc::new(RefCell::new(Client::new(id)));
+        let c: *mut Client = client.as_ptr();
+        (*server_state()).clients.insert(id, client);
+        // c remains valid: the server owns the client, whose heap address
         // is stable.
 
         (*c).peer = proc_add_peer(fd, PeerHandler::Server(id));
@@ -1076,7 +1075,7 @@ pub unsafe fn server_client_lost(c: *mut Client) {
             (*c).with_tty(tty_free);
         }
         // Note: ttyname, term_name, title and path are Option<String> and are
-        // dropped automatically when the Box<Client> is dropped in
+        // dropped automatically when the client is dropped in
         // server_client_free. Calling drop_in_place here would double-free.
 
         // term_type is Option<String>, dropped automatically by Box drop.
@@ -1141,8 +1140,8 @@ pub unsafe fn client_to_id(c: *const Client) -> Option<ClientId> {
 pub unsafe fn client_from_id(id: ClientId) -> Option<*mut Client> {
     unsafe {
         (*server_state()).clients
-            .get_mut(&id)
-            .map(|b| &raw mut **b)
+            .get(&id)
+            .map(|c| c.as_ptr())
     }
 }
 
@@ -1181,8 +1180,8 @@ unsafe fn server_client_can_free(c: *const Client) -> bool {
     }
 }
 
-/// Frees a lost client: removes it from `Server::clients`, which drops the
-/// `Box<Client>`. A client that got work again since it was deferred (a
+/// Frees a lost client: removes it from `Server::clients`, which drops
+/// it. A client that got work again since it was deferred (a
 /// command appended to its queue) stays.
 unsafe fn server_client_free_deferred(cid: ClientId) {
     unsafe {
@@ -1193,7 +1192,7 @@ unsafe fn server_client_free_deferred(cid: ClientId) {
         }
         log_debug!("free client {:p}", c);
 
-        // Remove from the registry. The Box drop deallocates the client.
+        // Remove from the server, which drops the client.
         let removed = (*server_state()).clients.remove(&cid);
         debug_assert!(removed.is_some(), "client {cid:?} not found in registry");
         // The tty goes after the client, dropped outside the store.

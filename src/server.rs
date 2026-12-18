@@ -80,9 +80,9 @@ pub mod state;
 pub unsafe fn clients_iter() -> impl Iterator<Item = *mut Client> {
     unsafe {
         (*server_state()).clients
-            .values_mut()
-            .filter(|c| !c.flags.intersects(ClientFlag::DEAD))
-            .map(|b| &raw mut **b)
+            .values()
+            .map(|c| c.as_ptr())
+            .filter(|&c| !(*c).flags.intersects(ClientFlag::DEAD))
             .collect::<Vec<_>>()
             .into_iter()
     }
@@ -93,7 +93,7 @@ pub unsafe fn clients_count() -> usize {
     unsafe {
         (*server_state()).clients
             .values()
-            .filter(|c| !c.flags.intersects(ClientFlag::DEAD))
+            .filter(|c| !(*c.as_ptr()).flags.intersects(ClientFlag::DEAD))
             .count()
     }
 }

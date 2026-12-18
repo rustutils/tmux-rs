@@ -28,6 +28,7 @@ use tmux_protocol::{
     MsgWriteDone, MsgWriteOpen, MsgWriteReady,
 };
 
+use crate::server::state::with_client;
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE, Message};
 use crate::libc::{
     E2BIG, EBADF, EINTR, EINVAL, EIO, O_APPEND, O_CREAT, O_NONBLOCK, O_RDONLY,
@@ -178,7 +179,7 @@ unsafe fn file_client_dead(cf: *const ClientFile) -> bool {
     unsafe {
         match (*cf).key.client {
             None => false,
-            Some(id) => client_from_id(id).is_none_or(|c| (*c).flags.intersects(ClientFlag::DEAD)),
+            Some(id) => with_client(id, |c| c.flags.intersects(ClientFlag::DEAD)).unwrap_or(true),
         }
     }
 }

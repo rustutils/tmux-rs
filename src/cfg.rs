@@ -17,6 +17,7 @@ use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
 
+use crate::server::state::with_client;
 use crate::cmd::CmdRetval;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::parse::{
@@ -32,7 +33,7 @@ use crate::modes::copy::{window_copy_add, window_copy_view_mode};
 use crate::options::CmdList;
 use crate::prompt::history::prompt_history_load;
 use crate::server::client::{
-    Client, ClientFlag, ClientId, client_from_id, client_get_session, client_to_id,
+    Client, ClientFlag, ClientId, client_get_session, client_to_id,
 };
 use crate::server::clients_iter;
 use crate::session::{Session, sessions_iter};
@@ -265,38 +266,27 @@ thread_local! {
 }
 
 /// How deep source-file commands are nested for `client` (or for the
-/// commands without one).
-///
-/// # Safety
-/// The client registry must hold valid clients.
-pub unsafe fn source_file_depth(client: Option<ClientId>) -> u32 {
-    unsafe {
-        match client {
-            None => SOURCE_FILE_DEPTH.get(),
-            Some(id) => client_from_id(id).map_or(0, |c| (*c).source_file_depth),
-        }
+/// commands without one). A client that is gone has none.
+pub fn source_file_depth(client: Option<ClientId>) -> u32 {
+    match client {
+        None => SOURCE_FILE_DEPTH.get(),
+        Some(id) => with_client(id, |c| c.source_file_depth).unwrap_or(0),
     }
 }
 
 /// Raises the nesting depth of `client` (or of the commands without one).
-///
-/// # Safety
-/// The client registry must hold valid clients.
-pub unsafe fn source_file_enter(client: Option<ClientId>) {
-    unsafe {
-        let depth = match client {
-            None => {
-                SOURCE_FILE_DEPTH.set(SOURCE_FILE_DEPTH.get() + 1);
-                SOURCE_FILE_DEPTH.get()
-            }
-            Some(id) => match client_from_id(id) {
-                Some(c) => {
-                    (*c).source_file_depth += 1;
-                    (*c).source_file_depth
-                }
-                None => return,
-            },
-        };
+pub fn source_file_enter(client: Option<ClientId>) {
+    let depth = match client {
+        None => {
+            SOURCE_FILE_DEPTH.set(SOURCE_FILE_DEPTH.get() + 1);
+            Some(SOURCE_FILE_DEPTH.get())
+        }
+        Some(id) => with_client(id, |c| {
+            c.source_file_depth += 1;
+            c.source_file_depth
+        }),
+    };
+    if let Some(depth) = depth {
         log_debug!("source_file_enter: depth now {}", depth);
     }
 }
@@ -320,10 +310,10 @@ unsafe fn source_file_done_cb(item: *mut CmdqItem, client: Option<ClientId>) -> 
             }
             Some(id) => {
                 // A client that is gone has no depth to lower.
-                if let Some(c) = client_from_id(id) {
-                    (*c).source_file_depth = (*c).source_file_depth.saturating_sub(1);
-                    log_debug!("source_file_done_cb: depth now {}", (*c).source_file_depth);
-                }
+                with_client(id, |c| {
+                    c.source_file_depth = c.source_file_depth.saturating_sub(1);
+                    log_debug!("source_file_done_cb: depth now {}", c.source_file_depth);
+                });
             }
         }
         cfg_print_causes(item);

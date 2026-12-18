@@ -20,6 +20,7 @@ use tmux_event::{EV_READ, EV_WRITE, Evbuffer, IoHandle, TimerHandle, io_register
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 use tmux_types::{Colour, ThemeColours};
 
+use crate::server::state::with_client;
 use crate::colour::ColourPalette;
 use crate::ffi::ptr_to_ref;
 use crate::global::{with_links, with_ttys};
@@ -1205,7 +1206,7 @@ unsafe fn tty_shown_clients(w: WindowId) -> Rc<[ClientId]> {
             let kept: Vec<ClientId> = shown
                 .iter()
                 .copied()
-                .filter(|&id| client_from_id(id).is_some_and(|c| !(*c).flags.intersects(ClientFlag::DEAD)))
+                .filter(|&id| with_client(id, |c| !c.flags.intersects(ClientFlag::DEAD)).unwrap_or(false))
                 .collect();
             debug_assert_eq!(kept, walked, "the clients showing @{} are out of date", w.0);
         }

@@ -22,12 +22,12 @@
 4 regsub/src/lib.rs
 26 src/alerts.rs
 16 src/arguments.rs
-21 src/cfg.rs
+17 src/cfg.rs
 33 src/client.rs
 60 src/cmd/find.rs
 103 src/cmd/parse.rs
 66 src/cmd/queue.rs
-87 src/cmd/run.rs
+86 src/cmd/run.rs
 16 src/cmd.rs
 3 src/colour.rs
 12 src/control/notify.rs
@@ -82,7 +82,7 @@
 15 src/server/acl.rs
 139 src/server/client.rs
 52 src/server/fns.rs
-2 src/server/state.rs
+3 src/server/state.rs
 35 src/server.rs
 10 src/session/ops.rs
 66 src/session.rs
