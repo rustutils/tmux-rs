@@ -80,7 +80,6 @@ pub enum ModeInit {
 }
 
 /// What a mode starts with besides its pane.
-#[expect(dead_code, reason = "read by the modes still to be converted")]
 pub struct ModeStart<'a> {
     /// The command's target.
     pub fs: *mut CmdFindState,

@@ -22,6 +22,7 @@
 
 pub mod state;
 
+use std::any::Any;
 use std::ffi::{CStr, CString};
 use std::ptr::{NonNull, null_mut};
 
@@ -29,7 +30,7 @@ use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_style::Style;
 
 use self::state::{Action, Kind, Switch, action, filter_from_answer};
-use crate::arguments::{Args, args_has};
+use crate::arguments::args_has;
 use crate::cmd::cmd_mouse_at;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::format::draw::format_draw;
@@ -53,9 +54,9 @@ use crate::session::{Session, SessionId, session_from_id};
 use crate::sort::get::{sort_get_sessions, sort_get_winlinks};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::style::{style_apply, style_parse};
-use crate::window::mode::{LegacyMode, ModeInit};
+use crate::window::mode::{ModeCtx, ModeInit, ModeStart, WindowModeImpl};
 use crate::window::{
-    PaneId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPaneFlags, pane_ptr_from_id,
+    PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id, pane_ptr_from_id,
     window_pane_reset_mode, window_pane_window, window_zoom, winlink_find_by_index,
 };
 
@@ -80,17 +81,7 @@ pub static WINDOW_SWITCH_MODE: WindowMode = WindowMode {
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_SWITCH_DEFAULT_FORMAT),
     commands: false,
-    init: ModeInit::Legacy(&LegacyMode {
-        init: window_switch_init,
-        free: window_switch_free,
-        resize: window_switch_resize,
-        update: None,
-        style_changed: None,
-        key: Some(window_switch_key),
-        key_table: None,
-        command: None,
-        formats: None,
-    }),
+    init: ModeInit::Owned(window_switch_init),
 };
 
 /// The mode's data (`window_switch_modedata`).
@@ -105,14 +96,6 @@ struct SwitchData {
     prompt: Prompt,
     /// The target, for expanding the prompt.
     state: CmdFindState,
-}
-
-/// The mode's data.
-///
-/// # Safety
-/// `wme` must be a switch-mode entry whose init has run.
-unsafe fn switch_data<'a>(wme: NonNull<WindowModeEntry>) -> &'a mut SwitchData {
-    unsafe { &mut *(*wme.as_ptr()).data.cast::<SwitchData>() }
 }
 
 /// Matches `filter` against `text` drawn `sx` wide, parsing its styles
@@ -278,9 +261,10 @@ unsafe fn switch_redraw(data: &mut SwitchData) {
 }
 
 /// Starts the mode on the pane (`window_switch_init`).
-unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut CmdFindState, args: Option<&Args>) -> *mut Screen {
+unsafe fn window_switch_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dyn WindowModeImpl>> {
     unsafe {
-        let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
+        let (fs, args) = (start.fs, start.args);
+        let wp = ctx.pane();
         let has = |flag| args.is_some_and(|a| args_has(a, flag));
         let kind = if has('w') { Kind::Window } else { Kind::Session };
 
@@ -298,7 +282,7 @@ unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut CmdFindStat
         prompt.update(b"(search) ".to_vec(), b"");
 
         let base = &raw const (*wp).term.base;
-        let data = Box::new(SwitchData {
+        let mut data = Box::new(SwitchData {
             wp: PaneId((*wp).id),
             screen: Screen::new((*base).size_x(), (*base).size_y(), 0),
             zoomed: -1,
@@ -309,50 +293,71 @@ unsafe fn window_switch_init(wme: NonNull<WindowModeEntry>, fs: *mut CmdFindStat
             state: if fs.is_null() { CmdFindState::default() } else { *fs },
         });
 
-        // The data is the entry's before the zoom, which may resize the
-        // mode. From here on it is reached through the pointer only.
-        let data = Box::into_raw(data);
-        (*wme.as_ptr()).data = data.cast();
-
+        // The zoom resizes the pane, and the mode once it has started.
         if has('Z') {
             let w = window_pane_window(wp);
-            (*data).zoomed = i32::from((*w).state.zoomed);
-            if (*data).zoomed == 0 && window_zoom(wp) == 0 {
+            data.zoomed = i32::from((*w).state.zoomed);
+            if data.zoomed == 0 && window_zoom(wp) == 0 {
                 server_redraw_window(w);
             }
         }
 
-        switch_build(&mut *data);
-        if let Some(fire) = (*data).prompt.incremental_start() {
-            switch_fire(&mut *data, vec![fire], KeyResult::Handled);
+        switch_build(&mut data);
+        if let Some(fire) = data.prompt.incremental_start() {
+            switch_fire(&mut data, vec![fire], KeyResult::Handled);
         }
-        switch_draw(&mut *data);
-        &raw mut (*data).screen
+        switch_draw(&mut data);
+        Some(data)
     }
 }
 
 /// Ends the mode, unzooming the window if the mode zoomed it
 /// (`window_switch_free`).
-unsafe fn window_switch_free(wme: NonNull<WindowModeEntry>) {
-    unsafe {
-        let data = Box::from_raw((*wme.as_ptr()).data.cast::<SwitchData>());
-        (*wme.as_ptr()).data = null_mut();
-        if data.zoomed == 0 {
-            server_unzoom_window(window_pane_window(pane_ptr_from_id((*wme.as_ptr()).wp)));
+impl Drop for SwitchData {
+    fn drop(&mut self) {
+        // SAFETY: a mode is dropped outside the calls into it, and its
+        // pane is found by its id.
+        unsafe {
+            if self.zoomed == 0
+                && let Some(wp) = pane_from_id(self.wp)
+            {
+                server_unzoom_window(window_pane_window(wp));
+            }
         }
-        drop(data);
     }
 }
 
-/// The pane's size changed: the list is built and drawn again
-/// (`window_switch_resize`).
-unsafe fn window_switch_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
-    unsafe {
-        let data = switch_data(wme);
-        data.screen.resize(sx, sy, false);
-        switch_build(data);
-        data.list.set_current(data.list.current, sy);
-        switch_draw(data);
+impl WindowModeImpl for SwitchData {
+    fn screen(&mut self) -> *mut Screen {
+        &raw mut self.screen
+    }
+
+    /// The pane's size changed: the list is built and drawn again
+    /// (`window_switch_resize`).
+    unsafe fn resize(&mut self, _ctx: &ModeCtx, sx: u32, sy: u32) {
+        unsafe {
+            self.screen.resize(sx, sy, false);
+            switch_build(self);
+            self.list.set_current(self.list.current, sy);
+            switch_draw(self);
+        }
+    }
+
+    unsafe fn key(
+        &mut self,
+        ctx: &ModeCtx,
+        c: *mut Client,
+        _s: *mut Session,
+        _wl: Option<WinlinkId>,
+        key: KeyCode,
+        m: Option<&MouseEvent>,
+    ) -> bool {
+        unsafe { switch_key(self, ctx.pane(), c, key, m) };
+        true
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
     }
 }
 
@@ -385,17 +390,17 @@ unsafe fn switch_run_command(data: &SwitchData, c: *mut Client) -> bool {
 }
 
 /// A key or the mouse (`window_switch_key`).
-unsafe fn window_switch_key(
-    wme: NonNull<WindowModeEntry>,
+///
+/// # Safety
+/// `wp` must be the mode's pane, `c` a valid client.
+unsafe fn switch_key(
+    data: &mut SwitchData,
+    wp: *mut WindowPane,
     c: *mut Client,
-    _s: *mut Session,
-    _wl: Option<WinlinkId>,
     key: KeyCode,
     m: Option<&MouseEvent>,
 ) {
     unsafe {
-        let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-        let data = switch_data(wme);
         let (sx, sy) = (data.screen.size_x(), data.screen.size_y());
 
         if KEYC_IS_MOUSE(key) {
