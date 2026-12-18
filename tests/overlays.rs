@@ -460,12 +460,12 @@ fn menu_like_3_8(more: &[Step<'_>]) -> Outcome {
 }
 
 #[test]
-fn a_menu_like_3_8() {
+fn a_menu_opens() {
     menu_like_3_8(&[]);
 }
 
 #[test]
-fn moving_in_a_menu_like_3_8() {
+fn moving_in_a_menu() {
     menu_like_3_8(&[Keys(&["Down"])]);
     menu_like_3_8(&[Keys(&["Down", "Down", "Down"])]);
     menu_like_3_8(&[Keys(&["Up"])]);
@@ -476,7 +476,7 @@ fn moving_in_a_menu_like_3_8() {
 }
 
 #[test]
-fn choosing_in_a_menu_like_3_8() {
+fn choosing_in_a_menu() {
     let got = menu_like_3_8(&[Keys(&["Down", "Enter"])]);
     assert_eq!(got.answer, "second", "{got:?}");
     // The separator and the disabled item are stepped over.
@@ -488,7 +488,7 @@ fn choosing_in_a_menu_like_3_8() {
 }
 
 #[test]
-fn closing_a_menu_like_3_8() {
+fn closing_a_menu() {
     for key in ["q", "C-c", "C-g", "Escape"] {
         let got = menu_like_3_8(&[Keys(&[key]), Pause(700)]);
         assert!(!got.screen.join("\n").contains("title"), "{key}: {got:?}");
@@ -496,7 +496,7 @@ fn closing_a_menu_like_3_8() {
 }
 
 #[test]
-fn a_menu_with_the_mouse_like_3_8() {
+fn a_menu_with_the_mouse() {
     let mouse = |more: &[Step<'_>]| {
         let all = steps(&[Open(MENU_MOUSE)], more);
         like_3_8(Case {
@@ -522,7 +522,7 @@ fn a_menu_with_the_mouse_like_3_8() {
 /// the separator is chosen, which closes the menu and runs nothing. The
 /// server read a command that a separator does not have here.
 #[test]
-fn releasing_on_a_separator_like_3_8() {
+fn releasing_on_a_separator() {
     let all = steps(
         &[Open(MENU_MOUSE)],
         &[
@@ -547,7 +547,7 @@ fn releasing_on_a_separator_like_3_8() {
 /// -O: the menu stays open when the mouse is released outside it or on
 /// a separator, and a press outside closes it.
 #[test]
-fn a_menu_that_stays_open_like_3_8() {
+fn a_menu_that_stays_open() {
     let stay = |more: &[Step<'_>]| {
         let menu: Vec<&str> = ["display-menu", "-O"]
             .into_iter()
@@ -594,7 +594,7 @@ fn the_menu_of_a_pane_near_the_top() {
 /// The default binding of the third button in a pane opens the pane's
 /// menu where the mouse is.
 #[test]
-fn the_menu_of_a_pane_like_3_8() {
+fn the_menu_of_a_pane() {
     like_3_8(Case {
         setup: &[&["set", "-g", "mouse", "on"]],
         steps: &[
@@ -608,7 +608,7 @@ fn the_menu_of_a_pane_like_3_8() {
 }
 
 #[test]
-fn border_lines_of_a_menu_like_3_8() {
+fn border_lines_of_a_menu() {
     for lines in [
         "single", "double", "heavy", "simple", "rounded", "padded", "none",
     ] {
@@ -640,7 +640,7 @@ fn border_lines_of_a_menu_like_3_8() {
 }
 
 #[test]
-fn styles_of_a_menu_like_3_8() {
+fn styles_of_a_menu() {
     let menu = [
         "display-menu",
         "-s",
@@ -673,7 +673,7 @@ fn styles_of_a_menu_like_3_8() {
 /// The menu options keep their attributes in 3.8, where 3.5a dropped
 /// them.
 #[test]
-fn attributes_in_the_menu_styles_like_3_8() {
+fn attributes_in_the_menu_styles() {
     let o = like_3_8(Case {
         setup: &[
             &["set", "-g", "menu-style", "fg=red,bg=white,bold"],
@@ -698,7 +698,7 @@ fn attributes_in_the_menu_styles_like_3_8() {
 }
 
 #[test]
-fn a_menu_at_the_edges_like_3_8() {
+fn a_menu_at_the_edges() {
     for (x, y) in [("35", "12"), ("0", "0"), ("100", "100")] {
         let menu = [
             "display-menu",
@@ -726,7 +726,7 @@ fn a_menu_at_the_edges_like_3_8() {
 
 /// Separators next to each other are one (3.8).
 #[test]
-fn repeated_separators_in_a_menu_like_3_8() {
+fn repeated_separators_in_a_menu() {
     let menu = [
         "display-menu",
         "-c",
@@ -754,7 +754,7 @@ fn repeated_separators_in_a_menu_like_3_8() {
 }
 
 #[test]
-fn a_long_item_in_a_menu_like_3_8() {
+fn a_long_item_in_a_menu() {
     let menu = [
         "display-menu",
         "-c",
@@ -779,7 +779,7 @@ fn a_long_item_in_a_menu_like_3_8() {
 /// -C picks the item the menu starts at. It applies only without the
 /// mouse.
 #[test]
-fn a_starting_choice_like_3_8() {
+fn a_starting_choice() {
     for choice in ["0", "1", "3", "9"] {
         let menu: Vec<&str> = ["display-menu", "-C", choice]
             .into_iter()
@@ -836,7 +836,7 @@ const LONG_MENU: &[&str] = &[
 ];
 
 #[test]
-fn pages_of_a_menu_like_3_8() {
+fn pages_of_a_menu() {
     let long = |keys: &[&str]| {
         like_3_8(Case {
             steps: &[Resize(40, 20), Open(LONG_MENU), Keys(keys)],
@@ -854,7 +854,7 @@ fn pages_of_a_menu_like_3_8() {
 /// Home, End and the page down key walked off the list here and the
 /// server panicked.
 #[test]
-fn a_menu_without_an_item_to_choose_like_3_8() {
+fn a_menu_without_an_item_to_choose() {
     let menu = [
         "display-menu",
         "-c",
@@ -882,7 +882,7 @@ fn a_menu_without_an_item_to_choose_like_3_8() {
 }
 
 #[test]
-fn a_menu_larger_than_the_client_like_3_8() {
+fn a_menu_larger_than_the_client() {
     like_3_8(Case {
         steps: &[Open(LONG_MENU)],
         ..PLAIN
@@ -890,7 +890,7 @@ fn a_menu_larger_than_the_client_like_3_8() {
 }
 
 #[test]
-fn a_menu_while_the_client_shrinks_like_3_8() {
+fn a_menu_while_the_client_shrinks() {
     like_3_8(Case {
         steps: &[Open(MENU), Resize(20, 8)],
         ..PLAIN
@@ -899,7 +899,7 @@ fn a_menu_while_the_client_shrinks_like_3_8() {
 
 /// display-menu returns at once in 3.8, the menu stays with the window.
 #[test]
-fn display_menu_returns_at_once_like_3_8() {
+fn display_menu_returns_at_once() {
     like_3_8(Case {
         steps: &[Open(MENU)],
         finished: true,
@@ -910,7 +910,7 @@ fn display_menu_returns_at_once_like_3_8() {
 /// Two clients on one window: both show the window's menu (3.8), and a
 /// key typed at one moves the choice on both.
 #[test]
-fn a_menu_on_two_clients_like_3_8() {
+fn a_menu_on_two_clients() {
     let o = like_3_8(Case {
         steps: &[Open(MENU), Second, Keys(&["Down"])],
         ..PLAIN
@@ -926,7 +926,7 @@ fn a_menu_on_two_clients_like_3_8() {
 /// -x L and -y L (3.8) place a menu where the window's last menu was,
 /// with the bottom given as for any -y.
 #[test]
-fn a_menu_at_the_last_place_like_3_8() {
+fn a_menu_at_the_last_place() {
     const AGAIN: &[&str] = &[
         "display-menu",
         "-c",
@@ -976,7 +976,7 @@ fn a_menu_at_the_last_place_like_3_8() {
 /// on another window. The other window prints something, or the screen
 /// is empty and never counts as settled.
 #[test]
-fn a_menu_in_a_second_window_like_3_8() {
+fn a_menu_in_a_second_window() {
     like_3_8(Case {
         steps: &[
             Open(MENU),
@@ -1009,7 +1009,7 @@ const POPUP: &[&str] = &[
 ];
 
 #[test]
-fn a_popup_like_3_8() {
+fn a_popup_opens() {
     like_3_8(Case {
         steps: &[Open(POPUP)],
         ..PLAIN
@@ -1017,7 +1017,7 @@ fn a_popup_like_3_8() {
 }
 
 #[test]
-fn border_lines_of_a_popup_like_3_8() {
+fn border_lines_of_a_popup() {
     for lines in [
         "single", "double", "heavy", "simple", "rounded", "padded", "none",
     ] {
@@ -1047,7 +1047,7 @@ fn border_lines_of_a_popup_like_3_8() {
 }
 
 #[test]
-fn a_popup_without_a_border_like_3_8() {
+fn a_popup_without_a_border() {
     let popup = [
         "display-popup",
         "-B",
@@ -1070,7 +1070,7 @@ fn a_popup_without_a_border_like_3_8() {
 }
 
 #[test]
-fn styles_of_a_popup_like_3_8() {
+fn styles_of_a_popup() {
     let popup = [
         "display-popup",
         "-s",
@@ -1096,7 +1096,7 @@ fn styles_of_a_popup_like_3_8() {
 }
 
 #[test]
-fn a_popup_in_the_middle_and_at_the_edges_like_3_8() {
+fn a_popup_in_the_middle_and_at_the_edges() {
     for (x, y, w, h) in [
         ("C", "C", "20", "5"),
         ("30", "12", "20", "5"),
@@ -1126,7 +1126,7 @@ fn a_popup_in_the_middle_and_at_the_edges_like_3_8() {
 
 /// A popup's program gets the keys typed at the client.
 #[test]
-fn keys_into_a_popup_like_3_8() {
+fn keys_into_a_popup() {
     let popup = [
         "display-popup",
         "-c",
@@ -1148,7 +1148,7 @@ fn keys_into_a_popup_like_3_8() {
 }
 
 #[test]
-fn closing_a_popup_like_3_8() {
+fn closing_a_popup() {
     for key in ["Escape", "C-c"] {
         let got = like_3_8(Case {
             steps: &[Open(POPUP), Keys(&[key]), Pause(700)],
@@ -1167,7 +1167,7 @@ fn closing_a_popup_like_3_8() {
 /// -E closes a popup when its program exits, -EE only when it exits
 /// with 0.
 #[test]
-fn a_popup_that_closes_when_its_program_exits_like_3_8() {
+fn a_popup_that_closes_when_its_program_exits() {
     for (flag, code) in [("-E", "0"), ("-E", "1"), ("-EE", "0"), ("-EE", "1")] {
         let command = format!("printf done; sleep 0.3; exit {code}");
         let popup = [
@@ -1198,7 +1198,7 @@ fn a_popup_that_closes_when_its_program_exits_like_3_8() {
 /// A popup's program that has exited: a key closes the popup with -k
 /// (3.8), Escape always.
 #[test]
-fn a_finished_popup_and_a_key_like_3_8() {
+fn a_finished_popup_and_a_key() {
     let popup = [
         "display-popup",
         "-c",
@@ -1219,7 +1219,7 @@ fn a_finished_popup_and_a_key_like_3_8() {
 /// -k: any key closes the popup once its program has exited. Without
 /// -k a key other than Escape and C-c leaves it open.
 #[test]
-fn display_popup_k_like_3_8() {
+fn any_key_closes_a_finished_popup_with_dash_k() {
     let popup = [
         "display-popup",
         "-k",
@@ -1250,7 +1250,7 @@ fn display_popup_k_like_3_8() {
 /// title (cleared without -T), the border lines, the styles and the
 /// flags. It returns at once.
 #[test]
-fn display_popup_on_an_open_popup_like_3_8() {
+fn display_popup_on_an_open_popup() {
     let change = |args: &'static [&'static str]| {
         like_3_8(Case {
             steps: &[Open(POPUP), Run(args)],
@@ -1304,7 +1304,7 @@ fn display_popup_on_an_open_popup_like_3_8() {
 }
 
 #[test]
-fn a_popup_while_the_client_shrinks_like_3_8() {
+fn a_popup_while_the_client_shrinks() {
     like_3_8(Case {
         steps: &[Open(POPUP), Resize(20, 8)],
         ..PLAIN
@@ -1318,7 +1318,7 @@ fn a_popup_while_the_client_shrinks_like_3_8() {
 /// The third button on a popup's top or left border, and outside it:
 /// 3.8 has no popup menu any more, so nothing opens.
 #[test]
-fn the_third_button_on_a_popup_like_3_8() {
+fn the_third_button_on_a_popup() {
     let mouse = &[&["set", "-g", "mouse", "on"][..]];
     // Only the press: a menu that opened would close again on the
     // release, which is on its border.
@@ -1335,7 +1335,7 @@ fn the_third_button_on_a_popup_like_3_8() {
 /// A popup is moved by its border with the first button, and made
 /// larger by its corner with the third.
 #[test]
-fn dragging_a_popup_like_3_8() {
+fn dragging_a_popup() {
     let mouse = &[&["set", "-g", "mouse", "on"][..]];
     // The popup's top border is row 3 (from 0), its left border column
     // 4, SGR reports count from 1. A drag starts when the first motion
@@ -1372,7 +1372,7 @@ fn dragging_a_popup_like_3_8() {
 /// reaches the border (3.8): only a button pressed on the border or
 /// with the meta key starts one.
 #[test]
-fn a_drag_from_inside_onto_the_border_like_3_8() {
+fn a_drag_from_inside_onto_the_border() {
     let o = like_3_8(Case {
         setup: &[&["set", "-g", "mouse", "on"]],
         steps: &[
@@ -1399,7 +1399,7 @@ fn a_drag_from_inside_onto_the_border_like_3_8() {
 /// a place before its screen that wraps in C (SGR reports it as 0, the
 /// old form as a space). The server crashed on it.
 #[test]
-fn a_drag_onto_the_border_to_a_program_like_3_8() {
+fn a_drag_onto_the_border_to_a_program() {
     for modes in ["\\033[?1002h\\033[?1006h", "\\033[?1002h"] {
         let program = format!("printf '{modes}'; stty -icanon -echo; exec cat -v");
         let popup: Vec<&str> = POPUP[..POPUP.len() - 1]
@@ -1436,7 +1436,7 @@ fn a_drag_onto_the_border_to_a_program_like_3_8() {
 /// The popup's styles are looked at again at every draw (3.8): an
 /// option changed while it is open shows at the next redraw.
 #[test]
-fn a_popup_style_changed_while_open_like_3_8() {
+fn a_popup_style_changed_while_open() {
     let o = like_3_8(Case {
         steps: &[
             Open(POPUP),
@@ -1452,7 +1452,7 @@ fn a_popup_style_changed_while_open_like_3_8() {
 /// The program in a popup starts with the cursor style of the global
 /// window options (3.8).
 #[test]
-fn the_cursor_style_in_a_popup_like_3_8() {
+fn the_cursor_style_in_a_popup() {
     let o = like_3_8(Case {
         setup: &[&["set", "-g", "cursor-style", "bar"]],
         steps: &[Open(POPUP)],
@@ -1464,7 +1464,7 @@ fn the_cursor_style_in_a_popup_like_3_8() {
 /// The active pane loses focus while a popup is open and gets it back
 /// when it closes (3.8).
 #[test]
-fn focus_while_a_popup_is_open_like_3_8() {
+fn focus_while_a_popup_is_open() {
     let setup: &[&[&str]] = &[
         &["set", "-g", "focus-events", "on"],
         &["set-hook", "-g", "pane-focus-out", "set -ga @focus out"],
@@ -1490,7 +1490,7 @@ fn focus_while_a_popup_is_open_like_3_8() {
 /// client and adds a paste buffer (3.8). The buffer is pasted into the
 /// pane, whose terminal echoes it.
 #[test]
-fn the_clipboard_from_a_popup_like_3_8() {
+fn the_clipboard_from_a_popup() {
     let popup: Vec<&str> = POPUP[..POPUP.len() - 1]
         .iter()
         .copied()
@@ -1514,7 +1514,7 @@ fn the_clipboard_from_a_popup_like_3_8() {
 /// A hyperlink printed in a popup reaches the terminal (3.8 draws the
 /// popup with its screen's links).
 #[test]
-fn a_hyperlink_in_a_popup_like_3_8() {
+fn a_hyperlink_in_a_popup() {
     let popup: Vec<&str> = POPUP[..POPUP.len() - 1]
         .iter()
         .copied()
@@ -1541,7 +1541,7 @@ fn a_hyperlink_in_a_popup_like_3_8() {
 
 /// A pane that prints under a popup is drawn around it.
 #[test]
-fn a_pane_under_a_popup_like_3_8() {
+fn a_pane_under_a_popup() {
     like_3_8(Case {
         pane: "printf 'the pane'; sleep 1; printf '\\033[H\\033[2Jline one\\nline two\\nline three'; exec sleep 1000",
         steps: &[Open(POPUP), Pause(1500)],
@@ -1646,29 +1646,29 @@ fn menu_at(target: &str, places: &[(&str, &str)]) {
 }
 
 #[test]
-fn places_of_a_popup_like_3_8() {
+fn places_of_a_popup() {
     popup_at("main.0", &PLACES[..8]);
 }
 
 #[test]
-fn more_places_of_a_popup_like_3_8() {
+fn more_places_of_a_popup() {
     popup_at("main.1", &PLACES[8..]);
 }
 
 #[test]
-fn places_of_a_menu_like_3_8() {
+fn places_of_a_menu() {
     menu_at("main.1", &PLACES[..8]);
 }
 
 #[test]
-fn more_places_of_a_menu_like_3_8() {
+fn more_places_of_a_menu() {
     menu_at("main.0", &PLACES[8..]);
 }
 
 /// The errors of both commands, and what fails quietly: a menu of
 /// separators only, a bad -b of a menu that does not open.
 #[test]
-fn errors_of_display_menu_and_display_popup_like_3_8() {
+fn errors_of_display_menu_and_display_popup() {
     let o = like_3_8(Case {
         steps: &[
             Try(&[
@@ -1743,7 +1743,7 @@ fn errors_of_display_menu_and_display_popup_like_3_8() {
 /// A menu whose -C is "-" opens without a choice, and one whose -C is
 /// past its items.
 #[test]
-fn starting_choices_out_of_range_like_3_8() {
+fn starting_choices_out_of_range() {
     for choice in ["-", "5"] {
         like_3_8(Case {
             steps: &[Run(&[
@@ -1770,7 +1770,7 @@ fn starting_choices_out_of_range_like_3_8() {
 
 /// -d and -e of a popup, and -T and -d expanded as formats.
 #[test]
-fn popup_directory_environment_and_title_like_3_8() {
+fn popup_directory_environment_and_title() {
     let o = like_3_8(Case {
         steps: &[Open(&[
             "display-popup",
@@ -1802,7 +1802,7 @@ fn popup_directory_environment_and_title_like_3_8() {
 /// Without a command a popup runs default-command, and a popup changed
 /// by a second display-popup with -N does not change, -N opens none.
 #[test]
-fn popup_default_command_and_n_like_3_8() {
+fn a_popup_runs_the_default_command_and_dash_n_opens_none() {
     like_3_8(Case {
         setup: &[&[
             "set",
@@ -1829,7 +1829,7 @@ fn popup_default_command_and_n_like_3_8() {
 /// A failed display-menu, and the exit status of the command that
 /// opened a popup with -E (3.8 has no after hooks for either command).
 #[test]
-fn exit_status_of_menus_and_popups_like_3_8() {
+fn exit_status_of_menus_and_popups() {
     let o = like_3_8(Case {
         steps: &[
             Try(&["display-menu", "-c", "CLIENT", "one", "a", "set -g @x 1"]),
