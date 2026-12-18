@@ -65,10 +65,11 @@ pub Expanded: Vec<u8> = {
 
       // The word was a C string, so it ends at its first NUL.
       let format = arg1.split(|&b| b == 0).next().unwrap_or_default();
-      let value = format_expand(&ft, format);
+      let mut value = format_expand(&ft, format);
       drop(arg1);
       // The value keeps its NUL, as the parser's other words do.
-      value.into_bytes_with_nul()
+      value.push(0);
+      value
     }
 };
 

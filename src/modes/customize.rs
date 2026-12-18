@@ -462,8 +462,7 @@ impl BuildHost for BuildServer {
         // SAFETY: the tree was made for the target, format_expand returns
         // a new string, freed here.
         unsafe {
-            let text = format_expand(ft, template);
-            text.to_bytes().to_vec()
+            format_expand(ft, template)
         }
     }
 }
@@ -627,7 +626,7 @@ unsafe fn window_customize_draw_option(
             // The value ends at its first NUL, as the C string it was.
             let value = value_bytes.split(|&b| b == 0).next().unwrap_or_default();
             let expanded = format_expand(&ft, value);
-            facts.expanded = Some(expanded.to_string_lossy().into_owned());
+            facts.expanded = Some(String::from_utf8_lossy(&expanded).into_owned());
         }
         if let Some(oe) = oe {
             if oe.type_ == OptionType::Choice {
@@ -656,7 +655,7 @@ unsafe fn window_customize_draw_option(
                 let mut tft = format_create(null_mut(), null_mut(), FORMAT_NONE, FormatFlags::empty());
                 format_add_time(&mut tft, b"hook_fire_time", time);
                 let text = format_expand(&tft, b"#{t/p:hook_fire_time}");
-                facts.fire_time = Some(text.to_string_lossy().into_owned());
+                facts.fire_time = Some(String::from_utf8_lossy(&text).into_owned());
             }
         }
 

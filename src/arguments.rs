@@ -631,7 +631,7 @@ pub unsafe fn args_make_commands_prepare(
             default_command.unwrap_or_else(|| fatalx("argument out of range"))
         };
 
-        state.cmd = if expand { format_single_from_target(item, cmd).to_bytes().to_vec() } else { cmd.to_vec() };
+        state.cmd = if expand { format_single_from_target(item, cmd) } else { cmd.to_vec() };
         log_debug!("{}: {}", function_name!(), String::from_utf8_lossy(&state.cmd));
 
         state.wait = wait;

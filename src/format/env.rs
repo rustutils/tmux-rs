@@ -1226,13 +1226,13 @@ pub unsafe fn format_lost_client(c: *mut Client) {
     }
 }
 
-/// `v` as a C string, cut at its first NUL if it has one, as the C
-/// string `format_expand` returned in C would be.
-pub fn format_to_cstring(mut v: Vec<u8>) -> CString {
+/// `v` cut at its first NUL if it has one, as the C string
+/// `format_expand` returned in C would be.
+pub fn format_until_nul(mut v: Vec<u8>) -> Vec<u8> {
     if let Some(nul) = v.iter().position(|&b| b == 0) {
         v.truncate(nul);
     }
-    CString::new(v).unwrap_or_default()
+    v
 }
 
 #[cfg(test)]

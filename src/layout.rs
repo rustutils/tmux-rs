@@ -301,7 +301,7 @@ pub unsafe fn layout_get_tiled_cell(
             None => -1,
             Some(size) => {
                 let expanded = format_single_from_target(item, size.template());
-                size.resolve(expanded.to_bytes(), curval)
+                size.resolve(expanded.as_slice(), curval)
                     .map_err(|error| format!("invalid tiled geometry {error}"))?
             }
         };
@@ -345,8 +345,7 @@ pub unsafe fn layout_floating_args_parse(
                 return Ok(None);
             };
             let expand = |template: &[u8]| {
-                let f = format_single_from_target(item, template);
-                f.to_bytes().to_vec()
+                format_single_from_target(item, template)
             };
             percentage_and_expand(value, expand, min, max, curval).map(Some)
         });

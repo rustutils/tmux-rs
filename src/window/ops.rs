@@ -431,9 +431,8 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
             && let Some(wname) = wname.as_ref()
         {
             let expanded = format_single(item, wname.as_bytes(), c, s, None, null_mut());
-            let expanded_bytes = expanded.to_bytes().to_vec();
             for wl in (*s).windows() {
-                if (*winlink_window(wl)).name.as_deref().map(str::as_bytes) != Some(expanded_bytes.as_slice()) {
+                if (*winlink_window(wl)).name.as_deref().map(str::as_bytes) != Some(expanded.as_slice()) {
                     continue;
                 }
                 if existing.is_none() {

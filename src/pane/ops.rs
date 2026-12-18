@@ -476,8 +476,8 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
 
         if let Some(template) = &select.title {
             let title = format_single_from_target(item, template);
-            if (*wp).term.base.set_title(title.to_bytes(), false) {
-                input_fire_pane_title_changed(wp, &title.to_string_lossy());
+            if (*wp).term.base.set_title(title.as_slice(), false) {
+                input_fire_pane_title_changed(wp, &String::from_utf8_lossy(&title));
                 server_redraw_window_borders(window_pane_window(wp));
                 server_status_window(window_pane_window(wp));
             }
@@ -1113,8 +1113,7 @@ unsafe fn move_floating(item: *mut CmdqItem, op: MoveFloating) -> Result<(), Str
             }
             FloatingMove::Move { x, y, edges } => {
                 let expand = |template: &[u8]| {
-                    let f = format_single_from_target(item, template);
-                    f.to_bytes().to_vec()
+                    format_single_from_target(item, template)
                 };
                 if let Some(x) = x {
                     let v = percentage_and_expand(&x, expand, -i64::from(wx), i64::from(wx), i64::from(wx))
@@ -1293,7 +1292,7 @@ pub(crate) unsafe fn filter_true(
         let mut ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, FormatFlags::empty());
         format_defaults(&mut ft, null_mut(), NonNull::new(s), wl, NonNull::new(wp));
         let expanded = format_expand(&ft, filter.to_bytes());
-        format_true(expanded.to_bytes())
+        format_true(expanded.as_slice())
     }
 }
 
@@ -1318,7 +1317,7 @@ pub(crate) unsafe fn print_created(
 ) {
     unsafe {
         let cp = format_single(item, template.unwrap_or(CREATED_TEMPLATE), tc, s, wl, wp);
-        cmdq_print_bytes(item, cp.to_bytes());
+        cmdq_print_bytes(item, cp.as_slice());
     }
 }
 
@@ -1496,8 +1495,8 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             // 3.8 fires pane-title-changed whether or not the title
             // changed.
             let title = format_single_from_target(item, template);
-            (*new_wp).term.base.set_title(title.to_bytes(), false);
-            input_fire_pane_title_changed(new_wp, &title.to_string_lossy());
+            (*new_wp).term.base.set_title(title.as_slice(), false);
+            input_fire_pane_title_changed(new_wp, &String::from_utf8_lossy(&title));
         }
         if input {
             match window_pane_start_input(new_wp, item) {

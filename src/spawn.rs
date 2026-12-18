@@ -384,7 +384,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             let dir = if item.is_null() {
                 sc_cwd.to_bytes().to_vec()
             } else {
-                format_single(item, sc_cwd.to_bytes(), c, target_s, None, null_mut()).into_bytes()
+                format_single(item, sc_cwd.to_bytes(), c, target_s, None, null_mut())
             };
             cwd = Some(if dir.starts_with(b"/") {
                 dir

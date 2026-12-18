@@ -187,7 +187,7 @@ unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
             return;
         }
         let expanded = format_single(null_mut(), format.to_bytes(), null_mut(), s, wl, wp);
-        let bytes = expanded.to_bytes();
+        let bytes = expanded.as_slice();
         if !bytes.is_empty() {
             w.cursor_to(area.x, area.y);
             format_draw(w, gc, area.sx, bytes, None, false);

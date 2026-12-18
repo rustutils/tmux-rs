@@ -83,7 +83,7 @@ unsafe fn monitor_create_formats(
 unsafe fn monitor_expand(ft: &FormatTree, format: &str) -> String {
     unsafe {
         let value = format_expand(ft, format.as_bytes());
-        value.to_string_lossy().into_owned()
+        String::from_utf8_lossy(&value).into_owned()
     }
 }
 

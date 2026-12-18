@@ -484,7 +484,7 @@ impl WindowCopyModeData {
             let expand = |i: u32| {
                 let a = args_string(wargs, i)?;
                 let expanded = self.lend(|| format_single(null_mut(), a.to_bytes(), c, s, wl, wp));
-                Some(expanded.to_bytes().to_vec())
+                Some(expanded)
             };
             let (copy_prefix, pipe_command) = match cmd {
                 C::CopyPipeEndOfLine
@@ -566,11 +566,10 @@ impl WindowCopyModeData {
         if !args_has(args, 'F') {
             return Some(arg.to_vec());
         }
-        let expanded = unsafe {
+        let text = unsafe {
             let wp = self.wp();
             self.lend(|| format_single(null_mut(), arg, null_mut(), null_mut(), None, wp))
         };
-        let text = expanded.into_bytes();
         (!text.is_empty()).then_some(text)
     }
 

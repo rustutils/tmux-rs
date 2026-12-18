@@ -171,7 +171,7 @@ pub unsafe fn prompt_setup(
             input.to_vec()
         } else {
             let ft = prompt_state_format_tree(fs);
-            format_expand_time(&ft, input).to_bytes().to_vec()
+            format_expand_time(&ft, input)
         };
         let keys = if options_get_number(oo, "status-keys") == ModeKey::Vi as i64 {
             ModeKey::Vi
@@ -216,8 +216,7 @@ unsafe fn prompt_expand_bytes(ft: &FormatTree, s: &[u8]) -> Vec<u8> {
         if s.contains(&0) {
             return Vec::new();
         }
-        let expanded = format_expand_time(ft, s);
-        expanded.to_bytes().to_vec()
+        format_expand_time(ft, s)
     }
 }
 

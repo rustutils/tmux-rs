@@ -432,7 +432,7 @@ pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
                 // reads the pane, so no writer is held over it.
                 let expanded = format_single(null_mut(), s.to_bytes(), null_mut(), null_mut(), None, wp);
                 let mut w = pen.writer(&mut (*wp).term.base);
-                format_draw(&mut w, &GRID_DEFAULT_CELL, sx, expanded.to_bytes(), None, false);
+                format_draw(&mut w, &GRID_DEFAULT_CELL, sx, expanded.as_slice(), None, false);
 
                 w.finish();
             }

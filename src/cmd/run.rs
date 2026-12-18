@@ -468,8 +468,7 @@ impl CmdHost for ItemHost {
         unsafe {
             let ft = self.tree(scope, values);
             let expand = |text: &[u8]| {
-                let expanded = format_expand(&ft, text);
-                expanded.to_bytes().to_vec()
+                format_expand(&ft, text)
             };
             let show = filter.is_none_or(|filter| {
                 let expanded = expand(filter);
