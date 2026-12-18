@@ -2453,3 +2453,263 @@ fn a_line_erased_under_a_popup_is_erased_beside_it() {
     }
     assert!(left > 1, "{rect:?}");
 }
+
+/// What regress/tty-draw-line.sh checks: lines redrawn whole through a
+/// client (`tty_draw_line`), with styles, tabs, wide and combined
+/// characters, clipped at the client's edge or by its viewport.
+///
+/// The inner window 0 shows a line that fills the 20 columns and window 1
+/// is the case. Selecting window 1 redraws the client over the long
+/// line, so what is left of it shows.
+mod tty_draw_line {
+    use super::T;
+    use super::harness::{Attached, TmuxTestHarness};
+
+    /// What window 0 shows.
+    const LONG: &str = "abcdefghijklmnopqrst";
+
+    /// The script's servers: the client is `width` by 6 and shows window 1,
+    /// which runs `print` in a 20x6 window, after window 0. Without
+    /// `print` window 1 is empty, for a case that respawns it.
+    fn drawn(width: u16, print: Option<&str>) -> Attached {
+        let mut inner = TmuxTestHarness::new();
+        inner
+            .new_session()
+            .args([
+                "-x",
+                "20",
+                "-y",
+                "6",
+                &format!("printf {LONG}; exec sleep 1000"),
+            ])
+            .run()
+            .assert_success();
+        inner.wait_ready(T);
+        for args in [
+            &["set", "-g", "status", "off"][..],
+            &["set", "-g", "mode-style", "fg=white,bg=red"],
+            &["setw", "-g", "mode-keys", "vi"],
+            &[
+                "new-window",
+                "-d",
+                &format!("{}; exec sleep 1000", print.unwrap_or("true")),
+            ],
+        ] {
+            inner.cmd().args(args).run().assert_success();
+        }
+        // Window 1's text is in its pane before it is drawn.
+        if print.is_some() {
+            harness_wait(&inner);
+        }
+        let a = Attached::new(inner, width, 6);
+        // A narrower client reflows window 0, so its end is what shows.
+        a.wait("window 0", |s| s.contains('t'));
+        a.run(&["select-window", "-t", ":1"]);
+        a
+    }
+
+    /// Waits until window 1's pane has text.
+    fn harness_wait(inner: &TmuxTestHarness) {
+        super::harness::wait_until("window 1's text", T, || {
+            let text = inner.capture_pane_target(":1");
+            if text.trim().is_empty() {
+                Err(text)
+            } else {
+                Ok(())
+            }
+        });
+    }
+
+    /// Replaces the program of the shown pane with `print`.
+    fn respawn(a: &Attached, print: &str) {
+        a.run(&["respawn-pane", "-k", &format!("{print}; exec sleep 1000")]);
+    }
+
+    /// Moves the client's viewport (refresh-client -L, -R, -c).
+    fn pan(a: &Attached, flags: &[&str]) {
+        a.run(&[&["refresh-client", "-t", &a.client][..], flags].concat());
+    }
+
+    #[test]
+    fn a_variation_selector_widens_in_a_pane_off_the_left_edge() {
+        let a = drawn(20, None);
+        a.run(&["set", "-s", "variation-selector-always-wide", "on"]);
+        a.run(&["split-window", "-dh", "-t", ":1", "sleep 1000"]);
+        a.run(&[
+            "respawn-pane",
+            "-k",
+            "-t",
+            ":1.1",
+            "printf '\\nA\\342\\234\\217\\357\\270\\217B'; exec sleep 1000",
+        ]);
+        super::harness::wait_until("the widened character", T, || {
+            let text = a.inner.capture_pane_target(":1.1");
+            if text.lines().nth(1) == Some("A\u{270f}\u{fe0f}B") {
+                Ok(())
+            } else {
+                Err(text)
+            }
+        });
+    }
+
+    #[test]
+    fn a_shorter_line_clears_the_longer_one() {
+        let a = drawn(20, Some("printf XYZ"));
+        a.wait_row(0, "XYZ");
+    }
+
+    #[test]
+    fn styles_tabs_and_combined_characters_are_redrawn() {
+        let a = drawn(
+            20,
+            Some(
+                "printf '\\033[31;44;1mRED\\033[0m\\tTAIL\\nu:e\\314\\201:\\347\\225\\214:\\360\\237\\207\\272\\360\\237\\207\\270:Z\\nAAA      BBB'",
+            ),
+        );
+        a.wait("the three lines", |s| {
+            let rows: Vec<&str> = s.lines().collect();
+            rows.len() >= 3
+                && rows[0] == "RED     TAIL"
+                && rows[1] == "u:e\u{301}:\u{754c}:\u{1f1fa}\u{1f1f8}:Z"
+                && rows[2] == "AAA      BBB"
+        });
+        let styled = a.screen_with(&["-e"]);
+        assert!(styled.contains('\x1b'), "no styles: {styled:?}");
+    }
+
+    #[test]
+    fn a_wide_character_is_clipped_at_the_right_edge() {
+        let a = drawn(10, None);
+        respawn(&a, "printf '12345678\\347\\225\\214Z'");
+        a.wait_row(0, "12345678\u{754c}");
+        a.resize(9, 6);
+        a.wait_row(0, "12345678");
+    }
+
+    #[test]
+    fn wide_characters_at_the_right_edge_leave_no_padding() {
+        let a = drawn(9, None);
+        respawn(
+            &a,
+            "printf '\\347\\225\\214\\347\\225\\214\\347\\225\\214\\347\\225\\214\\347\\225\\214'",
+        );
+        a.wait_row(0, "\u{754c}\u{754c}\u{754c}\u{754c}");
+    }
+
+    #[test]
+    fn a_tab_clipped_at_the_right_edge_clears_what_was_there() {
+        let a = drawn(10, Some("printf 123456789Z"));
+        a.wait_row(0, "123456789Z");
+        respawn(&a, "printf '123456789\\t'");
+        a.wait_row(0, "123456789");
+    }
+
+    #[test]
+    fn a_tab_is_clipped_by_the_viewport() {
+        let a = drawn(4, None);
+        a.run(&["resize-window", "-t", ":1", "-x", "26", "-y", "6"]);
+        respawn(&a, "printf 'ab\\tcdefghijklmnopqrstuvwxyz\\033[H'");
+        pan(&a, &["-c"]);
+        // -N keeps the trailing spaces, which are the tab.
+        let first = |want: &'static str| {
+            a.wait_with(&["-N"], want, |s| s.lines().next() == Some(want));
+        };
+        first("ab  ");
+        pan(&a, &["-R", "2"]);
+        first("    ");
+        pan(&a, &["-R", "4"]);
+        first("  cd");
+        pan(&a, &["-R", "2"]);
+        first("cdef");
+    }
+
+    #[test]
+    fn a_viewport_starting_at_a_wide_character() {
+        let a = drawn(20, None);
+        a.run(&["resize-window", "-t", ":1", "-x", "26", "-y", "6"]);
+        respawn(
+            &a,
+            "printf 'abcdef\\347\\225\\214GHIJKLMNOPQRSTUVWXYZ\\033[H'",
+        );
+        pan(&a, &["-c"]);
+        a.wait_row(0, "abcdef\u{754c}GHIJKLMNOPQR");
+        pan(&a, &["-R", "4"]);
+        a.wait_row(0, "ef\u{754c}GHIJKLMNOPQRSTUV");
+        pan(&a, &["-R", "1"]);
+        a.wait_row(0, "f\u{754c}GHIJKLMNOPQRSTUVW");
+    }
+
+    #[test]
+    fn a_wrapped_line_is_redrawn() {
+        let a = drawn(20, Some("printf wrap-ABCDEFGHIJKLMNOZ"));
+        a.wait("both rows", |s| {
+            s.lines().take(2).eq(["wrap-ABCDEFGHIJKLMNO", "Z"])
+        });
+    }
+
+    /// Whether the first row of `screen` has a style.
+    fn first_row_styled(screen: &str) -> bool {
+        screen.lines().next().is_some_and(|l| l.contains('\x1b'))
+    }
+
+    #[test]
+    fn selected_spaces_are_drawn_in_the_selection_style() {
+        let a = drawn(20, Some("printf 'AA    BB'"));
+        a.wait_row(0, "AA    BB");
+        a.run(&["copy-mode", "-H"]);
+        a.run(&["send", "-X", "start-of-line"]);
+        a.run(&["send", "-X", "-N", "2", "cursor-right"]);
+        a.run(&["send", "-X", "begin-selection"]);
+        a.run(&["send", "-X", "-N", "3", "cursor-right"]);
+        a.wait_with(&["-e"], "the selected spaces", first_row_styled);
+        a.wait_row(0, "AA    BB");
+    }
+
+    #[test]
+    fn a_selection_on_a_line_written_shorter_is_drawn() {
+        let a = drawn(
+            20,
+            Some("printf 'abcdefghijklmnopqrst\\r\\033[KXYZ\\nnext'"),
+        );
+        a.wait("both rows", |s| s.lines().take(2).eq(["XYZ", "next"]));
+        a.run(&["copy-mode", "-H"]);
+        a.run(&["send", "-X", "history-top"]);
+        a.run(&["send", "-X", "start-of-line"]);
+        a.run(&["send", "-X", "begin-selection"]);
+        a.run(&["send", "-X", "cursor-down"]);
+        a.wait_with(&["-e", "-N"], "the selected line", first_row_styled);
+        a.wait("both rows", |s| s.lines().take(2).eq(["XYZ", "next"]));
+    }
+
+    #[test]
+    fn line_drawing_characters_are_redrawn() {
+        let a = drawn(20, Some("printf '\\033(0x\\033(B'"));
+        a.wait_row(0, "\u{2502}");
+    }
+
+    #[test]
+    fn a_long_run_of_one_style_is_drawn_whole() {
+        let a = drawn(20, None);
+        a.resize(1100, 6);
+        a.run(&["resize-window", "-t", ":1", "-x", "1100", "-y", "6"]);
+        respawn(
+            &a,
+            "awk 'BEGIN { for (i = 0; i < 1100; i++) printf \"a\" }'",
+        );
+        a.wait("1100 columns", |s| {
+            s.lines()
+                .next()
+                .is_some_and(|l| l.len() == 1100 && l.bytes().all(|b| b == b'a'))
+        });
+    }
+
+    #[test]
+    fn too_many_combining_marks_do_not_stop_a_redraw() {
+        let marks = "\\314\\245".repeat(16);
+        let a = drawn(20, Some(&format!("printf 'u{marks}'")));
+        a.wait("the base character", |s| s.starts_with('u'));
+        // The server still answers.
+        a.run(&["select-window", "-t", ":0"]);
+        a.wait("window 0", |s| s.starts_with(LONG));
+    }
+}

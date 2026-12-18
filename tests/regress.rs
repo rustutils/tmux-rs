@@ -414,6 +414,7 @@ regress! {
     #[ignore = "the theme report ignores the terminal's light background"]
     theme_report = "theme-report";
     tty_clamp_area_status_top = "tty-clamp-area-status-top";
+    #[ignore = "replaced by output_path::tty_draw_line"]
     tty_draw_line = "tty-draw-line";
     #[ignore = "replaced by tty::keys::parser::key_names::bytes_from_the_terminal_read_as_named_keys and terminal_keys::a_focus_event_after_the_prefix_like_3_8"]
     tty_keys = "tty-keys";
