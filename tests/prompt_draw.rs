@@ -517,3 +517,157 @@ fn tree_mode_kill_prompt_can_kill_its_own_pane() {
     // The server is still there and the other pane is left.
     assert_ne!(n.inner.query("#{pane_id}"), pane);
 }
+
+/// What regress/prompt-mechanics.sh checks that the tests above do not:
+/// the flags of a prompt over a pane, the filter prompt of a tree mode,
+/// Tab in a search prompt and a second prompt while one is open. Each
+/// prompt stores what it accepts in @r, which starts as `SENTINEL`, so a
+/// cancelled prompt leaves it.
+///
+/// The rest of the script is checked by `pane_prompt_is_drawn_over_the_pane`,
+/// `pane_prompt_hooks` and `mode_tree_prompts_are_in_the_mode` above, the
+/// `choose_modes` filter cases, and in prompt.rs `history_up_and_down`,
+/// `initial_text_and_several_prompts`, `single_key_and_numeric_prompts`,
+/// `tab_completes_commands` and `backspace_on_empty_prompt_closes_with_dash_e`.
+mod mechanics {
+    use super::{Nested, PANE_LAST, STATUS};
+
+    /// The prompt's accept action.
+    const STORE: &str = "set -g @r '%%'";
+
+    /// A client with @r at `SENTINEL`.
+    fn nested() -> Nested {
+        let n = Nested::new(&[]);
+        reset(&n);
+        n
+    }
+
+    fn reset(n: &Nested) {
+        n.run(&["set", "-g", "@r", "SENTINEL"]);
+    }
+
+    /// Waits until the pane's last row, where a pane prompt is, no longer
+    /// shows `prompt`. A closed prompt has run its action by then: the
+    /// client is drawn after the key's commands.
+    fn wait_closed(n: &Nested, prompt: &str) {
+        n.wait_line(PANE_LAST, |l| !l.contains(prompt));
+    }
+
+    #[test]
+    fn a_single_key_pane_prompt_takes_one_key() {
+        let n = nested();
+        n.prompt(&["-P", "-1", "-p", "(one)", STORE]);
+        n.wait_line(PANE_LAST, |l| l.starts_with("(one)"));
+        n.keys(&["q"]);
+        n.wait_option("@r", "q");
+        wait_closed(&n, "(one)");
+    }
+
+    #[test]
+    fn a_numeric_pane_prompt_closes_on_a_key_that_is_not_a_digit() {
+        let n = nested();
+        n.prompt(&["-P", "-N", "-I", "5", "-p", "(num)", STORE]);
+        n.wait_line(PANE_LAST, |l| l.starts_with("(num) 5"));
+        n.keys(&["7", "Enter"]);
+        n.wait_option("@r", "57");
+
+        // Another key accepts what is there and is dropped.
+        reset(&n);
+        wait_closed(&n, "(num)");
+        n.prompt(&["-P", "-N", "-I", "5", "-p", "(num)", STORE]);
+        n.wait_line(PANE_LAST, |l| l.starts_with("(num) 5"));
+        n.keys(&["x"]);
+        n.wait_option("@r", "5");
+        wait_closed(&n, "(num)");
+    }
+
+    #[test]
+    fn an_incremental_pane_prompt_runs_its_action_on_every_edit() {
+        let n = nested();
+        n.prompt(&["-P", "-i", "-p", "(inc)", STORE]);
+        // The value starts with = when the action runs for an edit.
+        n.wait_option("@r", "=");
+        n.keys(&["a"]);
+        n.wait_option("@r", "=a");
+        n.keys(&["b"]);
+        n.wait_option("@r", "=ab");
+        n.wait_line(PANE_LAST, |l| l.starts_with("(inc) ab"));
+        n.keys(&["Escape"]);
+        wait_closed(&n, "(inc)");
+    }
+
+    #[test]
+    fn a_key_pane_prompt_gives_the_next_key() {
+        let n = nested();
+        n.prompt(&["-P", "-k", "-p", "(key)", STORE]);
+        n.wait_line(PANE_LAST, |l| l.starts_with("(key)"));
+        n.keys(&["z"]);
+        n.wait_option("@r", "z");
+        wait_closed(&n, "(key)");
+    }
+
+    #[test]
+    fn backspace_on_an_empty_pane_prompt_cancels_it_with_dash_e() {
+        let n = nested();
+        n.prompt(&["-P", "-e", "-p", "(bs)", STORE]);
+        n.wait_line(PANE_LAST, |l| l.starts_with("(bs)"));
+        n.keys(&["BSpace"]);
+        wait_closed(&n, "(bs)");
+        assert_eq!(n.inner.query("#{@r}"), "SENTINEL");
+    }
+
+    #[test]
+    fn a_tree_filter_prompt_starts_with_the_filter() {
+        let n = Nested::new(&[&["new-window", "-d", "-n", "ZEBRA", "sleep 1000"]]);
+        n.run(&["choose-tree", "-t", "0"]);
+        n.wait_line(0, |l| l.contains("2 windows"));
+        n.keys(&["f", "Z", "E", "B", "R", "A", "Enter"]);
+        wait_closed(&n, "(filter)");
+        n.keys(&["f"]);
+        n.wait_line(PANE_LAST, |l| l == "(filter) ZEBRA");
+        n.keys(&["Escape"]);
+        wait_closed(&n, "(filter)");
+        // c clears it.
+        n.keys(&["c", "f"]);
+        n.wait_line(PANE_LAST, |l| l == "(filter)");
+    }
+
+    #[test]
+    fn a_search_prompt_does_not_complete_commands() {
+        let n = nested();
+        n.prompt(&["-T", "search", "-p", "(srch)", STORE]);
+        n.wait_line(STATUS, |l| l.starts_with("(srch)"));
+        n.keys(&["n", "e", "w", "-", "w", "Tab", "x", "Enter"]);
+        let got = n.inner.wait_for("#{@r}", |v| v != "SENTINEL", super::T);
+        assert!(!got.contains("new-window"), "{got:?}");
+    }
+
+    #[test]
+    fn a_second_prompt_is_refused_while_one_is_open() {
+        let n = nested();
+        for (flags, prompt, row) in [
+            (&[][..], "(stat)", STATUS),
+            (&["-P"][..], "(pane)", PANE_LAST),
+        ] {
+            n.prompt(&[flags, &["-p", prompt, STORE]].concat());
+            n.wait_line(row, |l| l.starts_with(prompt));
+            n.keys(&["A", "A"]);
+            n.run(
+                &[
+                    &["command-prompt", "-b", "-t", n.client_name()][..],
+                    flags,
+                    &["-p", "(re)", "set -g @r REENTERED"],
+                ]
+                .concat(),
+            );
+            // A key typed after it shows the first prompt still open.
+            n.keys(&["A"]);
+            let line = n.wait_line(row, |l| l.starts_with(&format!("{prompt} AAA")));
+            assert!(!line.contains("(re)"), "{line:?}");
+            assert!(!n.screen().concat().contains("(re)"));
+            n.keys(&["Escape"]);
+            n.wait_line(row, |l| !l.starts_with(prompt));
+            assert_eq!(n.inner.query("#{@r}"), "SENTINEL");
+        }
+    }
+}
