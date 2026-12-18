@@ -60,7 +60,7 @@ use crate::sort::SortCriteria;
 use crate::spawn;
 use crate::status::status_message_set;
 use crate::style::style_apply;
-use crate::window::mode::{ModeCtx, ModeInit, ModeStart, WindowModeImpl};
+use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
 use crate::window::{
     PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_from_id, pane_id_from_ptr, pane_ptr_from_id, window_pane_find_by_id, window_pane_index,
@@ -110,7 +110,7 @@ pub static WINDOW_CUSTOMIZE_MODE: WindowMode = WindowMode {
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_CUSTOMIZE_DEFAULT_FORMAT),
     commands: false,
-    init: ModeInit::Owned(window_customize_init),
+    init: window_customize_init,
 };
 
 /// What customize mode does besides its tree.

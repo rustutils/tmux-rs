@@ -40,7 +40,7 @@ use crate::sort::{SortCriteria, SortOrder};
 use crate::status::{status_at_line, status_line_size};
 use crate::style::style_apply;
 use crate::tty::term::TermFlags;
-use crate::window::mode::{ModeCtx, ModeInit, ModeStart, WindowModeImpl};
+use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
 use crate::window::{
     PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_pane_ptr,
@@ -72,7 +72,7 @@ pub static WINDOW_CLIENT_MODE: WindowMode = WindowMode {
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_CLIENT_DEFAULT_FORMAT),
     commands: false,
-    init: ModeInit::Owned(window_client_init),
+    init: window_client_init,
 };
 
 /// What client mode does besides its tree.

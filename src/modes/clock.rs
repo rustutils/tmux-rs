@@ -11,7 +11,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::any::Any;
 use std::ptr::null_mut;
 use std::time::Duration;
 
@@ -31,7 +30,7 @@ use crate::screen::{ModeFlag, Screen};
 use crate::server::client::Client;
 use crate::session::Session;
 use crate::style::style_apply;
-use crate::window::mode::{ModeCtx, ModeId, ModeInit, ModeStart, WindowModeImpl, window_mode_as};
+use crate::window::mode::{ModeCtx, ModeId, ModeStart, WindowModeImpl, window_mode_as};
 use crate::window::{
     PaneId, WindowMode, WindowModeFlags, WindowPaneFlags, pane_from_id, window_pane_reset_mode,
     window_pane_window,
@@ -42,7 +41,7 @@ pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
     flags: WindowModeFlags::empty(),
     default_format: None,
     commands: false,
-    init: ModeInit::Owned(window_clock_init),
+    init: window_clock_init,
 };
 
 /// Clock mode: the time in large digits, drawn again each second.
@@ -239,10 +238,6 @@ impl WindowModeImpl for ClockMode {
             }
         }
         true
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

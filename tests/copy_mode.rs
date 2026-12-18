@@ -1312,6 +1312,48 @@ fn copy_pipe_runs_in_server_directory() {
     assert_eq!(pwd.trim_end(), here.to_str().unwrap());
 }
 
+/// A copy command's arguments are expanded with the formats of the copy
+/// mode that runs it: the buffer prefix of copy-selection reads the
+/// selection, the cursor and the line under it.
+#[test]
+fn a_copy_command_expands_the_formats_of_its_mode() {
+    let t = Duration::from_secs(5);
+    let mut tmux = TmuxTestHarness::new();
+    tmux.new_session()
+        .args([
+            "-x",
+            "40",
+            "-y",
+            "10",
+            "printf 'hello world\\n'; exec sleep 1000",
+        ])
+        .run()
+        .assert_success();
+    tmux.wait_ready(t);
+    tmux.wait_for("#{cursor_y}", |y| y == "1", t);
+    tmux.cmd().args(["copy-mode"]).run().assert_success();
+    for cmd in [
+        "history-top",
+        "start-of-line",
+        "begin-selection",
+        "end-of-line",
+    ] {
+        send_copy_cmd(&tmux, cmd);
+    }
+    tmux.send_keys(&[
+        "-X",
+        "copy-selection",
+        "p#{selection_present}#{copy_cursor_y}#{copy_cursor_line}-",
+    ])
+    .assert_success();
+    let names = tmux
+        .cmd()
+        .args(["list-buffers", "-F", "#{buffer_name}"])
+        .run()
+        .stdout_trimmed();
+    assert_eq!(names, "p10hello world-0");
+}
+
 /// Copy mode redraws its selection when mode-style changes through a user
 /// option (upstream 588013bb).
 #[test]

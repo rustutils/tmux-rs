@@ -600,9 +600,7 @@ impl CmdHost for ItemHost {
             let base = &raw mut (*wp).term.base;
             let sx = (*base).size_x();
             let s = match request.screen {
-                CaptureScreen::Mode => NonNull::new((*wp).mode_ptr())
-                    .and_then(|wme| window_copy_get_screen(wme.as_ptr()))
-                    .unwrap_or(base),
+                CaptureScreen::Mode => window_copy_get_screen(wp).unwrap_or(base),
                 CaptureScreen::Base | CaptureScreen::Alternate => base,
             };
             let links = (*s).hyperlinks().cloned();

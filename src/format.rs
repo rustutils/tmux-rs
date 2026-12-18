@@ -881,8 +881,12 @@ pub unsafe fn format_defaults_pane(ft: &mut FormatTree, wp: *mut WindowPane) {
         }
         ft.wp = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
 
-        if !ft.flags.intersects(FormatFlags::FORMAT_NOMODE) {
-            window_pane_mode_run(wp, |mode, ctx| mode.formats(ctx, ft));
+        if !ft.flags.intersects(FormatFlags::FORMAT_NOMODE)
+            && window_pane_mode_run(wp, |mode, ctx| mode.formats(ctx, ft)).is_none()
+        {
+            // A copy mode lent out while it runs a command still gives
+            // its formats, as in 3.8.
+            copy::window_copy_running_formats(wp, ft);
         }
     }
 }

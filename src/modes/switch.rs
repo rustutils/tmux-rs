@@ -22,7 +22,6 @@
 
 pub mod state;
 
-use std::any::Any;
 use std::ffi::{CStr, CString};
 use std::ptr::{NonNull, null_mut};
 
@@ -54,7 +53,7 @@ use crate::session::{Session, SessionId, session_from_id};
 use crate::sort::get::{sort_get_sessions, sort_get_winlinks};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::style::{style_apply, style_parse};
-use crate::window::mode::{ModeCtx, ModeInit, ModeStart, WindowModeImpl};
+use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
 use crate::window::{
     PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id, pane_ptr_from_id,
     window_pane_reset_mode, window_pane_window, window_zoom, winlink_find_by_index,
@@ -81,7 +80,7 @@ pub static WINDOW_SWITCH_MODE: WindowMode = WindowMode {
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_SWITCH_DEFAULT_FORMAT),
     commands: false,
-    init: ModeInit::Owned(window_switch_init),
+    init: window_switch_init,
 };
 
 /// The mode's data (`window_switch_modedata`).
@@ -354,10 +353,6 @@ impl WindowModeImpl for SwitchData {
     ) -> bool {
         unsafe { switch_key(self, ctx.pane(), c, key, m) };
         true
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

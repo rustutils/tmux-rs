@@ -11,7 +11,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::any::Any;
 use std::ffi::{CStr, CString};
 use std::ptr::null_mut;
 
@@ -258,10 +257,6 @@ impl<D: 'static, I: Clone + 'static> WindowModeImpl for ChooseEntry<D, I> {
     ) -> bool {
         unsafe { (self.kind.key)(Rc::clone(&self.mode), c, key, m) };
         true
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

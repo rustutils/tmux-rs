@@ -25,7 +25,6 @@
 
 pub mod map;
 
-use std::any::Any;
 use std::ptr::null_mut;
 use std::time::Duration;
 
@@ -54,7 +53,7 @@ use crate::server::fns::{
 use crate::session::{Session, SessionId, session_from_id};
 use crate::style::style_apply;
 use crate::window::border::{CELL_BORDERS, PaneStatus};
-use crate::window::mode::{ModeCtx, ModeInit, ModeStart, WindowModeImpl};
+use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
 use crate::window::{
     PaneId, Window, WindowId, WindowMode, WindowModeFlags, WindowPane,
     WindowPaneFlags, pane_from_id, pane_ptr_from_id, window_from_id, window_get_pane_status,
@@ -70,7 +69,7 @@ pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
         .union(WindowModeFlags::HIDE_SCROLLBARS),
     default_format: None,
     commands: false,
-    init: ModeInit::Owned(window_panes_init),
+    init: window_panes_init,
 };
 
 /// The mode's data (`window_panes_modedata`).
@@ -519,9 +518,5 @@ impl WindowModeImpl for PanesData {
             window_pane_reset_mode(wp);
         }
         true
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }

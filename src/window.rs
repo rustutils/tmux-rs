@@ -260,11 +260,7 @@ pub struct WindowPane {
     pub status_ranges: Vec<StyleRange>,
 
     /// The pane's modes, the one it shows first.
-    #[expect(
-        clippy::vec_box,
-        reason = "a mode's code holds its entry's address while it may start another mode"
-    )]
-    pub modes: Vec<Box<WindowModeEntry>>,
+    pub modes: Vec<WindowModeEntry>,
 
     pub searchstr: Option<String>,
     pub searchregex: i32,
@@ -2004,35 +2000,38 @@ pub unsafe fn window_pane_set_mode_with(
         }
         let oname = (*wp).mode().map(|wme| (*wme.mode).name);
 
-        let wme;
+        let id;
         if let Some(idx) = (*wp).modes.iter().position(|wme| std::ptr::eq(wme.mode, mode)) {
             let found = (*wp).modes.remove(idx);
+            id = found.id;
             (*wp).modes.insert(0, found);
-            wme = (*wp).mode_ptr();
         } else {
-            let id = ModeId::next();
-            (*wp).modes.insert(0, Box::new(WindowModeEntry {
+            id = ModeId::next();
+            (*wp).modes.insert(0, WindowModeEntry {
                 id,
                 wp: pane_id_from_ptr(wp),
                 swp: pane_id_from_ptr(swp),
                 mode,
-                data: null_mut(),
                 screen: null_mut(),
                 prefix: 1,
                 kill: false,
                 start,
                 imp: None,
-                legacy_started: false,
                 resize_pending: false,
-            }));
-            wme = (*wp).mode_ptr();
-            if !window_mode_start(wme, fs, args) {
+            });
+            if !window_mode_start((*wp).mode_ptr(), fs, args) {
                 // The mode did not start (3.8): nothing was set up to free.
                 (*wp).modes.retain(|wme| wme.id != id);
                 return 1;
             }
         }
 
+        // Starting may have changed the pane's modes, which hold their
+        // entries in place.
+        let wme = (*wp).mode_ptr_by_id(id);
+        if wme.is_null() {
+            return 1;
+        }
         (*wme).kill = args.is_some_and(|a| args_has(a, 'k'));
         (*wp).screen = (*wme).screen;
         (*wp).flags |= WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_CHANGED;
@@ -2596,18 +2595,18 @@ pub unsafe fn window_pane_start_input(
 impl WindowPane {
     /// The mode the pane shows, None when it is in none.
     pub fn mode(&self) -> Option<&WindowModeEntry> {
-        self.modes.first().map(|wme| &**wme)
+        self.modes.first()
     }
 
     /// The mode the pane shows, null when it is in none: for the code
     /// that reaches a mode through its entry.
     pub fn mode_ptr(&mut self) -> *mut WindowModeEntry {
-        self.modes.first_mut().map_or(null_mut(), |wme| &raw mut **wme)
+        self.modes.first_mut().map_or(null_mut(), |wme| &raw mut *wme)
     }
 
     /// The pane's mode entry named `id`, null when it has none.
     pub fn mode_ptr_by_id(&mut self, id: ModeId) -> *mut WindowModeEntry {
-        self.modes.iter_mut().find(|wme| wme.id == id).map_or(null_mut(), |wme| &raw mut **wme)
+        self.modes.iter_mut().find(|wme| wme.id == id).map_or(null_mut(), |wme| &raw mut *wme)
     }
 
     /// The name of the pane's terminal, empty before it has one.

@@ -58,7 +58,7 @@ use crate::sort::get::{
 use crate::sort::{SortCriteria, SortOrder};
 use crate::style::style_apply;
 use crate::window::resize::recalculate_sizes;
-use crate::window::mode::{ModeCtx, ModeInit, ModeStart, WindowModeImpl};
+use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
 use crate::window::{
     PaneId, Window, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags,
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_count_panes, window_has_pane,
@@ -121,7 +121,7 @@ pub static WINDOW_TREE_MODE: WindowMode = WindowMode {
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_TREE_DEFAULT_FORMAT),
     commands: false,
-    init: ModeInit::Owned(window_tree_init),
+    init: window_tree_init,
 };
 
 /// What tree mode does besides its tree.

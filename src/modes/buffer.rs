@@ -36,7 +36,7 @@ use crate::sort::get::sort_buffers;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::spawn;
 use crate::utf8::utf8_stravis;
-use crate::window::mode::{ModeCtx, ModeInit, ModeStart, WindowModeImpl};
+use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
 use crate::window::{
     WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id,
     pane_ptr_from_id, window_pane_find_by_id, window_pane_reset_mode,
@@ -79,7 +79,7 @@ pub static WINDOW_BUFFER_MODE: WindowMode = WindowMode {
     flags: WindowModeFlags::empty(),
     default_format: Some(WINDOW_BUFFER_DEFAULT_FORMAT),
     commands: false,
-    init: ModeInit::Owned(window_buffer_init),
+    init: window_buffer_init,
 };
 
 /// What buffer mode does besides its tree.
