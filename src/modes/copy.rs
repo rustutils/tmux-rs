@@ -1129,7 +1129,7 @@ impl CopyServerHost {
                         // job_run fails if fork or socketpair do
                         // (upstream 2a5715fa).
                         if let Some(job) = job {
-                            job_write(job, input.as_ptr().cast(), input.len());
+                            job_write(job, &input);
                         }
                     }
                 }

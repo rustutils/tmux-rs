@@ -983,7 +983,7 @@ unsafe fn cmd_apply_effects(
                 }
                 CmdEffect::WritePane { pane, data } => {
                     if let Some(wp) = pane_from_id(pane) {
-                        window_pane_write_to_pty(wp, data.as_ptr().cast(), data.len());
+                        window_pane_write_to_pty(wp, &data);
                     }
                 }
                 CmdEffect::Environ { session, change } => cmd_change_environ(session, change),

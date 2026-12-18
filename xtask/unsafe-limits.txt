@@ -43,7 +43,7 @@
 12 src/hooks.rs
 8 src/input/keys.rs
 59 src/input.rs
-19 src/job.rs
+17 src/job.rs
 8 src/keys/bindings.rs
 5 src/keys/string.rs
 40 src/layout.rs

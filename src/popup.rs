@@ -349,7 +349,7 @@ impl PopupData {
                     let Some(buf) = input_key_get_mouse(&self.s, m, px, py) else {
                         return 0;
                     };
-                    job_write(job, buf.as_ptr().cast(), buf.len());
+                    job_write(job, &buf);
                     return 0;
                 }
                 let s = &self.s;

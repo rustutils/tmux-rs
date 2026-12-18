@@ -508,18 +508,12 @@ pub fn job_with_output<R>(id: JobId, f: impl FnOnce(&mut tmux_event::Evbuffer) -
 }
 
 /// Writes `data` to job `id`'s process.
-pub unsafe fn job_write(id: JobId, data: *const c_void, size: usize) {
-    unsafe {
-        let Some(job) = job_ptr(id) else {
-            return;
-        };
-        // Nothing to write, and no pointer either, when copy mode pipes
-        // with no selection.
-        if data.is_null() || size == 0 {
-            return;
-        }
-        let slice = std::slice::from_raw_parts(data.cast::<u8>(), size);
-        (*job).event_output.add(slice);
+pub fn job_write(id: JobId, data: &[u8]) {
+    // Nothing to write when copy mode pipes with no selection.
+    if data.is_empty() {
+        return;
+    }
+    if job_with_output(id, |out| out.add(data)).is_some() {
         job_arm_write(id);
     }
 }
