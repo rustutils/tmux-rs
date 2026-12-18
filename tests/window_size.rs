@@ -195,31 +195,31 @@ fn two_clients(size: &str) -> Vec<String> {
 }
 
 #[test]
-fn largest_like_3_8() {
+fn largest_follows_the_bigger_client() {
     let out = two_clients("largest");
     assert!(out[0].contains("[100x29]"), "{out:?}");
 }
 
 #[test]
-fn smallest_like_3_8() {
+fn smallest_follows_the_smaller_client() {
     let out = two_clients("smallest");
     assert!(out[0].contains("[70x19]"), "{out:?}");
 }
 
 #[test]
-fn latest_like_3_8() {
+fn latest_follows_the_last_active_client() {
     let out = two_clients("latest");
     assert!(out[1].contains("[100x29]"), "{out:?}");
 }
 
 #[test]
-fn manual_like_3_8() {
+fn manual_keeps_its_size() {
     let out = two_clients("manual");
     assert!(out[0].contains("[80x24]"), "{out:?}");
 }
 
 #[test]
-fn manual_after_resize_window_like_3_8() {
+fn manual_after_resize_window() {
     like_3_8(
         &["set -g window-size manual"],
         &[
@@ -233,7 +233,7 @@ fn manual_after_resize_window_like_3_8() {
 
 /// With aggressive-resize only the clients that show the window count.
 #[test]
-fn aggressive_resize_like_3_8() {
+fn aggressive_resize() {
     for size in ["largest", "smallest"] {
         for aggressive in ["on", "off"] {
             like_3_8(
@@ -256,7 +256,7 @@ fn aggressive_resize_like_3_8() {
 /// A new session and window take their size from the clients, or
 /// default-size when none counts.
 #[test]
-fn new_sessions_and_windows_like_3_8() {
+fn new_sessions_and_windows() {
     for size in ["largest", "smallest", "latest", "manual"] {
         like_3_8(
             &[
@@ -277,7 +277,7 @@ fn new_sessions_and_windows_like_3_8() {
 
 /// A client with ignore-size counts only when every client has it.
 #[test]
-fn ignore_size_like_3_8() {
+fn ignore_size() {
     like_3_8(
         &["set -g window-size smallest"],
         &[
@@ -301,7 +301,7 @@ fn ignore_size_like_3_8() {
 
 /// A control client's size, and its size for one window.
 #[test]
-fn control_client_sizes_like_3_8() {
+fn control_client_sizes() {
     for size in ["largest", "smallest"] {
         like_3_8(
             &[&format!("set -g window-size {size}"), "neww -d -t main:1"],
