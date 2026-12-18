@@ -315,6 +315,9 @@ fn long_input_scrolls() {
     }
     n.wait_line(STATUS, |l| l == "P> 0123456789abcdefghijklmnopqrstuvwxyzA");
     n.wait_cursor(19, STATUS);
+    // What does not fit is kept.
+    n.keys(&["Enter"]);
+    n.wait_option("@r", "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ");
 }
 
 #[test]
@@ -668,6 +671,188 @@ mod mechanics {
             n.keys(&["Escape"]);
             n.wait_line(row, |l| !l.starts_with(prompt));
             assert_eq!(n.inner.query("#{@r}"), "SENTINEL");
+        }
+    }
+}
+
+/// What regress/prompt-keys.sh checks that the tests above and prompt.rs
+/// do not: editing in the search prompt of a tree mode, with keys sent to
+/// the mode, invalid UTF-8 and wide characters typed into the command
+/// prompt, and a mode prompt shown on two clients.
+///
+/// The rest is checked by `long_input_scrolls` and
+/// `mode_tree_prompts_are_in_the_mode` above, and in prompt.rs by
+/// `emacs_cursor_movement_and_deletion`, `emacs_kill_and_yank`,
+/// `history_up_and_down` and `escape_and_ctrl_c_cancel`.
+mod keys {
+    use super::{Nested, PANE_LAST, STATUS};
+
+    /// A client in choose-tree with its search prompt open.
+    fn searching() -> Nested {
+        let n = Nested::new(&[]);
+        n.run(&["choose-tree", "-t", "0"]);
+        n.wait_line(0, |l| l.contains("1 windows"));
+        n.run(&["send-keys", "C-s"]);
+        search_is(&n, "");
+        n
+    }
+
+    /// Sends keys to the pane, which is in the mode.
+    fn send(n: &Nested, keys: &[&str]) {
+        n.run(&[&["send-keys"][..], keys].concat());
+    }
+
+    /// Sends `text` to the pane as it is.
+    fn send_text(n: &Nested, text: &str) {
+        n.run(&["send-keys", "-l", text]);
+    }
+
+    /// Waits until the search prompt shows exactly `want`.
+    fn search_is(n: &Nested, want: &str) {
+        let line = format!("(search) {want}");
+        n.wait_line(PANE_LAST, |l| l == line.trim_end());
+    }
+
+    #[test]
+    fn a_tree_search_prompt_edits_with_emacs_keys() {
+        let n = searching();
+        send_text(&n, "abcd");
+        search_is(&n, "abcd");
+        send(&n, &["Left", "Left"]);
+        send_text(&n, "X");
+        search_is(&n, "abXcd");
+        send(&n, &["BSpace", "DC"]);
+        search_is(&n, "abd");
+        send(&n, &["C-u"]);
+        send_text(&n, "mno");
+        send(&n, &["C-a"]);
+        send_text(&n, "S");
+        send(&n, &["C-e"]);
+        send_text(&n, "E");
+        search_is(&n, "SmnoE");
+        // C-w leaves the space before the word.
+        send(&n, &["C-u"]);
+        send_text(&n, "hello world");
+        send(&n, &["C-w"]);
+        send_text(&n, "Z");
+        search_is(&n, "hello Z");
+        send(&n, &["C-a", "C-k"]);
+        send_text(&n, "X");
+        search_is(&n, "X");
+        assert_eq!(n.inner.query("#{pane_mode}"), "tree-mode");
+    }
+
+    #[test]
+    fn a_tree_search_prompt_deletes_wide_and_control_characters_whole() {
+        let n = searching();
+        send_text(&n, "a\u{4e2d}b");
+        search_is(&n, "a\u{4e2d}b");
+        send(&n, &["Left", "BSpace"]);
+        search_is(&n, "ab");
+        // C-v inserts C-g, which shows as ^G.
+        send(&n, &["C-u"]);
+        send_text(&n, "a");
+        send(&n, &["C-v", "C-g"]);
+        send_text(&n, "b");
+        search_is(&n, "a^Gb");
+        send(&n, &["Left", "BSpace"]);
+        search_is(&n, "ab");
+    }
+
+    #[test]
+    fn a_tree_search_prompt_yanks_and_recalls_history() {
+        let n = searching();
+        send_text(&n, "one two");
+        send(&n, &["C-w", "C-y"]);
+        search_is(&n, "one two");
+        send(&n, &["C-y"]);
+        search_is(&n, "one twotwo");
+        send(&n, &["C-u"]);
+        send_text(&n, "alpha");
+        send(&n, &["Enter"]);
+        n.wait_line(PANE_LAST, |l| !l.starts_with("(search)"));
+        send(&n, &["C-s", "Up"]);
+        search_is(&n, "alpha");
+        // Escape closes the prompt and not the mode.
+        send(&n, &["Escape"]);
+        n.wait_line(PANE_LAST, |l| !l.starts_with("(search)"));
+        assert_eq!(n.inner.query("#{pane_mode}"), "tree-mode");
+    }
+
+    /// Types `hex` bytes into the client.
+    fn type_bytes(n: &Nested, hex: &[&str]) {
+        n.outer
+            .cmd()
+            .args([&["send-keys", "-H"][..], hex].concat())
+            .run()
+            .assert_success();
+    }
+
+    #[test]
+    fn invalid_utf8_typed_into_a_prompt_is_dropped() {
+        let n = Nested::new(&[]);
+        n.prompt(&["-p", ">", "set -g @r '%%'"]);
+        n.wait_line(STATUS, |l| l.starts_with('>'));
+        type_bytes(&n, &["e6", "85", "5f"]);
+        n.wait_line(STATUS, |l| l.starts_with("> _"));
+        n.keys(&["Enter"]);
+        n.wait_option("@r", "_");
+
+        // C-d after it deletes nothing and the prompt stays open.
+        n.run(&["set", "-g", "@r", "SENTINEL"]);
+        n.wait_line(STATUS, |l| !l.starts_with('>'));
+        n.prompt(&["-p", ">", "set -g @r '%%'"]);
+        n.wait_line(STATUS, |l| l.starts_with('>'));
+        type_bytes(&n, &["e6", "85", "04"]);
+        n.keys(&["q"]);
+        n.wait_line(STATUS, |l| l.starts_with("> q"));
+        n.keys(&["Escape"]);
+        n.wait_line(STATUS, |l| !l.starts_with('>'));
+        assert_eq!(n.inner.query("#{@r}"), "SENTINEL");
+    }
+
+    #[test]
+    fn a_wide_character_in_the_command_prompt_is_deleted_whole() {
+        let n = Nested::new(&[]);
+        n.prompt(&["-p", ">", "set -g @r '%%'"]);
+        n.wait_line(STATUS, |l| l.starts_with('>'));
+        n.outer
+            .cmd()
+            .args(["send-keys", "-l", "a\u{32e1}b"])
+            .run()
+            .assert_success();
+        n.wait_line(STATUS, |l| l.starts_with("> a\u{32e1}b"));
+        n.keys(&["Home", "Z", "End", "BSpace", "BSpace", "Enter"]);
+        n.wait_option("@r", "Za");
+    }
+
+    #[test]
+    fn a_tree_search_prompt_shows_on_every_client() {
+        let n = Nested::new(&[]);
+        let attach = format!(
+            "env TERM=tmux-256color {} -S {} attach",
+            super::harness::client_bin().display(),
+            n.inner.socket_path()
+        );
+        n.outer
+            .cmd()
+            .args(["new-window", &attach])
+            .run()
+            .assert_success();
+        n.inner
+            .wait_for("#{session_attached}", |v| v == "2", super::T);
+        n.run(&["choose-tree", "-t", "0"]);
+        n.run(&["send-keys", "C-s"]);
+        send_text(&n, "dual");
+        for window in [":0", ":1"] {
+            super::harness::wait_until(&format!("the prompt in {window}"), super::T, || {
+                let screen = n.outer.capture_pane_target(window);
+                if screen.contains("(search) dual") {
+                    Ok(())
+                } else {
+                    Err(screen)
+                }
+            });
         }
     }
 }
