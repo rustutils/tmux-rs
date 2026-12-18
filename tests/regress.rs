@@ -284,6 +284,7 @@ regress! {
     if_shell_nested = "if-shell-nested";
     input_cursor = "input-cursor";
     input_edit = "input-edit";
+    #[ignore = "replaced by input_keys::keys_are_written_to_a_pane_as_their_bytes"]
     input_keys = "input-keys";
     #[ignore = "needs capture-pane -R"]
     input_malformed = "input-malformed";
