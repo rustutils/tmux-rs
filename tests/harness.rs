@@ -1041,7 +1041,14 @@ impl Drop for PtyClient {
         if let Ok(master) = self.master.try_clone() {
             let _ = std::fs::File::from(master).write_all(b"\x02d");
         }
-        std::thread::sleep(Duration::from_millis(100));
+        // Give it as long as it used to have to detach, but no longer
+        // than it takes.
+        let start = Instant::now();
+        while matches!(self.child.try_wait(), Ok(None))
+            && start.elapsed() < Duration::from_millis(100)
+        {
+            std::thread::sleep(Duration::from_millis(2));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
