@@ -118,7 +118,7 @@ pub unsafe fn window_client_build(
         let data = mode.data();
 
         for c in sort_get_clients(sort_crit) {
-            if client_get_session(c).is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+            if client_get_session(&*c).is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
                 continue;
             }
             let item = Line {
@@ -158,7 +158,7 @@ pub unsafe fn window_client_build(
 unsafe fn window_client_draw_info(c: *mut Client, w: &mut PenWriter<'_>, sx: u32, sy: u32) {
     unsafe {
         let (cx, cy) = (w.screen().cx, w.screen().cy);
-        let win = winlink_window((*client_get_session(c)).curw_id());
+        let win = winlink_window((*client_get_session(&*c)).curw_id());
 
         let mut ft = format_create_defaults(null_mut(), c, null_mut(), None, null_mut());
         let invalid = (*c).with_tty_term(|t| t.flags.contains(TermFlags::TERM_INVALIDMS));
@@ -194,14 +194,14 @@ pub unsafe fn window_client_draw(mode: &ClientMode, item: &Line, w: &mut PenWrit
         }
         let (cx, cy) = (w.screen().cx, w.screen().cy);
 
-        if client_get_session(c).is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+        if client_get_session(&*c).is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
             return;
         }
         if mode.data().preview_is_info {
             window_client_draw_info(c, w, sx, sy);
             return;
         }
-        let win = winlink_window((*client_get_session(c)).curw_id());
+        let win = winlink_window((*client_get_session(&*c)).curw_id());
         let mut wp = window_active_pane(win);
         if mode.data().hides(PaneId((*wp).id)) {
             wp = window_pane_ptr((*win).state.panes.last_active());

@@ -128,19 +128,10 @@ impl PopupData {
 
     /// Where the popup's screen is on the terminal of client `c`: None
     /// when the popup is not on that client or waits for a redraw.
-    ///
-    /// # Safety
-    /// `c` must be a valid client.
-    pub unsafe fn place(&self, c: *mut Client) -> Option<(u32, u32)> {
-        unsafe {
-            if (*c).id != self.c {
-                return None;
-            }
-            if (*c).flags.intersects(ClientFlag::REDRAWOVERLAY) {
-                return None;
-            }
+    pub fn place(&self, c: &Client) -> Option<(u32, u32)> {
+        if c.id != self.c || c.flags.intersects(ClientFlag::REDRAWOVERLAY) {
+            return None;
         }
-
         Some(self.geo.origin())
     }
 
@@ -159,7 +150,7 @@ impl PopupData {
     unsafe fn reapply_styles(&mut self) {
         unsafe {
             let c = self.client();
-            let s = client_get_session(c);
+            let s = client_get_session(&*c);
             if s.is_null() {
                 return;
             }
@@ -182,7 +173,7 @@ impl PopupData {
     ///
     /// # Safety
     /// `c` must be a valid client with the popup on it.
-    pub unsafe fn draw(&mut self, c: *mut Client) {
+    pub unsafe fn draw(&mut self, c: ClientId) {
         unsafe {
             let (px, py, sx, sy) = self.geo.rect();
 
@@ -222,7 +213,7 @@ impl PopupData {
 
             for i in 0..sy {
                 let line = TtyLine { px: 0, py: i, nx: sx, atx: px, aty: py + i };
-                tty_draw_line_cut((*c).id, None, &drawn, line, &tty_style_of(&drawn, &defaults, Some(&self.palette)));
+                tty_draw_line_cut(c, None, &drawn, line, &tty_style_of(&drawn, &defaults, Some(&self.palette)));
             }
         }
     }
@@ -585,7 +576,7 @@ pub unsafe fn popup_display(c: *mut Client, s: *mut Session, popup: PopupDisplay
         let o = if !s.is_null() {
             (*winlink_window((*s).curw_id())).options
         } else {
-            (*winlink_window((*client_get_session(c)).curw_id())).options
+            (*winlink_window((*client_get_session(&*c)).curw_id())).options
         };
 
         lines = if lines == BoxLines::Default {

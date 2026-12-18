@@ -548,7 +548,7 @@ impl vars::VarsHost for ServerVars {
     fn client_in_default_table(&self, c: &Client) -> bool {
         // SAFETY: the client is live, and reading its session's options
         // changes nothing.
-        unsafe { server_client_is_default_key_table((&raw const *c).cast_mut(), &c.keys.table) }
+        unsafe { server_client_is_default_key_table(&*(&raw const *c).cast_mut(), &c.keys.table) }
     }
 
     fn client_last_session(&self, c: &Client) -> Option<String> {
@@ -788,7 +788,7 @@ pub unsafe fn format_defaults(
             log_debug!("{}: wp=none", function_name!());
         }
 
-        if !c.is_null() && !s.is_null() && client_get_session(c) != s {
+        if !c.is_null() && !s.is_null() && client_get_session(&*c) != s {
             log_debug!("{}: session does not match", function_name!());
         }
 
@@ -803,7 +803,7 @@ pub unsafe fn format_defaults(
         };
 
         if s.is_null() && !c.is_null() {
-            s = client_get_session(c);
+            s = client_get_session(&*c);
         }
         if wl.is_none() && !s.is_null() {
             wl = (*s).curw();
@@ -816,7 +816,7 @@ pub unsafe fn format_defaults(
         }
 
         if !c.is_null() {
-            format_defaults_client(ft, c);
+            format_defaults_client(ft, &*c);
         }
         if !s.is_null() {
             format_defaults_session(ft, s);
@@ -842,7 +842,7 @@ pub unsafe fn format_defaults_session(ft: &mut FormatTree, s: *mut Session) {
 }
 
 /// Set default format keys for a client.
-pub unsafe fn format_defaults_client(ft: &mut FormatTree, c: *mut Client) {
+pub unsafe fn format_defaults_client(ft: &mut FormatTree, c: &Client) {
     unsafe {
         if ft.s.is_none() {
             let s = client_get_session(c);

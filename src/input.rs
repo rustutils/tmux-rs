@@ -776,8 +776,8 @@ unsafe fn input_add_request(
                 if (*loop_).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
                     continue;
                 }
-                if client_get_session(loop_).is_null()
-                    || !session_has(client_get_session(loop_), &*w)
+                if client_get_session(&*loop_).is_null()
+                    || !session_has(client_get_session(&*loop_), &*w)
                 {
                     continue;
                 }

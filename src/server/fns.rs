@@ -63,7 +63,7 @@ pub unsafe fn server_status_client(c: *mut Client) {
 pub unsafe fn server_redraw_session(s: *mut Session) {
     unsafe {
         for c in clients_iter() {
-            if client_get_session(c) == s {
+            if client_get_session(&*c) == s {
                 server_redraw_client(c);
             }
         }
@@ -86,7 +86,7 @@ pub unsafe fn server_redraw_session_group(s: *mut Session) {
 pub unsafe fn server_status_session(s: *mut Session) {
     unsafe {
         for c in clients_iter() {
-            if client_get_session(c) == s {
+            if client_get_session(&*c) == s {
                 server_status_client(c);
             }
         }
@@ -114,7 +114,7 @@ pub unsafe fn server_status_session_group(s: *mut Session) {
 pub unsafe fn server_redraw_window_menu(w: *mut Window) {
     unsafe {
         for c in clients_iter() {
-            let s = client_get_session(c);
+            let s = client_get_session(&*c);
             if !s.is_null()
                 && let Some(curw) = (*s).curw()
                 && winlink_window(curw) == w
@@ -129,7 +129,7 @@ pub unsafe fn server_redraw_window(w: *mut Window) {
     unsafe {
         for c in clients_iter() {
             // A session can be without a current window (upstream 77ce0a83).
-            let s = client_get_session(c);
+            let s = client_get_session(&*c);
             if !s.is_null()
                 && let Some(curw) = (*s).curw()
                 && winlink_window(curw) == w
@@ -144,7 +144,7 @@ pub unsafe fn server_redraw_window_borders(w: *mut Window) {
     unsafe {
         for c in clients_iter() {
             // A session can be without a current window (upstream 77ce0a83).
-            let s = client_get_session(c);
+            let s = client_get_session(&*c);
             if !s.is_null()
                 && let Some(curw) = (*s).curw()
                 && winlink_window(curw) == w
@@ -172,7 +172,7 @@ pub unsafe fn server_status_window(w: *mut Window) {
 pub unsafe fn server_lock() {
     unsafe {
         for c in clients_iter() {
-            if !client_get_session(c).is_null() {
+            if !client_get_session(&*c).is_null() {
                 server_lock_client(c);
             }
         }
@@ -182,7 +182,7 @@ pub unsafe fn server_lock() {
 pub unsafe fn server_lock_session(s: *mut Session) {
     unsafe {
         for c in clients_iter() {
-            if client_get_session(c) == s {
+            if client_get_session(&*c) == s {
                 server_lock_client(c);
             }
         }
@@ -199,7 +199,7 @@ pub unsafe fn server_lock_client(c: *mut Client) {
             return;
         }
 
-        let cmd = options_get_string((*client_get_session(c)).options, "lock-command");
+        let cmd = options_get_string((*client_get_session(&*c)).options, "lock-command");
         let cmd = cmd.to_bytes_with_nul();
         if cmd.len() == 1 || cmd.len() > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
             return;
@@ -515,7 +515,7 @@ pub unsafe fn server_destroy_session(s: *mut Session) {
             s_new = null_mut();
         }
         for c in clients_iter() {
-            if client_get_session(c) != s {
+            if client_get_session(&*c) != s {
                 continue;
             }
             (*c).session = None;

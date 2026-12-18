@@ -111,7 +111,7 @@ pub unsafe fn start_cfg() {
         for file in CFG_FILES.lock().unwrap().iter() {
             load_cfg(
                 OsStr::from_bytes(file.to_bytes()),
-                c,
+                c.as_ref(),
                 null_mut(),
                 null_mut(),
                 flags,
@@ -131,7 +131,7 @@ pub unsafe fn start_cfg() {
 /// is kept for later.
 pub unsafe fn load_cfg(
     file: &OsStr,
-    c: *mut Client,
+    c: Option<&Client>,
     item: *mut CmdqItem,
     current: *mut CmdFindState,
     flags: CmdParseInputFlags,
@@ -159,7 +159,7 @@ pub unsafe fn load_cfg(
             file: Some(path),
             line: AtomicU32::new(1),
             item,
-            c: client_to_id(c),
+            c: c.map(|c| c.id),
             ..Default::default()
         };
 
@@ -203,7 +203,7 @@ pub unsafe fn load_cfg(
 pub unsafe fn cfg_parse_buffer(
     buf: &[u8],
     path: &str,
-    c: *mut Client,
+    c: Option<&Client>,
     item: *mut CmdqItem,
     flags: CmdParseInputFlags,
 ) -> Result<Option<CmdList>, String> {
@@ -215,7 +215,7 @@ pub unsafe fn cfg_parse_buffer(
             file: Some(path),
             line: AtomicU32::new(1),
             item,
-            c: client_to_id(c),
+            c: c.map(|c| c.id),
             ..Default::default()
         };
 
@@ -370,7 +370,7 @@ pub unsafe fn cfg_show_causes(s: *mut Session) {
         }
 
         // The session given, else the first client's, else the first.
-        let client_session = if c.is_null() { null_mut() } else { client_get_session(c) };
+        let client_session = if c.is_null() { null_mut() } else { client_get_session(&*c) };
         let s = [s, client_session]
             .into_iter()
             .find(|s| !s.is_null())

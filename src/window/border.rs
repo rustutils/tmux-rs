@@ -195,7 +195,7 @@ pub unsafe fn window_pane_get_border_cell(wp: *mut WindowPane, cell_type: CellTy
 /// `wp` must be a valid pane and `c` a valid client with a session.
 pub unsafe fn window_pane_get_border_style(wp: *mut WindowPane, c: *mut Client) -> GridCell {
     unsafe {
-        let s = client_get_session(c);
+        let s = client_get_session(&*c);
         let active = window_active_pane(winlink_window((*s).curw_id()));
         let (flag, saved, option) = if wp == active {
             (
@@ -233,7 +233,7 @@ pub unsafe fn window_make_pane_status(
         if width == 0 {
             return false;
         }
-        let s = client_get_session(c);
+        let s = client_get_session(&*c);
         let mut ft = format_create(
             c,
             null_mut(),

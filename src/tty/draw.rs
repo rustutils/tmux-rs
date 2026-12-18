@@ -55,26 +55,16 @@ pub struct TtyLine {
 
 /// Draws `line` of `screen` on the terminal of `c`. It draws all of it:
 /// a caller that may be under an overlay uses [`tty_draw_line_visible`].
-///
-/// # Safety
-/// `c` (with its terminal) must be valid.
-pub unsafe fn tty_draw_line(c: *mut Client, screen: &Screen, line: TtyLine, style: &OutStyle<'_>) {
-    unsafe {
-        let overlay = overlay_cut(&*c).is_some();
-        (*c).with_tty_out(|o| o.draw_line(screen, line, style, overlay));
-    }
+pub fn tty_draw_line(c: &Client, screen: &Screen, line: TtyLine, style: &OutStyle<'_>) {
+    let overlay = overlay_cut(c).is_some();
+    c.with_tty_out(|o| o.draw_line(screen, line, style, overlay));
 }
 
 /// Draws a line as [`tty_draw_line`] does, in the parts that an overlay
 /// (a popup, a menu) leaves visible.
-///
-/// # Safety
-/// As [`tty_draw_line`].
-pub unsafe fn tty_draw_line_visible(c: *mut Client, screen: &Screen, line: TtyLine, style: &OutStyle<'_>) {
-    unsafe {
-        let cut = overlay_cut(&*c);
-        tty_draw_line_cut((*c).id, cut.as_ref().map(|o| o as &dyn Overlay), screen, line, style);
-    }
+pub fn tty_draw_line_visible(c: &Client, screen: &Screen, line: TtyLine, style: &OutStyle<'_>) {
+    let cut = overlay_cut(c);
+    tty_draw_line_cut(c.id, cut.as_ref().map(|o| o as &dyn Overlay), screen, line, style);
 }
 
 /// Draws a line of `screen` on the terminal of client `cid` as

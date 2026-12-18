@@ -162,9 +162,9 @@ pub unsafe fn cmd_find_inside_pane(c: Option<&Client>) -> *mut WindowPane {
 ///
 /// # Safety
 /// `c` must be a valid client, `than` null or valid.
-pub unsafe fn cmd_find_client_better(c: *const Client, than: *const Client) -> bool {
+pub unsafe fn cmd_find_client_better(c: &Client, than: *const Client) -> bool {
     // SAFETY: the caller passes valid clients.
-    than.is_null() || unsafe { (*c).activity_time > (*than).activity_time }
+    than.is_null() || unsafe { c.activity_time > (*than).activity_time }
 }
 
 pub unsafe fn cmd_find_best_client(mut s: *const Session) -> *mut Client {
@@ -175,13 +175,13 @@ pub unsafe fn cmd_find_best_client(mut s: *const Session) -> *mut Client {
 
         let mut c = null_mut();
         for c_loop in clients_iter() {
-            if client_get_session(c_loop).is_null() {
+            if client_get_session(&*c_loop).is_null() {
                 continue;
             }
-            if !s.is_null() && !std::ptr::eq(client_get_session(c_loop), s) {
+            if !s.is_null() && !std::ptr::eq(client_get_session(&*c_loop), s) {
                 continue;
             }
-            if cmd_find_client_better(c_loop, c) {
+            if cmd_find_client_better(&*c_loop, c) {
                 c = c_loop;
             }
         }
@@ -351,8 +351,8 @@ pub unsafe fn cmd_find_get_session(fs: &mut CmdFindState, session: &str) -> i32 
         }
 
         let c = cmd_find_client(null_mut(), Some(session.as_bytes()), 1);
-        if !c.is_null() && !client_get_session(c).is_null() {
-            fs.s = session_id_of(client_get_session(c));
+        if !c.is_null() && !client_get_session(&*c).is_null() {
+            fs.s = session_id_of(client_get_session(&*c));
             return 0;
         }
 
@@ -1477,7 +1477,7 @@ pub unsafe fn cmd_find_current_client(item: *mut CmdqItem, quiet: i32) -> *mut C
         if !item.is_null() {
             c = cmdq_get_client(item);
         }
-        if !c.is_null() && !client_get_session(c).is_null() {
+        if !c.is_null() && !client_get_session(&*c).is_null() {
             return c;
         }
 
@@ -1531,7 +1531,7 @@ pub unsafe fn cmd_find_client(
         // (TAILQ_FOREACH leaves NULL at the end but a for loop does not).
         let c = clients_iter()
             .find(|&c| {
-                if client_get_session(c).is_null() {
+                if client_get_session(&*c).is_null() {
                     return false;
                 }
                 if (*c).name.as_bytes() == copy {

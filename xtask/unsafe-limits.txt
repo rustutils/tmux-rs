@@ -26,11 +26,11 @@
 33 src/client.rs
 60 src/cmd/find.rs
 103 src/cmd/parse.rs
-66 src/cmd/queue.rs
+64 src/cmd/queue.rs
 86 src/cmd/run.rs
 16 src/cmd.rs
 3 src/colour.rs
-12 src/control/notify.rs
+10 src/control/notify.rs
 68 src/control.rs
 8 src/environ.rs
 34 src/events.rs
@@ -72,7 +72,7 @@
 8 src/pane/pipe.rs
 24 src/pane/prompt.rs
 14 src/paste.rs
-33 src/popup.rs
+31 src/popup.rs
 35 src/proc.rs
 20 src/prompt/draw.rs
 11 src/prompt/history.rs
@@ -80,7 +80,7 @@
 24 src/screen/write.rs
 3 src/screen.rs
 1 src/server/acl.rs
-139 src/server/client.rs
+137 src/server/client.rs
 52 src/server/fns.rs
 5 src/server/state.rs
 35 src/server.rs
@@ -91,7 +91,6 @@
 46 src/status.rs
 4 src/style.rs
 13 src/tmux.rs
-4 src/tty/draw.rs
 5 src/tty/keys.rs
 4 src/tty/term.rs
 42 src/tty.rs

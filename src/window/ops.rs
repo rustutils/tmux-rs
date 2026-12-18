@@ -248,7 +248,7 @@ unsafe fn select_window(
             }
             cmdq_insert_hook!(s, item, current, "after-select-window");
         }
-        if !c.is_null() && !client_get_session(c).is_null() {
+        if !c.is_null() && !client_get_session(&*c).is_null() {
             (*winlink_window((*s).curw_id())).latest = client_to_id(c);
         }
         recalculate_sizes();
@@ -451,7 +451,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
             if session_set_current(s, existing) == 0 {
                 server_redraw_session(s);
             }
-            if !c.is_null() && !client_get_session(c).is_null() {
+            if !c.is_null() && !client_get_session(&*c).is_null() {
                 (*winlink_window((*s).curw_id())).latest = client_to_id(c);
             }
             recalculate_sizes();

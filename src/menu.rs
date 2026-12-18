@@ -170,7 +170,7 @@ pub unsafe fn window_menu<'a>(w: *mut Window) -> Option<&'a mut MenuData> {
 ///
 /// # Safety
 /// `c` must be a valid client with a session.
-pub unsafe fn client_menu<'a>(c: *mut Client) -> Option<&'a mut MenuData> {
+pub unsafe fn client_menu<'a>(c: &Client) -> Option<&'a mut MenuData> {
     unsafe {
         let s = client_get_session(c);
         let curw = (*s).curw()?;
@@ -415,7 +415,7 @@ pub unsafe fn menu_display(
 ) -> Result<(), Option<MenuOwner>> {
     unsafe {
         let w = if fs.is_null() {
-            winlink_window((*client_get_session(c)).curw_id())
+            winlink_window((*client_get_session(&*c)).curw_id())
         } else {
             (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut())
         };

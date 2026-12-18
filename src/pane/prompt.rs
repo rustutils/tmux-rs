@@ -82,7 +82,7 @@ pub unsafe fn window_pane_set_prompt(
     ty: PromptType,
 ) {
     unsafe {
-        let s = if c.is_null() { null_mut() } else { client_get_session(c) };
+        let s = if c.is_null() { null_mut() } else { client_get_session(&*c) };
         window_pane_clear_prompt(wp);
 
         let setup = prompt_setup(s, fs, msg, input, ty, flags);
@@ -337,7 +337,7 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &redraw::RedrawView,
         w.finish();
 
         let line = TtyLine { px: offset, py: 0, nx: width, atx: px, aty: cy };
-        tty_draw_line_visible(c, &screen, line, &tty_style_plain(&screen));
+        tty_draw_line_visible(&*c, &screen, line, &tty_style_plain(&screen));
     }
 }
 

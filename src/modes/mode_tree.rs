@@ -816,7 +816,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
     callback: Box<ModePromptCallback<D, I>>,
 ) {
     unsafe {
-        let s = if c.is_null() { null_mut() } else { client_get_session(c) };
+        let s = if c.is_null() { null_mut() } else { client_get_session(&*c) };
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
 
         mode_tree_clear_prompt(mode);

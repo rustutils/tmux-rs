@@ -60,15 +60,10 @@ pub fn control_build_events() {
 }
 
 /// Whether `c` is a control client that is set up and not exiting.
-///
-/// # Safety
-/// `c` must be a valid client.
-unsafe fn control_should_notify(c: *mut Client) -> bool {
-    unsafe {
-        (*c).flags.intersects(ClientFlag::CONTROL)
-            && !(*c).flags.intersects(ClientFlag::EXIT)
-            && (*c).control_state.is_some()
-    }
+fn control_should_notify(c: &Client) -> bool {
+    c.flags.intersects(ClientFlag::CONTROL)
+        && !c.flags.intersects(ClientFlag::EXIT)
+        && c.control_state.is_some()
 }
 
 /// The control clients to notify, attached to a session if
@@ -79,8 +74,8 @@ unsafe fn control_should_notify(c: *mut Client) -> bool {
 unsafe fn control_clients(need_session: bool) -> Vec<*mut Client> {
     unsafe {
         clients_iter()
-            .filter(|&c| control_should_notify(c))
-            .filter(|&c| !need_session || !client_get_session(c).is_null())
+            .filter(|&c| control_should_notify(&*c))
+            .filter(|&c| !need_session || !client_get_session(&*c).is_null())
             .collect()
     }
 }
@@ -135,7 +130,7 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
                 let Some(cc) = payload.get_client("client").and_then(|id| client_from_id(id)) else {
                     return;
                 };
-                let s = client_get_session(cc);
+                let s = client_get_session(&*cc);
                 if s.is_null() {
                     return;
                 }
@@ -206,7 +201,7 @@ unsafe fn control_notify_layout_changed(w: *mut Window) {
             return;
         }
         for c in control_clients(true) {
-            let s = client_get_session(c);
+            let s = client_get_session(&*c);
             let Some(wl) = winlink_find_by_window((*s).sid(), WindowId((*w).id)) else {
                 continue;
             };
@@ -235,7 +230,7 @@ unsafe fn control_notify_window(event: &str, w: *mut Window) {
             ),
         };
         for c in control_clients(true) {
-            let cs = client_get_session(c);
+            let cs = client_get_session(&*c);
             if winlink_find_by_window_id((*cs).sid(), (*w).id).is_none() {
                 control_notify_write!(c, "%unlinked-{} @{}{}", kind, (*w).id, suffix);
             } else {

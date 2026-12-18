@@ -246,7 +246,7 @@ pub unsafe fn recalculate_sizes_now(now: i32) {
         // Increment attached count and check the status line size for each
         // client.
         for c in clients_iter() {
-            let s = client_get_session(c);
+            let s = client_get_session(&*c);
             if !s.is_null() && !((*c).flags.intersects(CLIENT_UNATTACHEDFLAGS)) {
                 (*s).attached += 1;
             }

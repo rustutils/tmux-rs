@@ -175,7 +175,7 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
 /// # Safety
 /// `tc` must be a valid client with a session, `item` a valid queue item
 /// with a target pane.
-pub unsafe fn place_view(tc: *mut Client, item: *mut CmdqItem) -> PlaceView {
+pub unsafe fn place_view(tc: &Client, item: *mut CmdqItem) -> PlaceView {
     unsafe {
         let target = cmdq_get_target(item);
         let event = cmdq_get_event(item);
@@ -183,12 +183,12 @@ pub unsafe fn place_view(tc: *mut Client, item: *mut CmdqItem) -> PlaceView {
         let window = (*target).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
-        let at_line = status_at_line(&*tc);
+        let at_line = status_at_line(tc);
         let status = (at_line != -1).then(|| {
-            let lines = status_line_size(&*tc);
+            let lines = status_line_size(tc);
             let idx = (*target).wl.map(|wl| winlink_of(Some(wl)).idx as u32);
             let window_range = (0..lines).find_map(|line| {
-                (*tc).status.entries()[line as usize]
+                tc.status.entries()[line as usize]
                     .ranges()
                     .iter()
                     .find(|sr| sr.kind == RangeType::Window && Some(sr.argument) == idx)
@@ -202,10 +202,10 @@ pub unsafe fn place_view(tc: *mut Client, item: *mut CmdqItem) -> PlaceView {
             }
         });
 
-        let ClientView { ox, oy, sx, sy, .. } = (*tc).view;
+        let ClientView { ox, oy, sx, sy, .. } = tc.view;
         let m = &event.m;
         PlaceView {
-            term: ((*tc).tty_size().sx, (*tc).tty_size().sy),
+            term: (tc.tty_size().sx, tc.tty_size().sy),
             status,
             view: (ox, oy, sx, sy),
             window: ((*window).state.sx, (*window).state.sy),

@@ -1054,7 +1054,7 @@ unsafe fn tty_target_shown(
     target: WriteTarget,
     geo: Option<PaneGeometry>,
     pos: &TtyPos,
-    c: *mut Client,
+    c: &Client,
     invisible: bool,
 ) -> Shown {
     unsafe {
@@ -1093,23 +1093,23 @@ unsafe fn tty_target_shown(
                 {
                     return Shown::Stop;
                 }
-                if (*c).flags.intersects(ClientFlag::REDRAWWINDOW) {
+                if c.flags.intersects(ClientFlag::REDRAWWINDOW) {
                     // Redraw is already deferred to redraw the window,
                     // which will redraw this pane too.
                     (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
                     return Shown::Stop;
                 }
 
-                ctx.view = (*c).view;
+                ctx.view = c.view;
                 ctx.place.xoff = rxoff;
                 ctx.place.yoff = ryoff;
-                if status_at_line(&*c) == 0 {
-                    ctx.place.yoff += status_line_size(&*c) as i32;
+                if status_at_line(c) == 0 {
+                    ctx.place.yoff += status_line_size(c) as i32;
                 }
                 Shown::Draw(ctx)
             }
             WriteTarget::Popup(cid) => {
-                if (*c).id != cid {
+                if c.id != cid {
                     return Shown::Skip;
                 }
                 let Some(pd) = crate::overlay::client_popup(cid) else {
@@ -1118,7 +1118,7 @@ unsafe fn tty_target_shown(
                 let Some((x, y)) = pd.place(c) else {
                     return Shown::Skip;
                 };
-                let size = (*c).tty_size();
+                let size = c.tty_size();
                 ctx.view = ClientView { sx: size.sx, sy: size.sy, ..ClientView::default() };
                 let (x, y) = (x as i32, y as i32);
                 ctx.place = DrawPlace { xoff: x, yoff: y, rxoff: x, ryoff: y };
@@ -1234,7 +1234,7 @@ unsafe fn tty_each_shown(
             if !tty_client_ready(&*c, invisible) {
                 return true;
             }
-            match tty_target_shown(target, geo, pos, c, invisible) {
+            match tty_target_shown(target, geo, pos, &*c, invisible) {
                 Shown::Stop => false,
                 Shown::Skip => true,
                 Shown::Draw(ctx) => {
@@ -1367,7 +1367,7 @@ pub(crate) unsafe fn tty_write_image(target: WriteTarget, geo: Option<PaneGeomet
 /// # Safety
 /// `c`, `wp` and `s` must be valid.
 #[cfg(feature = "sixel")]
-pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut WindowPane, s: &mut Screen) {
+pub unsafe fn tty_draw_images(c: &Client, wp: *mut WindowPane, s: &mut Screen) {
     unsafe {
         if winlink_window((*client_get_session(c)).curw_id()) != window_pane_window(wp) {
             return;
@@ -1381,12 +1381,12 @@ pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut WindowPane, s: &mut Scree
             let mut ctx = TtyCtx {
                 pos: TtyPos { ocx: im.px, ocy: im.py, orupper: rupper, orlower: rlower, sx: (*wp).sx, sy: (*wp).sy },
                 place: DrawPlace { xoff, yoff, rxoff: xoff, ryoff: yoff },
-                view: (*c).view,
+                view: c.view,
             };
-            if status_at_line(&*c) == 0 {
-                ctx.place.yoff += status_line_size(&*c) as i32;
+            if status_at_line(c) == 0 {
+                ctx.place.yoff += status_line_size(c) as i32;
             }
-            (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, im));
+            c.with_tty(|tty| tty_sixelimage(tty, &ctx, im));
         }
     }
 }
@@ -1583,9 +1583,9 @@ pub unsafe fn tty_window_offset1(c: &mut Client) -> ClientView {
 pub unsafe fn tty_update_window_offset(w: *mut Window) {
     unsafe {
         for c in clients_iter() {
-            if !client_get_session(c).is_null()
-                && (*client_get_session(c)).curw().is_some()
-                && winlink_window((*client_get_session(c)).curw_id()) == w
+            if !client_get_session(&*c).is_null()
+                && (*client_get_session(&*c)).curw().is_some()
+                && winlink_window((*client_get_session(&*c)).curw_id()) == w
             {
                 tty_update_client_offset(&mut *c);
             }

@@ -318,7 +318,7 @@ unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
             VisualOption::try_from(options_get_number_as::<i32>(&*(*s).options, option));
 
         for c in clients_iter() {
-            if client_get_session(c) != s || (*c).flags.intersects(ClientFlag::CONTROL) {
+            if client_get_session(&*c) != s || (*c).flags.intersects(ClientFlag::CONTROL) {
                 continue;
             }
 
@@ -328,7 +328,7 @@ unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
             if matches!(visual, Ok(VisualOption::Off)) {
                 continue;
             }
-            if (*client_get_session(c)).curw_id() == Some(wl.id) {
+            if (*client_get_session(&*c)).curw_id() == Some(wl.id) {
                 status_message_set!(c, -1, 1, false, false, "{type_} in current window",);
             } else {
                 status_message_set!(c, -1, 1, false, false, "{type_} in window {}", wl.idx);

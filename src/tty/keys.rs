@@ -217,7 +217,7 @@ fn tty_keys_parse(tty: &mut Tty, env: ParseEnv) -> Parsed {
 pub unsafe fn tty_keys_next(c: *mut Client) -> i32 {
     unsafe {
         let env = ParseEnv {
-            has_session: !client_get_session(c).is_null(),
+            has_session: !client_get_session(&*c).is_null(),
             requests_pending: !(*c).input_requests.is_empty(),
             escape_time: global_option_number("escape-time"),
         };
@@ -234,12 +234,12 @@ pub unsafe fn tty_keys_next(c: *mut Client) -> i32 {
                 // Check for focus events.
                 if key == Keyc::FocusOut as u64 {
                     (*c).flags &= !ClientFlag::FOCUSED;
-                    window_update_focus(winlink_window((*client_get_session(c)).curw_id()));
+                    window_update_focus(winlink_window((*client_get_session(&*c)).curw_id()));
                     events_fire_client("client-focus-out", (*c).id);
                 } else if key == Keyc::FocusIn as u64 {
                     (*c).flags |= ClientFlag::FOCUSED;
                     events_fire_client("client-focus-in", (*c).id);
-                    window_update_focus(winlink_window((*client_get_session(c)).curw_id()));
+                    window_update_focus(winlink_window((*client_get_session(&*c)).curw_id()));
                 }
 
                 // Fire the key.
@@ -392,7 +392,7 @@ unsafe fn tty_keys_answer(c: *mut Client, answer: Answer) {
                 }
                 // Programs that asked are told the theme again now that
                 // the colours are known.
-                session_theme_changed(client_get_session(c));
+                session_theme_changed(client_get_session(&*c));
             }
             Answer::Palette { index, text } => {
                 if let Some(colour) = tty_keys_colour(&text) {

@@ -512,7 +512,7 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
 unsafe fn select_pane_redraw(w: *mut Window) {
     unsafe {
         for c in clients_iter() {
-            let s = client_get_session(c);
+            let s = client_get_session(&*c);
             if s.is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
                 continue;
             }
@@ -725,7 +725,7 @@ unsafe fn start_mouse_drag(item: *mut CmdqItem, resize: bool) {
         let Some(MousePane { wp, s, wl }) = cmd_mouse_pane(&event.m) else {
             return;
         };
-        if c.is_null() || client_get_session(c) != s.as_ptr() {
+        if c.is_null() || client_get_session(&*c) != s.as_ptr() {
             return;
         }
         let wp = wp.as_ptr();

@@ -180,7 +180,7 @@ pub fn control_discard_pane(cs: &mut ControlState, pane: u32) {
         control_free_block(&mut cs.all_blocks, &cb);
     }
 }
-pub unsafe fn control_window_pane(c: *mut Client, pane: u32) -> Option<NonNull<WindowPane>> {
+pub unsafe fn control_window_pane(c: &Client, pane: u32) -> Option<NonNull<WindowPane>> {
     unsafe {
         if client_get_session(c).is_null() {
             return None;
@@ -508,7 +508,7 @@ pub unsafe fn control_write_output(c: *mut Client, wp: *mut WindowPane) {
         };
 
         if winlink_find_by_window(
-            (*client_get_session(c)).sid(),
+            (*client_get_session(&*c)).sid(),
             WindowId((*window_pane_window(wp)).id),
         )
         .is_none()
@@ -663,7 +663,7 @@ pub unsafe fn control_flush_all_blocks(c: *mut Client) {
 }
 
 pub unsafe fn control_append_data(
-    c: *mut Client,
+    c: &Client,
     offset: &mut WindowPaneOffset,
     age: u64,
     message: &mut Option<Evbuffer>,
@@ -673,7 +673,7 @@ pub unsafe fn control_append_data(
     unsafe {
         let message = message.get_or_insert_with(|| {
             let mut message = Evbuffer::new();
-            if (*c).flags.intersects(ClientFlag::CONTROL_PAUSEAFTER) {
+            if c.flags.intersects(ClientFlag::CONTROL_PAUSEAFTER) {
                 _ = write!(message, "%extended-output %{} {} : ", (*wp).id, age);
             } else {
                 _ = write!(message, "%output %{} ", (*wp).id);
@@ -720,7 +720,7 @@ pub unsafe fn control_write_pending(c: *mut Client, pane: u32, limit: usize) -> 
         let mut used = 0;
         let t = get_timer();
 
-        let wp = match control_window_pane(c, pane) {
+        let wp = match control_window_pane(&*c, pane) {
             Some(wp) if (*wp.as_ptr()).fd != -1 => wp.as_ptr(),
             _ => {
                 if let Some(cs) = control_state(c) {
@@ -765,7 +765,7 @@ pub unsafe fn control_write_pending(c: *mut Client, pane: u32, limit: usize) -> 
             let size = cb.size.get().min(limit - used);
             used += size;
 
-            control_append_data(c, &mut cp.offset, age, &mut message, wp, size);
+            control_append_data(&*c, &mut cp.offset, age, &mut message, wp, size);
 
             cb.size.set(cb.size.get() - size);
             if cb.size.get() == 0 {
@@ -1034,7 +1034,7 @@ unsafe fn control_check_subs_timer_fire(cid: ClientId) {
 
         // No session, no check. The client may have lost its session
         // before it exits.
-        let s = client_get_session(c);
+        let s = client_get_session(&*c);
         if s.is_null() {
             return;
         }

@@ -196,7 +196,7 @@ fn file_free(key: FileKey) {
         drop(cf);
         // A lost client may have waited for its last file.
         if !c.is_null() {
-            server_client_free_when_done(c);
+            server_client_free_when_done(&*c);
         }
     }
 }
@@ -244,14 +244,17 @@ pub fn file_fire_done(key: FileKey) {
 
 /// `file` as an absolute path: as it is if it starts with `/`, otherwise
 /// under the client's working directory.
-pub unsafe fn file_get_path(c: *mut Client, file: &Path) -> PathBuf {
+///
+/// # Safety
+/// The server must hold valid sessions.
+pub unsafe fn file_get_path(c: Option<&Client>, file: &Path) -> PathBuf {
     unsafe {
         if file.as_os_str().as_bytes().starts_with(b"/") {
             file.to_owned()
         } else {
             // Joined with a / even after a directory that ends in one, as
             // 3.8 joins them.
-            let mut path = OsStringExt::into_vec(server_client_get_cwd(c, null_mut()).into_os_string());
+            let mut path = OsStringExt::into_vec(server_client_get_cwd(c.map_or(std::ptr::null(), std::ptr::from_ref), null_mut()).into_os_string());
             path.push(b'/');
             path.extend_from_slice(file.as_os_str().as_bytes());
             PathBuf::from(OsString::from_vec(path))
@@ -371,7 +374,7 @@ pub unsafe fn file_write(
                 return;
             }
         } else {
-            (*cf).path = file_get_path(c, path);
+            (*cf).path = file_get_path(c.as_ref(), path);
 
             fd = -1;
             if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {
@@ -434,7 +437,7 @@ pub unsafe fn file_read(c: *mut Client, path: &Path, cb: Option<FileCb>) -> Opti
                 return None;
             }
         } else {
-            (*cf).path = file_get_path(c, path);
+            (*cf).path = file_get_path(c.as_ref(), path);
 
             fd = -1;
             if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {

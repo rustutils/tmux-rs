@@ -386,7 +386,7 @@ pub unsafe fn server_loop() -> i32 {
         }
 
         for c in clients_iter() {
-            if !client_get_session(c).is_null() {
+            if !client_get_session(&*c).is_null() {
                 return 0;
             }
         }

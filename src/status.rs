@@ -56,7 +56,7 @@ pub mod line;
 unsafe fn status_timer_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
-        let s: *mut Session = client_get_session(c);
+        let s: *mut Session = client_get_session(&*c);
 
         // Cancel existing timer before potentially re-arming.
         (*c).status_timer = None;
@@ -84,7 +84,7 @@ unsafe fn status_timer_fire(cid: ClientId) {
 pub unsafe fn status_timer_start(c: NonNull<Client>) {
     unsafe {
         let c = c.as_ptr();
-        let s: *mut Session = client_get_session(c);
+        let s: *mut Session = client_get_session(&*c);
 
         // Cancel any existing timer.
         (*c).status_timer = None;
@@ -212,7 +212,7 @@ pub unsafe fn status_free(c: *mut Client) {
 /// Draw status line for client.
 pub unsafe fn status_redraw(c: *mut Client) -> i32 {
     unsafe {
-        let s = client_get_session(c);
+        let s = client_get_session(&*c);
         let mut gc = GridCell::ZERO;
 
         let width = (*c).tty_size().sx;
@@ -355,7 +355,7 @@ pub unsafe fn status_message_set_fmt(
         // With delay -1, the display-time option is used; zero means wait for
         // key press; more than zero is the actual delay time in milliseconds.
         if delay == -1 {
-            delay = options_get_number((*client_get_session(c)).options, "display-time") as i32;
+            delay = options_get_number((*client_get_session(&*c)).options, "display-time") as i32;
         }
         if delay > 0 {
             (*c).message_timer = None;
@@ -408,7 +408,7 @@ unsafe fn status_message_timer_fire(cid: ClientId) {
 /// Draw client message on status line of present else on last line.
 pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
     unsafe {
-        let s = client_get_session(c);
+        let s = client_get_session(&*c);
         let mut gc = GridCell::ZERO;
 
         if (*c).tty_size().sx == 0 || (*c).tty_size().sy == 0 {
@@ -470,7 +470,7 @@ pub unsafe fn status_prompt_set(
         status_prompt_clear(c);
         status_push_screen(c);
 
-        let setup = prompt_setup(client_get_session(c), fs, msg, input, prompt_type, flags);
+        let setup = prompt_setup(client_get_session(&*c), fs, msg, input, prompt_type, flags);
         (*c).prompt = Some(Box::new(Prompt::new(setup)));
         (*c).prompt_state = if fs.is_null() { CmdFindState::default() } else { *fs };
 
@@ -513,7 +513,7 @@ pub unsafe fn status_prompt_update(c: *mut Client, msg: &[u8], input: &[u8]) {
         // The new input is expanded with the prompt's target, the
         // message when it is drawn (3.8's prompt_update).
         let setup = prompt_setup(
-            client_get_session(c),
+            client_get_session(&*c),
             &raw mut (*c).prompt_state,
             msg,
             input,

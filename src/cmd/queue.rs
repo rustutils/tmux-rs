@@ -285,12 +285,9 @@ unsafe fn with_queue<R>(queue: QueueRef, f: impl FnOnce(&mut CmdqList) -> R) -> 
     }
 }
 
-/// The queue of client `c`, or the global queue when null.
-///
-/// # Safety
-/// `c` must be null or a client in the registry.
-unsafe fn queue_ref(c: *mut Client) -> QueueRef {
-    unsafe { client_to_id(c).map_or(QueueRef::Global, QueueRef::Client) }
+/// The queue of client `c`, or the global queue without one.
+fn queue_ref(c: Option<&Client>) -> QueueRef {
+    c.map_or(QueueRef::Global, |c| QueueRef::Client(c.id))
 }
 
 /// Name of a command queue for logs: the client name in angle brackets,
@@ -458,7 +455,7 @@ pub unsafe fn cmdq_merge_formats(item: *mut CmdqItem, ft: &mut FormatTree) {
 pub unsafe fn cmdq_append(c: *mut Client, items: NewItems) -> *mut CmdqItem {
 
     unsafe {
-        let queue = queue_ref(c);
+        let queue = queue_ref(c.as_ref());
 
         let mut last = null_mut();
         for id in items.0 {
@@ -731,7 +728,7 @@ pub unsafe fn cmdq_add_message(item: *mut CmdqItem) {
             } else {
                 user = ByteText::default();
             }
-            if !client_get_session(c).is_null() && (*state.as_ptr()).event.key != KEYC_NONE {
+            if !client_get_session(&*c).is_null() && (*state.as_ptr()).event.key != KEYC_NONE {
                 let key = key_string_lookup_key((*state.as_ptr()).event.key, 0);
                 server_add_message!("{}{} key {}: {}", (*c).name, user, key, tmp);
             } else {
@@ -942,7 +939,7 @@ pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
     let mut retval: CmdRetval;
 
     unsafe {
-        let queue = queue_ref(c);
+        let queue = queue_ref(c.as_ref());
         let name = cmdq_name(c.as_ref());
         let front = || with_queue(queue, |q| q.list.front().copied());
 
@@ -1021,7 +1018,7 @@ pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
 /// item waits.
 pub unsafe fn cmdq_running(c: *mut Client) -> *mut CmdqItem {
     unsafe {
-        let Some(item) = with_queue(queue_ref(c), |q| q.item).and_then(item_from_id) else {
+        let Some(item) = with_queue(queue_ref(c.as_ref()), |q| q.item).and_then(item_from_id) else {
             return null_mut();
         };
         if (*item).flags & CMDQ_WAITING != 0 {
@@ -1115,7 +1112,7 @@ pub unsafe fn cmdq_error_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
                 (true, Some(file)) => server_add_message!("message: {}:{}: {}", file, line, text),
                 (true, None) => server_add_message!("message: {}", text),
             }
-        } else if client_get_session(c).is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
+        } else if client_get_session(&*c).is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
             server_add_message!("{} message: {}", (*c).name, text);
             if !(*c).flags.intersects(ClientFlag::UTF8) {
                 msg = utf8_sanitize(&msg);

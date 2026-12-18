@@ -481,7 +481,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         // Then the PATH environment variable. The session one is replaced from
         // the client if there is one because otherwise running "tmux new
         // myprogram" wouldn't work if myprogram isn't in the session's path.
-        if !c.is_null() && client_get_session(c).is_null() {
+        if !c.is_null() && client_get_session(&*c).is_null() {
             // only unattached clients
             if let Some(value) = (*c).environ.value(b"PATH") {
                 child.set(b"PATH", value, EnvironFlags::empty());
@@ -867,7 +867,7 @@ pub unsafe fn spawn_editor(c: *mut Client, buf: &[u8], done: EditorDone) -> Opti
         if c.is_null() {
             return None;
         }
-        let s = client_get_session(c);
+        let s = client_get_session(&*c);
         if s.is_null() {
             return None;
         }

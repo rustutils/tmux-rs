@@ -867,7 +867,7 @@ impl LoopItem<'_> {
             let (nft, active, message) = match self.kind {
                 SortedLoop::Sessions => {
                     let s = with_loop_lists(|l| l.sessions.get(i).copied()).and_then(|id| session_from_id(id));
-                    let current = if client_of(ft.c).is_null() { null_mut() } else { client_get_session(client_of(ft.c)) };
+                    let current = if client_of(ft.c).is_null() { null_mut() } else { client_get_session(&*client_of(ft.c)) };
                     let mut nft = format_create(client_of(ft.client), item_of(ft.item), FORMAT_NONE, ft.flags);
                     format_add!(&mut nft, "loop_index", "{i}");
                     format_add!(&mut nft, "loop_last_flag", "{}", i32::from(i + 1 == n));

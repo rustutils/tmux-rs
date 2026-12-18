@@ -1092,10 +1092,10 @@ pub unsafe fn window_pane_update_focus(wp: *mut WindowPane) {
                 focused = false;
             } else {
                 for c in clients_iter() {
-                    if !client_get_session(c).is_null()
-                        && (*client_get_session(c)).attached != 0
+                    if !client_get_session(&*c).is_null()
+                        && (*client_get_session(&*c)).attached != 0
                         && (*c).flags.intersects(ClientFlag::FOCUSED)
-                        && winlink_window((*client_get_session(c)).curw_id()) == window_pane_window(wp)
+                        && winlink_window((*client_get_session(&*c)).curw_id()) == window_pane_window(wp)
                         && (*window_pane_window(wp)).menu.is_none()
                         // A popup takes the focus (3.8). display-panes
                         // is a mode there, not an overlay, and does not.
@@ -1783,7 +1783,7 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
 
         log_debug!("%%{} has {} bytes", (*wp).id, size);
         for c in clients_iter() {
-            if !client_get_session(c).is_null() && (*c).flags.intersects(ClientFlag::CONTROL) {
+            if !client_get_session(&*c).is_null() && (*c).flags.intersects(ClientFlag::CONTROL) {
                 control_write_output(c, wp);
             }
         }
@@ -2224,7 +2224,7 @@ pub unsafe fn window_get_bg_client(wp: *mut WindowPane) -> i32 {
             if (*loop_).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
                 continue;
             }
-            if client_get_session(loop_).is_null() || !session_has(client_get_session(loop_), &*w) {
+            if client_get_session(&*loop_).is_null() || !session_has(client_get_session(&*loop_), &*w) {
                 continue;
             }
             if (*loop_).tty_bg() == -1 {
@@ -2261,7 +2261,7 @@ pub unsafe fn window_pane_get_fg(wp: *mut WindowPane) -> i32 {
             if (*loop_).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
                 continue;
             }
-            if client_get_session(loop_).is_null() || !session_has(client_get_session(loop_), &*w) {
+            if client_get_session(&*loop_).is_null() || !session_has(client_get_session(&*loop_), &*w) {
                 continue;
             }
             if (*loop_).tty_fg() == -1 {
@@ -2307,7 +2307,7 @@ pub unsafe fn window_pane_get_theme(wp: *mut WindowPane) -> colour::ClientTheme 
             if (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
                 continue;
             }
-            let s = client_get_session(c);
+            let s = client_get_session(&*c);
             if s.is_null() || !session_has(s, &*w) {
                 continue;
             }
@@ -2549,7 +2549,7 @@ pub unsafe fn window_pane_start_input(
         {
             return Ok(1);
         }
-        if !client_get_session(c).is_null() {
+        if !client_get_session(&*c).is_null() {
             return Ok(1);
         }
 

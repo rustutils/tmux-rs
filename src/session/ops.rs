@@ -174,7 +174,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         }
 
         // Is this client already attached?
-        let already_attached = !c.is_null() && !client_get_session(c).is_null();
+        let already_attached = !c.is_null() && !client_get_session(&*c).is_null();
 
         // Get the new session working directory.
         let cwd = match &op.spawn.cwd {
@@ -195,7 +195,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // prepare for tmux taking over.
         let mut tio = None;
         if !detached && !already_attached && (*c).has_tty_fd() && !is_control {
-            if server_client_check_nested(c) {
+            if server_client_check_nested(&*c) {
                 return Err("sessions should be nested with care, unset $TMUX to force".into());
             }
             match (*c).with_tty(|tty| tty.fd.as_ref().map(TtyFd::termios)) {
@@ -277,7 +277,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
                 if !(*c).flags.intersects(ClientFlag::CONTROL) {
                     proc_send((*c).peer, MsgType::Ready, -1, null(), 0);
                 }
-            } else if !client_get_session(c).is_null() {
+            } else if !client_get_session(&*c).is_null() {
                 (*c).last_session = (*c).session;
             }
             server_client_set_session(c, s);
@@ -359,7 +359,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
         }
 
         (*c).last_session = (*c).session;
-        let attached = !client_get_session(c).is_null();
+        let attached = !client_get_session(&*c).is_null();
         if !attached && let Err(cause) = server_client_open(c) {
             return Err(format!("open terminal failed: {cause}"));
         }
@@ -370,7 +370,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
         };
         if let Some(msgtype) = msgtype {
             for c_loop in clients_iter() {
-                if client_get_session(c_loop) != s || c == c_loop {
+                if client_get_session(&*c_loop) != s || c == c_loop {
                     continue;
                 }
                 server_client_detach(c_loop, msgtype);
@@ -453,19 +453,19 @@ unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), Str
         let criteria = op.order.map_err(|e| e.to_string())?;
         match op.to {
             SwitchTo::Next => {
-                s = session_next_session(client_get_session(tc), &criteria);
+                s = session_next_session(client_get_session(&*tc), &criteria);
                 if s.is_null() {
                     return Err("can't find next session".to_string());
                 }
             }
             SwitchTo::Previous => {
-                s = session_previous_session(client_get_session(tc), &criteria);
+                s = session_previous_session(client_get_session(&*tc), &criteria);
                 if s.is_null() {
                     return Err("can't find previous session".to_string());
                 }
             }
             SwitchTo::Last => {
-                let last = client_get_last_session(tc);
+                let last = client_get_last_session(&*tc);
                 if last.is_null() || !session_alive(last) {
                     return Err("can't find last session".to_string());
                 }

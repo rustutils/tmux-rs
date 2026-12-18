@@ -225,7 +225,7 @@ unsafe fn redraw_scene_input(c: &Client, w: *mut Window) -> SceneInput {
 /// layout, or another offset or size (`redraw_get_scene`).
 pub unsafe fn redraw_get_scene(c: *mut Client) -> Rc<ClientScene> {
     unsafe {
-        let w = winlink_window((*client_get_session(c)).curw_id());
+        let w = winlink_window((*client_get_session(&*c)).curw_id());
         let (ox, oy, sx, sy) = redraw_get_window_offset(&*c);
         if let Some(cs) = &(*c).redraw_scene
             && cs.window == (*w).id
@@ -289,7 +289,7 @@ impl DrawCtx {
 }
 
 /// Sets up the context of a redraw (`redraw_set_draw_context`).
-unsafe fn redraw_set_draw_context(c: *mut Client, cs: Rc<ClientScene>, flags: RedrawFlags) -> DrawCtx {
+unsafe fn redraw_set_draw_context(c: &Client, cs: Rc<ClientScene>, flags: RedrawFlags) -> DrawCtx {
     unsafe {
         let s = client_get_session(c);
         let w = winlink_window((*s).curw_id());
@@ -303,9 +303,9 @@ unsafe fn redraw_set_draw_context(c: *mut Client, cs: Rc<ClientScene>, flags: Re
             } else {
                 null_mut()
             },
-            status_lines: status_line_size(&*c),
+            status_lines: status_line_size(c),
             status_top: options_get_number((*s).options, "status-position") == 0,
-            isolates: (*c).flags.intersects(ClientFlag::UTF8) && (*c).with_tty_term(|t| tty_term_has(t, TtyCodeCode::Bidi)),
+            isolates: c.flags.intersects(ClientFlag::UTF8) && c.with_tty_term(|t| tty_term_has(t, TtyCodeCode::Bidi)),
             default_border: None,
             flags,
         }
@@ -329,7 +329,7 @@ unsafe fn redraw_draw_pane_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u32
             ..tty_style_of(&*s, &defaults, Some(&(*wp).term.palette))
         };
         let line = TtyLine { px: px + (x - span.x), py, nx: n, atx: x, aty: y };
-        tty_draw_line(c, &*s, line, &style);
+        tty_draw_line(&*c, &*s, line, &style);
     }
 }
 
@@ -340,7 +340,7 @@ unsafe fn redraw_get_default_border_style(d: &mut DrawCtx, c: *mut Client) -> (G
         if let Some(found) = d.default_border {
             return found;
         }
-        let s = client_get_session(c);
+        let s = client_get_session(&*c);
         let oo = (*d.w).options;
         let ft = format_create_defaults(null_mut(), c, s, (*s).curw_id(), null_mut());
         let mut gc = GRID_DEFAULT_CELL;
@@ -467,7 +467,7 @@ unsafe fn redraw_draw_status_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u
         if px < sx {
             n = n.min(sx - px);
             let line = TtyLine { px, py: 0, nx: n, atx: x, aty: y };
-            tty_draw_line(c, s, line, &tty_style_plain(s));
+            tty_draw_line(&*c, s, line, &tty_style_plain(s));
         }
     }
 }
@@ -484,7 +484,7 @@ unsafe fn redraw_draw_menu_span(d: &DrawCtx, c: *mut Client, span: &Span, x: u32
         };
         let s = &md.s;
         let line = TtyLine { px: px + (x - span.x), py, nx: n, atx: x, aty: y };
-        tty_draw_line(c, s, line, &tty_style_plain(s));
+        tty_draw_line(&*c, s, line, &tty_style_plain(s));
     }
 }
 
@@ -606,7 +606,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
             return;
         }
         let all = flags == RedrawFlags::all();
-        let w = winlink_window((*client_get_session(c)).curw_id());
+        let w = winlink_window((*client_get_session(&*c)).curw_id());
 
         if flags.intersects(RedrawFlags::STATUS) {
             let redraw = if (*c).status.message().is_some() {
@@ -625,7 +625,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
         }
 
         let cs = redraw_get_scene(c);
-        let mut d = redraw_set_draw_context(c, cs.clone(), flags);
+        let mut d = redraw_set_draw_context(&*c, cs.clone(), flags);
         let panes: Vec<*mut WindowPane> = window_panes(w).collect();
         if let Some(md) = window_menu(w) {
             md.update();
@@ -721,7 +721,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
             let sl: *mut Screen = (*c).status.active_mut();
             for i in 0..lines {
                 let line = TtyLine { px: 0, py: i, nx: size.sx, atx: 0, aty: y + i };
-                tty_draw_line_visible(c, &*sl, line, &tty_style_plain(&*sl));
+                tty_draw_line_visible(&*c, &*sl, line, &tty_style_plain(&*sl));
             }
         }
         if flags.intersects(RedrawFlags::OVERLAY) {
@@ -733,7 +733,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
         #[cfg(feature = "sixel")]
         for &loop_ in &panes {
             if wp.is_null() || loop_ == wp {
-                crate::tty::tty_draw_images(c, loop_, &mut *(*loop_).active_screen_mut());
+                crate::tty::tty_draw_images(&*c, loop_, &mut *(*loop_).active_screen_mut());
             }
         }
     }
@@ -761,7 +761,7 @@ pub unsafe fn redraw_screen(c: *mut Client) {
         if cf.intersects(ClientFlag::REDRAWOVERLAY) {
             flags |= RedrawFlags::OVERLAY;
         }
-        if cf.intersects(ClientFlag::REDRAWMENU) || client_menu(c).is_some() {
+        if cf.intersects(ClientFlag::REDRAWMENU) || client_menu(&*c).is_some() {
             flags |= RedrawFlags::MENU;
         }
         if !flags.is_empty() {
@@ -774,7 +774,7 @@ pub unsafe fn redraw_screen(c: *mut Client) {
 pub unsafe fn redraw_pane(c: *mut Client, wp: *mut WindowPane) {
     unsafe {
         redraw_draw(c, wp, RedrawFlags::PANE | RedrawFlags::PANE_SCROLLBAR);
-        if client_menu(c).is_some() {
+        if client_menu(&*c).is_some() {
             redraw_draw(c, null_mut(), RedrawFlags::MENU);
         }
     }

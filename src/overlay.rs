@@ -123,7 +123,7 @@ pub fn overlay_mode(c: &Client) -> Option<(*const Screen, u32, u32)> {
 pub unsafe fn overlay_draw(c: *mut Client) {
     unsafe {
         if let Some(pd) = overlay_of(c) {
-            pd.draw(c);
+            pd.draw((*c).id);
         }
     }
 }

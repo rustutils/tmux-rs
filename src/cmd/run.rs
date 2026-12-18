@@ -292,7 +292,7 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
         let client_info = |c: *mut Client| {
             (!c.is_null()).then(|| ClientInfo {
                 id: (*c).id,
-                attached: !client_get_session(c).is_null(),
+                attached: !client_get_session(&*c).is_null(),
                 control: (*c).flags.intersects(ClientFlag::CONTROL),
                 read_only: (*c).flags.intersects(ClientFlag::READONLY),
             })
@@ -353,7 +353,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
     unsafe {
         let info = client.and_then(|id| client_from_id(id)).map(|c| ClientInfo {
             id: (*c).id,
-            attached: !client_get_session(c).is_null(),
+            attached: !client_get_session(&*c).is_null(),
             control: (*c).flags.intersects(ClientFlag::CONTROL),
             read_only: (*c).flags.intersects(ClientFlag::READONLY),
         });
@@ -517,7 +517,7 @@ impl CmdHost for ItemHost {
             sort_get_clients(criteria)
                 .into_iter()
                 .map(|c| {
-                    let s = client_get_session(c);
+                    let s = client_get_session(&*c);
                     ((*c).id, (!s.is_null()).then(|| SessionId((*s).id)))
                 })
                 .collect()
@@ -530,7 +530,7 @@ impl CmdHost for ItemHost {
         unsafe {
             clients_iter()
                 .map(|c| {
-                    let s = client_get_session(c);
+                    let s = client_get_session(&*c);
                     ((*c).id, (!s.is_null()).then(|| SessionId((*s).id)))
                 })
                 .collect()
@@ -583,10 +583,10 @@ impl CmdHost for ItemHost {
         // target that cannot fail).
         unsafe {
             let tc = cmdq_get_target_client(self.item);
-            if tc.is_null() || client_get_session(tc).is_null() {
+            if tc.is_null() || client_get_session(&*tc).is_null() {
                 return None;
             }
-            Some(place_view(tc, self.item))
+            Some(place_view(&*tc, self.item))
         }
     }
 
@@ -823,7 +823,7 @@ impl CmdHost for ItemHost {
 
     fn nested(&mut self, client: ClientId) -> bool {
         // SAFETY: the registry holds valid clients while a command runs.
-        unsafe { client_from_id(client).is_some_and(|c| server_client_check_nested(c)) }
+        unsafe { client_from_id(client).is_some_and(|c| server_client_check_nested(&*c)) }
     }
 
     fn glob(&mut self, pattern: &[u8]) -> Result<Vec<Vec<u8>>, GlobFailed> {
@@ -900,7 +900,7 @@ impl CmdHost for ItemHost {
         // and the cursor is a live item or gone.
         unsafe {
             let after = if self.item.is_null() { null_mut() } else { waiter_item(self.after) };
-            let list = cfg_parse_buffer(data, path, self.client, after, flags)?;
+            let list = cfg_parse_buffer(data, path, self.client.as_ref(), after, flags)?;
             Ok(list.map(ParsedCommands::from_list))
         }
     }
@@ -976,7 +976,7 @@ unsafe fn cmd_apply_effects(
                 CmdEffect::SetSelection { client, data } => {
                     if let Some(c) = client_from_id(client)
                         && !(*c).flags.intersects(ClientFlag::DEAD)
-                        && !client_get_session(c).is_null()
+                        && !client_get_session(&*c).is_null()
                     {
                         (*c).with_tty(|tty| tty_set_selection(tty, b"", &data));
                     }
@@ -1066,7 +1066,7 @@ unsafe fn cmd_apply_effects(
                 CmdEffect::ClientRetval(retval) => {
                     if !item.is_null() {
                         let c = cmdq_get_client(item);
-                        if !c.is_null() && client_get_session(c).is_null() {
+                        if !c.is_null() && client_get_session(&*c).is_null() {
                             (*c).retval = retval;
                         }
                     }
@@ -1108,7 +1108,7 @@ unsafe fn cmd_apply_effects(
                 }
                 CmdEffect::ExecClient { client, command } => {
                     if let Some(c) = client_from_id(client) {
-                        server_client_exec(c, &command);
+                        server_client_exec(&*c, &command);
                     }
                 }
                 CmdEffect::Lock(target) => {
@@ -1250,8 +1250,8 @@ unsafe fn cmd_show_in_pane(item: *mut CmdqItem, client: Option<ClientId>, pane: 
                 return;
             }
             let c = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-            if !c.is_null() && !client_get_session(c).is_null() {
-                wp = window_active_pane(winlink_window((*client_get_session(c)).curw_id()));
+            if !c.is_null() && !client_get_session(&*c).is_null() {
+                wp = window_active_pane(winlink_window((*client_get_session(&*c)).curw_id()));
             }
             if wp.is_null()
                 && let Some(fs) = CmdFindState::from_nothing(CmdFindFlags::empty())
@@ -1837,7 +1837,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
                 server_redraw_client(tc);
             }
             ClientRefresh::Pan(direction, adjust) => {
-                let s = client_get_session(tc);
+                let s = client_get_session(&*tc);
                 if !s.is_null() {
                     let view = (*tc).view;
                     let w = winlink_window((*s).curw_id());
