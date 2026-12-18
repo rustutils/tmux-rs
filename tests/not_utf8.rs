@@ -99,19 +99,19 @@ pub(crate) fn like_3_8(name: &str, config: &str, ask: &[&[&str]]) -> Outcome {
 // Formats given with -F.
 
 #[test]
-fn new_window_format_like_3_8() {
+fn new_window_format() {
     let out = like_3_8("nw-F", "new-window -d -P -F \"x\\377y\"\n", &[]);
     assert_eq!(out.sourced.0, b"x\xffy\n");
 }
 
 #[test]
-fn split_window_format_like_3_8() {
+fn split_window_format() {
     let out = like_3_8("sw-F", "split-window -d -P -F \"x\\377y\"\n", &[]);
     assert_eq!(out.sourced.0, b"x\xffy\n");
 }
 
 #[test]
-fn break_pane_format_like_3_8() {
+fn break_pane_format() {
     let out = like_3_8(
         "bp-F",
         "split-window -d\nbreak-pane -d -s :0.1 -P -F \"x\\377y\"\n",
@@ -121,7 +121,7 @@ fn break_pane_format_like_3_8() {
 }
 
 #[test]
-fn new_session_format_like_3_8() {
+fn new_session_format() {
     let out = like_3_8("ns-F", "new-session -d -P -F \"x\\377y\"\n", &[]);
     assert_eq!(out.sourced.0, b"x\xffy\n");
 }
@@ -153,7 +153,7 @@ fn byte_dir(name: &str) -> Option<(PathBuf, String)> {
 }
 
 #[test]
-fn new_window_directory_like_3_8() {
+fn new_window_directory() {
     let Some((dir, written)) = byte_dir("nw") else {
         return;
     };
@@ -167,7 +167,7 @@ fn new_window_directory_like_3_8() {
 }
 
 #[test]
-fn split_window_directory_like_3_8() {
+fn split_window_directory() {
     let Some((dir, written)) = byte_dir("sw") else {
         return;
     };
@@ -187,7 +187,7 @@ fn split_window_directory_like_3_8() {
 }
 
 #[test]
-fn new_session_directory_like_3_8() {
+fn new_session_directory() {
     let Some((dir, written)) = byte_dir("ns") else {
         return;
     };
@@ -213,7 +213,7 @@ fn new_session_directory_like_3_8() {
 /// server that directory, so a new session and a new window start there,
 /// not in the home directory (ENG-1035).
 #[test]
-fn client_directory_like_3_8() {
+fn client_directory() {
     let Some((dir, _)) = byte_dir("cwd") else {
         return;
     };
@@ -246,7 +246,7 @@ fn client_directory_like_3_8() {
 /// A history-file in a directory whose name is not UTF-8 is loaded, as
 /// 3.8 loads it.
 #[test]
-fn history_file_like_3_8() {
+fn history_file() {
     let Some((dir, written)) = byte_dir("history") else {
         return;
     };
@@ -283,7 +283,7 @@ fn history_file_like_3_8() {
 /// A configuration file given with -f in a directory whose name is not
 /// UTF-8 is loaded, as 3.8 loads it.
 #[test]
-fn config_file_like_3_8() {
+fn config_file() {
     let Some((dir, _)) = byte_dir("config") else {
         return;
     };
@@ -309,7 +309,7 @@ fn config_file_like_3_8() {
 }
 
 #[test]
-fn a_relative_directory_like_3_8() {
+fn a_relative_directory() {
     // A relative directory is joined to the directory of the client that
     // ran the command, so this one does not exist there and the pane
     // starts in the home directory, on 3.8 too. The join with the byte
@@ -323,7 +323,7 @@ fn a_relative_directory_like_3_8() {
 }
 
 #[test]
-fn pane_start_path_like_3_8() {
+fn pane_start_path() {
     let Some((dir, written)) = byte_dir("sp") else {
         return;
     };
@@ -339,7 +339,7 @@ fn pane_start_path_like_3_8() {
 // Window names.
 
 #[test]
-fn new_window_name_like_3_8() {
+fn new_window_name() {
     let out = like_3_8(
         "nw-n",
         "new-window -d -n \"a\\377b\"\n",
@@ -358,7 +358,7 @@ fn new_window_name_like_3_8() {
 }
 
 #[test]
-fn new_window_name_with_a_format_like_3_8() {
+fn new_window_name_with_a_format() {
     like_3_8(
         "nw-n-format",
         "new-window -d -n \"#{session_name}-x\"\nnew-window -d -S -n \"#{session_name}-x\"\n",
@@ -373,7 +373,7 @@ fn new_window_name_with_a_format_like_3_8() {
 }
 
 #[test]
-fn new_session_window_name_like_3_8() {
+fn new_session_window_name() {
     let out = like_3_8(
         "ns-n",
         "new-session -d -s other -n \"w\\377w\"\n",
@@ -386,7 +386,7 @@ fn new_session_window_name_like_3_8() {
 }
 
 #[test]
-fn rename_window_like_3_8() {
+fn rename_window() {
     let out = like_3_8("rw", "rename-window \"a\\377b\"\n", &[]);
     assert_eq!(
         out.sourced.1,
@@ -464,7 +464,7 @@ fn mode_like_3_8(name: &str, config: &str, marker: &str) -> std::collections::BT
 /// A message drawn with a message-format that expands to bytes that are
 /// not UTF-8.
 #[test]
-fn message_format_like_3_8() {
+fn message_format() {
     let rows = mode_like_3_8(
         "message-format",
         "set -g message-format \"x\\377y #{message}\"\ndisplay-message -d 0 hello\n",
@@ -476,7 +476,7 @@ fn message_format_like_3_8() {
 /// The prompt drawn with a message-format that expands to bytes that are
 /// not UTF-8.
 #[test]
-fn prompt_message_format_like_3_8() {
+fn prompt_message_format() {
     let path = step_config(
         "prompt-message-format",
         "set -g message-format \"x\\377y #{message}\"\n",
@@ -503,7 +503,7 @@ fn prompt_message_format_like_3_8() {
 }
 
 #[test]
-fn tree_mode_format_like_3_8() {
+fn tree_mode_format() {
     let rows = mode_like_3_8(
         "tree-F",
         "choose-tree -F \"x\\377y #{session_name}\"\n",
@@ -513,7 +513,7 @@ fn tree_mode_format_like_3_8() {
 }
 
 #[test]
-fn tree_mode_format_of_windows_like_3_8() {
+fn tree_mode_format_of_windows() {
     let rows = mode_like_3_8(
         "tree-F-w",
         "new-window -d 'sleep 1000'\nchoose-tree -w -F \"x\\377y #{window_index}\"\n",
@@ -523,7 +523,7 @@ fn tree_mode_format_of_windows_like_3_8() {
 }
 
 #[test]
-fn client_mode_format_like_3_8() {
+fn client_mode_format() {
     let rows = mode_like_3_8(
         "client-F",
         "choose-client -F \"x\\377y #{client_width}\"\n",
@@ -533,14 +533,14 @@ fn client_mode_format_like_3_8() {
 }
 
 #[test]
-fn client_mode_filter_like_3_8() {
+fn client_mode_filter() {
     // A filter is not shown. What counts is that both servers live.
     let rows = mode_like_3_8("client-f", "choose-client -f \"x\\377y\"\n", "xy");
     assert!(rows.is_empty(), "{rows:?}");
 }
 
 #[test]
-fn customize_mode_format_like_3_8() {
+fn customize_mode_format() {
     // The crash was in building the items, which needs no client. The
     // overlays runner sees an empty screen from 3.8 for this mode, while
     // a real terminal shows it, so the screen is not compared.
@@ -562,7 +562,7 @@ const BUFFERS: &[&str] = &["list-buffers", "-F", "#{buffer_size}"];
 const SELECT: &str = "copy-mode\nsend-keys -X history-top\nsend-keys -X begin-selection\nsend-keys -X next-word-end\n";
 
 #[test]
-fn copy_selection_prefix_like_3_8() {
+fn copy_selection_prefix() {
     let out = like_3_8(
         "copy-prefix",
         &format!("{SELECT}send-keys -X copy-selection-and-cancel \"pre\\377\"\n"),
@@ -572,7 +572,7 @@ fn copy_selection_prefix_like_3_8() {
 }
 
 #[test]
-fn copy_pipe_command_and_prefix_like_3_8() {
+fn copy_pipe_command_and_prefix() {
     like_3_8(
         "copy-pipe",
         &format!(
@@ -583,7 +583,7 @@ fn copy_pipe_command_and_prefix_like_3_8() {
 }
 
 #[test]
-fn search_with_a_format_like_3_8() {
+fn search_with_a_format() {
     like_3_8(
         "search-F",
         "copy-mode\nsend-keys -X -F search-forward \"x\\377y\"\n",
@@ -592,7 +592,7 @@ fn search_with_a_format_like_3_8() {
 }
 
 #[test]
-fn menu_command_like_3_8() {
+fn menu_command() {
     use super::overlays::Keys;
     // The command string holds the byte itself.
     let path = step_config(
@@ -618,7 +618,7 @@ fn menu_command_like_3_8() {
 // A hyperlink a pane's program wrote.
 
 #[test]
-fn copy_cursor_hyperlink_like_3_8() {
+fn copy_cursor_hyperlink() {
     // The program chooses the URI, so it may hold any byte.
     let out = like_3_8(
         "hyperlink",
@@ -642,7 +642,7 @@ fn copy_cursor_hyperlink_like_3_8() {
 // Commands.
 
 #[test]
-fn command_name_like_3_8() {
+fn command_name() {
     // 3.8 prints the name with its byte, this build with U+FFFD
     // (ENG-379), so the outcomes are compared as text.
     let config = "\"x\\377y\"\ndisplay\\377\n";
@@ -685,7 +685,7 @@ fn control_outcome(bin: PathBuf, input: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn control_command_like_3_8() {
+fn control_command() {
     let input = b"display -p \"a\xffb\"\ndisplay -p after\n";
     // 3.8's parser splits the line at the byte and the command fails,
     // this build runs it (ENG-390). What counts here is that the server
