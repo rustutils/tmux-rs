@@ -28,7 +28,7 @@ use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::systemd::systemd_create_socket;
 use crate::control::notify::control_build_events;
-use crate::ffi::{_s, cstr_to_string_lossy};
+use crate::ffi::cstr_to_string_lossy;
 use crate::format::env::format_tidy_jobs;
 use crate::hooks::hooks_build_events;
 use crate::input::keys::input_key_build;
@@ -545,7 +545,7 @@ pub unsafe fn server_add_accept(timeout: i32) {
 /// Signal handler.
 unsafe fn server_signal(sig: i32) {
     unsafe {
-        log_debug!("{}: {}", "server_signal", _s(strsignal(sig).cast::<u8>()));
+        log_debug!("{}: {}", "server_signal", cstr_to_string_lossy(strsignal(sig).cast()));
         match sig {
             libc::SIGINT | libc::SIGTERM => {
                 SERVER_EXIT = 1;

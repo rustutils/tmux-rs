@@ -57,14 +57,6 @@ pub unsafe fn strftime(s: *mut u8, max: usize, format: *const u8, tm: *const tm)
     unsafe { ::libc::strftime(s.cast(), max, format.cast(), tm.cast()) }
 }
 
-pub unsafe fn strlen(cs: *const u8) -> usize {
-    unsafe { ::libc::strlen(cs.cast()) }
-}
-
-pub unsafe fn strnlen(cs: *const u8, maxlen: usize) -> usize {
-    unsafe { ::libc::strnlen(cs.cast(), maxlen) }
-}
-
 /// The time in seconds, as C's `time(NULL)`. glibc answers it from the
 /// vDSO's cached seconds, without reading a clock, so it costs almost
 /// nothing even where reading the clock is a system call (the hpet
@@ -141,7 +133,9 @@ pub fn glob_paths(pattern: &[u8]) -> Result<Vec<Vec<u8>>, i32> {
 }
 
 pub unsafe fn strerror<'a>(n: c_int) -> &'a str {
-    unsafe { crate::ffi::cstr_to_str(::libc::strerror(n).cast()) }
+    unsafe { std::ffi::CStr::from_ptr(::libc::strerror(n)) }
+        .to_str()
+        .expect("strerror gives UTF-8")
 }
 
 pub unsafe fn ttyname(fd: i32) -> *mut u8 {

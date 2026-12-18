@@ -669,7 +669,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
                     log_debug!(
                         "{}: moving pane to new cgroup failed: {}",
                         function_name!(),
-                        _s(cg_cause)
+                        crate::ffi::cstr_to_string_lossy(cg_cause)
                     );
                     ::libc::free(cg_cause.cast());
                 }
