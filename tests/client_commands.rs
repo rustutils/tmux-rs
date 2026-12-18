@@ -254,7 +254,7 @@ const TWO: &[&[&str]] = &[&["attach", "-t", "main"], &["attach", "-t", "main"]];
 // detach-client and suspend-client.
 
 #[test]
-fn detach_client_like_3_8() {
+fn detach_client_leaves_no_client() {
     let out = like_3_8(&Case {
         clients: ONE,
         steps: &[Step::Run(&["detach-client", "-t", "{c0}"])],
@@ -264,7 +264,7 @@ fn detach_client_like_3_8() {
 }
 
 #[test]
-fn detach_client_all_but_one_like_3_8() {
+fn detach_client_all_but_one() {
     let out = like_3_8(&Case {
         clients: TWO,
         steps: &[Step::Run(&["detach-client", "-a", "-t", "{c1}"])],
@@ -274,7 +274,7 @@ fn detach_client_all_but_one_like_3_8() {
 }
 
 #[test]
-fn detach_client_session_like_3_8() {
+fn detach_client_session() {
     let out = like_3_8(&Case {
         clients: TWO,
         steps: &[Step::Run(&["detach-client", "-s", "main"])],
@@ -287,7 +287,7 @@ fn detach_client_session_like_3_8() {
 // which is the test runner.
 
 #[test]
-fn detach_client_exec_like_3_8() {
+fn detach_client_exec() {
     like_3_8(&Case {
         clients: ONE,
         steps: &[Step::Run(&["detach-client", "-E", "true", "-t", "{c0}"])],
@@ -296,7 +296,7 @@ fn detach_client_exec_like_3_8() {
 }
 
 #[test]
-fn detach_client_from_a_control_client_like_3_8() {
+fn detach_client_from_a_control_client() {
     like_3_8(&Case {
         clients: ONE,
         steps: &[Step::Control("detach-client -t {c0}\n", false)],
@@ -305,7 +305,7 @@ fn detach_client_from_a_control_client_like_3_8() {
 }
 
 #[test]
-fn suspend_client_like_3_8() {
+fn suspend_client_stops_the_client() {
     like_3_8(&Case {
         clients: ONE,
         steps: &[Step::Run(&["suspend-client", "-t", "{c0}"])],
@@ -316,7 +316,7 @@ fn suspend_client_like_3_8() {
 // kill-server, start-server and the lock commands.
 
 #[test]
-fn kill_server_like_3_8() {
+fn kill_server_ends_the_client() {
     let out = like_3_8(&Case {
         clients: ONE,
         steps: &[Step::Run(&["kill-server"]), Step::Pause(300)],
@@ -326,7 +326,7 @@ fn kill_server_like_3_8() {
 }
 
 #[test]
-fn start_server_like_3_8() {
+fn start_server_with_a_server_running() {
     like_3_8(&Case {
         clients: &[],
         steps: &[Step::Run(&["start-server"])],
@@ -335,7 +335,7 @@ fn start_server_like_3_8() {
 }
 
 #[test]
-fn lock_commands_like_3_8() {
+fn lock_client_session_and_server() {
     for lock in [
         &["lock-client", "-t", "{c0}"][..],
         &["lock-session", "-t", "main"],
@@ -358,7 +358,7 @@ fn lock_commands_like_3_8() {
 // display-message.
 
 #[test]
-fn display_message_to_a_client_like_3_8() {
+fn display_message_to_a_client() {
     let out = like_3_8(&Case {
         clients: ONE,
         steps: &[
@@ -382,7 +382,7 @@ fn display_message_to_a_client_like_3_8() {
 }
 
 #[test]
-fn display_message_prints_like_3_8() {
+fn display_message_prints() {
     like_3_8(&Case {
         clients: ONE,
         steps: &[
@@ -423,7 +423,7 @@ fn display_message_prints_like_3_8() {
 /// compact with its fields in order. Anything else is an error, and -a
 /// and -I are ignored.
 #[test]
-fn display_message_json_like_3_8() {
+fn display_message_json() {
     like_3_8(&Case {
         clients: ONE,
         steps: &[
@@ -454,7 +454,7 @@ fn display_message_json_like_3_8() {
 }
 
 #[test]
-fn display_message_all_formats_like_3_8() {
+fn display_message_all_formats() {
     // The values differ between runs (times, PIDs, ttys), the names
     // must not.
     let names = |bin: &Path| {
@@ -477,7 +477,7 @@ fn display_message_all_formats_like_3_8() {
 }
 
 #[test]
-fn display_message_verbose_like_3_8() {
+fn display_message_verbose() {
     like_3_8(&Case {
         clients: &[],
         steps: &[Step::Run(&[
@@ -493,7 +493,7 @@ fn display_message_verbose_like_3_8() {
 }
 
 #[test]
-fn display_message_to_a_control_client_like_3_8() {
+fn display_message_to_a_control_client() {
     let out = like_3_8(&Case {
         clients: &[],
         steps: &[Step::Control(
@@ -506,7 +506,7 @@ fn display_message_to_a_control_client_like_3_8() {
 }
 
 #[test]
-fn display_message_input_like_3_8() {
+fn display_message_input() {
     let out = like_3_8(&Case {
         clients: &[],
         steps: &[
@@ -523,7 +523,7 @@ fn display_message_input_like_3_8() {
 // send-keys and send-prefix.
 
 #[test]
-fn send_keys_like_3_8() {
+fn send_keys_as_names_literals_hex_and_repeats() {
     let out = like_3_8(&Case {
         clients: &[],
         steps: &[
@@ -541,7 +541,7 @@ fn send_keys_like_3_8() {
 }
 
 #[test]
-fn send_keys_reset_like_3_8() {
+fn send_keys_reset() {
     like_3_8(&Case {
         clients: &[],
         steps: &[
@@ -553,7 +553,7 @@ fn send_keys_reset_like_3_8() {
 }
 
 #[test]
-fn send_keys_copy_mode_like_3_8() {
+fn send_keys_copy_mode() {
     like_3_8(&Case {
         clients: ONE,
         steps: &[
@@ -569,7 +569,7 @@ fn send_keys_copy_mode_like_3_8() {
 }
 
 #[test]
-fn send_keys_not_in_a_mode_like_3_8() {
+fn send_keys_not_in_a_mode() {
     like_3_8(&Case {
         clients: &[],
         steps: &[
@@ -582,7 +582,7 @@ fn send_keys_not_in_a_mode_like_3_8() {
 }
 
 #[test]
-fn send_keys_through_the_client_like_3_8() {
+fn send_keys_through_the_client() {
     like_3_8(&Case {
         clients: ONE,
         steps: &[
@@ -596,7 +596,7 @@ fn send_keys_through_the_client_like_3_8() {
 }
 
 #[test]
-fn send_prefix_like_3_8() {
+fn send_prefix_and_prefix2() {
     like_3_8(&Case {
         clients: &[],
         steps: &[
@@ -610,7 +610,7 @@ fn send_prefix_like_3_8() {
 }
 
 #[test]
-fn send_keys_from_a_binding_like_3_8() {
+fn send_keys_from_a_binding() {
     // Without keys, send-keys sends the key that ran its binding.
     like_3_8(&Case {
         clients: ONE,
@@ -628,7 +628,7 @@ fn send_keys_from_a_binding_like_3_8() {
 // refresh-client.
 
 #[test]
-fn refresh_client_like_3_8() {
+fn refresh_client_and_its_status_line() {
     like_3_8(&Case {
         clients: ONE,
         steps: &[
@@ -652,7 +652,7 @@ fn refresh_client_like_3_8() {
 }
 
 #[test]
-fn refresh_client_control_like_3_8() {
+fn refresh_client_control() {
     like_3_8(&Case {
         clients: &[],
         steps: &[Step::Control(
@@ -668,7 +668,7 @@ fn refresh_client_control_like_3_8() {
     });
 }
 #[test]
-fn read_only_client_detaches_only_itself_like_3_8() {
+fn read_only_client_detaches_only_itself() {
     let out = like_3_8(&Case {
         clients: ONE,
         steps: &[Step::Control(
@@ -680,7 +680,7 @@ fn read_only_client_detaches_only_itself_like_3_8() {
     assert!(out[1].starts_with("clients: c0 main"), "{out:?}");
 }
 #[test]
-fn refresh_client_pan_like_3_8() {
+fn refresh_client_pan() {
     for size in ["120", "40"] {
         like_3_8(&Case {
             clients: ONE,
