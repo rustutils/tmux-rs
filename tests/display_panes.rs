@@ -58,7 +58,7 @@ const SHOW: Step<'static> = Run(&["display-panes", "-d", "0", "-t", "main"]);
 // What the mode draws.
 
 #[test]
-fn the_map_of_three_panes_like_3_8() {
+fn the_map_of_three_panes() {
     let o = three_like_3_8(&[], &[SHOW, Pause(300)]);
     assert!(o.answer.starts_with("0 panes-mode 1 3"), "{}", o.answer);
 }
@@ -66,7 +66,7 @@ fn the_map_of_three_panes_like_3_8() {
 /// The number colours are formats: 3.8's theme colours by default
 /// (themeblue and themered), or a format expanded for each pane.
 #[test]
-fn number_colours_are_formats_like_3_8() {
+fn number_colours_are_formats() {
     three_like_3_8(
         &[
             &["set", "-gu", "display-panes-colour"],
@@ -89,7 +89,7 @@ fn number_colours_are_formats_like_3_8() {
 /// on between the two runs, so what is compared is the set of styles
 /// the screen draws with, and that the big digits are there.
 #[test]
-fn the_clock_colour_is_a_format_like_3_8() {
+fn the_clock_colour_is_a_format() {
     use std::collections::BTreeSet;
 
     use crate::harness;
@@ -125,7 +125,7 @@ fn the_clock_colour_is_a_format_like_3_8() {
 /// clock, so the time is text with seconds (and AM or PM). The seconds
 /// change while the screens are taken, so each digit is masked.
 #[test]
-fn clock_styles_with_seconds_like_3_8() {
+fn clock_styles_with_seconds() {
     use crate::harness;
     use crate::overlays::outcome;
     for style in ["12-with-seconds", "24-with-seconds"] {
@@ -160,7 +160,7 @@ fn clock_styles_with_seconds_like_3_8() {
 }
 
 #[test]
-fn two_panes_side_by_side_like_3_8() {
+fn two_panes_side_by_side() {
     let o = like_3_8(case(
         &[&[
             "split-window",
@@ -175,7 +175,7 @@ fn two_panes_side_by_side_like_3_8() {
 }
 
 #[test]
-fn twelve_panes_with_letters_like_3_8() {
+fn twelve_panes_with_letters() {
     let mut setup: Vec<&[&str]> = Vec::new();
     for _ in 0..11 {
         setup.push(&["split-window", "-t", "main", "exec sleep 1000"]);
@@ -186,7 +186,7 @@ fn twelve_panes_with_letters_like_3_8() {
 }
 
 #[test]
-fn a_pane_status_line_like_3_8() {
+fn a_pane_status_line() {
     three_like_3_8(
         &[&["set", "-g", "pane-border-status", "top"]],
         &[SHOW, Pause(300)],
@@ -194,7 +194,7 @@ fn a_pane_status_line_like_3_8() {
 }
 
 #[test]
-fn a_pane_status_line_at_the_bottom_like_3_8() {
+fn a_pane_status_line_at_the_bottom() {
     three_like_3_8(
         &[&["set", "-g", "pane-border-status", "bottom"]],
         &[SHOW, Pause(300)],
@@ -202,7 +202,7 @@ fn a_pane_status_line_at_the_bottom_like_3_8() {
 }
 
 #[test]
-fn without_zoom_the_map_is_scaled_into_the_pane_like_3_8() {
+fn without_zoom_the_map_is_scaled_into_the_pane() {
     let o = three_like_3_8(
         &[],
         &[
@@ -214,7 +214,7 @@ fn without_zoom_the_map_is_scaled_into_the_pane_like_3_8() {
 }
 
 #[test]
-fn a_zoomed_window_stays_zoomed_like_3_8() {
+fn a_zoomed_window_stays_zoomed() {
     let o = three_like_3_8(
         &[&["resize-pane", "-Z", "-t", "main.0"]],
         &[SHOW, Pause(300), Keys(&["q"]), Pause(300)],
@@ -223,7 +223,7 @@ fn a_zoomed_window_stays_zoomed_like_3_8() {
 }
 
 #[test]
-fn the_format_and_border_style_like_3_8() {
+fn the_format_and_border_style() {
     three_like_3_8(
         &[
             &[
@@ -244,7 +244,7 @@ fn the_format_and_border_style_like_3_8() {
 }
 
 #[test]
-fn an_empty_format_like_3_8() {
+fn an_empty_format() {
     three_like_3_8(
         &[&["set", "-g", "display-panes-format", ""]],
         &[SHOW, Pause(300)],
@@ -252,7 +252,7 @@ fn an_empty_format_like_3_8() {
 }
 
 #[test]
-fn another_window_with_s_like_3_8() {
+fn another_window_with_s() {
     let o = three_like_3_8(
         &[
             &[
@@ -280,7 +280,7 @@ fn another_window_with_s_like_3_8() {
 }
 
 #[test]
-fn a_resize_draws_the_map_again_like_3_8() {
+fn a_resize_draws_the_map_again() {
     three_like_3_8(
         &[],
         &[
@@ -295,13 +295,13 @@ fn a_resize_draws_the_map_again_like_3_8() {
 // Keys and clicks.
 
 #[test]
-fn a_number_selects_its_pane_like_3_8() {
+fn a_number_selects_its_pane() {
     let o = three_like_3_8(&[], &[SHOW, Pause(300), Keys(&["2"]), Pause(300)]);
     assert!(o.answer.starts_with("2  0 3"), "{}", o.answer);
 }
 
 #[test]
-fn a_letter_selects_pane_ten_like_3_8() {
+fn a_letter_selects_pane_ten() {
     let mut setup: Vec<&[&str]> = Vec::new();
     for _ in 0..11 {
         setup.push(&["split-window", "-t", "main", "exec sleep 1000"]);
@@ -313,13 +313,13 @@ fn a_letter_selects_pane_ten_like_3_8() {
 }
 
 #[test]
-fn a_number_without_a_pane_leaves_like_3_8() {
+fn a_number_without_a_pane_leaves() {
     let o = three_like_3_8(&[], &[SHOW, Pause(300), Keys(&["7"]), Pause(300)]);
     assert!(o.answer.starts_with("0  0 3"), "{}", o.answer);
 }
 
 #[test]
-fn escape_and_q_leave_like_3_8() {
+fn escape_and_q_leave() {
     let o = three_like_3_8(&[], &[SHOW, Pause(300), Keys(&["Escape"]), Pause(700)]);
     assert!(o.answer.starts_with("0  0 3"), "{}", o.answer);
     let o = three_like_3_8(&[], &[SHOW, Pause(300), Keys(&["q"]), Pause(300)]);
@@ -327,13 +327,13 @@ fn escape_and_q_leave_like_3_8() {
 }
 
 #[test]
-fn another_key_leaves_like_3_8() {
+fn another_key_leaves() {
     let o = three_like_3_8(&[], &[SHOW, Pause(300), Keys(&["x"]), Pause(300)]);
     assert!(o.answer.starts_with("0  0 3"), "{}", o.answer);
 }
 
 #[test]
-fn n_ignores_keys_like_3_8() {
+fn n_ignores_keys() {
     let o = three_like_3_8(
         &[],
         &[
@@ -357,7 +357,7 @@ fn n_ignores_keys_like_3_8() {
 }
 
 #[test]
-fn a_click_selects_the_pane_under_it_like_3_8() {
+fn a_click_selects_the_pane_under_it() {
     // Column 30, row 10 (one based) is in pane 2, bottom right.
     let o = three_like_3_8(
         &[&["set", "-g", "mouse", "on"]],
@@ -372,7 +372,7 @@ fn a_click_selects_the_pane_under_it_like_3_8() {
 }
 
 #[test]
-fn a_template_runs_for_the_chosen_pane_like_3_8() {
+fn a_template_runs_for_the_chosen_pane() {
     let o = three_like_3_8(
         &[],
         &[
@@ -386,7 +386,7 @@ fn a_template_runs_for_the_chosen_pane_like_3_8() {
 }
 
 #[test]
-fn k_kills_the_pane_when_the_mode_ends_like_3_8() {
+fn k_kills_the_pane_when_the_mode_ends() {
     let o = three_like_3_8(
         &[],
         &[
@@ -402,7 +402,7 @@ fn k_kills_the_pane_when_the_mode_ends_like_3_8() {
 // The timer and other modes.
 
 #[test]
-fn the_mode_ends_after_its_time_like_3_8() {
+fn the_mode_ends_after_its_time() {
     let o = three_like_3_8(
         &[],
         &[
@@ -414,7 +414,7 @@ fn the_mode_ends_after_its_time_like_3_8() {
 }
 
 #[test]
-fn display_panes_time_like_3_8() {
+fn display_panes_time() {
     let o = three_like_3_8(
         &[&["set", "-g", "display-panes-time", "300"]],
         &[Run(&["display-panes", "-t", "main"]), Pause(1000)],
@@ -423,7 +423,7 @@ fn display_panes_time_like_3_8() {
 }
 
 #[test]
-fn another_mode_replaces_it_like_3_8() {
+fn another_mode_replaces_it() {
     // NO_STACK: copy mode takes its place (and the panes mode's end
     // unzooms the window), and leaving copy mode leaves no mode behind.
     let o = three_like_3_8(
@@ -450,12 +450,12 @@ fn another_mode_replaces_it_like_3_8() {
 }
 
 #[test]
-fn display_panes_over_copy_mode_like_3_8() {
+fn display_panes_over_copy_mode() {
     three_like_3_8(&[], &[Run(&["copy-mode", "-t", "main"]), SHOW, Pause(300)]);
 }
 
 #[test]
-fn errors_and_hooks_like_3_8() {
+fn errors_and_hooks() {
     let o = three_like_3_8(
         &[&["set-hook", "-g", "after-display-panes", "set -g @x hook"]],
         &[
