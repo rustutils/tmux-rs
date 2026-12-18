@@ -789,7 +789,7 @@ mod tests {
     use super::{field, header, layout_checksum};
 
     #[test]
-    fn checksum_is_3_8s() {
+    fn a_layout_has_the_checksum_of_c_tmux() {
         // 3.8 takes this layout with this checksum.
         let layout = c"80x24,0,0{40x24,0,0,0,39x24,41,0,1}";
         assert_eq!(layout_checksum(layout.to_bytes()), 0x8205);

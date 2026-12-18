@@ -127,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn environment_messages_are_3_8s() {
+    fn environment_input_errors_have_their_messages() {
         assert_eq!(
             EnvironInputError::Bad(b"-A=1".to_vec()).to_string(),
             "Bad environment variable: -A=1"

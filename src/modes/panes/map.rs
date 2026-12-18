@@ -540,7 +540,7 @@ mod tests {
     };
 
     #[test]
-    fn borders_of_three_panes_as_3_8_draws_them() {
+    fn borders_of_three_panes_join() {
         let (root, panes) = three();
         let map = BorderMap::build(&root, &panes, StatusAt::Off, SAME);
         let rows = picture(&map);

@@ -630,7 +630,7 @@ fn replay(case: &super::cases38::Case) -> Option<(String, String, String)> {
 /// window sizes recorded from 3.8 (`src/layout/cases/gen.py`) give the
 /// same panes here.
 #[test]
-fn sequences_from_3_8_give_the_same_panes() {
+fn recorded_sequences_give_the_same_panes() {
     let mut failed = Vec::new();
     for (n, case) in super::cases38::CASES.iter().enumerate() {
         if let Some((step, want, got)) = replay(case) {

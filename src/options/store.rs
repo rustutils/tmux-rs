@@ -1353,7 +1353,7 @@ mod tests {
     }
 
     #[test]
-    fn array_keys_parse_as_3_8() {
+    fn array_keys_are_numbers_or_names() {
         assert_eq!(key("01"), ArrayKey::Number(1));
         assert_eq!(key("0"), ArrayKey::Number(0));
         assert_eq!(key("4294967295"), ArrayKey::Number(u32::MAX));

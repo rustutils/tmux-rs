@@ -128,7 +128,7 @@ mod tests {
     /// The filters are 3.8's, from cmd-find-window.c.
     #[test]
     #[expect(clippy::literal_string_with_formatting_args, reason = "formats of tmux")]
-    fn filters_are_those_of_3_8() {
+    fn flags_choose_what_the_filter_matches() {
         let all = "#{||:#{C:x},#{||:#{m:*x*,#{window_name}},#{m:*x*,#{pane_title}}}}";
         assert_eq!(f(""), all);
         assert_eq!(f("CNT"), all);

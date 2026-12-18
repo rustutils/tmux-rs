@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn the_info_lines_are_3_8s() {
+    fn the_info_lines_of_sessions_windows_and_panes() {
         // Printed from 3.8's window-tree.c.
         let want: &[(&[&str], &[&str])] = &[
         (info::PANE, &[
@@ -422,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn the_client_info_lines_are_3_8s() {
+    fn the_info_lines_of_clients() {
         // Printed from 3.8's window-client.c.
         let want: &[&str] = &[
             "#[fg=themelightgrey]Client Name   #[#{E:tree-mode-border-style},acs]x#[default] #{client_name} #[fg=themelightgrey]#[fg=themelightgrey](PID #{client_pid})#[default]",

@@ -297,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn with_vi_keys_a_drag_scrolls_once_as_in_3_8() {
+    fn with_vi_keys_a_drag_scrolls_once() {
         // A scroll with vi keys moves the cursor a row up as well, so
         // the cursor leaves the bottom row and the timer stops.
         let host = TestHost::default();

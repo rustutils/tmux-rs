@@ -531,7 +531,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mouse_keys_are_made_as_in_3_8() {
+    fn mouse_keys_pack_type_button_and_location() {
         // KEYC_MAKE_MOUSE_KEY(KEYC_TYPE_MOUSEDOWN, 1, PANE).
         assert_eq!(mouse_key(KeyType::MouseDown, 1, MouseLocation::Pane), 0x4_0000_0100);
         assert_eq!(mouse_key(KeyType::WheelUp, 0, MouseLocation::Border), 0x9_0000_0005);
@@ -544,7 +544,7 @@ mod tests {
     }
 
     #[test]
-    fn types_sort_as_in_3_8() {
+    fn key_types_sort_in_their_c_order() {
         assert!(KeyType::Function.base() < KeyType::MouseMove.base());
         assert!(KeyType::WheelDown < KeyType::WheelUp);
         assert!(
@@ -576,7 +576,7 @@ mod tests {
     }
 
     #[test]
-    fn names_3_8_does_not_have() {
+    fn mouse_key_names_without_a_button_or_place_are_not_keys() {
         for name in [
             "MouseDown0Pane",
             "MouseDown4Pane",
