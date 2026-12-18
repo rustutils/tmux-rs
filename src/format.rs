@@ -489,7 +489,7 @@ impl vars::VarsHost for ServerVars {
         let shell = wp.shell.as_deref()?;
         // SAFETY: the pane's terminal name is a valid C string.
         unsafe {
-            let mut cmd = osdep_get_name(wp.fd, wp.tty.as_ptr()).unwrap_or_default();
+            let mut cmd = osdep_get_name(wp.fd, wp.tty_name()).unwrap_or_default();
             if cmd.is_empty() {
                 cmd = cmd_stringify_argv(&wp.argv).into();
             }

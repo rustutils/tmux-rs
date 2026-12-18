@@ -2422,13 +2422,12 @@ pub unsafe fn window_pane_exited(wp: *mut WindowPane) -> bool {
 
 pub unsafe fn window_pane_search(
     wp: *mut WindowPane,
-    term: *const u8,
+    term: &CStr,
     regex: i32,
     ignore: i32,
 ) -> u32 {
     unsafe {
         let s: *mut Screen = &raw mut (*wp).term.base;
-        let term = CStr::from_ptr(term.cast());
         // The fnmatch pattern, the term with a * on each side, or the
         // compiled regular expression.
         let mut pattern = CString::default();

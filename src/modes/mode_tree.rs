@@ -653,22 +653,18 @@ pub unsafe fn mode_tree_resize<D, I: Clone>(mode: &ChooseMode<D, I>, sx: u32, sy
     }
 }
 
-/// Adds an item to a tree being built (see [`ModeTree::add`]). `text`
-/// is null or a NUL terminated format.
-///
-/// # Safety
-/// `text` must be null or NUL terminated.
-pub unsafe fn mode_tree_add<I>(
+/// Adds an item to a tree being built (see [`ModeTree::add`]), with the
+/// text its format expanded to.
+pub fn mode_tree_add<I>(
     tree: &mut ModeTree<I>,
     parent: Option<TreeItemId>,
     itemdata: I,
     tag: u64,
     name: &str,
-    text: *const u8,
+    text: &[u8],
     expanded: Option<bool>,
 ) -> TreeItemId {
-    let text = (!text.is_null()).then(|| unsafe { CStr::from_ptr(text.cast()) }.to_bytes());
-    tree.add(parent, itemdata, tag, name, text, expanded)
+    tree.add(parent, itemdata, tag, name, Some(text), expanded)
 }
 
 /// Names what the preview shows, for its title (`mode_tree_view_name`).

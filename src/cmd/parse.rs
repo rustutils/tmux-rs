@@ -14,7 +14,7 @@
 use std::ffi::{CStr, CString};
 use std::io::Read as _;
 use std::ops::{BitAndAssign as _, BitOrAssign as _};
-use std::ptr::{NonNull, null};
+use std::ptr::NonNull;
 use std::sync::atomic;
 use std::sync::atomic::AtomicU32;
 
@@ -27,7 +27,6 @@ use crate::cmd::{CmdList, CmdListInner, cmd_get_alias, cmd_list_print, cmd_parse
 use crate::environ::global_environ_value;
 use crate::ffi::function_name;
 use crate::libc;
-use crate::libc::strlen;
 use crate::server::client::{Client, ClientId};
 use crate::text_bytes::ByteText;
 
@@ -1039,7 +1038,7 @@ fn yylex_token_variable(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
 
 unsafe fn yylex_token_tilde(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
     unsafe {
-        let mut home: *const u8 = null();
+        let mut home: Option<&CStr> = None;
         let mut namelen: usize = 0;
         let mut name: [u8; 1024] = [0; 1024];
         const SIZEOF_NAME: usize = 1024;
@@ -1065,18 +1064,17 @@ unsafe fn yylex_token_tilde(ps: &mut CmdParseState, buf: &mut Vec<u8>) -> bool {
             home_bytes = global_environ_value(b"HOME").filter(|v| !v.is_empty());
             if home_bytes.is_none()
                 && let Some(pw) = NonNull::new(libc::getpwuid(libc::getuid())) {
-                    home = (*pw.as_ptr()).pw_dir.cast();
+                    home = Some(CStr::from_ptr((*pw.as_ptr()).pw_dir));
                 }
         } else if let Some(pw) = NonNull::new(libc::getpwnam((&raw const name).cast())) {
-            home = (*pw.as_ptr()).pw_dir.cast();
+            home = Some(CStr::from_ptr((*pw.as_ptr()).pw_dir));
         }
 
         // Resolve the home directory as a byte slice
         let home_slice = if let Some(bytes) = home_bytes.as_deref() {
             bytes
-        } else if !home.is_null() {
-            let home_len = strlen(home);
-            core::slice::from_raw_parts(home, home_len)
+        } else if let Some(home) = home {
+            home.to_bytes()
         } else {
             return false;
         };

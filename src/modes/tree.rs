@@ -229,7 +229,7 @@ unsafe fn window_tree_build_pane(
             item,
             pane_tag(PaneId((*wp).id)),
             &name,
-            text.as_ptr().cast(),
+            text.to_bytes(),
             None,
         );
         tree.item_mut(mti).align = 1;
@@ -294,7 +294,7 @@ unsafe fn window_tree_build_window(
             item,
             winlink_tag(wl.id),
             &name,
-            text.as_ptr().cast(),
+            text.to_bytes(),
             Some(expanded),
         );
         tree.item_mut(mti).align = 1;
@@ -349,7 +349,7 @@ unsafe fn window_tree_build_session(
             item,
             session_tag(SessionId((*s).id)),
             &(*s).name,
-            text.as_ptr().cast(),
+            text.to_bytes(),
             Some(expanded),
         );
 
@@ -744,7 +744,7 @@ unsafe fn window_tree_search(
             }
             Kind::Pane => {
                 if let (Some(_s), Some(_wl), Some(wp)) = (s, wl, wp) {
-                    let cmd = osdep_get_name((*wp.as_ptr()).fd, (&raw const (*wp.as_ptr()).tty).cast());
+                    let cmd = osdep_get_name((*wp.as_ptr()).fd, (*wp.as_ptr()).tty_name());
                     return cmd.is_some_and(|cmd| !cmd.is_empty() && search_contains(&cmd, search, icase));
                 }
             }

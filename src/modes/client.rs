@@ -143,7 +143,7 @@ pub unsafe fn window_client_build(
             );
             // The client's ID is its tag, which keeps its tagged state
             // (3.8 uses its address).
-            mode_tree_add(tree, None, item, (*c).id.0, (*c).name.as_str(), text.as_ptr().cast(), None);
+            mode_tree_add(tree, None, item, (*c).id.0, (*c).name.as_str(), text.to_bytes(), None);
         }
     }
 }

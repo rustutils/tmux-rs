@@ -56,7 +56,7 @@
 11 src/modes/clock.rs
 96 src/modes/copy.rs
 64 src/modes/customize.rs
-72 src/modes/mode_tree.rs
+70 src/modes/mode_tree.rs
 4 src/modes/ops.rs
 23 src/modes/panes.rs
 23 src/modes/switch.rs

@@ -735,10 +735,10 @@ impl FormatEnv for TreeEnv<'_> {
 
     fn search_pane(&self, text: &[u8], regex: bool, icase: bool) -> Option<u32> {
         let term = CString::new(text).ok()?;
-        // SAFETY: the registry hands out live panes and `term` is a C string.
+        // SAFETY: the registry hands out live panes.
         unsafe {
             let wp = self.ft().wp.and_then(|id| pane_from_id(id))?;
-            Some(window_pane_search(wp, term.as_ptr().cast(), i32::from(regex), i32::from(icase)))
+            Some(window_pane_search(wp, &term, i32::from(regex), i32::from(icase)))
         }
     }
 
