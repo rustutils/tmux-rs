@@ -26,7 +26,7 @@
 pub mod map;
 
 use std::any::Any;
-use std::ptr::{NonNull, null_mut};
+use std::ptr::null_mut;
 use std::time::Duration;
 
 use map::{Area, Areas, BorderMap, MapCell, MapCellKind, MapPane, NumberLook, Scale, StatusAt};
@@ -34,9 +34,7 @@ use tmux_event::{TimerHandle, timer_add};
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_utf8::utf8_set;
 
-use crate::arguments::Args;
 use crate::cmd::cmd_mouse_at;
-use crate::cmd::find::CmdFindState;
 use crate::cmd::mode_op::PanesStart;
 use crate::cmd::queue::{cmdq_append, cmdq_get_command, cmdq_get_error};
 use crate::cmd::wait::PreparedCommands;
@@ -56,9 +54,9 @@ use crate::server::fns::{
 use crate::session::{Session, SessionId, session_from_id};
 use crate::style::style_apply;
 use crate::window::border::{CELL_BORDERS, PaneStatus};
-use crate::window::mode::{LegacyMode, ModeInit};
+use crate::window::mode::{ModeCtx, ModeInit, ModeStart, WindowModeImpl};
 use crate::window::{
-    PaneId, Window, WindowId, WindowMode, WindowModeEntry, WindowModeFlags, WindowPane,
+    PaneId, Window, WindowId, WindowMode, WindowModeFlags, WindowPane,
     WindowPaneFlags, pane_from_id, pane_ptr_from_id, window_from_id, window_get_pane_status,
     window_pane_at_index, window_pane_index, window_pane_reset_mode, window_pane_visible,
     window_pane_window, window_panes, window_unzoom, window_zoom, winlink_find_by_window,
@@ -72,17 +70,7 @@ pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
         .union(WindowModeFlags::HIDE_SCROLLBARS),
     default_format: None,
     commands: false,
-    init: ModeInit::Legacy(&LegacyMode {
-        init: window_panes_init,
-        free: window_panes_free,
-        resize: window_panes_resize,
-        update: None,
-        style_changed: None,
-        key: Some(window_panes_key),
-        key_table: None,
-        command: None,
-        formats: None,
-    }),
+    init: ModeInit::Owned(window_panes_init),
 };
 
 /// The mode's data (`window_panes_modedata`).
@@ -361,31 +349,21 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
     }
 }
 
-/// The mode's data.
-///
-/// # Safety
-/// `wme` must be a panes-mode entry whose init has run.
-unsafe fn panes_data<'a>(wme: NonNull<WindowModeEntry>) -> &'a mut PanesData {
-    unsafe { &mut *(*wme.as_ptr()).data.cast::<PanesData>() }
-}
-
 /// Starts the mode with what the command worked out (`window_panes_init`).
 /// Without it (another caller) the mode does not start.
-unsafe fn window_panes_init(wme: NonNull<WindowModeEntry>, _fs: *mut CmdFindState, _args: Option<&Args>) -> *mut Screen {
+unsafe fn window_panes_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dyn WindowModeImpl>> {
     unsafe {
-        let Some(start) = (*wme.as_ptr()).start.take() else {
-            return null_mut();
-        };
-        let Ok(start) = (start as Box<dyn Any>).downcast::<PanesStart>() else {
+        let start = start.start?;
+        let Ok(start) = start.downcast::<PanesStart>() else {
             debug_assert!(false, "panes-mode started without a PanesStart");
-            return null_mut();
+            return None;
         };
-        let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
+        let wp = ctx.pane();
         let w = window_pane_window(wp);
         let (sx, sy) = ((*wp).term.base.size_x(), (*wp).term.base.size_y());
 
         let mut data = Box::new(PanesData {
-            wp: PaneId((*wp).id),
+            wp: ctx.wp,
             session: start.session,
             source_session: start.source_session,
             source_window: start.source_window,
@@ -399,17 +377,11 @@ unsafe fn window_panes_init(wme: NonNull<WindowModeEntry>, _fs: *mut CmdFindStat
         });
         data.screen.mode &= !ModeFlag::MODE_CURSOR;
 
-        // The data is the entry's before the zoom, which resizes the
-        // pane and so the mode (3.8 sets it first too). From here on it
-        // is reached through the pointer only, never a borrow held
-        // across a call that may come back to it.
-        let data = Box::into_raw(data);
-        (*wme.as_ptr()).data = data.cast();
-
+        // The zoom resizes the pane, and the mode once it has started.
         if start.zoom {
-            (*data).zoomed = i32::from((*w).state.zoomed);
-            if (*data).zoomed == 0 {
-                panes_set_preview(&mut *data, &*wp);
+            data.zoomed = i32::from((*w).state.zoomed);
+            if data.zoomed == 0 {
+                panes_set_preview(&mut data, &*wp);
                 if window_zoom(wp) == 0 {
                     server_redraw_window(w);
                 }
@@ -417,8 +389,8 @@ unsafe fn window_panes_init(wme: NonNull<WindowModeEntry>, _fs: *mut CmdFindStat
         }
 
         if start.delay != 0 {
-            let pane = (*data).wp;
-            (*data).timer = timer_add(
+            let pane = data.wp;
+            data.timer = timer_add(
                 Duration::from_millis(u64::from(start.delay)),
                 Box::new(move || {
                     // The callback resets the pane's mode, which drops
@@ -430,38 +402,28 @@ unsafe fn window_panes_init(wme: NonNull<WindowModeEntry>, _fs: *mut CmdFindStat
             );
         }
 
-        panes_draw_screen(&mut *data);
-        &raw mut (*data).screen
+        panes_draw_screen(&mut data);
+        Some(data)
     }
 }
 
 /// Ends the mode: unzooms the window if the mode zoomed it and redraws
 /// it (`window_panes_free`).
-unsafe fn window_panes_free(wme: NonNull<WindowModeEntry>) {
-    unsafe {
-        let mut data = Box::from_raw((*wme.as_ptr()).data.cast::<PanesData>());
-        (*wme.as_ptr()).data = null_mut();
-        data.timer = None;
-
-        let w = window_pane_window(pane_ptr_from_id((*wme.as_ptr()).wp));
-        if data.zoomed == 0 {
-            server_unzoom_window(w);
+impl Drop for PanesData {
+    fn drop(&mut self) {
+        self.timer = None;
+        // SAFETY: a mode is dropped outside the calls into it, and its
+        // pane is found by its id.
+        unsafe {
+            let Some(wp) = pane_from_id(self.wp) else { return };
+            let w = window_pane_window(wp);
+            if self.zoomed == 0 {
+                server_unzoom_window(w);
+            }
+            server_redraw_window(w);
+            server_redraw_window_borders(w);
+            server_status_window(w);
         }
-        server_redraw_window(w);
-        server_redraw_window_borders(w);
-        server_status_window(w);
-
-        // The screen and the preview are dropped with the data.
-        drop(data);
-    }
-}
-
-/// The pane's size changed: the map is drawn again (`window_panes_resize`).
-unsafe fn window_panes_resize(wme: NonNull<WindowModeEntry>, sx: u32, sy: u32) {
-    unsafe {
-        let data = panes_data(wme);
-        data.screen.resize(sx, sy, false);
-        panes_draw_screen(data);
     }
 }
 
@@ -485,14 +447,13 @@ unsafe fn panes_run_command(data: &PanesData, c: *mut Client, target: *mut Windo
 
 /// The pane a key or a click picks, None with -N
 /// (`window_panes_get_target`).
-unsafe fn panes_target(wme: NonNull<WindowModeEntry>, key: KeyCode, m: Option<&MouseEvent>) -> *mut WindowPane {
+unsafe fn panes_target(data: &PanesData, key: KeyCode, m: Option<&MouseEvent>) -> *mut WindowPane {
     unsafe {
-        let data = panes_data(wme);
         if data.ignore_keys {
             return null_mut();
         }
         if KEYC_IS_MOUSE(key) {
-            let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
+            let wp = pane_ptr_from_id(Some(data.wp));
             if key != KEYC_MOUSEDOWN1_PANE {
                 return null_mut();
             }
@@ -511,37 +472,56 @@ unsafe fn panes_target(wme: NonNull<WindowModeEntry>, key: KeyCode, m: Option<&M
     }
 }
 
-/// A key or click: Escape and q leave, a pane's number, letter or area
-/// runs the template for it and leaves, anything else leaves unless -N
-/// (`window_panes_key`).
-unsafe fn window_panes_key(
-    wme: NonNull<WindowModeEntry>,
-    c: *mut Client,
-    _s: *mut Session,
-    _wl: Option<WinlinkId>,
-    key: KeyCode,
-    m: Option<&MouseEvent>,
-) {
-    unsafe {
-        let wp = pane_ptr_from_id((*wme.as_ptr()).wp);
-        if key == KeyCode::from(b'\x1b') || key == KeyCode::from(b'q') {
-            window_pane_reset_mode(wp);
-            return;
-        }
+impl WindowModeImpl for PanesData {
+    fn screen(&mut self) -> *mut Screen {
+        &raw mut self.screen
+    }
 
-        let target = panes_target(wme, key, m);
-        if target.is_null() {
-            if !panes_data(wme).ignore_keys && !KEYC_IS_MOUSE(key) {
+    /// The pane's size changed: the map is drawn again
+    /// (`window_panes_resize`).
+    unsafe fn resize(&mut self, _ctx: &ModeCtx, sx: u32, sy: u32) {
+        self.screen.resize(sx, sy, false);
+        unsafe { panes_draw_screen(self) };
+    }
+
+    /// A key or click: Escape and q leave, a pane's number, letter or
+    /// area runs the template for it and leaves, anything else leaves
+    /// unless -N (`window_panes_key`).
+    unsafe fn key(
+        &mut self,
+        ctx: &ModeCtx,
+        c: *mut Client,
+        _s: *mut Session,
+        _wl: Option<WinlinkId>,
+        key: KeyCode,
+        m: Option<&MouseEvent>,
+    ) -> bool {
+        unsafe {
+            let wp = ctx.pane();
+            if key == KeyCode::from(b'\x1b') || key == KeyCode::from(b'q') {
                 window_pane_reset_mode(wp);
+                return true;
             }
-            return;
-        }
 
-        let w = window_pane_window(wp);
-        if (*w).state.zoomed {
-            window_unzoom(w, 1);
+            let target = panes_target(self, key, m);
+            if target.is_null() {
+                if !self.ignore_keys && !KEYC_IS_MOUSE(key) {
+                    window_pane_reset_mode(wp);
+                }
+                return true;
+            }
+
+            let w = window_pane_window(wp);
+            if (*w).state.zoomed {
+                window_unzoom(w, 1);
+            }
+            panes_run_command(self, c, target);
+            window_pane_reset_mode(wp);
         }
-        panes_run_command(panes_data(wme), c, target);
-        window_pane_reset_mode(wp);
+        true
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
     }
 }

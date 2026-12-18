@@ -58,7 +58,7 @@
 66 src/modes/customize.rs
 64 src/modes/mode_tree.rs
 4 src/modes/ops.rs
-26 src/modes/panes.rs
+23 src/modes/panes.rs
 24 src/modes/switch.rs
 66 src/modes/tree.rs
 6 src/monitor.rs

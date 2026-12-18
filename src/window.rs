@@ -85,7 +85,8 @@ use crate::window::border::{
     window_set_fill_cells,
 };
 use crate::window::mode::{
-    ModeId, window_mode_start, window_pane_mode_resize, window_pane_mode_run,
+    ModeId, window_mode_kill_after, window_mode_start, window_pane_mode_resize,
+    window_pane_mode_run,
 };
 use crate::window::state::{Direction, PaneSpot, WindowEvent, WindowState};
 use crate::{clean_name, colour, libc};
@@ -2047,8 +2048,9 @@ pub unsafe fn window_pane_set_mode_with(
 }
 
 /// Leaves the pane's first mode and shows the next one, if any. When
-/// the mode was started with -k the pane is killed after it and true
-/// returned: the caller must not use `wp` again.
+/// the mode was started with -k the pane is killed after it (when the
+/// mode ended itself, once it has returned) and true returned: the
+/// caller must not use `wp` again.
 pub unsafe fn window_pane_reset_mode(wp: *mut WindowPane) -> bool {
     let func = "window_pane_reset_mode";
     unsafe {
@@ -2061,6 +2063,7 @@ pub unsafe fn window_pane_reset_mode(wp: *mut WindowPane) -> bool {
         let wme = (*wp).modes.remove(0);
         let previous = (*wme.mode).name;
         let kill = wme.kill;
+        let busy = wme.imp.is_none().then_some(wme.id);
         drop(wme);
 
         if let Some(next) = (*wp).mode() {
@@ -2081,7 +2084,11 @@ pub unsafe fn window_pane_reset_mode(wp: *mut WindowPane) -> bool {
         window_fire_pane_mode_changed("pane-mode-changed", wp, Some(previous), current, false);
 
         if kill {
-            server_kill_pane(wp);
+            // A mode that ends itself is freed before its pane is killed.
+            match busy {
+                Some(id) => window_mode_kill_after(id),
+                None => server_kill_pane(wp),
+            }
         }
         kill
     }

@@ -12,6 +12,7 @@
 //! functions ([`LegacyMode`]), which gets the entry's address.
 
 use std::any::Any;
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,6 +25,7 @@ use crate::keys::mouse::MouseEvent;
 use crate::links::WinlinkId;
 use crate::screen::Screen;
 use crate::server::client::Client;
+use crate::server::fns::server_kill_pane;
 use crate::session::Session;
 use crate::window::{PaneId, WindowPane, pane_from_id};
 
@@ -401,6 +403,19 @@ pub unsafe fn window_mode_start(
     }
 }
 
+thread_local! {
+    /// Modes started with -k that ended while they were busy: their pane
+    /// is killed once the mode has returned and been dropped, so a mode
+    /// is freed before its pane goes, as in 3.8.
+    static KILL_AFTER: RefCell<Vec<ModeId>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Kills the pane of mode `id`, which ended while it was busy, once the
+/// mode has returned.
+pub fn window_mode_kill_after(id: ModeId) {
+    KILL_AFTER.with_borrow_mut(|ids| ids.push(id));
+}
+
 /// Resizes the mode of `ctx` to its pane when the pane changed size
 /// while the mode was busy or starting (a zoom in its init).
 ///
@@ -460,6 +475,15 @@ pub unsafe fn window_mode_run<R>(
         if !wme.is_null() && (*wme).imp.is_none() {
             (*wme).imp = Some(imp);
             window_mode_resize_pending(ctx);
+        } else {
+            drop(imp);
+            let kill = KILL_AFTER.with_borrow_mut(|ids| {
+                let at = ids.iter().position(|&id| id == ctx.id);
+                at.map(|at| ids.swap_remove(at)).is_some()
+            });
+            if kill && let Some(wp) = pane_from_id(ctx.wp) {
+                server_kill_pane(wp);
+            }
         }
         Some(result)
     }
