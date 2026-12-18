@@ -235,10 +235,10 @@ pub unsafe fn tty_keys_next(c: *mut Client) -> i32 {
                 if key == Keyc::FocusOut as u64 {
                     (*c).flags &= !ClientFlag::FOCUSED;
                     window_update_focus(winlink_window((*client_get_session(c)).curw_id()));
-                    events_fire_client("client-focus-out", c);
+                    events_fire_client("client-focus-out", (*c).id);
                 } else if key == Keyc::FocusIn as u64 {
                     (*c).flags |= ClientFlag::FOCUSED;
-                    events_fire_client("client-focus-in", c);
+                    events_fire_client("client-focus-in", (*c).id);
                     window_update_focus(winlink_window((*client_get_session(c)).curw_id()));
                 }
 

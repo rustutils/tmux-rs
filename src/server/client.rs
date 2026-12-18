@@ -872,9 +872,9 @@ unsafe fn server_client_report_theme(c: *mut Client, theme: colour::ClientTheme)
         (*c).theme = theme;
         (*c).with_tty(|tty| tty.theme = theme);
         if theme == colour::ClientTheme::Light {
-            events_fire_client("client-light-theme", c);
+            events_fire_client("client-light-theme", (*c).id);
         } else {
-            events_fire_client("client-dark-theme", c);
+            events_fire_client("client-dark-theme", (*c).id);
         }
 
         if (*c).theme != old {
@@ -1009,7 +1009,7 @@ pub unsafe fn server_client_set_session(c: *mut Client, s: *mut Session) {
 /// `c` must be a valid client, `old` null or a valid session.
 unsafe fn server_client_fire_session_changed(c: *mut Client, old: *mut Session) {
     unsafe {
-        let mut payload = crate::events::payload_for_client(c);
+        let mut payload = crate::events::payload_for_client(&*c);
         if let Some(s) = payload.get("session").cloned() {
             payload.set("new_session", s);
         }
@@ -1026,7 +1026,7 @@ unsafe fn server_client_fire_session_changed(c: *mut Client, old: *mut Session) 
 /// `c` must be a valid client.
 unsafe fn server_client_fire_resized(c: *mut Client, old_sx: u32, old_sy: u32) {
     unsafe {
-        let mut payload = crate::events::payload_for_client(c);
+        let mut payload = crate::events::payload_for_client(&*c);
         payload.set_uint("width", (*c).tty_size().sx);
         payload.set_uint("height", (*c).tty_size().sy);
         payload.set_uint("old_width", old_sx);
@@ -1061,11 +1061,11 @@ pub unsafe fn server_client_lost(c: *mut Client) {
 
         if (*c).flags.intersects(ClientFlag::ATTACHED) {
             server_client_attached_lost(c);
-            events_fire_client("client-detached", c);
+            events_fire_client("client-detached", (*c).id);
         }
         let name: &str = &(*c).name;
         if !name.is_empty() && (*c).flags.intersects(ClientFlag::CONTROL | ClientFlag::TERMINAL) {
-            events_fire_client("client-closed", c);
+            events_fire_client("client-closed", (*c).id);
         }
 
         if (*c).flags.intersects(ClientFlag::CONTROL) {
@@ -1380,7 +1380,7 @@ unsafe fn server_client_mouse_view(c: *mut Client, s: *mut Session) -> MouseView
         MouseView {
             session: SessionId((*s).id),
             status_at: status_at_line(c),
-            status_lines: status_line_size(c),
+            status_lines: status_line_size(&*c),
             status,
             ox,
             oy,
@@ -1473,7 +1473,7 @@ pub unsafe fn server_client_update_latest(c: *mut Client) {
             recalculate_size(w, 0);
         }
 
-        events_fire_client("client-active", c);
+        events_fire_client("client-active", (*c).id);
     }
 }
 
@@ -1557,7 +1557,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         {
             found
         } else {
-            CmdFindState::from_client(c, CmdFindFlags::empty())
+            CmdFindState::from_client(c.as_ref(), CmdFindFlags::empty())
                 .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
         };
         let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
@@ -1737,7 +1737,7 @@ unsafe fn server_client_handle_menu_key(c: *mut Client, event: &KeyEvent) -> boo
         if KEYC_IS_MOUSE(event.key) {
             let m = &mut new_event.m;
             m.statusat = status_at_line(c);
-            m.statuslines = status_line_size(c);
+            m.statuslines = status_line_size(&*c);
 
             let ClientView { ox, oy, .. } = (*c).view;
             m.report.x = m.report.x.wrapping_add(ox);
@@ -2147,7 +2147,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
 pub unsafe fn server_client_reset_state(c: *mut Client) {
     unsafe {
         let w = winlink_window((*client_get_session(c)).curw_id());
-        let wp = server_client_get_pane(c);
+        let wp = server_client_get_pane(&*c);
         let mut s: *const Screen = null();
         let oo = (*client_get_session(c)).options;
         let mut mode = ModeFlag::empty();
@@ -2201,7 +2201,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
                 cx -= ox;
                 cy -= oy;
                 if status_at_line(c) == 0 {
-                    cy += status_line_size(c);
+                    cy += status_line_size(&*c);
                 }
             }
         } else if (*c).overlay.is_none()
@@ -2228,7 +2228,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
                 cy = y.wrapping_sub(oy as i32) as u32;
 
                 if status_at_line(c) == 0 {
-                    cy += status_line_size(c);
+                    cy += status_line_size(&*c);
                 }
             }
             if cursor == 0 {
@@ -3017,7 +3017,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
             (*c).out_fd = -1;
         }
         if (*c).flags.intersects(ClientFlag::CONTROL | ClientFlag::TERMINAL) {
-            events_fire_client("client-created", c);
+            events_fire_client("client-created", (*c).id);
         }
 
         // If this is the first client, load configuration files. Any later
@@ -3198,7 +3198,7 @@ pub unsafe fn server_client_add_client_window(c: *mut Client, id: u32) -> NonNul
 /// current window, or null without a session. tmux 3.5a could give each
 /// client its own active pane (the active-pane client flag), 3.8 removed
 /// that again.
-pub unsafe fn server_client_get_pane(c: *mut Client) -> *mut WindowPane {
+pub unsafe fn server_client_get_pane(c: &Client) -> *mut WindowPane {
     unsafe {
         let s = client_get_session(c);
         if s.is_null() {
@@ -3247,7 +3247,7 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer
             return;
         }
 
-        let Some(wp) = window_copy_view_mode(server_client_get_pane(c)) else { return };
+        let Some(wp) = window_copy_view_mode(server_client_get_pane(&*c)) else { return };
         if parse != 0 {
             while let Some(line) = evb.readline() {
                 window_copy_add(wp, true, &line);

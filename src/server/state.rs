@@ -23,10 +23,12 @@
 //! across the calls it makes.
 //!
 //! A client is in a `RefCell` behind an `Rc`. [`with_client`] borrows one
-//! by id for as long as a closure runs. Borrowing the same client again
-//! inside the closure panics, so the closure works on the client it was
-//! given and calls nothing that could look the client up again. Code
-//! that calls out keeps the `ClientId` and borrows for each access.
+//! by id to read it for as long as a closure runs, and readers may nest.
+//! [`with_client_mut`] borrows one to change it. Any other borrow of the
+//! same client inside that closure panics, so the closure works on the
+//! client it was given and calls nothing that could look the client up
+//! again. Code that calls out keeps the `ClientId` and borrows for each
+//! change.
 //!
 //! The other entities are boxed. A pointer to an entity stays valid
 //! until it is removed, and the lookups in the entity modules
@@ -38,7 +40,7 @@ use std::collections::BTreeMap;
 use std::mem::ManuallyDrop;
 use std::rc::Rc;
 
-use crate::server::client::{Client, ClientId};
+use crate::server::client::{Client, ClientFlag, ClientId};
 use crate::session::{Session, SessionId, Sessions};
 use crate::window::{PaneId, Window, WindowId, WindowPane, WindowPaneTree, Windows};
 
@@ -163,17 +165,47 @@ pub fn live_session_count() -> usize {
     unsafe { (*server_state()).sessions_by_name.len() }
 }
 
-/// Runs `f` on the client `id` of this thread's server, or returns
-/// `None` if there is no such client. A lost client is still there until
-/// nothing waits on it.
+/// Runs `f` on the client `id` of this thread's server to read it, or
+/// returns `None` if there is no such client. A lost client is still
+/// there until nothing waits on it.
+///
+/// # Panics
+/// If the client is being changed: `f` must not be reached from inside
+/// [`with_client_mut`] for the same client (see the module rules).
+pub fn with_client<R>(id: ClientId, f: impl FnOnce(&Client) -> R) -> Option<R> {
+    // SAFETY: the pointer is valid, and the reference to the map ends
+    // when the handle has been cloned, before `f` runs.
+    let client = unsafe { (*server_state()).clients.get(&id).cloned() }?;
+    let client = client.borrow();
+    Some(f(&client))
+}
+
+/// Runs `f` on the client `id` of this thread's server to change it, or
+/// returns `None` if there is no such client.
 ///
 /// # Panics
 /// If the client is already borrowed: `f` must not reach the same client
 /// again (see the module rules).
-pub fn with_client<R>(id: ClientId, f: impl FnOnce(&mut Client) -> R) -> Option<R> {
-    // SAFETY: the pointer is valid, and the reference to the map ends
-    // when the handle has been cloned, before `f` runs.
+pub fn with_client_mut<R>(id: ClientId, f: impl FnOnce(&mut Client) -> R) -> Option<R> {
+    // SAFETY: as in with_client.
     let client = unsafe { (*server_state()).clients.get(&id).cloned() }?;
     let mut client = client.borrow_mut();
     Some(f(&mut client))
+}
+
+/// The ids of the clients of this thread's server that are not lost, as
+/// C's client list would hold them. They are collected first, so the
+/// caller may add or free clients while it goes over them.
+///
+/// # Panics
+/// If a client is being changed (see the module rules).
+pub fn live_client_ids() -> Vec<ClientId> {
+    // SAFETY: the pointer is valid, and the reference to the map ends
+    // with this call, which reaches nothing but the clients' flags.
+    let clients = unsafe { &(*server_state()).clients };
+    clients
+        .iter()
+        .filter(|(_, c)| !c.borrow().flags.intersects(ClientFlag::DEAD))
+        .map(|(&id, _)| id)
+        .collect()
 }

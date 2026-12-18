@@ -27,67 +27,55 @@ pub use store::{Access, AclEvent, AclId, ServerAcl};
 
 use crate::global::with_acl;
 use crate::proc::{proc_get_peer_gid, proc_get_peer_uid};
-use crate::server::client::{Client, ClientFlag};
-use crate::server::clients_iter;
+use crate::server::client::{Client, ClientFlag, ClientId};
+use crate::server::state::{live_client_ids, with_client, with_client_mut};
 
 /// The user and group ID of a client's peer, None where they could not
 /// be read.
-///
-/// # Safety
-/// `c` must be a valid client with a valid peer.
-unsafe fn server_acl_peer_ids(c: *mut Client) -> (Option<u32>, Option<u32>) {
-    unsafe {
-        let uid = proc_get_peer_uid((*c).peer);
-        let gid = proc_get_peer_gid((*c).peer);
-        (
-            (uid != libc::uid_t::MAX).then_some(uid),
-            (gid != libc::gid_t::MAX).then_some(gid),
-        )
-    }
+fn server_acl_peer_ids(c: &Client) -> (Option<u32>, Option<u32>) {
+    let uid = proc_get_peer_uid(c.peer);
+    let gid = proc_get_peer_gid(c.peer);
+    (
+        (uid != libc::uid_t::MAX).then_some(uid),
+        (gid != libc::gid_t::MAX).then_some(gid),
+    )
 }
 
 /// Applies an access check result to a client: no access makes it exit,
 /// otherwise its read only flag follows the access.
-///
-/// # Safety
-/// `c` must be a valid client.
-unsafe fn server_acl_apply(c: *mut Client, access: Option<Access>) {
-    unsafe {
-        match access {
-            None => {
-                (*c).exit_message = Some("access not allowed".to_string());
-                (*c).flags |= ClientFlag::EXIT;
-            }
-            Some(Access::ReadOnly) => (*c).flags |= ClientFlag::READONLY,
-            Some(Access::ReadWrite) => (*c).flags &= !ClientFlag::READONLY,
+fn server_acl_apply(c: &mut Client, access: Option<Access>) {
+    match access {
+        None => {
+            c.exit_message = Some("access not allowed".to_string());
+            c.flags |= ClientFlag::EXIT;
         }
+        Some(Access::ReadOnly) => c.flags |= ClientFlag::READONLY,
+        Some(Access::ReadWrite) => c.flags &= !ClientFlag::READONLY,
     }
 }
 
 /// Checks every client against the list again, after a change.
-///
-/// # Safety
-/// The client registry must hold valid clients.
-unsafe fn server_acl_update(event: Option<AclEvent>) {
+fn server_acl_update(event: Option<AclEvent>) {
     let Some(AclEvent::Changed) = event else {
         return;
     };
-    unsafe {
-        let clients: Vec<(*mut Client, Option<u32>, Option<u32>)> = clients_iter()
-            .map(|c| {
+    let clients: Vec<(ClientId, Option<u32>, Option<u32>)> = live_client_ids()
+        .into_iter()
+        .filter_map(|id| {
+            with_client(id, |c| {
                 let (uid, gid) = server_acl_peer_ids(c);
-                (c, uid, gid)
+                (id, uid, gid)
             })
-            .collect();
-        let access: Vec<Option<Access>> = with_acl(|acl| {
-            clients
-                .iter()
-                .map(|&(_, uid, gid)| acl.check(uid, gid))
-                .collect()
-        });
-        for (&(c, _, _), access) in clients.iter().zip(access) {
-            server_acl_apply(c, access);
-        }
+        })
+        .collect();
+    let access: Vec<Option<Access>> = with_acl(|acl| {
+        clients
+            .iter()
+            .map(|&(_, uid, gid)| acl.check(uid, gid))
+            .collect()
+    });
+    for (&(id, _, _), access) in clients.iter().zip(access) {
+        with_client_mut(id, |c| server_acl_apply(c, access));
     }
 }
 
@@ -104,49 +92,32 @@ pub fn server_acl_allow(id: AclId) {
 }
 
 /// Removes an entry and makes clients that no longer match exit.
-///
-/// # Safety
-/// The client registry must hold valid clients.
-pub unsafe fn server_acl_deny(id: AclId) {
+pub fn server_acl_deny(id: AclId) {
     let event = with_acl(|acl| acl.deny(id));
-    // SAFETY: the caller guarantees the clients are valid.
-    unsafe { server_acl_update(event) };
+    server_acl_update(event);
 }
 
 /// Gives an entry write access and updates the clients.
-///
-/// # Safety
-/// The client registry must hold valid clients.
-pub unsafe fn server_acl_allow_write(id: AclId) {
+pub fn server_acl_allow_write(id: AclId) {
     let event = with_acl(|acl| acl.allow_write(id));
-    // SAFETY: the caller guarantees the clients are valid.
-    unsafe { server_acl_update(event) };
+    server_acl_update(event);
 }
 
 /// Takes write access from an entry and updates the clients.
-///
-/// # Safety
-/// The client registry must hold valid clients.
-pub unsafe fn server_acl_deny_write(id: AclId) {
+pub fn server_acl_deny_write(id: AclId) {
     let event = with_acl(|acl| acl.deny_write(id));
-    // SAFETY: the caller guarantees the clients are valid.
-    unsafe { server_acl_update(event) };
+    server_acl_update(event);
 }
 
 /// Checks a new client. Returns false if it is not allowed, otherwise
 /// sets its read only flag if its entry says so.
-///
-/// # Safety
-/// `c` must be a valid client with a valid peer.
-pub unsafe fn server_acl_join(c: *mut Client) -> bool {
-    unsafe {
-        let (uid, gid) = server_acl_peer_ids(c);
-        let Some(access) = with_acl(|acl| acl.check(uid, gid)) else {
-            return false;
-        };
-        if access == Access::ReadOnly {
-            (*c).flags |= ClientFlag::READONLY;
-        }
-        true
+pub fn server_acl_join(c: &mut Client) -> bool {
+    let (uid, gid) = server_acl_peer_ids(c);
+    let Some(access) = with_acl(|acl| acl.check(uid, gid)) else {
+        return false;
+    };
+    if access == Access::ReadOnly {
+        c.flags |= ClientFlag::READONLY;
     }
+    true
 }

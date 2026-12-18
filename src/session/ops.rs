@@ -391,7 +391,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
             if !(*c).flags.intersects(ClientFlag::CONTROL) {
                 proc_send((*c).peer, MsgType::Ready, -1, null_mut(), 0);
             }
-            events_fire_client("client-attached", c);
+            events_fire_client("client-attached", (*c).id);
             (*c).flags |= ClientFlag::ATTACHED;
             if CFG_FINISHED.load(atomic::Ordering::Acquire) {
                 cfg_show_causes(s);

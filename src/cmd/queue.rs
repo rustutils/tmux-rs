@@ -697,7 +697,7 @@ pub unsafe fn cmdq_find_flag(
 ) -> CmdRetval {
     unsafe {
         if (*flag).flag == 0 {
-            *fs = CmdFindState::from_client(cmdq_get_target_client(item), CmdFindFlags::empty())
+            *fs = CmdFindState::from_client(cmdq_get_target_client(item).as_ref(), CmdFindFlags::empty())
                 .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
             return CmdRetval::Normal;
         }
@@ -787,7 +787,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                     fsp = &raw mut (*item).target;
                 } else if cmd_find_valid_state(&(*(*item).state.as_ptr()).current) {
                     fsp = &raw mut (*(*item).state.as_ptr()).current;
-                } else if let Some(found) = CmdFindState::from_client(cmdq_get_client(item), CmdFindFlags::empty()) {
+                } else if let Some(found) = CmdFindState::from_client(cmdq_get_client(item).as_ref(), CmdFindFlags::empty()) {
                     fs = found;
                     fsp = &raw mut fs;
                 }
@@ -869,7 +869,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                 &raw mut (*item).target
             } else if cmd_find_valid_state(&(*(*item).state.as_ptr()).current) {
                 &raw mut (*(*item).state.as_ptr()).current
-            } else if let Some(found) = CmdFindState::from_client(cmdq_get_client(item), CmdFindFlags::empty()) {
+            } else if let Some(found) = CmdFindState::from_client(cmdq_get_client(item).as_ref(), CmdFindFlags::empty()) {
                 fs = found;
                 &raw mut fs
             } else {

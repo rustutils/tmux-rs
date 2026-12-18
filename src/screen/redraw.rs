@@ -145,7 +145,7 @@ unsafe fn redraw_get_window_offset(c: *mut Client) -> (u32, u32, u32, u32) {
     unsafe {
         let ClientView { ox, oy, sx, sy, .. } = (*c).view;
         let tty_sx = (*c).tty_size().sx;
-        let tty_sy = (*c).tty_size().sy.saturating_sub(status_line_size(c));
+        let tty_sy = (*c).tty_size().sy.saturating_sub(status_line_size(&*c));
         (ox, oy, sx.max(tty_sx), sy.max(tty_sy))
     }
 }
@@ -303,7 +303,7 @@ unsafe fn redraw_set_draw_context(c: *mut Client, cs: Rc<ClientScene>, flags: Re
             } else {
                 null_mut()
             },
-            status_lines: status_line_size(c),
+            status_lines: status_line_size(&*c),
             status_top: options_get_number((*s).options, "status-position") == 0,
             isolates: (*c).flags.intersects(ClientFlag::UTF8) && (*c).with_tty_term(|t| tty_term_has(t, TtyCodeCode::Bidi)),
             default_border: None,

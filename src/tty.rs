@@ -1104,7 +1104,7 @@ unsafe fn tty_target_shown(
                 ctx.place.xoff = rxoff;
                 ctx.place.yoff = ryoff;
                 if status_at_line(c) == 0 {
-                    ctx.place.yoff += status_line_size(c) as i32;
+                    ctx.place.yoff += status_line_size(&*c) as i32;
                 }
                 Shown::Draw(ctx)
             }
@@ -1384,7 +1384,7 @@ pub unsafe fn tty_draw_images(c: *mut Client, wp: *mut WindowPane, s: &mut Scree
                 view: (*c).view,
             };
             if status_at_line(c) == 0 {
-                ctx.place.yoff += status_line_size(c) as i32;
+                ctx.place.yoff += status_line_size(&*c) as i32;
             }
             (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, im));
         }
@@ -1511,7 +1511,7 @@ pub unsafe fn tty_window_bigger(c: *mut Client) -> bool {
         let size = (*c).tty_size();
         let w = winlink_window((*client_get_session(c)).curw_id());
 
-        size.sx < (*w).state.sx || size.sy - status_line_size(c) < (*w).state.sy
+        size.sx < (*w).state.sx || size.sy - status_line_size(&*c) < (*w).state.sy
     }
 }
 
@@ -1524,9 +1524,9 @@ pub unsafe fn tty_window_bigger(c: *mut Client) -> bool {
 pub unsafe fn tty_window_offset1(c: *mut Client) -> ClientView {
     unsafe {
         let w = winlink_window((*client_get_session(c)).curw_id());
-        let wp = server_client_get_pane(c);
+        let wp = server_client_get_pane(&*c);
         let (tsx, tsy) = ((*c).tty_size().sx, (*c).tty_size().sy);
-        let lines: u32 = status_line_size(c);
+        let lines: u32 = status_line_size(&*c);
 
         if tsx >= (*w).state.sx && tsy - lines >= (*w).state.sy {
             (*c).pan_window = None;

@@ -362,7 +362,7 @@ pub unsafe fn server_client_prompt_cursor(c: *mut Client, wp: *mut WindowPane) -
         }
         let mut cy = (py as u32).wrapping_sub(oy);
         if status_at_line(c) == 0 {
-            cy += status_line_size(c);
+            cy += status_line_size(&*c);
         }
         Some(((px as u32).wrapping_sub(ox), cy, true))
     }

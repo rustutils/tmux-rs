@@ -48,7 +48,8 @@ use crate::global::with_events;
 use crate::hooks::hooks_event;
 use crate::hooks::monitor::hooks_monitor_event;
 use crate::links::Winlink;
-use crate::server::client::Client;
+use crate::server::client::{Client, ClientId};
+use crate::server::state::with_client;
 use crate::session::{Session, SessionId, session_alive, session_from_id};
 use crate::window::{
     PaneId, Window, WindowId, WindowPane, pane_from_id, window_from_id, window_has_pane,
@@ -71,15 +72,10 @@ pub fn events_has_sink(name: &str, sink: Sink) -> bool {
 }
 
 /// A client as a payload value, by ID with its name.
-///
-/// # Safety
-/// `c` must be a valid client.
-pub unsafe fn payload_client(c: *mut Client) -> PayloadValue {
-    unsafe {
-        PayloadValue::Client {
-            id: (*c).id,
-            name: (*c).name.clone(),
-        }
+pub fn payload_client(c: &Client) -> PayloadValue {
+    PayloadValue::Client {
+        id: c.id,
+        name: c.name.clone(),
     }
 }
 
@@ -272,14 +268,14 @@ pub unsafe fn events_fire(name: &str, mut payload: Payload, item: *mut CmdqItem)
 /// command target, the payload C's client events and set-hook -E carry.
 ///
 /// # Safety
-/// `fs` must be a valid find state and `c` null or a valid client.
+/// `fs` must be a valid find state.
 pub unsafe fn payload_add_find_state(
     payload: &mut Payload,
-    c: *mut Client,
+    c: Option<&Client>,
     fs: *const CmdFindState,
 ) {
     unsafe {
-        if !c.is_null() {
+        if let Some(c) = c {
             payload.set("client", payload_client(c));
         }
         if let Some(s) = (*fs).s.and_then(|id| session_from_id(id)) {
@@ -302,24 +298,29 @@ pub unsafe fn payload_add_find_state(
 /// The payload of a client event: the client and where it is.
 ///
 /// # Safety
-/// `c` must be a valid client.
-pub unsafe fn payload_for_client(c: *mut Client) -> Payload {
+/// The server must hold valid sessions, windows and panes.
+pub unsafe fn payload_for_client(c: &Client) -> Payload {
     unsafe {
-        let fs = CmdFindState::from_client(c, CmdFindFlags::empty())
+        let fs = CmdFindState::from_client(Some(c), CmdFindFlags::empty())
             .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
         let mut payload = Payload::new();
         payload.set_target(payload_target(&raw const fs));
-        payload_add_find_state(&mut payload, c, &raw const fs);
+        payload_add_find_state(&mut payload, Some(c), &raw const fs);
         payload
     }
 }
 
-/// Fires a client event.
+/// Fires a client event, unless the client is gone. The client is only
+/// borrowed while the payload is built, not while the event runs.
 ///
 /// # Safety
-/// `c` must be a valid client.
-pub unsafe fn events_fire_client(name: &str, c: *mut Client) {
-    unsafe { events_fire(name, payload_for_client(c), null_mut()) }
+/// The server must hold valid sessions, windows and panes.
+pub unsafe fn events_fire_client(name: &str, id: ClientId) {
+    unsafe {
+        if let Some(payload) = with_client(id, |c| payload_for_client(c)) {
+            events_fire(name, payload, null_mut());
+        }
+    }
 }
 
 /// The payload of a session event. A session that is being destroyed

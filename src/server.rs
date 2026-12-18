@@ -487,7 +487,7 @@ unsafe fn server_accept_fire(readable: bool) {
             return;
         }
         let c = server_client_create(newfd);
-        if !server_acl_join(c) {
+        if !server_acl_join(&mut *c) {
             (*c).exit_message = Some("access not allowed".to_string());
             (*c).retval = 1;
             (*c).flags |= ClientFlag::EXIT;

@@ -185,7 +185,7 @@ pub unsafe fn place_view(tc: *mut Client, item: *mut CmdqItem) -> PlaceView {
 
         let at_line = status_at_line(tc);
         let status = (at_line != -1).then(|| {
-            let lines = status_line_size(tc);
+            let lines = status_line_size(&*tc);
             let idx = (*target).wl.map(|wl| winlink_of(Some(wl)).idx as u32);
             let window_range = (0..lines).find_map(|line| {
                 (*tc).status.entries()[line as usize]

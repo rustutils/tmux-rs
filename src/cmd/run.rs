@@ -1012,7 +1012,7 @@ unsafe fn cmd_apply_effects(
                         let target = cmdq_get_target(item);
                         let mut payload = Payload::new();
                         payload.set_target(crate::events::payload_target(target));
-                        crate::events::payload_add_find_state(&mut payload, cmdq_get_client(item), target);
+                        crate::events::payload_add_find_state(&mut payload, cmdq_get_client(item).as_ref(), target);
                         crate::events::events_fire(&name, payload, null_mut());
                     }
                 }

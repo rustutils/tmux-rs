@@ -126,16 +126,16 @@ pub unsafe fn status_at_line(c: *mut Client) -> i32 {
             return -1;
         }
         // The session is there for a client with a status line.
-        line::at_line(off, (*s).statusat, (*c).tty_size().sy, status_line_size(c))
+        line::at_line(off, (*s).statusat, (*c).tty_size().sy, status_line_size(&*c))
     }
 }
 
 /// Get size of status line for client's session. 0 means off.
-pub unsafe fn status_line_size(c: *mut Client) -> u32 {
+pub unsafe fn status_line_size(c: &Client) -> u32 {
     unsafe {
         let s: *mut Session = client_get_session(c);
 
-        if (*c)
+        if c
             .flags
             .intersects(ClientFlag::STATUSOFF | ClientFlag::CONTROL)
         {
@@ -152,7 +152,7 @@ pub unsafe fn status_line_size(c: *mut Client) -> u32 {
 unsafe fn status_prompt_line_at(c: *mut Client) -> u32 {
     unsafe {
         let s = client_get_session(c);
-        let lines = status_line_size(c);
+        let lines = status_line_size(&*c);
         if lines == 0 {
             return 0;
         }
@@ -169,7 +169,7 @@ unsafe fn status_prompt_line_at(c: *mut Client) -> u32 {
 pub unsafe fn status_prompt_screen_line(c: *mut Client) -> u32 {
     unsafe {
         let top = options_get_number((*client_get_session(c)).options, "status-position") == 0;
-        line::prompt_screen_line(top, (*c).tty_size().sy, status_line_size(c), status_prompt_line_at(c))
+        line::prompt_screen_line(top, (*c).tty_size().sy, status_line_size(&*c), status_prompt_line_at(c))
     }
 }
 
@@ -190,7 +190,7 @@ fn status_new_screen(sx: u32, sy: u32) -> Screen {
 /// Save old status line.
 unsafe fn status_push_screen(c: *mut Client) {
     unsafe {
-        let (sx, lines) = ((*c).tty_size().sx, status_line_size(c));
+        let (sx, lines) = ((*c).tty_size().sx, status_line_size(&*c));
         (*c).status.push(|| status_new_screen(sx, lines));
     }
 }
@@ -232,7 +232,7 @@ pub unsafe fn status_redraw(c: *mut Client) -> i32 {
         }
 
         // No status line?
-        let lines = status_line_size(c);
+        let lines = status_line_size(&*c);
         if (*c).tty_size().sy == 0 || lines == 0 {
             return 1;
         }
@@ -418,7 +418,7 @@ pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
         if (*c).tty_size().sx == 0 || (*c).tty_size().sy == 0 {
             return 0;
         }
-        let lines = line::overlay_lines(status_line_size(c));
+        let lines = line::overlay_lines(status_line_size(&*c));
         let messageline = line::prompt_line(lines, status_prompt_line_at(c));
         let (base, Some(active)) = (*c).status.base_and_active() else {
             return 0;
@@ -628,7 +628,7 @@ pub unsafe fn status_prompt_redraw(c: *mut Client) -> i32 {
         if (*c).tty_size().sx == 0 || (*c).tty_size().sy == 0 {
             return 0;
         }
-        let lines = line::overlay_lines(status_line_size(c));
+        let lines = line::overlay_lines(status_line_size(&*c));
         let promptline = line::prompt_line(lines, status_prompt_line_at(c));
         let (ax, aw) = status_message_area(c);
         let (base, Some(active)) = (*c).status.base_and_active() else {

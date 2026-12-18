@@ -21,9 +21,10 @@ use crate::ffi::function_name;
 use crate::layout::layout_resize;
 use crate::options::{options_get_number, options_get_string};
 use crate::server::client::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, client_get_session, server_client_get_client_window,
+    CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientFlag, client_get_session,
 };
 use crate::server::clients_iter;
+use crate::server::state::{live_client_ids, with_client};
 use crate::server::fns::server_redraw_window;
 use crate::session::{Session, session_has, sessions_iter};
 use crate::status::{status_line_size, status_update_cache};
@@ -100,43 +101,42 @@ pub unsafe fn resize_window(w: *mut Window, mut sx: u32, mut sy: u32, xpixel: i3
 /// is asked only for clients with a session, as C asks it only for
 /// clients it does not ignore.
 unsafe fn size_clients(
-    given: *mut Client,
+    given: Option<ClientId>,
     w: *mut Window,
-    skip: impl Fn(*mut Client) -> bool,
+    skip: impl Fn(&Client) -> bool,
 ) -> Vec<SizeClient> {
-    unsafe {
-        clients_iter()
-            .map(|c| {
+    live_client_ids()
+        .into_iter()
+        .filter_map(|id| {
+            // SAFETY: the caller passes null or a valid window, and a
+            // client's session is valid.
+            with_client(id, |c| unsafe {
                 let s = client_get_session(c);
-                let cw = if w.is_null() {
-                    null_mut()
-                } else {
-                    server_client_get_client_window(c, (*w).id)
-                };
+                let cw = if w.is_null() { None } else { c.windows.get(&(*w).id) };
                 SizeClient {
                     attached: !s.is_null(),
-                    flags: (*c).flags,
-                    given: c == given,
+                    flags: c.flags,
+                    given: Some(id) == given,
                     skipped: !s.is_null() && skip(c),
                     has_window: !s.is_null() && !w.is_null() && session_has(s, &*w),
-                    latest: !w.is_null() && Some((*c).id) == (*w).latest,
+                    latest: !w.is_null() && Some(id) == (*w).latest,
                     // C's unsigned sum: a terminal no taller than its
                     // status lines wraps, and such a client is never
                     // the smallest.
-                    size: ((*c).tty_size().sx, (*c).tty_size().sy.wrapping_sub(status_line_size(c))),
-                    window_size: (!cw.is_null()).then(|| ((*cw).sx, (*cw).sy)),
-                    pixels: ((*c).tty_size().xpixel, (*c).tty_size().ypixel),
+                    size: (c.tty_size().sx, c.tty_size().sy.wrapping_sub(status_line_size(c))),
+                    window_size: cw.map(|cw| (cw.sx, cw.sy)),
+                    pixels: (c.tty_size().xpixel, c.tty_size().ypixel),
                 }
             })
-            .collect()
-    }
+        })
+        .collect()
 }
 
 /// Whether client `c` does not count for sizes (`window_size::ignores_size`).
-pub unsafe fn ignore_client_size(c: *mut Client) -> bool {
+pub unsafe fn ignore_client_size(c: ClientId) -> bool {
     unsafe {
-        let all = size_clients(null_mut(), null_mut(), |_| false);
-        let me = clients_iter().position(|loop_| loop_ == c);
+        let all = size_clients(None, null_mut(), |_| false);
+        let me = live_client_ids().into_iter().position(|id| id == c);
         me.is_some_and(|i| ignores_size(&all[i], &all))
     }
 }
@@ -159,7 +159,7 @@ pub unsafe fn default_window_size(
         // in the session when there is no window yet. For window-size
         // latest too (3.8), so a client attached elsewhere does not size
         // a new session.
-        let clients = size_clients(c, w, |loop_| {
+        let clients = size_clients(c.as_ref().map(|c| c.id), w, |loop_| {
             if w.is_null() {
                 client_get_session(loop_) != s
             } else {
@@ -177,7 +177,7 @@ pub unsafe fn default_window_size(
 /// Whether `loop_` does not count for window `w`: its session has no
 /// current window, or, with aggressive-resize (`current`), `w` is not
 /// its current window, or else its session does not have `w`.
-unsafe fn recalculate_size_skip_client(loop_: *mut Client, current: bool, w: *mut Window) -> bool {
+unsafe fn recalculate_size_skip_client(loop_: &Client, current: bool, w: *mut Window) -> bool {
     unsafe {
         let s = client_get_session(loop_);
         if (*s).curw().is_none() {
@@ -208,7 +208,7 @@ pub unsafe fn recalculate_size(w: *mut Window, now: i32) {
                 .unwrap();
         let current = options_get_number((*w).options, "aggressive-resize") != 0;
 
-        let clients = size_clients(null_mut(), w, |c| recalculate_size_skip_client(c, current, w));
+        let clients = size_clients(None, w, |c| recalculate_size_skip_client(c, current, w));
         let found = calculate_size(type_, Some(((*w).state.manual_sx, (*w).state.manual_sy)), &clients);
         let manual = type_ == WindowSizeOption::Manual;
         match (*w).state.size_change(found, now != 0, manual) {
@@ -250,7 +250,7 @@ pub unsafe fn recalculate_sizes_now(now: i32) {
             if !s.is_null() && !((*c).flags.intersects(CLIENT_UNATTACHEDFLAGS)) {
                 (*s).attached += 1;
             }
-            if ignore_client_size(c) {
+            if ignore_client_size((*c).id) {
                 continue;
             }
             if (*c).tty_size().sy <= (*s).statuslines || ((*c).flags.intersects(ClientFlag::CONTROL)) {

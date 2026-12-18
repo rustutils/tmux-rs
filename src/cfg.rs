@@ -17,7 +17,7 @@ use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
 
-use crate::server::state::with_client;
+use crate::server::state::{with_client, with_client_mut};
 use crate::cmd::CmdRetval;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::parse::{
@@ -281,7 +281,7 @@ pub fn source_file_enter(client: Option<ClientId>) {
             SOURCE_FILE_DEPTH.set(SOURCE_FILE_DEPTH.get() + 1);
             Some(SOURCE_FILE_DEPTH.get())
         }
-        Some(id) => with_client(id, |c| {
+        Some(id) => with_client_mut(id, |c| {
             c.source_file_depth += 1;
             c.source_file_depth
         }),
@@ -310,7 +310,7 @@ unsafe fn source_file_done_cb(item: *mut CmdqItem, client: Option<ClientId>) -> 
             }
             Some(id) => {
                 // A client that is gone has no depth to lower.
-                with_client(id, |c| {
+                with_client_mut(id, |c| {
                     c.source_file_depth = c.source_file_depth.saturating_sub(1);
                     log_debug!("source_file_done_cb: depth now {}", c.source_file_depth);
                 });

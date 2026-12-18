@@ -118,11 +118,15 @@ static CMD_FIND_PANE_TABLE: [[&str; 2]; 15] = [
     ["{right-of}", "{right-of}"],
 ];
 
-pub unsafe fn cmd_find_inside_pane(c: *mut Client) -> *mut WindowPane {
+/// The pane client `c` runs in, or null.
+///
+/// # Safety
+/// The server must hold valid panes.
+pub unsafe fn cmd_find_inside_pane(c: Option<&Client>) -> *mut WindowPane {
     unsafe {
-        if c.is_null() {
+        let Some(c) = c else {
             return null_mut();
-        }
+        };
 
         // The pane whose terminal is the client's, or none: C's loop
         // ends with NULL when nothing matched.
@@ -131,14 +135,14 @@ pub unsafe fn cmd_find_inside_pane(c: *mut Client) -> *mut WindowPane {
             .copied()
             .find(|&wp| {
                 (*wp).fd != -1
-                    && (*c).ttyname.as_deref().is_some_and(|tn| {
+                    && c.ttyname.as_deref().is_some_and(|tn| {
                         (*wp).tty_name() == tn.as_bytes()
                     })
             })
             .unwrap_or(null_mut());
 
         if wp.is_null()
-            && let Some(value) = (*c).environ.value(b"TMUX_PANE")
+            && let Some(value) = c.environ.value(b"TMUX_PANE")
         {
             wp = window_pane_find_by_id_str(std::str::from_utf8(value).unwrap_or(""));
         }
@@ -961,12 +965,12 @@ impl CmdFindState {
     /// [`CmdFindState::from_nothing`].
     ///
     /// # Safety
-    /// `c` must be null or a valid client.
-    pub unsafe fn from_client(c: *mut Client, flags: CmdFindFlags) -> Option<Self> {
+    /// The server must hold valid sessions, windows and panes.
+    pub unsafe fn from_client(c: Option<&Client>, flags: CmdFindFlags) -> Option<Self> {
         unsafe {
-            if c.is_null() {
+            let Some(c) = c else {
                 return Self::from_nothing(flags);
-            }
+            };
 
             let s = client_get_session(c);
             if !s.is_null() {
@@ -984,7 +988,7 @@ impl CmdFindState {
                 return Some(fs);
             }
 
-            let wp = cmd_find_inside_pane(c);
+            let wp = cmd_find_inside_pane(Some(c));
             if !wp.is_null() {
                 let mut fs = Self::cleared(flags);
                 fs.w = (*wp).window;
@@ -1188,7 +1192,7 @@ pub unsafe fn cmd_find_target(
         } else if cmd_find_valid_state(&*cmdq_get_current(item)) {
             current = *cmdq_get_current(item);
             log_debug!("{}: current is from queue", function_name!());
-        } else if let Some(from_client) = CmdFindState::from_client(cmdq_get_client(item), flags) {
+        } else if let Some(from_client) = CmdFindState::from_client(cmdq_get_client(item).as_ref(), flags) {
             current = from_client;
             log_debug!("{}: current is from client", function_name!());
         } else {
@@ -1480,7 +1484,7 @@ pub unsafe fn cmd_find_current_client(item: *mut CmdqItem, quiet: i32) -> *mut C
         let mut found: *mut Client = null_mut();
         if !c.is_null()
             && ({
-                wp = cmd_find_inside_pane(c);
+                wp = cmd_find_inside_pane(c.as_ref());
                 !wp.is_null()
             })
         {

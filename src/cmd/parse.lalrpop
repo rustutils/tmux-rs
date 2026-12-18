@@ -57,7 +57,7 @@ pub Expanded: Vec<u8> = {
       let fs = if cmd_find_valid_state(&(*pi).fs) {
         (*pi).fs
       } else {
-        CmdFindState::from_client(c, CmdFindFlags::empty())
+        CmdFindState::from_client(c.as_ref(), CmdFindFlags::empty())
           .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
       };
       let mut ft = format_create(c, (*pi).item, FORMAT_NONE, flags);
