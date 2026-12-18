@@ -130,7 +130,7 @@ fn like_3_8(setup: &[&[&str]], steps: &[Step]) {
 }
 
 #[test]
-fn a_drag_selects_and_a_new_one_starts_again_like_3_8() {
+fn a_drag_selects_and_a_new_one_starts_again() {
     like_3_8(
         &[],
         &[
@@ -143,7 +143,7 @@ fn a_drag_selects_and_a_new_one_starts_again_like_3_8() {
 }
 
 #[test]
-fn a_drag_from_an_end_of_the_selection_moves_that_end_like_3_8() {
+fn a_drag_from_an_end_of_the_selection_moves_that_end() {
     like_3_8(
         &[],
         &[
@@ -157,7 +157,7 @@ fn a_drag_from_an_end_of_the_selection_moves_that_end_like_3_8() {
 }
 
 #[test]
-fn a_drag_from_inside_the_selection_moves_the_nearer_end_like_3_8() {
+fn a_drag_from_inside_the_selection_moves_the_nearer_end() {
     like_3_8(
         &[],
         &[
@@ -172,7 +172,7 @@ fn a_drag_from_inside_the_selection_moves_the_nearer_end_like_3_8() {
 }
 
 #[test]
-fn a_drag_after_a_double_click_like_3_8() {
+fn a_drag_after_a_double_click() {
     like_3_8(
         &[],
         &[
@@ -187,7 +187,7 @@ fn a_drag_after_a_double_click_like_3_8() {
 }
 
 #[test]
-fn a_drag_with_line_numbers_like_3_8() {
+fn a_drag_with_line_numbers() {
     like_3_8(
         &[&["set", "-g", "copy-mode-line-numbers", "absolute"]],
         &[
@@ -199,7 +199,7 @@ fn a_drag_with_line_numbers_like_3_8() {
 }
 
 #[test]
-fn a_rectangle_drag_like_3_8() {
+fn a_rectangle_drag() {
     like_3_8(
         &[],
         &[
