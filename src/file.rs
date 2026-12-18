@@ -13,7 +13,8 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::ffi::{CStr, CString, OsStr, c_void};
+use std::ffi::{CString, OsString, c_void};
+use std::path::{Path, PathBuf};
 use std::io::{Read as _, Write as _};
 use std::mem::size_of;
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt};
@@ -53,7 +54,7 @@ pub struct FileKey {
 pub struct FileEvent<'a> {
     /// The file's client: null when it has none or it is gone.
     pub client: *mut Client,
-    pub path: &'a CStr,
+    pub path: &'a Path,
     pub error: i32,
     pub closed: bool,
     /// What was read and not yet used.
@@ -79,7 +80,7 @@ pub struct ClientFile {
     key: FileKey,
     peer: PeerId,
 
-    path: CString,
+    path: PathBuf,
     buffer: Evbuffer,
 
     /// I/O buffer for local file operations (output in write mode, input in read mode).
@@ -137,7 +138,7 @@ fn file_create(key: FileKey, peer: PeerId, notify: FileNotify) -> *mut ClientFil
     let cf = Box::new(ClientFile {
         key,
         peer,
-        path: CString::default(),
+        path: PathBuf::new(),
         buffer: Evbuffer::new(),
         event_buf: Evbuffer::new(),
         event_io: None,
@@ -242,15 +243,17 @@ pub fn file_fire_done(key: FileKey) {
 
 /// `file` as an absolute path: as it is if it starts with `/`, otherwise
 /// under the client's working directory.
-pub unsafe fn file_get_path(c: *mut Client, file: &CStr) -> CString {
+pub unsafe fn file_get_path(c: *mut Client, file: &Path) -> PathBuf {
     unsafe {
-        if file.to_bytes().starts_with(b"/") {
+        if file.as_os_str().as_bytes().starts_with(b"/") {
             file.to_owned()
         } else {
+            // Joined with a / even after a directory that ends in one, as
+            // 3.8 joins them.
             let mut path = OsStringExt::into_vec(server_client_get_cwd(c, null_mut()).into_os_string());
             path.push(b'/');
-            path.extend_from_slice(file.to_bytes());
-            CString::new(path).unwrap()
+            path.extend_from_slice(file.as_os_str().as_bytes());
+            PathBuf::from(OsString::from_vec(path))
         }
     }
 }
@@ -292,7 +295,7 @@ unsafe fn file_print_to(c: *mut Client, stream: i32, add: impl FnOnce(&mut Evbuf
             file_push(key);
         } else {
             let cf = file_create_with_client(c, stream, FileNotify::None);
-            c"-".clone_into(&mut (*cf).path);
+            (*cf).path = PathBuf::from("-");
 
             add(&mut (*cf).buffer);
 
@@ -326,8 +329,9 @@ pub unsafe fn file_error_fmt(c: *mut Client, args: std::fmt::Arguments) {
 /// The message asking a client to open `path`: `header` (a `MsgWriteOpen`
 /// or `MsgReadOpen`) followed by the path and its NUL. Fails with E2BIG if
 /// it is too long for one imsg.
-fn file_open_message(path: &CStr, header: &[i32]) -> Result<Vec<u8>, i32> {
-    let msglen = path.to_bytes_with_nul().len() + size_of_val(header);
+fn file_open_message(path: &Path, header: &[i32]) -> Result<Vec<u8>, i32> {
+    let path = path.as_os_str().as_bytes();
+    let msglen = path.len() + 1 + size_of_val(header);
     if msglen > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
         return Err(E2BIG);
     }
@@ -335,13 +339,14 @@ fn file_open_message(path: &CStr, header: &[i32]) -> Result<Vec<u8>, i32> {
     for field in header {
         msg.extend_from_slice(&field.to_ne_bytes());
     }
-    msg.extend_from_slice(path.to_bytes_with_nul());
+    msg.extend_from_slice(path);
+    msg.push(0);
     Ok(msg)
 }
 
 pub unsafe fn file_write(
     c: *mut Client,
-    path: &CStr,
+    path: &Path,
     flags: i32,
     data: &[u8],
     cb: Option<FileCb>,
@@ -352,8 +357,8 @@ pub unsafe fn file_write(
         let key = (*cf).key;
 
         let fd;
-        if path.to_bytes() == b"-" {
-            c"-".clone_into(&mut (*cf).path);
+        if path.as_os_str().as_bytes() == b"-" {
+            (*cf).path = PathBuf::from("-");
 
             fd = STDOUT_FILENO;
             if c.is_null()
@@ -376,7 +381,7 @@ pub unsafe fn file_write(
                     .create(true)
                     .append(append)
                     .truncate(!append)
-                    .open(OsStr::from_bytes((*cf).path.to_bytes()));
+                    .open(&(*cf).path);
                 match file {
                     Err(e) => (*cf).error = e.raw_os_error().unwrap_or(EIO),
                     Ok(mut file) => {
@@ -408,15 +413,15 @@ pub unsafe fn file_write(
 /// Starts reading `path` for client `c`. Returns the file's key while
 /// it is being read, None when it is already done (its callback runs
 /// from the event loop either way).
-pub unsafe fn file_read(c: *mut Client, path: &CStr, cb: Option<FileCb>) -> Option<FileKey> {
+pub unsafe fn file_read(c: *mut Client, path: &Path, cb: Option<FileCb>) -> Option<FileKey> {
     unsafe {
         let stream = FILE_NEXT_STREAM.fetch_add(1, atomic::Ordering::Relaxed);
         let cf = file_create_with_client(c, stream, cb.map_or(FileNotify::None, FileNotify::Server));
         let key = (*cf).key;
 
         let fd;
-        if path.to_bytes() == b"-" {
-            c"-".clone_into(&mut (*cf).path);
+        if path.as_os_str().as_bytes() == b"-" {
+            (*cf).path = PathBuf::from("-");
 
             fd = STDIN_FILENO;
             if c.is_null()
@@ -433,7 +438,7 @@ pub unsafe fn file_read(c: *mut Client, path: &CStr, cb: Option<FileCb>) -> Opti
             fd = -1;
             if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {
                 // No client to read it, so read the file here.
-                match std::fs::File::open(OsStr::from_bytes((*cf).path.to_bytes())) {
+                match std::fs::File::open(&(*cf).path) {
                     Err(e) => (*cf).error = e.raw_os_error().unwrap_or(EIO),
                     Ok(mut file) => {
                         // What was read before an error is kept, as C's
