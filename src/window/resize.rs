@@ -145,7 +145,7 @@ pub unsafe fn ignore_client_size(c: ClientId) -> bool {
 /// -A and -a), from client `c` and the others (`window_size::default_size`).
 /// `type_` is window-size when not given.
 pub unsafe fn default_window_size(
-    c: *mut Client,
+    c: Option<&Client>,
     s: *mut Session,
     w: *mut Window,
     type_: Option<WindowSizeOption>,
@@ -159,7 +159,7 @@ pub unsafe fn default_window_size(
         // in the session when there is no window yet. For window-size
         // latest too (3.8), so a client attached elsewhere does not size
         // a new session.
-        let clients = size_clients(c.as_ref().map(|c| c.id), w, |loop_| {
+        let clients = size_clients(c.map(|c| c.id), w, |loop_| {
             if w.is_null() {
                 client_get_session(loop_) != s
             } else {

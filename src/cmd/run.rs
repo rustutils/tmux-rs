@@ -1121,7 +1121,7 @@ unsafe fn cmd_apply_effects(
                         }
                         LockTarget::Client(id) => {
                             if let Some(c) = client_from_id(id) {
-                                server_lock_client(c);
+                                server_lock_client(&mut *c);
                             }
                         }
                     }

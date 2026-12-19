@@ -783,7 +783,7 @@ pub unsafe fn server_client_open(c: *mut Client) -> Result<(), String> {
             return Err("not a terminal".to_string());
         }
 
-        match tty_term_create(c) {
+        match tty_term_create(&mut *c) {
             Ok(term) => {
                 // The utf8 feature makes the client one with UTF-8.
                 if term.features().has_utf8() {
@@ -2209,7 +2209,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
                 }
             }
         } else if (*c).overlay.is_none()
-            && let Some((px, py, shown)) = prompt::server_client_prompt_cursor(c, wp)
+            && let Some((px, py, shown)) = prompt::server_client_prompt_cursor(&*c, wp)
         {
             // The cursor of a pane prompt, in its style.
             cx = px;

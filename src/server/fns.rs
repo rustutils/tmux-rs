@@ -169,7 +169,7 @@ pub unsafe fn server_lock() {
     unsafe {
         for c in clients_iter() {
             if !client_get_session(&*c).is_null() {
-                server_lock_client(c);
+                server_lock_client(&mut *c);
             }
         }
     }
@@ -179,38 +179,38 @@ pub unsafe fn server_lock_session(s: *mut Session) {
     unsafe {
         for c in clients_iter() {
             if client_get_session(&*c) == s {
-                server_lock_client(c);
+                server_lock_client(&mut *c);
             }
         }
     }
 }
 
-pub unsafe fn server_lock_client(c: *mut Client) {
+pub unsafe fn server_lock_client(c: &mut Client) {
     unsafe {
-        if (*c).flags.intersects(ClientFlag::CONTROL) {
+        if c.flags.intersects(ClientFlag::CONTROL) {
             return;
         }
 
-        if (*c).flags.intersects(ClientFlag::SUSPENDED) {
+        if c.flags.intersects(ClientFlag::SUSPENDED) {
             return;
         }
 
-        let cmd = options_get_string((*client_get_session(&*c)).options, "lock-command");
+        let cmd = options_get_string((*client_get_session(c)).options, "lock-command");
         let cmd = cmd.to_bytes_with_nul();
         if cmd.len() == 1 || cmd.len() > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
             return;
         }
 
-        (*c).with_tty(|tty| {
+        c.with_tty(|tty| {
             tty_stop_tty(tty);
             for code in [TtyCodeCode::Smcup, TtyCodeCode::Clear, TtyCodeCode::E3] {
                 tty_raw(tty, tty_term_string(tty.term(), code));
             }
         });
 
-        (*c).flags |= ClientFlag::SUSPENDED;
+        c.flags |= ClientFlag::SUSPENDED;
         proc_send(
-            (*c).peer,
+            c.peer,
             MsgType::Lock,
             -1,
             cmd.as_ptr().cast(),

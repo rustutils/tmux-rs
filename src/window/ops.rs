@@ -343,7 +343,7 @@ unsafe fn resize_window(resize: ResizeWindow) {
                 Fit::Largest => WindowSizeOption::Largest,
                 Fit::Smallest => WindowSizeOption::Smallest,
             };
-            let size = default_window_size(null_mut(), s, w, Some(size));
+            let size = default_window_size(None, s, w, Some(size));
             (sx, sy) = (size.sx, size.sy);
         }
 

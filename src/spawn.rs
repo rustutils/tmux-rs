@@ -253,7 +253,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
                 return Err(format!("couldn't add window {idx}"));
             };
             let size = default_window_size(
-                sc.tc.and_then(|id| client_from_id(id)).unwrap_or(null_mut()),
+                sc.tc.and_then(|id| client_from_id(id)).and_then(|c| c.as_ref()),
                 s,
                 null_mut(),
                 None,

@@ -92,7 +92,7 @@
 4 src/style.rs
 13 src/tmux.rs
 5 src/tty/keys.rs
-4 src/tty/term.rs
+2 src/tty/term.rs
 40 src/tty.rs
 5 src/utempter.rs
 2 src/wait_channel.rs

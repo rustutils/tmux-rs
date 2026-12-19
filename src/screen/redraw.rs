@@ -703,7 +703,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
             };
             for &loop_ in &panes {
                 if (wp.is_null() && window_pane_visible(loop_)) || loop_ == wp {
-                    prompt::redraw_draw_pane_prompt(c, &view, loop_);
+                    prompt::redraw_draw_pane_prompt(&*c, &view, loop_);
                 }
             }
         }

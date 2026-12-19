@@ -341,35 +341,30 @@ pub fn tty_term_apply_overrides(term: &mut Term) {
 /// capabilities and features it sent (`tty_term_create`), or says why
 /// the terminal cannot be used. The features found on the way are
 /// added to the client's.
-///
-/// # Safety
-/// `c` must be a valid client and the global options set up.
-pub unsafe fn tty_term_create(c: *mut Client) -> Result<Box<Term>, String> {
-    unsafe {
-        let name = (*c).term_name.as_deref().unwrap_or("").as_bytes().to_vec();
-        let caps: Vec<&[u8]> = (*c).term_caps.iter().map(Vec::as_slice).collect();
-        let feature_lists = tty_term_matching("terminal-features", &name);
-        let overrides = tty_term_matching("terminal-overrides", &name);
-        let colorterm = (*c).environ.value(b"COLORTERM").map(<[u8]>::to_vec);
-        if let Some(value) = &colorterm {
-            log_debug!("{} COLORTERM={}", (*c).name, String::from_utf8_lossy(value));
-        }
-
-        let feature_lists: Vec<&str> = feature_lists.iter().map(String::as_str).collect();
-        let overrides: Vec<&str> = overrides.iter().map(String::as_str).collect();
-        let (term, feat, disabled) = Term::create(&TermInput {
-            name: &name,
-            caps: &caps,
-            features: (*c).term_features,
-            disabled: (*c).term_nofeatures,
-            feature_lists: &feature_lists,
-            overrides: &overrides,
-            colorterm: colorterm.as_deref(),
-        })?;
-        (*c).term_features = feat;
-        (*c).term_nofeatures = disabled;
-        Ok(Box::new(term))
+pub fn tty_term_create(c: &mut Client) -> Result<Box<Term>, String> {
+    let name = c.term_name.as_deref().unwrap_or("").as_bytes().to_vec();
+    let caps: Vec<&[u8]> = c.term_caps.iter().map(Vec::as_slice).collect();
+    let feature_lists = tty_term_matching("terminal-features", &name);
+    let overrides = tty_term_matching("terminal-overrides", &name);
+    let colorterm = c.environ.value(b"COLORTERM").map(<[u8]>::to_vec);
+    if let Some(value) = &colorterm {
+        log_debug!("{} COLORTERM={}", c.name, String::from_utf8_lossy(value));
     }
+
+    let feature_lists: Vec<&str> = feature_lists.iter().map(String::as_str).collect();
+    let overrides: Vec<&str> = overrides.iter().map(String::as_str).collect();
+    let (term, feat, disabled) = Term::create(&TermInput {
+        name: &name,
+        caps: &caps,
+        features: c.term_features,
+        disabled: c.term_nofeatures,
+        feature_lists: &feature_lists,
+        overrides: &overrides,
+        colorterm: colorterm.as_deref(),
+    })?;
+    c.term_features = feat;
+    c.term_nofeatures = disabled;
+    Ok(Box::new(term))
 }
 
 /// Reads a list of feature names for client `c`

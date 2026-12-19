@@ -1008,7 +1008,7 @@ unsafe fn control_check_subs_timer_fire(cid: ClientId) {
         let Some(items) = control_state(&mut *c).map(|cs| crate::monitor::monitor_items(&cs.subs)) else {
             return;
         };
-        let observed = crate::monitor::monitor_observe(&items, c, s);
+        let observed = crate::monitor::monitor_observe(&items, c.as_ref(), s);
         let Some(changes) = control_state(&mut *c).map(|cs| cs.subs.check(observed, crate::timestamp::Timestamp::now().sec)) else {
             return;
         };

@@ -201,9 +201,9 @@ unsafe fn window_pane_prompt_fire(pane: PaneId, fire: prompt::Fire, result: KeyR
 ///
 /// # Safety
 /// `c` must be null or a valid client with a session.
-unsafe fn window_pane_prompt_line(wp: *const WindowPane, c: *mut Client) -> u32 {
+unsafe fn window_pane_prompt_line(wp: *const WindowPane, c: Option<&Client>) -> u32 {
     unsafe {
-        if !c.is_null() && status_at_line(&*c) == 0 {
+        if c.is_some_and(|c| status_at_line(c) == 0) {
             0
         } else {
             (*wp).sy.saturating_sub(1)
@@ -241,7 +241,7 @@ pub unsafe fn window_pane_prompt_key(
                 })
                 .and_then(|m| cmd_mouse_at(wp, m, false));
             match at {
-                Some((x, y)) if y == window_pane_prompt_line(wp, c) => {
+                Some((x, y)) if y == window_pane_prompt_line(wp, c.as_ref()) => {
                     // The prompt is not changed while it is laid out.
                     let pr = (*wp).prompt.as_ref().map_or(null(), |pp| &raw const pp.prompt);
                     let pl = prompt_layout(pr, window_pane_prompt_state(wp), 0, (*wp).sx);
@@ -304,7 +304,7 @@ unsafe fn window_pane_prompt_state(wp: *mut WindowPane) -> *mut CmdFindState {
 ///
 /// # Safety
 /// `c` must be a valid client and `wp` a visible pane of its window.
-pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &redraw::RedrawView, wp: *mut WindowPane) {
+pub unsafe fn redraw_draw_pane_prompt(c: &Client, view: &redraw::RedrawView, wp: *mut WindowPane) {
     unsafe {
         let Some(pr) = (*wp).prompt.as_ref().map(|pp| &raw const pp.prompt) else {
             return;
@@ -316,7 +316,7 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &redraw::RedrawView,
         let (ox, oy, sx, sy) = (view.ox as i32, view.oy as i32, view.sx as i32, view.sy as i32);
         let (xoff, psx) = ((*wp).xoff, (*wp).sx as i32);
 
-        let wy = (*wp).yoff + window_pane_prompt_line(wp, c) as i32;
+        let wy = (*wp).yoff + window_pane_prompt_line(wp, Some(c)) as i32;
         if wy < oy || wy >= oy + sy {
             return;
         }
@@ -337,7 +337,7 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &redraw::RedrawView,
         w.finish();
 
         let line = TtyLine { px: offset, py: 0, nx: width, atx: px, aty: cy };
-        tty_draw_line_visible(&*c, &screen, line, &tty_style_plain(&screen));
+        tty_draw_line_visible(c, &screen, line, &tty_style_plain(&screen));
     }
 }
 
@@ -348,21 +348,21 @@ pub unsafe fn redraw_draw_pane_prompt(c: *mut Client, view: &redraw::RedrawView,
 /// # Safety
 /// `c` must be a valid client with a session and `wp` a valid pane of
 /// its window.
-pub unsafe fn server_client_prompt_cursor(c: *mut Client, wp: *mut WindowPane) -> Option<(u32, u32, bool)> {
+pub unsafe fn server_client_prompt_cursor(c: &Client, wp: *mut WindowPane) -> Option<(u32, u32, bool)> {
     unsafe {
         if !window_pane_has_prompt(wp) {
             return None;
         }
-        let ClientView { ox, oy, sx, sy, .. } = (*c).view;
+        let ClientView { ox, oy, sx, sy, .. } = c.view;
         // Signed as in C, the ends of the view as unsigned sums.
-        let py = (*wp).yoff + window_pane_prompt_line(wp, c) as i32;
+        let py = (*wp).yoff + window_pane_prompt_line(wp, Some(c)) as i32;
         let px = (*wp).xoff + (*wp).prompt_cx as i32;
         if px < ox as i32 || px > ox.wrapping_add(sx) as i32 || py < oy as i32 || py > oy.wrapping_add(sy) as i32 {
             return Some((0, 0, false));
         }
         let mut cy = (py as u32).wrapping_sub(oy);
-        if status_at_line(&*c) == 0 {
-            cy += status_line_size(&*c);
+        if status_at_line(c) == 0 {
+            cy += status_line_size(c);
         }
         Some(((px as u32).wrapping_sub(ox), cy, true))
     }
