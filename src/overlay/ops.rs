@@ -48,11 +48,7 @@ pub unsafe fn overlay_op_apply(item: *mut CmdqItem, op: OverlayOp) {
     unsafe {
         match op {
             OverlayOp::Menu(open) => menu_open(item, open),
-            OverlayOp::Clear(client) => {
-                if let Some(c) = client_from_id(client) {
-                    server_client_clear_overlay(c);
-                }
-            }
+            OverlayOp::Clear(client) => server_client_clear_overlay(client),
             OverlayOp::ModifyPopup(modify) => popup_change(modify),
         }
     }
@@ -99,7 +95,7 @@ unsafe fn popup_change(modify: PopupModify) {
         }
         let title = CString::new(modify.title).unwrap_or_default();
         let (style, border) = (c_string(&modify.style), c_string(&modify.border_style));
-        popup_modify(tc, Some(&title), style.as_deref(), border.as_deref(), modify.lines, modify.flags);
+        popup_modify(&mut *tc, Some(&title), style.as_deref(), border.as_deref(), modify.lines, modify.flags);
     }
 }
 
@@ -165,7 +161,7 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
             env: env.as_ref(),
             cwd: Some(&cwd),
         };
-        popup_display(tc, s, popup, Some(done)) == 0
+        popup_display(spec.client, s, popup, Some(done)) == 0
     }
 }
 

@@ -30,7 +30,7 @@ use tmux_protocol::{MsgCommand, MsgType};
 use tmux_style::{RangeType, StyleRange};
 use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
 
-use crate::server::state::{server_state, with_client};
+use crate::server::state::{server_state, with_client, with_client_mut};
 use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
@@ -385,68 +385,73 @@ pub unsafe fn server_client_how_many() -> u32 {
     }
 }
 
-/// Overlay timer callback.
-unsafe fn server_client_overlay_timer_fire(cid: ClientId) {
-    unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        server_client_clear_overlay(c);
-    }
-}
-
-/// Puts `overlay` over the windows of client `c`, which owns it from
+/// Puts `overlay` over the windows of client `id`, which owns it from
 /// now on. With a `delay` in milliseconds it is cleared after that time.
+/// The overlay the client had is cleared first. Without the client the
+/// overlay is freed at once.
 ///
 /// # Safety
-/// `c` must be a valid client and the overlay's data valid.
-pub unsafe fn server_client_set_overlay(c: *mut Client, delay: u32, overlay: ClientOverlay) {
+/// The overlay's data must be valid.
+pub unsafe fn server_client_set_overlay(id: ClientId, delay: u32, overlay: ClientOverlay) {
     unsafe {
-        if (*c).overlay.is_some() {
-            server_client_clear_overlay(c);
-        }
-
-        (*c).overlay_timer = None;
-        if delay != 0 {
-            let cid = (*c).id;
-            (*c).overlay_timer = timer_add(
-                Duration::from_millis(delay as u64),
-                Box::new(move || server_client_overlay_timer_fire(cid)),
-            );
-        }
+        server_client_clear_overlay(id);
 
         // A popup cuts what is under it and has a cursor, so the
         // terminal is neither frozen nor without a cursor (3.8 does that
         // for an overlay without check or mode callbacks).
-        (*c).overlay = Some(overlay);
-        let s = client_get_session(&*c);
-        if !s.is_null() {
+        let mut overlay = Some(overlay);
+        let s = with_client_mut(id, |c| {
+            c.overlay_timer = None;
+            if delay != 0 {
+                c.overlay_timer = timer_add(
+                    Duration::from_millis(delay as u64),
+                    Box::new(move || server_client_clear_overlay(id)),
+                );
+            }
+            c.overlay = overlay.take();
+            server_redraw_client(c);
+            client_get_session(c)
+        });
+        if let Some(overlay) = overlay {
+            crate::overlay::overlay_free(overlay);
+        }
+        if let Some(s) = s
+            && !s.is_null()
+        {
             window_update_focus(winlink_window((*s).curw_id()));
         }
-        server_redraw_client(&mut *c);
     }
 }
 
-/// Takes the overlay off client `c` and frees it. The client no longer
+/// Takes the overlay off client `id` and frees it. The client no longer
 /// has it while it is freed, so what the overlay's owner is told then
 /// may open a new one.
 ///
 /// # Safety
-/// `c` must be a valid client.
-pub unsafe fn server_client_clear_overlay(c: *mut Client) {
+/// The client's session must be valid.
+pub unsafe fn server_client_clear_overlay(id: ClientId) {
     unsafe {
-        let Some(overlay) = (*c).overlay.take() else {
+        let overlay = with_client_mut(id, |c| {
+            let overlay = c.overlay.take()?;
+            c.overlay_timer = None;
+            Some(overlay)
+        });
+        let Some(overlay) = overlay.flatten() else {
             return;
         };
 
-        (*c).overlay_timer = None;
-
         crate::overlay::overlay_free(overlay);
 
-        (*c).clear_tty_flags(TtyFlags::TTY_FREEZE | TtyFlags::TTY_NOCURSOR);
-        let s = client_get_session(&*c);
-        if !s.is_null() {
+        let s = with_client_mut(id, |c| {
+            c.clear_tty_flags(TtyFlags::TTY_FREEZE | TtyFlags::TTY_NOCURSOR);
+            server_redraw_client(c);
+            client_get_session(c)
+        });
+        if let Some(s) = s
+            && !s.is_null()
+        {
             window_update_focus(winlink_window((*s).curw_id()));
         }
-        server_redraw_client(&mut *c);
     }
 }
 
@@ -1054,7 +1059,7 @@ pub unsafe fn server_client_lost(c: *mut Client) {
         }
         (*c).flags |= ClientFlag::DEAD;
 
-        server_client_clear_overlay(c);
+        server_client_clear_overlay((*c).id);
         status_prompt_clear(&mut *c);
         status_message_clear(NonNull::new_unchecked(c));
 
@@ -1809,17 +1814,17 @@ unsafe fn server_client_handle_key0(
                 line::MessageKey::Ignore => return None,
                 line::MessageKey::Clear => status_message_clear(NonNull::new_unchecked(c)),
             }
-            if let Some(done) = crate::overlay::overlay_key(c, &event) {
+            if let Some(done) = crate::overlay::overlay_key((*c).id, &event) {
                 match done {
                     0 => return None,
                     1 => {
-                        server_client_clear_overlay(c);
+                        server_client_clear_overlay((*c).id);
                         return None;
                     }
                     _ => (),
                 }
             }
-            server_client_clear_overlay(c);
+            server_client_clear_overlay((*c).id);
 
             // A modal pane may close on Escape or C-c, and a pane that
             // captures all keys gets them before the menu, the prompt and
@@ -2703,8 +2708,8 @@ unsafe fn server_client_dispatch_message(c: *mut Client, msg: &mut Message<'_>) 
                     (*c).with_tty(tty_resize);
                     (*c).with_tty(|tty| tty_repeat_requests(tty, false));
                     recalculate_sizes();
-                    if !crate::overlay::overlay_resize(c) {
-                        server_client_clear_overlay(c);
+                    if !crate::overlay::overlay_resize((*c).id) {
+                        server_client_clear_overlay((*c).id);
                     }
                     server_redraw_client(&mut *c);
                     if !client_get_session(&*c).is_null() {

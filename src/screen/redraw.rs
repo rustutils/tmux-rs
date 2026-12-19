@@ -725,7 +725,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
             }
         }
         if flags.intersects(RedrawFlags::OVERLAY) {
-            crate::overlay::overlay_draw(c);
+            crate::overlay::overlay_draw((*c).id);
         }
 
         (*c).with_tty(tty_reset);

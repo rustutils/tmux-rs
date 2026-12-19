@@ -40,15 +40,16 @@ pub enum ClientOverlay {
     Popup(Box<PopupData>),
 }
 
-/// The popup over client `c`, if it has one.
+/// The popup over client `cid`, if the client is there and has one.
 ///
 /// # Safety
-/// `c` must be a valid client. The popup is the client's, borrowed for
-/// as long as the caller says: it is not kept across a call that may
-/// close the popup or reach the client's overlay again.
-unsafe fn overlay_of<'a>(c: *mut Client) -> Option<&'a mut PopupData> {
+/// The popup is the client's, borrowed for as long as the caller says: it
+/// is not kept across a call that may close the popup or reach the
+/// client's overlay again. The popup is in a box of its own, so the
+/// client itself may be borrowed while the popup is.
+unsafe fn overlay_of<'a>(cid: ClientId) -> Option<&'a mut PopupData> {
     unsafe {
-        match (*c).overlay.as_mut()? {
+        match (*client_from_id(cid)?).overlay.as_mut()? {
             ClientOverlay::Popup(pd) => Some(&mut **pd),
         }
     }
@@ -116,27 +117,27 @@ pub fn overlay_mode(c: &Client) -> Option<(*const Screen, u32, u32)> {
     }
 }
 
-/// Draws the overlay of client `c` (`overlay_draw`).
+/// Draws the overlay of client `cid` (`overlay_draw`).
 ///
 /// # Safety
-/// `c` must be a valid client with a session.
-pub unsafe fn overlay_draw(c: *mut Client) {
+/// The client must have a session.
+pub unsafe fn overlay_draw(cid: ClientId) {
     unsafe {
-        if let Some(pd) = overlay_of(c) {
-            pd.draw((*c).id);
+        if let Some(pd) = overlay_of(cid) {
+            pd.draw(cid);
         }
     }
 }
 
-/// Passes a key to the overlay of client `c` (`overlay_key`): None when
+/// Passes a key to the overlay of client `cid` (`overlay_key`): None when
 /// there is no overlay or it takes no keys, else 0 when the overlay used
 /// the key and stays, 1 when it is to close, and anything else when it
 /// is to close and the key goes on.
 ///
 /// # Safety
-/// `c` must be a valid client with a session.
-pub unsafe fn overlay_key(c: *mut Client, event: &KeyEvent) -> Option<i32> {
-    unsafe { Some(overlay_of(c)?.key(c, event)) }
+/// The client must have a session.
+pub unsafe fn overlay_key(cid: ClientId, event: &KeyEvent) -> Option<i32> {
+    unsafe { Some(overlay_of(cid)?.key(event)) }
 }
 
 /// Frees `overlay`, which a client held until now (`overlay_free`).
@@ -151,15 +152,15 @@ pub unsafe fn overlay_free(overlay: ClientOverlay) {
     }
 }
 
-/// Tells the overlay of client `c` that the client changed its size
+/// Tells the overlay of client `cid` that the client changed its size
 /// (`overlay_resize`). Returns false when the overlay does not follow a
 /// resize and is to be cleared.
 ///
 /// # Safety
-/// `c` must be a valid client.
-pub unsafe fn overlay_resize(c: *mut Client) -> bool {
+/// The popup's program must be valid.
+pub unsafe fn overlay_resize(cid: ClientId) -> bool {
     unsafe {
-        match overlay_of(c) {
+        match overlay_of(cid) {
             Some(pd) => {
                 pd.resize();
                 true

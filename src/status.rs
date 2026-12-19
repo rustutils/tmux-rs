@@ -460,7 +460,7 @@ pub unsafe fn status_prompt_set(
     prompt_type: PromptType,
 ) {
     unsafe {
-        server_client_clear_overlay(c);
+        server_client_clear_overlay((*c).id);
 
         status_message_clear(NonNull::new_unchecked(c));
         status_prompt_clear(&mut *c);

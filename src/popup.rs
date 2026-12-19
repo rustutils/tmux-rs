@@ -41,6 +41,7 @@ use crate::options::{Options, options_get_number};
 use crate::overlay::ClientOverlay;
 use crate::screen::Screen;
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
+use crate::server::state::{with_client, with_client_mut};
 use crate::server::client::{
     Client, ClientFlag, ClientId, client_from_id, client_get_session, server_client_clear_overlay,
     server_client_set_overlay,
@@ -221,11 +222,9 @@ impl PopupData {
     /// Fits the popup to its client's new size (`popup_resize_cb`): it
     /// keeps its size and place where it can.
     ///
-    /// # Safety
-    /// The clients in the registry must be valid.
-    pub unsafe fn resize(&mut self) {
-        unsafe {
-            let size = (*self.client()).tty_size();
+    /// Nothing changes when the client has gone.
+    pub fn resize(&mut self) {
+        if let Some(size) = with_client(self.c, Client::tty_size) {
             self.geo.fit(size.sx, size.sy);
             self.resize_screen();
         }
@@ -246,20 +245,16 @@ impl PopupData {
     /// Moves or sizes the popup while a drag is on, or ends the drag when
     /// the button is up.
     ///
-    /// # Safety
-    /// `c` must be a valid client with the popup on it.
-    unsafe fn handle_drag(&mut self, c: *mut Client, m: &MouseEvent) {
-        unsafe {
-            let size = (*c).tty_size();
-            match self.geo.drag(m.report.x, m.report.y, MOUSE_DRAG(m.report.b), size.sx, size.sy) {
-                DragOutcome::Nothing | DragOutcome::Stopped => (),
-                DragOutcome::Moved => server_redraw_client(&mut *c),
-                DragOutcome::Resized => {
-                    self.resize_screen();
-                    server_redraw_client(&mut *c);
-                }
-            }
+    fn handle_drag(&mut self, m: &MouseEvent) {
+        let Some(size) = with_client(self.c, Client::tty_size) else {
+            return;
+        };
+        match self.geo.drag(m.report.x, m.report.y, MOUSE_DRAG(m.report.b), size.sx, size.sy) {
+            DragOutcome::Nothing | DragOutcome::Stopped => return,
+            DragOutcome::Moved => (),
+            DragOutcome::Resized => self.resize_screen(),
         }
+        with_client_mut(self.c, server_redraw_client);
     }
 
     /// Keeps where and with which buttons `m` was, for the next mouse event.
@@ -273,14 +268,14 @@ impl PopupData {
     /// when the popup stays, 1 when it is to close.
     ///
     /// # Safety
-    /// `c` must be a valid client with the popup on it.
-    pub unsafe fn key(&mut self, c: *mut Client, event: &KeyEvent) -> i32 {
+    /// The popup's program must be valid.
+    pub unsafe fn key(&mut self, event: &KeyEvent) -> i32 {
         unsafe {
             let m = &event.m;
 
             if KEYC_IS_MOUSE(event.key) {
                 if self.geo.dragging != Dragging::Off {
-                    self.handle_drag(c, m);
+                    self.handle_drag(m);
                     self.remember_mouse(m);
                     return 0;
                 }
@@ -461,7 +456,7 @@ pub unsafe fn popup_job_complete_cb(cid: ClientId, job: JobId) {
         if pd.flags.intersects(PopupFlag::POPUP_CLOSEEXIT)
             || (pd.flags.intersects(PopupFlag::POPUP_CLOSEEXITZERO) && pd.status == 0)
         {
-            server_client_clear_overlay(pd.client());
+            server_client_clear_overlay(cid);
         }
     }
 }
@@ -472,9 +467,9 @@ pub unsafe fn popup_job_complete_cb(cid: ClientId, job: JobId) {
 /// changes the size of the screen and the program inside.
 ///
 /// # Safety
-/// `c` must be a valid client with a popup open.
+/// The popup's program must be valid.
 pub unsafe fn popup_modify(
-    c: *mut Client,
+    c: &mut Client,
     title: Option<&CStr>,
     style: Option<&CStr>,
     border_style: Option<&CStr>,
@@ -482,7 +477,7 @@ pub unsafe fn popup_modify(
     flags: Option<PopupFlag>,
 ) {
     unsafe {
-        let Some(ClientOverlay::Popup(pd)) = (*c).overlay.as_mut() else {
+        let Some(ClientOverlay::Popup(pd)) = c.overlay.as_mut() else {
             debug_assert!(false, "popup_modify without a popup");
             return;
         };
@@ -529,10 +524,10 @@ pub unsafe fn popup_modify(
         // The terminal is resized once the popup is done with, as the
         // resize may reach it again.
         if lines != BoxLines::Default {
-            (*c).with_tty(tty_resize);
+            c.with_tty(tty_resize);
         }
 
-        server_redraw_client(&mut *c);
+        server_redraw_client(c);
     }
 }
 
@@ -555,11 +550,14 @@ pub struct PopupDisplay<'a> {
     pub cwd: Option<&'a CStr>,
 }
 
-/// Opens `popup` on client `c` for session `s`, with `done` to run when it
-/// closes. Returns 0, or -1 when it does not fit or its program does not
-/// start.
-pub unsafe fn popup_display(c: *mut Client, s: *mut Session, popup: PopupDisplay<'_>, done: Option<PopupDone>) -> i32 {
+/// Opens `popup` on client `cid` for session `s`, with `done` to run when
+/// it closes. Returns 0, or -1 when the client has gone, the popup does
+/// not fit or its program does not start.
+pub unsafe fn popup_display(cid: ClientId, s: *mut Session, popup: PopupDisplay<'_>, done: Option<PopupDone>) -> i32 {
     unsafe {
+        let Some((client_session, size)) = with_client(cid, |c| (client_get_session(c), c.tty_size())) else {
+            return -1;
+        };
         let PopupDisplay {
             flags,
             mut lines,
@@ -573,11 +571,8 @@ pub unsafe fn popup_display(c: *mut Client, s: *mut Session, popup: PopupDisplay
             env,
             cwd,
         } = popup;
-        let o = if !s.is_null() {
-            (*winlink_window((*s).curw_id())).options
-        } else {
-            (*winlink_window((*client_get_session(&*c)).curw_id())).options
-        };
+        let style_session = if s.is_null() { client_session } else { s };
+        let o = (*winlink_window((*style_session).curw_id())).options;
 
         lines = if lines == BoxLines::Default {
             (options_get_number(o, "popup-border-lines") as i32)
@@ -599,7 +594,7 @@ pub unsafe fn popup_display(c: *mut Client, s: *mut Session, popup: PopupDisplay
             (sx - 2, sy - 2)
         };
 
-        if (*c).tty_size().sx < sx || (*c).tty_size().sy < sy {
+        if size.sx < sx || size.sy < sy {
             return -1;
         }
 
@@ -621,7 +616,7 @@ pub unsafe fn popup_display(c: *mut Client, s: *mut Session, popup: PopupDisplay
         colour_palette_from_option(Some(&mut palette), GLOBAL_W_OPTIONS);
 
         let mut pd = Box::new(PopupData {
-            c: (*c).id,
+            c: cid,
             done,
             flags,
             title: title.map(CStr::to_owned),
@@ -643,7 +638,6 @@ pub unsafe fn popup_display(c: *mut Client, s: *mut Session, popup: PopupDisplay
         screen_set_default_cursor(&mut pd.s, GLOBAL_W_OPTIONS);
         // The job's callbacks find the popup again from its client's
         // overlay, by the client's ID.
-        let cid = (*c).id;
 
         pd.job = job_run(
             shellcmd,
@@ -666,9 +660,9 @@ pub unsafe fn popup_display(c: *mut Client, s: *mut Session, popup: PopupDisplay
             popup_free(pd);
             return -1;
         }
-        pd.ictx = Some(InputCtx::new(Some((*c).id)));
+        pd.ictx = Some(InputCtx::new(Some(cid)));
 
-        server_client_set_overlay(c, 0, ClientOverlay::Popup(pd));
+        server_client_set_overlay(cid, 0, ClientOverlay::Popup(pd));
         0
     }
 }
