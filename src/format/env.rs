@@ -49,7 +49,7 @@ use crate::job::{JobFlag, JobId, job_free, job_run, job_with_input};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{ArrayKey, Options, OptionsEntry, options_parse_get};
-use crate::server::state::with_client_mut;
+use crate::server::state::{with_client, with_client_mut};
 use crate::server::client::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
     server_client_get_cwd,
@@ -812,7 +812,7 @@ impl FormatEnv for TreeEnv<'_> {
         unsafe {
             let c = client_of(self.ft().client);
             if !c.is_null() {
-                format_cycle_start_timer(&mut *c);
+                format_cycle_start_timer(&*c);
             }
         }
     }
@@ -1024,16 +1024,16 @@ const FORMAT_CYCLE_PERIOD: u64 = 100;
 
 /// `format_cycle_start_timer`: redraws the status line of `c` after one
 /// animation period, unless a timer is already waiting.
-fn format_cycle_start_timer(c: &mut Client) {
-    if c.cycle_timer.is_some() {
+fn format_cycle_start_timer(c: &Client) {
+    if c.cycle_timer.borrow().is_some() {
         return;
     }
     let id = c.id;
-    c.cycle_timer = timer_add(
+    *c.cycle_timer.borrow_mut() = timer_add(
         std::time::Duration::from_millis(FORMAT_CYCLE_PERIOD),
         Box::new(move || {
             with_client_mut(id, |c| {
-                c.cycle_timer = None;
+                *c.cycle_timer.get_mut() = None;
                 if c.status.message().is_none() && c.prompt.is_none() {
                     c.flags |= ClientFlag::REDRAWSTATUS;
                 }
@@ -1052,18 +1052,21 @@ impl JobOwner {
     /// Runs `f` with the store. A client that is gone has no jobs: `f`
     /// gets an empty store that is dropped after.
     ///
-    /// # Safety
-    /// Nothing may hold a reference into the client's jobs.
-    unsafe fn with<R>(&self, f: impl FnOnce(&mut FormatJobs<JobId>) -> R) -> R {
+    /// A client that has gone has an empty store.
+    ///
+    /// # Panics
+    /// If `f` reaches the same store again, or the client is being
+    /// changed.
+    fn with<R>(&self, f: impl FnOnce(&mut FormatJobs<JobId>) -> R) -> R {
         match *self {
-            // SAFETY: client_from_id gives a live client, and no one else
-            // borrows its jobs (the caller's promise).
-            JobOwner::Client(id) => unsafe {
-                match client_from_id(id) {
-                    Some(c) => f((*c).jobs.get_or_insert_with(Default::default)),
-                    None => f(&mut FormatJobs::default()),
+            JobOwner::Client(id) => {
+                let mut f = Some(f);
+                let run = |c: &Client| (f.take().expect("run once"))(c.jobs.borrow_mut().get_or_insert_with(Default::default));
+                match with_client(id, run) {
+                    Some(result) => result,
+                    None => (f.take().expect("not run"))(&mut FormatJobs::default()),
                 }
-            },
+            }
             JobOwner::Global => with_format_jobs(f),
         }
     }
@@ -1121,7 +1124,7 @@ unsafe fn job_owner(job: JobId) -> Option<JobOwner> {
     // SAFETY: clients_iter hands out live clients.
     unsafe {
         clients_iter()
-            .find(|&c| (*c).jobs.as_ref().is_some_and(|jobs| jobs.has_job(job)))
+            .find(|&c| (*c).jobs.borrow().as_ref().is_some_and(|jobs| jobs.has_job(job)))
             .map(|c| JobOwner::Client((*c).id))
     }
 }
@@ -1196,7 +1199,7 @@ pub unsafe fn format_tidy_jobs() {
             job_free(job);
         }
         for c in clients_iter() {
-            let stop = match (*c).jobs.as_mut() {
+            let stop = match (*c).jobs.borrow_mut().as_mut() {
                 Some(jobs) => jobs.tidy(now, false),
                 None => continue,
             };
@@ -1213,7 +1216,7 @@ pub unsafe fn format_tidy_jobs() {
 /// `c` must be a valid client.
 pub unsafe fn format_lost_client(c: &mut Client) {
     unsafe {
-        if let Some(mut jobs) = c.jobs.take() {
+        if let Some(mut jobs) = c.jobs.get_mut().take() {
             for job in jobs.tidy(::libc::time(null_mut()), true) {
                 job_free(job);
             }

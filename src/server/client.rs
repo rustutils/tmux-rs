@@ -283,10 +283,13 @@ pub struct Client {
     pub last_activity_time: Timestamp,
 
     pub environ: Box<Environ>,
-    pub jobs: Option<Box<FormatJobs<JobId>>>,
+    /// The `#()` jobs of the formats expanded for this client. In a cell
+    /// of their own, as expanding a format only reads the client and
+    /// starts or reads a job on the way.
+    pub jobs: RefCell<Option<Box<FormatJobs<JobId>>>>,
     /// Redraws the status line while an animation of the A format modifier
-    /// runs.
-    pub cycle_timer: Option<TimerHandle>,
+    /// runs. In a cell, as it is started while a format is expanded.
+    pub cycle_timer: RefCell<Option<TimerHandle>>,
 
     pub title: Option<String>,
     pub path: Option<String>,
@@ -695,8 +698,8 @@ impl Client {
             activity_time: now,
             last_activity_time: Timestamp::default(),
             environ: Box::new(Environ::new()),
-            jobs: None,
-            cycle_timer: None,
+            jobs: RefCell::new(None),
+            cycle_timer: RefCell::new(None),
             title: None,
             path: None,
             progress_bar: ProgressBar::default(),
@@ -2560,7 +2563,7 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
         // not here just to redraw panes).
         if (*c).flags.intersects(CLIENT_ALLREDRAWFLAGS) {
             if options_get_number((*s).options, "set-titles") != 0 {
-                server_client_set_title(&mut *c);
+                server_client_set_title((*c).id);
                 server_client_set_path(&mut *c);
             }
             server_client_set_progress_bar(&mut *c);
@@ -2582,22 +2585,32 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
     }
 }
 
-/// Set client title.
-pub unsafe fn server_client_set_title(c: &mut Client) {
+/// Sets the title of the terminal of client `id` from set-titles-string.
+/// The title is expanded first, which reads the client, and the client
+/// is changed after.
+///
+/// # Safety
+/// The client must have a session.
+pub unsafe fn server_client_set_title(id: ClientId) {
     unsafe {
-        let s = client_get_session(c);
+        let title = with_client(id, |c| {
+            let s = client_get_session(c);
+            let template = options_get_string((*s).options, "set-titles-string");
 
-        let template = options_get_string((*s).options, "set-titles-string");
-
-        let mut ft = format_create(Some(c), null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(&mut ft, Some(c), None, None, None);
-
-        let title = format_expand_time(&ft, template.to_bytes());
+            let mut ft = format_create(Some(c), null_mut(), FORMAT_NONE, FormatFlags::empty());
+            format_defaults(&mut ft, Some(c), None, None, None);
+            format_expand_time(&ft, template.to_bytes())
+        });
+        let Some(title) = title else {
+            return;
+        };
         let new_title = String::from_utf8_lossy(&title).into_owned();
-        if c.title.as_deref() != Some(new_title.as_str()) {
-            c.with_tty(|tty| tty_set_title(tty, &title));
-            c.title = Some(new_title);
-        }
+        with_client_mut(id, |c| {
+            if c.title.as_deref() != Some(new_title.as_str()) {
+                c.with_tty(|tty| tty_set_title(tty, &title));
+                c.title = Some(new_title);
+            }
+        });
     }
 }
 

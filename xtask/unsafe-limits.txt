@@ -37,7 +37,7 @@
 5 src/ffi.rs
 55 src/file.rs
 1 src/format/draw.rs
-47 src/format/env.rs
+45 src/format/env.rs
 68 src/format.rs
 16 src/hooks/monitor.rs
 12 src/hooks.rs
