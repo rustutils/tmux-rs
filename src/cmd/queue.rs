@@ -1016,9 +1016,9 @@ pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
 
 /// The item a queue is running now, or null when it runs nothing or the
 /// item waits.
-pub unsafe fn cmdq_running(c: *mut Client) -> *mut CmdqItem {
+pub unsafe fn cmdq_running(c: Option<&Client>) -> *mut CmdqItem {
     unsafe {
-        let Some(item) = with_queue(queue_ref(c.as_ref()), |q| q.item).and_then(item_from_id) else {
+        let Some(item) = with_queue(queue_ref(c), |q| q.item).and_then(item_from_id) else {
             return null_mut();
         };
         if (*item).flags & CMDQ_WAITING != 0 {
@@ -1121,7 +1121,7 @@ pub unsafe fn cmdq_error_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
             if (*c).flags.intersects(ClientFlag::CONTROL) {
                 control_write!(&mut *c, "{}", msg);
             } else {
-                file_error!(c, "{}\n", msg);
+                file_error!(c.as_ref(), "{}\n", msg);
             }
             (*c).retval = 1;
         } else {

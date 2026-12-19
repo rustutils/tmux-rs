@@ -3229,7 +3229,7 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer
                 if (*c).flags.intersects(ClientFlag::CONTROL) {
                     control_write!(&mut *c, "{}", sanitized);
                 } else {
-                    file_print!(c, "{}\n", sanitized);
+                    file_print!(c.as_ref(), "{}\n", sanitized);
                 }
             } else if (*c).flags.intersects(ClientFlag::CONTROL) {
                 control_write!(&mut *c, "{}", ByteText(msg));
@@ -3238,7 +3238,7 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer
                 // (show-environment prints names and values as they are).
                 let mut line = msg;
                 line.push(b'\n');
-                file_print_buffer(c, &line);
+                file_print_buffer(c.as_ref(), &line);
             }
             return;
         }

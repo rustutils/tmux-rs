@@ -219,7 +219,7 @@ pub unsafe fn hooks_monitor_event(id: u32, name: &str, payload: &Payload) {
         if oo.is_null() {
             return;
         }
-        hooks_insert_event(cmdq_running(null_mut()), name, payload, oo, true);
+        hooks_insert_event(cmdq_running(None), name, payload, oo, true);
     }
 }
 

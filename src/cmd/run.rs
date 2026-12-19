@@ -340,7 +340,7 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
             buffer_limit: buffer_limit(),
             parse_flags: (*(*item).cmd).parse_flags,
             event_key: cmdq_get_event(item).key,
-            in_global_queue: cmdq_running(null_mut()) == item,
+            in_global_queue: cmdq_running(None) == item,
         }
     }
 }
@@ -635,7 +635,7 @@ impl CmdHost for ItemHost {
 
     fn can_print(&mut self, client: ClientId) -> bool {
         // SAFETY: the registry holds valid clients while a command runs.
-        unsafe { client_from_id(client).is_some_and(|c| file_can_print(c)) }
+        unsafe { client_from_id(client).is_some_and(|c| file_can_print(c.as_ref())) }
     }
 
     fn find_target(&mut self, target: Option<&[u8]>, kind: CmdFindType, flags: CmdFindFlags) -> Option<FoundTarget> {
@@ -1204,8 +1204,8 @@ unsafe fn cmd_apply_effects(
                         if (*c).flags.intersects(ClientFlag::CONTROL) {
                             control_write!(&mut *c, "{}", String::from_utf8_lossy(&data));
                         } else {
-                            file_print_buffer(c, &data);
-                            file_print!(c, "\n");
+                            file_print_buffer(c.as_ref(), &data);
+                            file_print!(c.as_ref(), "\n");
                         }
                     }
                 }
@@ -1357,7 +1357,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
             Ok(CmdFlow::ReadFile { path, then }) => {
                 debug_assert!(!item.is_null(), "a detached context reads no file");
                 let path = file_path(path);
-                file_read(cmdq_get_client(item), &path, Some(cmd_file_wait(place, then)));
+                file_read(cmdq_get_client(item).as_ref(), &path, Some(cmd_file_wait(place, then)));
                 CmdRetval::Wait
             }
             Ok(CmdFlow::WriteFile {
@@ -1369,7 +1369,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
                 debug_assert!(!item.is_null(), "a detached context writes no file");
                 let path = file_path(path);
                 let flags = if append { O_APPEND } else { O_TRUNC };
-                file_write(cmdq_get_client(item), &path, flags, &data, Some(cmd_file_wait(place, then)));
+                file_write(cmdq_get_client(item).as_ref(), &path, flags, &data, Some(cmd_file_wait(place, then)));
                 CmdRetval::Wait
             }
             Ok(CmdFlow::Wait { on, background }) => {

@@ -36,7 +36,7 @@ use crate::libc::{
 };
 use crate::proc::{PeerId, proc_send};
 use crate::server::client::{
-    Client, ClientFlag, ClientId, client_from_id, client_to_id, server_client_free_when_done,
+    Client, ClientFlag, ClientId, client_from_id, server_client_free_when_done,
     server_client_get_cwd,
 };
 
@@ -155,12 +155,10 @@ fn file_create(key: FileKey, peer: PeerId, notify: FileNotify) -> *mut ClientFil
 }
 
 /// Adds a file for client `c` (none if it is null or attached).
-unsafe fn file_create_with_client(c: *mut Client, stream: i32, notify: FileNotify) -> *mut ClientFile {
-    unsafe {
-        let c = if !c.is_null() && (*c).flags.intersects(ClientFlag::ATTACHED) { null_mut() } else { c };
-        let peer = if c.is_null() { PeerId::default() } else { (*c).peer };
-        file_create(FileKey { client: client_to_id(c), stream }, peer, notify)
-    }
+fn file_create_with_client(c: Option<&Client>, stream: i32, notify: FileNotify) -> *mut ClientFile {
+    let c = c.filter(|c| !c.flags.intersects(ClientFlag::ATTACHED));
+    let peer = c.map_or_else(PeerId::default, |c| c.peer);
+    file_create(FileKey { client: c.map(|c| c.id), stream }, peer, notify)
 }
 
 /// The file's client, or null when it has none or the client is gone.
@@ -262,12 +260,8 @@ pub unsafe fn file_get_path(c: Option<&Client>, file: &Path) -> PathBuf {
     }
 }
 
-pub unsafe fn file_can_print(c: *mut Client) -> bool {
-    unsafe {
-        !(c.is_null()
-            || (*c).flags.intersects(ClientFlag::ATTACHED)
-            || (*c).flags.intersects(ClientFlag::CONTROL))
-    }
+pub fn file_can_print(c: Option<&Client>) -> bool {
+    c.is_some_and(|c| !c.flags.intersects(ClientFlag::ATTACHED | ClientFlag::CONTROL))
 }
 
 macro_rules! file_print {
@@ -277,28 +271,28 @@ macro_rules! file_print {
 }
 pub(crate) use file_print;
 
-pub unsafe fn file_vprint(c: *mut Client, args: std::fmt::Arguments) {
+pub unsafe fn file_vprint(c: Option<&Client>, args: std::fmt::Arguments) {
     unsafe { file_print_to(c, 1, |buffer| buffer.add_printf(args)) }
 }
 
-pub unsafe fn file_print_buffer(c: *mut Client, data: &[u8]) {
+pub unsafe fn file_print_buffer(c: Option<&Client>, data: &[u8]) {
     unsafe { file_print_to(c, 1, |buffer| buffer.add(data)) }
 }
 
 /// Adds output to client `c`'s stdout (stream 1) or stderr (stream 2)
 /// with `add`, and sends it, opening the stream first if needed.
-unsafe fn file_print_to(c: *mut Client, stream: i32, add: impl FnOnce(&mut Evbuffer)) {
+unsafe fn file_print_to(c: Option<&Client>, stream: i32, add: impl FnOnce(&mut Evbuffer)) {
     unsafe {
-        if !file_can_print(c) {
+        let Some(c) = c.filter(|&c| file_can_print(Some(c))) else {
             return;
-        }
+        };
 
-        let key = FileKey { client: client_to_id(c), stream };
+        let key = FileKey { client: Some(c.id), stream };
         if let Some(cf) = file_ptr(key) {
             add(&mut (*cf).buffer);
             file_push(key);
         } else {
-            let cf = file_create_with_client(c, stream, FileNotify::None);
+            let cf = file_create_with_client(Some(c), stream, FileNotify::None);
             (*cf).path = PathBuf::from("-");
 
             add(&mut (*cf).buffer);
@@ -309,7 +303,7 @@ unsafe fn file_print_to(c: *mut Client, stream: i32, add: impl FnOnce(&mut Evbuf
                 flags: 0,
             };
             proc_send(
-                (*c).peer,
+                c.peer,
                 MsgType::WriteOpen,
                 -1,
                 &raw const msg as _,
@@ -325,7 +319,7 @@ macro_rules! file_error {
     };
 }
 pub(crate) use file_error;
-pub unsafe fn file_error_fmt(c: *mut Client, args: std::fmt::Arguments) {
+pub unsafe fn file_error_fmt(c: Option<&Client>, args: std::fmt::Arguments) {
     // Bytes, as 3.8 writes them: a name need not be UTF-8.
     unsafe { file_print_to(c, 2, |buffer| buffer.add(&crate::text_bytes::text_bytes(args))) }
 }
@@ -349,7 +343,7 @@ fn file_open_message(path: &Path, header: &[i32]) -> Result<Vec<u8>, i32> {
 }
 
 pub unsafe fn file_write(
-    c: *mut Client,
+    c: Option<&Client>,
     path: &Path,
     flags: i32,
     data: &[u8],
@@ -365,19 +359,16 @@ pub unsafe fn file_write(
             (*cf).path = PathBuf::from("-");
 
             fd = STDOUT_FILENO;
-            if c.is_null()
-                || ((*c).flags.intersects(ClientFlag::ATTACHED))
-                || ((*c).flags.intersects(ClientFlag::CONTROL))
-            {
+            if !file_can_print(c) {
                 (*cf).error = EBADF;
                 file_fire_done(key);
                 return;
             }
         } else {
-            (*cf).path = file_get_path(c.as_ref(), path);
+            (*cf).path = file_get_path(c, path);
 
             fd = -1;
-            if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {
+            if c.is_none_or(|c| c.flags.intersects(ClientFlag::ATTACHED)) {
                 // No client to write it, so write the file here.
                 let append = flags & O_APPEND != 0;
                 let file = std::fs::OpenOptions::new()
@@ -417,7 +408,7 @@ pub unsafe fn file_write(
 /// Starts reading `path` for client `c`. Returns the file's key while
 /// it is being read, None when it is already done (its callback runs
 /// from the event loop either way).
-pub unsafe fn file_read(c: *mut Client, path: &Path, cb: Option<FileCb>) -> Option<FileKey> {
+pub unsafe fn file_read(c: Option<&Client>, path: &Path, cb: Option<FileCb>) -> Option<FileKey> {
     unsafe {
         let stream = FILE_NEXT_STREAM.fetch_add(1, atomic::Ordering::Relaxed);
         let cf = file_create_with_client(c, stream, cb.map_or(FileNotify::None, FileNotify::Server));
@@ -428,19 +419,16 @@ pub unsafe fn file_read(c: *mut Client, path: &Path, cb: Option<FileCb>) -> Opti
             (*cf).path = PathBuf::from("-");
 
             fd = STDIN_FILENO;
-            if c.is_null()
-                || ((*c).flags.intersects(ClientFlag::ATTACHED))
-                || ((*c).flags.intersects(ClientFlag::CONTROL))
-            {
+            if !file_can_print(c) {
                 (*cf).error = EBADF;
                 file_fire_done(key);
                 return None;
             }
         } else {
-            (*cf).path = file_get_path(c.as_ref(), path);
+            (*cf).path = file_get_path(c, path);
 
             fd = -1;
-            if c.is_null() || (*c).flags.intersects(ClientFlag::ATTACHED) {
+            if c.is_none_or(|c| c.flags.intersects(ClientFlag::ATTACHED)) {
                 // No client to read it, so read the file here.
                 match std::fs::File::open(&(*cf).path) {
                     Err(e) => (*cf).error = e.raw_os_error().unwrap_or(EIO),

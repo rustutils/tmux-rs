@@ -265,7 +265,7 @@ pub unsafe fn hooks_event(name: &str, payload: &Payload, item: *mut CmdqItem) {
             hooks_insert_event(item, name, payload, null_mut(), false);
             return;
         }
-        let running = cmdq_running(null_mut());
+        let running = cmdq_running(None);
         if running.is_null()
             || !cmdq_get_flags(running).intersects(CmdqStateFlags::CMDQ_STATE_NOHOOKS)
         {
