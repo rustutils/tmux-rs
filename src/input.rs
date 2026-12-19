@@ -911,9 +911,9 @@ pub unsafe fn input_request_reply(c: *mut Client, data: &InputRequestData) {
 
 /// Forgets the requests a client's terminal has not answered, when the
 /// client goes.
-pub unsafe fn input_cancel_requests(c: *mut Client) {
+pub unsafe fn input_cancel_requests(c: &mut Client) {
     unsafe {
-        for r in std::mem::take(&mut (*c).input_requests) {
+        for r in std::mem::take(&mut c.input_requests) {
             let wp = pane_ptr_from_id(Some(r.pane));
             if !wp.is_null() {
                 (*wp).term.parser.remove_request(r.id);

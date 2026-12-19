@@ -184,29 +184,25 @@ fn status_new_screen(sx: u32, sy: u32) -> Screen {
 }
 
 /// Save old status line.
-unsafe fn status_push_screen(c: *mut Client) {
+unsafe fn status_push_screen(c: &mut Client) {
     unsafe {
-        let (sx, lines) = ((*c).tty_size().sx, status_line_size(&*c));
-        (*c).status.push(|| status_new_screen(sx, lines));
+        let (sx, lines) = (c.tty_size().sx, status_line_size(c));
+        c.status.push(|| status_new_screen(sx, lines));
     }
 }
 
 /// Restore old status line.
-unsafe fn status_pop_screen(c: *mut Client) {
-    unsafe {
-        drop((*c).status.pop());
-    }
+fn status_pop_screen(c: &mut Client) {
+    drop(c.status.pop());
 }
 
 /// Free status line.
-pub unsafe fn status_free(c: *mut Client) {
-    unsafe {
-        (*c).status_timer = None;
+pub fn status_free(c: &mut Client) {
+    c.status_timer = None;
 
-        drop((*c).status.take_overlay());
-        // The line stays, with its base screen, until the client is
-        // dropped.
-    }
+    drop(c.status.take_overlay());
+    // The line stays, with its base screen, until the client is
+    // dropped.
 }
 
 /// Draw status line for client.
@@ -349,7 +345,7 @@ pub unsafe fn status_message_set_fmt(
         }
 
         status_message_clear(NonNull::new_unchecked(c));
-        status_push_screen(c);
+        status_push_screen(&mut *c);
         server_add_message!("{} message: {}", (*c).name, s);
 
         // With delay -1, the display-time option is used; zero means wait for
@@ -393,7 +389,7 @@ pub unsafe fn status_message_clear(c: NonNull<Client>) {
         }
         (*c).flags |= CLIENT_ALLREDRAWFLAGS; /* was frozen and may have changed */
 
-        status_pop_screen(c);
+        status_pop_screen(&mut *c);
     }
 }
 
@@ -467,8 +463,8 @@ pub unsafe fn status_prompt_set(
         server_client_clear_overlay(c);
 
         status_message_clear(NonNull::new_unchecked(c));
-        status_prompt_clear(c);
-        status_push_screen(c);
+        status_prompt_clear(&mut *c);
+        status_push_screen(&mut *c);
 
         let setup = prompt_setup(client_get_session(&*c), fs, msg, input, prompt_type, flags);
         (*c).prompt = Some(Box::new(Prompt::new(setup)));
@@ -489,41 +485,39 @@ pub unsafe fn status_prompt_set(
 }
 
 /// Remove status line prompt.
-pub unsafe fn status_prompt_clear(c: *mut Client) {
-    unsafe {
-        if (*c).prompt.take().is_none() {
-            return;
-        }
-        // During an answer the wait is with the caller, which drops it.
-        (*c).prompt_wait = None;
-
-        (*c).clear_tty_flags(TtyFlags::TTY_NOCURSOR | TtyFlags::TTY_FREEZE);
-        (*c).flags |= CLIENT_ALLREDRAWFLAGS; /* was frozen and may have changed */
-
-        status_pop_screen(c);
+pub fn status_prompt_clear(c: &mut Client) {
+    if c.prompt.take().is_none() {
+        return;
     }
+    // During an answer the wait is with the caller, which drops it.
+    c.prompt_wait = None;
+
+    c.clear_tty_flags(TtyFlags::TTY_NOCURSOR | TtyFlags::TTY_FREEZE);
+    c.flags |= CLIENT_ALLREDRAWFLAGS; /* was frozen and may have changed */
+
+    status_pop_screen(c);
 }
 
 /// Update status line prompt with a new prompt string.
-pub unsafe fn status_prompt_update(c: *mut Client, msg: &[u8], input: &[u8]) {
+pub unsafe fn status_prompt_update(c: &mut Client, msg: &[u8], input: &[u8]) {
     unsafe {
-        if (*c).prompt.is_none() {
+        if c.prompt.is_none() {
             return;
         }
         // The new input is expanded with the prompt's target, the
         // message when it is drawn (3.8's prompt_update).
         let setup = prompt_setup(
-            client_get_session(&*c),
-            &raw mut (*c).prompt_state,
+            client_get_session(c),
+            &raw mut c.prompt_state,
             msg,
             input,
             PromptType::Command,
             PromptFlags::empty(),
         );
-        if let Some(prompt) = (*c).prompt.as_mut() {
+        if let Some(prompt) = c.prompt.as_mut() {
             prompt.update(setup.message, &setup.input);
         }
-        (*c).flags |= ClientFlag::REDRAWSTATUS;
+        c.flags |= ClientFlag::REDRAWSTATUS;
     }
 }
 
@@ -609,7 +603,7 @@ pub unsafe fn status_prompt_key(c: *mut Client, key: KeyCode, m: Option<&MouseEv
             (*c).flags |= ClientFlag::REDRAWSTATUS;
         }
         if (*c).prompt.as_ref().is_some_and(|p| p.closed()) {
-            status_prompt_clear(c);
+            status_prompt_clear(&mut *c);
         }
         result
     }

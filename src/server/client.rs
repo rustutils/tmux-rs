@@ -421,7 +421,7 @@ pub unsafe fn server_client_set_overlay(c: *mut Client, delay: u32, overlay: Cli
         if !s.is_null() {
             window_update_focus(winlink_window((*s).curw_id()));
         }
-        server_redraw_client(c);
+        server_redraw_client(&mut *c);
     }
 }
 
@@ -446,7 +446,7 @@ pub unsafe fn server_client_clear_overlay(c: *mut Client) {
         if !s.is_null() {
             window_update_focus(winlink_window((*s).curw_id()));
         }
-        server_redraw_client(c);
+        server_redraw_client(&mut *c);
     }
 }
 
@@ -472,14 +472,14 @@ pub unsafe fn server_client_check_nested(c: &Client) -> bool {
 
 /// Puts the client in the key table called `name`, or its default table
 /// with None, creating the table, and records the time it entered.
-pub unsafe fn server_client_set_key_table(c: *mut Client, name: Option<&[u8]>) {
+pub unsafe fn server_client_set_key_table(c: &mut Client, name: Option<&[u8]>) {
     unsafe {
         let table = match name {
             Some(name) => KeyTableRef::get_or_create(name),
-            None => server_client_with_default_key_table(&*c, KeyTableRef::get_or_create),
+            None => server_client_with_default_key_table(c, KeyTableRef::get_or_create),
         };
         key_table_touch(&table);
-        (*c).keys.table = table;
+        c.keys.table = table;
     }
 }
 
@@ -884,7 +884,7 @@ unsafe fn server_client_report_theme(c: *mut Client, theme: colour::ClientTheme)
                     tty_invalidate(tty);
                 }
             });
-            server_redraw_client(c);
+            server_redraw_client(&mut *c);
         }
 
         (*c).with_tty(|tty| tty_repeat_requests(tty, true));
@@ -995,7 +995,7 @@ pub unsafe fn server_client_set_session(c: *mut Client, s: *mut Session) {
             tty_update_client_offset(&mut *c);
             status_timer_start(NonNull::new_unchecked(c));
             server_client_fire_session_changed((*c).id, old);
-            server_redraw_client(c);
+            server_redraw_client(&mut *c);
         }
 
         server_check_unattached();
@@ -1055,7 +1055,7 @@ pub unsafe fn server_client_lost(c: *mut Client) {
         (*c).flags |= ClientFlag::DEAD;
 
         server_client_clear_overlay(c);
-        status_prompt_clear(c);
+        status_prompt_clear(&mut *c);
         status_message_clear(NonNull::new_unchecked(c));
 
         file_client_lost((*c).id);
@@ -1090,8 +1090,8 @@ pub unsafe fn server_client_lost(c: *mut Client) {
         // term_type is Option<String>, dropped automatically by Box drop.
         (*c).term_caps = Vec::new();
 
-        status_free(c);
-        input_cancel_requests(c);
+        status_free(&mut *c);
+        input_cancel_requests(&mut *c);
 
         // `cwd` is `Option<PathBuf>`, dropped automatically by Box drop.
 
@@ -1107,7 +1107,7 @@ pub unsafe fn server_client_lost(c: *mut Client) {
         (*c).prompt = None;
         (*c).prompt_wait = None;
 
-        format_lost_client(c);
+        format_lost_client(&mut *c);
         // environ: Box<Environ> dropped automatically by registry removal
 
         proc_remove_peer((*c).peer);
@@ -1405,54 +1405,52 @@ unsafe fn server_client_mouse_view(c: &Client, s: *mut Session) -> MouseView {
 
 /// Track bracketed paste. The start and end keys turn it on and off and
 /// are handled as ordinary keys. Returns whether `key` is inside a paste.
-pub unsafe fn server_client_is_bracket_paste(c: *mut Client, key: KeyCode) -> bool {
-    unsafe {
-        if key & KEYC_MASK_KEY == Keyc::PasteStart as u64 {
-            (*c).flags |= ClientFlag::BRACKETPASTING;
-            log_debug!("{}: bracket paste on", (*c).name);
-            return false;
-        }
-
-        if key & KEYC_MASK_KEY == Keyc::PasteEnd as u64 {
-            (*c).flags &= !ClientFlag::BRACKETPASTING;
-            log_debug!("{}: bracket paste off", (*c).name);
-            return false;
-        }
-
-        (*c).flags.intersects(ClientFlag::BRACKETPASTING)
+pub fn server_client_is_bracket_paste(c: &mut Client, key: KeyCode) -> bool {
+    if key & KEYC_MASK_KEY == Keyc::PasteStart as u64 {
+        c.flags |= ClientFlag::BRACKETPASTING;
+        log_debug!("{}: bracket paste on", c.name);
+        return false;
     }
+
+    if key & KEYC_MASK_KEY == Keyc::PasteEnd as u64 {
+        c.flags &= !ClientFlag::BRACKETPASTING;
+        log_debug!("{}: bracket paste off", c.name);
+        return false;
+    }
+
+    c.flags.intersects(ClientFlag::BRACKETPASTING)
 }
 
 /// Is this fast enough to probably be a paste? Keys that come quicker
 /// than assume-paste-time after the previous one are treated as pasted
 /// from the second one on. Not used when the terminal supports bracketed
 /// paste, which says exactly what is pasted.
-pub unsafe fn server_client_is_assume_paste(c: *mut Client) -> bool {
+pub unsafe fn server_client_is_assume_paste(c: &mut Client) -> bool {
     unsafe {
-        let s = client_get_session(&*c);
-        if (*c).flags.intersects(ClientFlag::BRACKETPASTING) {
+        let s = client_get_session(c);
+        if c.flags.intersects(ClientFlag::BRACKETPASTING) {
             return false;
         }
         let t = options_get_number_id((*s).options, option_id!("assume-paste-time"));
         if t == 0 {
             return false;
         }
-        if (*c).with_tty_term(|t| tty_term_has(t, TtyCodeCode::Enbp)) {
+        if c.with_tty_term(|t| tty_term_has(t, TtyCodeCode::Enbp)) {
             return false;
         }
 
-        let tv = (*c).activity_time.minus((*c).last_activity_time);
+        let tv = c.activity_time.minus(c.last_activity_time);
         if tv.sec == 0 && tv.usec < t * 1000 {
-            if (*c).flags.intersects(ClientFlag::ASSUMEPASTING) {
+            if c.flags.intersects(ClientFlag::ASSUMEPASTING) {
                 return true;
             }
-            (*c).flags |= ClientFlag::ASSUMEPASTING;
-            log_debug!("{}: assume paste on", (*c).name);
+            c.flags |= ClientFlag::ASSUMEPASTING;
+            log_debug!("{}: assume paste on", c.name);
             return false;
         }
-        if (*c).flags.intersects(ClientFlag::ASSUMEPASTING) {
-            (*c).flags &= !ClientFlag::ASSUMEPASTING;
-            log_debug!("{}: assume paste off", (*c).name);
+        if c.flags.intersects(ClientFlag::ASSUMEPASTING) {
+            c.flags &= !ClientFlag::ASSUMEPASTING;
+            log_debug!("{}: assume paste off", c.name);
         }
         false
     }
@@ -1599,14 +1597,14 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
 
         // Write pasted text to the pane as it was received, without
         // key processing, so it cannot be read as key sequences.
-        if server_client_is_bracket_paste(c, key) {
+        if server_client_is_bracket_paste(&mut *c, key) {
             return forward(true);
         }
         if !KEYC_IS_MOUSE(key)
             && key != Keyc::FocusIn as u64
             && key != Keyc::FocusOut as u64
             && (!key & KEYC_SENT) != 0
-            && server_client_is_assume_paste(c)
+            && server_client_is_assume_paste(&mut *c)
         {
             return forward(true);
         }
@@ -1653,7 +1651,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         };
         let outcome = (*c).keys.decide(&mut env, key, mode_table, options);
         if outcome.status {
-            server_status_client(c);
+            server_status_client(&mut *c);
         }
         match outcome.action {
             KeyAction::Done => finish(key),
@@ -2313,7 +2311,7 @@ unsafe fn server_client_repeat_timer_fire(cid: ClientId) {
             activity: (*c).activity_time.as_duration(),
         };
         if (*c).keys.repeat_expired(&mut env) {
-            server_status_client(c);
+            server_status_client(&mut *c);
         }
     }
 }
@@ -2557,10 +2555,10 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
         // not here just to redraw panes).
         if (*c).flags.intersects(CLIENT_ALLREDRAWFLAGS) {
             if options_get_number((*s).options, "set-titles") != 0 {
-                server_client_set_title(c);
-                server_client_set_path(c);
+                server_client_set_title(&mut *c);
+                server_client_set_path(&mut *c);
             }
-            server_client_set_progress_bar(c);
+            server_client_set_progress_bar(&mut *c);
             redraw_screen(c);
         }
 
@@ -2580,28 +2578,28 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
 }
 
 /// Set client title.
-pub unsafe fn server_client_set_title(c: *mut Client) {
+pub unsafe fn server_client_set_title(c: &mut Client) {
     unsafe {
-        let s = client_get_session(&*c);
+        let s = client_get_session(c);
 
         let template = options_get_string((*s).options, "set-titles-string");
 
-        let mut ft = format_create(c.as_ref(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(&mut ft, c.as_ref(), None, None, None);
+        let mut ft = format_create(Some(c), null_mut(), FORMAT_NONE, FormatFlags::empty());
+        format_defaults(&mut ft, Some(c), None, None, None);
 
         let title = format_expand_time(&ft, template.to_bytes());
         let new_title = String::from_utf8_lossy(&title).into_owned();
-        if (*c).title.as_deref() != Some(new_title.as_str()) {
-            (*c).with_tty(|tty| tty_set_title(tty, &title));
-            (*c).title = Some(new_title);
+        if c.title.as_deref() != Some(new_title.as_str()) {
+            c.with_tty(|tty| tty_set_title(tty, &title));
+            c.title = Some(new_title);
         }
     }
 }
 
 /// Set client path.
-pub unsafe fn server_client_set_path(c: *mut Client) {
+pub unsafe fn server_client_set_path(c: &mut Client) {
     unsafe {
-        let s = client_get_session(&*c);
+        let s = client_get_session(c);
 
         if (*s).curw().is_none() {
             return;
@@ -2609,9 +2607,9 @@ pub unsafe fn server_client_set_path(c: *mut Client) {
         let active = window_active_pane(winlink_window((*s).curw_id()));
         let path = (*active).term.base.path.as_deref().unwrap_or(c"");
         let new_path = path.to_string_lossy().into_owned();
-        if (*c).path.as_deref() != Some(new_path.as_str()) {
-            (*c).with_tty(|tty| tty_set_path(tty, path.to_bytes()));
-            (*c).path = Some(new_path);
+        if c.path.as_deref() != Some(new_path.as_str()) {
+            c.with_tty(|tty| tty_set_path(tty, path.to_bytes()));
+            c.path = Some(new_path);
         }
     }
 }
@@ -2622,9 +2620,9 @@ pub unsafe fn server_client_set_path(c: *mut Client) {
 ///
 /// # Safety
 /// `c` must be a valid client with a session and an open tty.
-pub unsafe fn server_client_set_progress_bar(c: *mut Client) {
+pub unsafe fn server_client_set_progress_bar(c: &mut Client) {
     unsafe {
-        let s = client_get_session(&*c);
+        let s = client_get_session(c);
         if (*s).curw().is_none() {
             return;
         }
@@ -2633,11 +2631,11 @@ pub unsafe fn server_client_set_progress_bar(c: *mut Client) {
             return;
         }
         let bar = (*active).term.base.progress_bar;
-        if bar == (*c).progress_bar {
+        if bar == c.progress_bar {
             return;
         }
-        (*c).progress_bar = bar;
-        (*c).with_tty(|tty| tty_set_progress_bar(tty, bar));
+        c.progress_bar = bar;
+        c.with_tty(|tty| tty_set_progress_bar(tty, bar));
     }
 }
 
@@ -2708,7 +2706,7 @@ unsafe fn server_client_dispatch_message(c: *mut Client, msg: &mut Message<'_>) 
                     if !crate::overlay::overlay_resize(c) {
                         server_client_clear_overlay(c);
                     }
-                    server_redraw_client(c);
+                    server_redraw_client(&mut *c);
                     if !client_get_session(&*c).is_null() {
                         server_client_fire_resized((*c).id, old_sx, old_sy);
                     }
@@ -2742,7 +2740,7 @@ unsafe fn server_client_dispatch_message(c: *mut Client, msg: &mut Message<'_>) 
 
                 (*c).with_tty(tty_start_tty);
                 (*c).mouse.reset_drag();
-                server_redraw_client(c);
+                server_redraw_client(&mut *c);
                 recalculate_sizes();
 
                 if !s.is_null() {
@@ -3081,28 +3079,26 @@ pub unsafe fn server_client_get_cwd(c: *const Client, s: *const Session) -> Path
 }
 
 /// Get control client flags.
-pub unsafe fn server_client_control_flags(c: *mut Client, next: &[u8]) -> ClientFlag {
-    unsafe {
-        if next == b"pause-after" {
-            (*c).pause_age = 0;
-            ClientFlag::CONTROL_PAUSEAFTER
-        } else if let Some(age) = next.strip_prefix(b"pause-after=").and_then(|age| scan_u32(age, 10)).map(|(age, _)| age) {
-            (*c).pause_age = age.wrapping_mul(1000);
-            ClientFlag::CONTROL_PAUSEAFTER
-        } else if next == b"no-output" {
-            ClientFlag::CONTROL_NOOUTPUT
-        } else if next == b"wait-exit" {
-            ClientFlag::CONTROL_WAITEXIT
-        } else if next == b"new-layouts" {
-            ClientFlag::CONTROL_NEWLAYOUTS
-        } else {
-            ClientFlag::empty()
-        }
+pub fn server_client_control_flags(c: &mut Client, next: &[u8]) -> ClientFlag {
+    if next == b"pause-after" {
+        c.pause_age = 0;
+        ClientFlag::CONTROL_PAUSEAFTER
+    } else if let Some(age) = next.strip_prefix(b"pause-after=").and_then(|age| scan_u32(age, 10)).map(|(age, _)| age) {
+        c.pause_age = age.wrapping_mul(1000);
+        ClientFlag::CONTROL_PAUSEAFTER
+    } else if next == b"no-output" {
+        ClientFlag::CONTROL_NOOUTPUT
+    } else if next == b"wait-exit" {
+        ClientFlag::CONTROL_WAITEXIT
+    } else if next == b"new-layouts" {
+        ClientFlag::CONTROL_NEWLAYOUTS
+    } else {
+        ClientFlag::empty()
     }
 }
 
 /// Set client flags.
-pub unsafe fn server_client_set_flags(c: *mut Client, flags: &[u8]) {
+pub unsafe fn server_client_set_flags(c: &mut Client, flags: &[u8]) {
     unsafe {
         let mut flag: ClientFlag;
 
@@ -3112,7 +3108,7 @@ pub unsafe fn server_client_set_flags(c: *mut Client, flags: &[u8]) {
                 None => (false, token),
             };
 
-            if (*c).flags.intersects(ClientFlag::CONTROL) {
+            if c.flags.intersects(ClientFlag::CONTROL) {
                 flag = server_client_control_flags(c, next);
             } else {
                 flag = ClientFlag::empty();
@@ -3126,24 +3122,24 @@ pub unsafe fn server_client_set_flags(c: *mut Client, flags: &[u8]) {
                 continue;
             }
 
-            // log_debug("client %s set flag %s", (*c).name, next);
+            // log_debug("client %s set flag %s", c.name, next);
             if not {
-                if (*c).flags.intersects(ClientFlag::READONLY) {
+                if c.flags.intersects(ClientFlag::READONLY) {
                     flag &= !ClientFlag::READONLY;
                 }
-                (*c).flags &= !flag;
+                c.flags &= !flag;
             } else {
-                (*c).flags |= flag;
+                c.flags |= flag;
             }
             if flag == ClientFlag::CONTROL_NOOUTPUT {
                 control_reset_offsets(&mut *c);
             }
         }
         proc_send(
-            (*c).peer,
+            c.peer,
             MsgType::Flags,
             -1,
-            (&raw mut (*c).flags).cast(),
+            (&raw mut c.flags).cast(),
             size_of::<ClientFlag>(),
         );
     }
@@ -3182,20 +3178,16 @@ pub fn server_client_get_flags(flags: ClientFlag, pause_age: u32) -> String {
 }
 
 /// Get client window.
-pub unsafe fn server_client_get_client_window(c: *mut Client, id: u32) -> *mut ClientWindow {
-    unsafe {
-        (*c).windows
-            .get_mut(&id)
-            .map_or(null_mut(), |cw| cw as *mut ClientWindow)
-    }
+pub fn server_client_get_client_window(c: &mut Client, id: u32) -> *mut ClientWindow {
+    c.windows
+        .get_mut(&id)
+        .map_or(null_mut(), |cw| cw as *mut ClientWindow)
 }
 
 /// Add client window.
-pub unsafe fn server_client_add_client_window(c: *mut Client, id: u32) -> NonNull<ClientWindow> {
-    unsafe {
-        let cw = (*c).windows.entry(id).or_insert(ClientWindow { sx: 0, sy: 0 });
-        NonNull::new(cw as *mut ClientWindow).unwrap()
-    }
+pub fn server_client_add_client_window(c: &mut Client, id: u32) -> NonNull<ClientWindow> {
+    let cw = c.windows.entry(id).or_insert(ClientWindow { sx: 0, sy: 0 });
+    NonNull::new(cw as *mut ClientWindow).unwrap()
 }
 
 /// Get the pane a client is looking at: the active pane of its session's

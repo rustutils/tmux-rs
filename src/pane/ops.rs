@@ -518,7 +518,7 @@ unsafe fn select_pane_redraw(w: *mut Window) {
             }
             let shows_w = winlink_window((*s).curw_id()) == w;
             if shows_w && tty_window_bigger(&*c) {
-                server_redraw_client(c);
+                server_redraw_client(&mut *c);
             } else {
                 if shows_w {
                     (*c).flags |= ClientFlag::REDRAWBORDERS;

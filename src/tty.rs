@@ -524,7 +524,7 @@ fn tty_start_timer_fire(cid: ClientId) {
         // use of the client, which is looked up by its ID in this turn.
         unsafe {
             if let Some(c) = client_from_id(cid) {
-                tty_update_features(c);
+                tty_update_features(&mut *c);
             }
         }
     }
@@ -807,34 +807,29 @@ pub fn tty_free(tty: &mut Tty) {
 
 /// Turns on what the client's terminal features allow, after they
 /// changed (an answer arrived), and redraws the client.
-///
-/// # Safety
-/// `c` must be a valid client with an open tty.
-pub unsafe fn tty_update_features(c: *mut Client) {
-    unsafe {
-        tty_term_apply_client_features(&mut *c);
+pub fn tty_update_features(c: &mut Client) {
+    tty_term_apply_client_features(&mut *c);
 
-        let extended_keys = global_option_number("extended-keys") != 0;
-        let focus_events = global_option_number("focus-events") != 0;
-        (*c).with_tty(|tty| {
-            if tty_use_margin(tty) {
-                tty_putcode(tty, TtyCodeCode::Enmg);
-            }
-            if extended_keys {
-                tty_puts_string(tty, TtyCodeCode::Eneks);
-            }
-            if focus_events {
-                tty_puts_string(tty, TtyCodeCode::Enfcs);
-            }
-            tty_puts_string(tty, TtyCodeCode::Enesc);
-        });
+    let extended_keys = global_option_number("extended-keys") != 0;
+    let focus_events = global_option_number("focus-events") != 0;
+    c.with_tty(|tty| {
+        if tty_use_margin(tty) {
+            tty_putcode(tty, TtyCodeCode::Enmg);
+        }
+        if extended_keys {
+            tty_puts_string(tty, TtyCodeCode::Eneks);
+        }
+        if focus_events {
+            tty_puts_string(tty, TtyCodeCode::Enfcs);
+        }
+        tty_puts_string(tty, TtyCodeCode::Enesc);
+    });
 
-        // Features might have changed since the first draw during attach. For
-        // example, this happens when DA responses are received.
-        server_redraw_client(c);
+    // Features might have changed since the first draw during attach. For
+    // example, this happens when DA responses are received.
+    server_redraw_client(c);
 
-        (*c).with_tty(tty_invalidate);
-    }
+    c.with_tty(tty_invalidate);
 }
 
 /// Writes `s` to the terminal straight away, past the output buffer,

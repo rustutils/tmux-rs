@@ -326,21 +326,21 @@ unsafe fn tty_keys_answer(c: *mut Client, answer: Answer) {
             Answer::Sync { supported } => {
                 if supported {
                     tty_parse_client_features(&mut *c, "sync", b",");
-                    tty_update_features(c);
+                    tty_update_features(&mut *c);
                 }
                 (*c).with_tty(|tty| tty.queries.have_sync = true);
             }
             Answer::DeviceAttributes { features } => {
                 let disabled = (*c).term_nofeatures;
                 (*c).term_features.add_all(features, disabled);
-                tty_update_features(c);
+                tty_update_features(&mut *c);
                 (*c).with_tty(|tty| tty.queries.have_da = true);
             }
             Answer::SecondaryDeviceAttributes { terminal } => {
                 if let Some(terminal) = terminal {
                     tty_default_features(&mut *c, terminal, 0);
                 }
-                tty_update_features(c);
+                tty_update_features(&mut *c);
                 (*c).with_tty(|tty| tty.queries.have_da2 = true);
             }
             Answer::ExtendedDeviceAttributes { name, terminal } => {
@@ -348,7 +348,7 @@ unsafe fn tty_keys_answer(c: *mut Client, answer: Answer) {
                     tty_default_features(&mut *c, terminal, 0);
                 }
                 (*c).term_type = Some(String::from_utf8_lossy(&name).into_owned());
-                tty_update_features(c);
+                tty_update_features(&mut *c);
                 (*c).with_tty(|tty| tty.queries.have_xda = true);
             }
             Answer::SizeInCells { sx, sy } => {

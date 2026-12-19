@@ -48,23 +48,19 @@ use crate::window::{
     winlink_remove_flags, winlink_window,
 };
 
-pub unsafe fn server_redraw_client(c: *mut Client) {
-    unsafe {
-        (*c).flags |= CLIENT_ALLREDRAWFLAGS;
-    }
+pub fn server_redraw_client(c: &mut Client) {
+    c.flags |= CLIENT_ALLREDRAWFLAGS;
 }
 
-pub unsafe fn server_status_client(c: *mut Client) {
-    unsafe {
-        (*c).flags |= ClientFlag::REDRAWSTATUS;
-    }
+pub fn server_status_client(c: &mut Client) {
+    c.flags |= ClientFlag::REDRAWSTATUS;
 }
 
 pub unsafe fn server_redraw_session(s: *mut Session) {
     unsafe {
         for c in clients_iter() {
             if client_get_session(&*c) == s {
-                server_redraw_client(c);
+                server_redraw_client(&mut *c);
             }
         }
     }
@@ -87,7 +83,7 @@ pub unsafe fn server_status_session(s: *mut Session) {
     unsafe {
         for c in clients_iter() {
             if client_get_session(&*c) == s {
-                server_status_client(c);
+                server_status_client(&mut *c);
             }
         }
     }
@@ -134,7 +130,7 @@ pub unsafe fn server_redraw_window(w: *mut Window) {
                 && let Some(curw) = (*s).curw()
                 && winlink_window(curw) == w
             {
-                server_redraw_client(c);
+                server_redraw_client(&mut *c);
             }
         }
     }

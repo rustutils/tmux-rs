@@ -271,7 +271,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // around.
         if !detached {
             if let Some(flags) = &op.flags {
-                server_client_set_flags(c, flags);
+                server_client_set_flags(&mut *c, flags);
             }
             if !already_attached {
                 if !(*c).flags.intersects(ClientFlag::CONTROL) {
@@ -282,7 +282,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
             }
             server_client_set_session(c, s);
             if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
-                server_client_set_key_table(c, None);
+                server_client_set_key_table(&mut *c, None);
             }
         }
 
@@ -347,7 +347,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
             (*s).cwd = Some(path_from_bytes(cwd.as_slice()));
         }
         if let Some(flags) = op.flags {
-            server_client_set_flags(c, &flags);
+            server_client_set_flags(&mut *c, &flags);
         }
         if op.make_read_only {
             // A read-only client may ask for -r again only when it runs
@@ -384,10 +384,10 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
         server_client_set_session(c, s);
         if attached {
             if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
-                server_client_set_key_table(c, None);
+                server_client_set_key_table(&mut *c, None);
             }
         } else {
-            server_client_set_key_table(c, None);
+            server_client_set_key_table(&mut *c, None);
             if !(*c).flags.intersects(ClientFlag::CONTROL) {
                 proc_send((*c).peer, MsgType::Ready, -1, null_mut(), 0);
             }
@@ -501,7 +501,7 @@ unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), Str
 
         server_client_set_session(tc, s);
         if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
-            server_client_set_key_table(tc, None);
+            server_client_set_key_table(&mut *tc, None);
         }
     }
     Ok(())

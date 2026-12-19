@@ -57,7 +57,7 @@ pub unsafe fn options_push_changes(name: &str) {
                 if (*c).tty_flags().intersects(TtyFlags::TTY_OPENED) {
                     (*c).with_tty(tty_invalidate);
                 }
-                server_redraw_client(c);
+                server_redraw_client(&mut *c);
             }
         }
 
@@ -87,7 +87,7 @@ pub unsafe fn options_push_changes(name: &str) {
 
         if name == "key-table" {
             for loop_ in clients_iter() {
-                server_client_set_key_table(loop_, None);
+                server_client_set_key_table(&mut *loop_, None);
             }
         }
 
@@ -156,7 +156,7 @@ pub unsafe fn options_push_changes(name: &str) {
 
         for loop_ in clients_iter() {
             if !client_get_session(&*loop_).is_null() {
-                server_redraw_client(loop_);
+                server_redraw_client(&mut *loop_);
             }
         }
     }

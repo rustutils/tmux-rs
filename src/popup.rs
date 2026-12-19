@@ -253,10 +253,10 @@ impl PopupData {
             let size = (*c).tty_size();
             match self.geo.drag(m.report.x, m.report.y, MOUSE_DRAG(m.report.b), size.sx, size.sy) {
                 DragOutcome::Nothing | DragOutcome::Stopped => (),
-                DragOutcome::Moved => server_redraw_client(c),
+                DragOutcome::Moved => server_redraw_client(&mut *c),
                 DragOutcome::Resized => {
                     self.resize_screen();
-                    server_redraw_client(c);
+                    server_redraw_client(&mut *c);
                 }
             }
         }
@@ -532,7 +532,7 @@ pub unsafe fn popup_modify(
             (*c).with_tty(tty_resize);
         }
 
-        server_redraw_client(c);
+        server_redraw_client(&mut *c);
     }
 }
 

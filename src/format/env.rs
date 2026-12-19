@@ -49,6 +49,7 @@ use crate::job::{JobFlag, JobId, job_free, job_run, job_with_input};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{ArrayKey, Options, OptionsEntry, options_parse_get};
+use crate::server::state::with_client_mut;
 use crate::server::client::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
     server_client_get_cwd,
@@ -811,7 +812,7 @@ impl FormatEnv for TreeEnv<'_> {
         unsafe {
             let c = client_of(self.ft().client);
             if !c.is_null() {
-                format_cycle_start_timer(c);
+                format_cycle_start_timer(&mut *c);
             }
         }
     }
@@ -1023,28 +1024,22 @@ const FORMAT_CYCLE_PERIOD: u64 = 100;
 
 /// `format_cycle_start_timer`: redraws the status line of `c` after one
 /// animation period, unless a timer is already waiting.
-///
-/// # Safety
-/// `c` must be a valid client.
-unsafe fn format_cycle_start_timer(c: *mut Client) {
-    unsafe {
-        if (*c).cycle_timer.is_some() {
-            return;
-        }
-        let id = (*c).id;
-        (*c).cycle_timer = timer_add(
-            std::time::Duration::from_millis(FORMAT_CYCLE_PERIOD),
-            Box::new(move || {
-                let Some(c) = client_from_id(id) else {
-                    return;
-                };
-                (*c).cycle_timer = None;
-                if (*c).status.message().is_none() && (*c).prompt.is_none() {
-                    (*c).flags |= ClientFlag::REDRAWSTATUS;
-                }
-            }),
-        );
+fn format_cycle_start_timer(c: &mut Client) {
+    if c.cycle_timer.is_some() {
+        return;
     }
+    let id = c.id;
+    c.cycle_timer = timer_add(
+        std::time::Duration::from_millis(FORMAT_CYCLE_PERIOD),
+        Box::new(move || {
+            with_client_mut(id, |c| {
+                c.cycle_timer = None;
+                if c.status.message().is_none() && c.prompt.is_none() {
+                    c.flags |= ClientFlag::REDRAWSTATUS;
+                }
+            });
+        }),
+    );
 }
 
 /// The `#()` jobs of `ft`'s client, or the bridge store without one.
@@ -1140,7 +1135,7 @@ unsafe fn job_redraw(owner: &JobOwner) {
         // SAFETY: client_from_id gives a live client.
         unsafe {
             if let Some(c) = client_from_id(id) {
-                server_status_client(c);
+                server_status_client(&mut *c);
             }
         }
     }
@@ -1216,9 +1211,9 @@ pub unsafe fn format_tidy_jobs() {
 ///
 /// # Safety
 /// `c` must be a valid client.
-pub unsafe fn format_lost_client(c: *mut Client) {
+pub unsafe fn format_lost_client(c: &mut Client) {
     unsafe {
-        if let Some(mut jobs) = (*c).jobs.take() {
+        if let Some(mut jobs) = c.jobs.take() {
             for job in jobs.tidy(::libc::time(null_mut()), true) {
                 job_free(job);
             }

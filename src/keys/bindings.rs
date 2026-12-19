@@ -197,7 +197,7 @@ pub unsafe fn key_bindings_remove_table(name: &[u8]) {
         };
         for c in clients_iter() {
             if (*c).keys.table.id == id {
-                server_client_set_key_table(c, None);
+                server_client_set_key_table(&mut *c, None);
             }
         }
     }

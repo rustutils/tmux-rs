@@ -1723,7 +1723,7 @@ pub unsafe fn cmd_prompt_answer(
                             prompt::window_pane_update_prompt(wp, &message, &input);
                         }
                     }
-                    None => status_prompt_update(c, &message, &input),
+                    None => status_prompt_update(&mut *c, &message, &input),
                 }
                 CallbackResult::Continue
             }
@@ -1834,7 +1834,7 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
             ClientRefresh::PanClear => {
                 (*tc).pan_window = None;
                 tty_update_client_offset(&mut *tc);
-                server_redraw_client(tc);
+                server_redraw_client(&mut *tc);
             }
             ClientRefresh::Pan(direction, adjust) => {
                 let s = client_get_session(&*tc);
@@ -1855,11 +1855,11 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
                     );
                 }
                 tty_update_client_offset(&mut *tc);
-                server_redraw_client(tc);
+                server_redraw_client(&mut *tc);
             }
             ClientRefresh::QueryClipboard => (*tc).with_tty(tty_clipboard_query),
             ClientRefresh::SetFlags(flags) => {
-                server_client_set_flags(tc, &flags);
+                server_client_set_flags(&mut *tc, &flags);
             }
             ClientRefresh::PaneColour { pane: id, fg, colour } => {
                 let wp = pane(id);
@@ -1892,14 +1892,14 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
             ClientRefresh::Unsubscribe(name) => control_remove_sub(&mut *tc, &name),
             ClientRefresh::WindowSize { window, size: Some((x, y)) } => {
                 log_debug!("refresh-client: client {} window @{}: size {}x{}", (*tc).name, window, x, y);
-                let cw = server_client_add_client_window(tc, window).as_ptr();
+                let cw = server_client_add_client_window(&mut *tc, window).as_ptr();
                 (*cw).sx = x;
                 (*cw).sy = y;
                 (*tc).flags |= ClientFlag::WINDOWSIZECHANGED;
                 recalculate_sizes_now(1);
             }
             ClientRefresh::WindowSize { window, size: None } => {
-                let cw = server_client_get_client_window(tc, window);
+                let cw = server_client_get_client_window(&mut *tc, window);
                 if !cw.is_null() {
                     log_debug!("refresh-client: client {} window @{}: no size", (*tc).name, window);
                     (*cw).sx = 0;
@@ -1915,9 +1915,9 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
             ClientRefresh::Redraw { status_only } => {
                 (*tc).flags |= ClientFlag::STATUSFORCE;
                 if status_only {
-                    server_status_client(tc);
+                    server_status_client(&mut *tc);
                 } else {
-                    server_redraw_client(tc);
+                    server_redraw_client(&mut *tc);
                 }
             }
         }
