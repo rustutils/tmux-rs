@@ -451,21 +451,20 @@ pub unsafe fn cmdq_merge_formats(item: *mut CmdqItem, ft: &mut FormatTree) {
 /// null) and returns the last of them.
 ///
 /// # Safety
-/// `c` must be null or a client in the registry.
-pub unsafe fn cmdq_append(c: *mut Client, items: NewItems) -> *mut CmdqItem {
-
+/// The items must be valid.
+pub unsafe fn cmdq_append(c: Option<&Client>, items: NewItems) -> *mut CmdqItem {
     unsafe {
-        let queue = queue_ref(c.as_ref());
+        let queue = queue_ref(c);
 
         let mut last = null_mut();
         for id in items.0 {
             let Some(item) = item_from_id(id) else {
                 continue;
             };
-            (*item).client = client_to_id(c);
+            (*item).client = c.map(|c| c.id);
             (*item).queue = Some(queue);
             with_queue(queue, |q| q.list.push_back(id));
-            log_debug!("{} {}: {}", function_name!(), cmdq_name(c.as_ref()), (*item).name());
+            log_debug!("{} {}: {}", function_name!(), cmdq_name(c), (*item).name());
             last = item;
         }
         debug_assert!(!last.is_null(), "no items appended");

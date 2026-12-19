@@ -16,7 +16,6 @@
 //! running a binding.
 mod store;
 
-use std::ptr::null_mut;
 use std::time::{Duration, UNIX_EPOCH};
 
 pub use self::store::{KeyBinding as StoreKeyBinding, KeyTableId, KeyTables};
@@ -666,12 +665,12 @@ pub unsafe fn key_bindings_init() {
                     fatalx_!("bad default key: {}", default);
                 }
                 Ok(cmdlist) => {
-                    cmdq_append(null_mut(), cmdq_get_command(&cmdlist, None));
+                    cmdq_append(None, cmdq_get_command(&cmdlist, None));
                 }
             }
         }
         cmdq_append(
-            null_mut(),
+            None,
             cmdq_get_closure("key_bindings_init_done", key_bindings_init_done),
         );
     }
@@ -710,7 +709,7 @@ pub unsafe fn key_bindings_dispatch(
             cmdq_get_closure("key_bindings_read_only", |item| key_bindings_read_only(item))
         };
         if item.is_null() {
-            cmdq_append(c, new_items)
+            cmdq_append(c.as_ref(), new_items)
         } else {
             cmdq_insert_after(item, new_items)
         }

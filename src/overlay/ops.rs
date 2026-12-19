@@ -70,7 +70,7 @@ unsafe fn menu_open(item: *mut CmdqItem, open: MenuOpen) {
             item,
             open.at.0,
             open.at.1,
-            tc,
+            Some(&*tc),
             open.lines,
             style.as_deref(),
             selected.as_deref(),

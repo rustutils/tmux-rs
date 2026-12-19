@@ -35,7 +35,8 @@ use crate::options::{Options, options_get_number};
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::{Client, client_get_session};
+use crate::server::client::{Client, ClientId, client_get_session};
+use crate::server::state::with_client;
 use crate::server::fns::server_redraw_window;
 use crate::session::session_from_id;
 use crate::style::{style_apply, style_take_colours};
@@ -109,12 +110,12 @@ pub unsafe fn menu_add_items(
     menu: &mut Menu,
     items: &[ModeMenuItem],
     qitem: *mut CmdqItem,
-    c: *mut Client,
+    c: &Client,
     fs: *mut CmdFindState,
 ) {
     for loop_ in items {
         unsafe {
-            menu_add_item(menu, Some(loop_), qitem, &*c, fs);
+            menu_add_item(menu, Some(loop_), qitem, c, fs);
         }
     }
 }
@@ -352,12 +353,12 @@ pub fn menu_resize(w: &mut Window) {
 }
 
 /// Gives item `n` of menu `md`, taken out of its window, to its owner,
-/// or runs the item's command for client `c` with the event that opened
-/// the menu. Then frees the menu.
+/// or runs the item's command for client `cid` with the event that
+/// opened the menu. Then frees the menu.
 ///
 /// # Safety
-/// `c` must be a valid client.
-pub unsafe fn menu_choose(c: *mut Client, mut md: Box<MenuData>, n: usize) {
+/// The menu's target must be valid.
+pub unsafe fn menu_choose(cid: ClientId, mut md: Box<MenuData>, n: usize) {
     unsafe {
         let item = md.state.menu.items[n].clone();
         if let Some(MenuOwner::Tree(menu)) = md.owner.take() {
@@ -375,9 +376,13 @@ pub unsafe fn menu_choose(c: *mut Client, mut md: Box<MenuData>, n: usize) {
         let state = cmdq_new_state(&raw mut md.fs, event, CmdqStateFlags::empty());
 
         let command = item.command.as_deref().unwrap_or_default();
-        if let Err(error) = cmd_parse_and_append(command, None, c, Some(&state)) {
-            cmdq_append(c, cmdq_get_error(error.as_bytes()));
-        }
+        // Telling a tree mode may have reached the client, so it is
+        // borrowed only now.
+        with_client(cid, |c| {
+            if let Err(error) = cmd_parse_and_append(command, None, Some(c), Some(&state)) {
+                cmdq_append(Some(c), cmdq_get_error(error.as_bytes()));
+            }
+        });
     }
 }
 
@@ -395,7 +400,7 @@ pub unsafe fn menu_choose(c: *mut Client, mut md: Box<MenuData>, n: usize) {
 /// (ENG-224, upstream bec6ce54).
 ///
 /// # Safety
-/// `c` must be a valid client with a session unless `fs` is given,
+/// `c` must have a session when `fs` is not given,
 /// `item` and `fs` valid or null.
 #[expect(clippy::too_many_arguments, reason = "the arguments of the C function")]
 pub unsafe fn menu_display(
@@ -405,7 +410,7 @@ pub unsafe fn menu_display(
     item: *mut CmdqItem,
     px: u32,
     py: u32,
-    c: *mut Client,
+    c: Option<&Client>,
     mut lines: BoxLines,
     style: Option<&CStr>,
     selected_style: Option<&CStr>,
@@ -415,7 +420,7 @@ pub unsafe fn menu_display(
 ) -> Result<(), Option<MenuOwner>> {
     unsafe {
         let w = if fs.is_null() {
-            winlink_window((*client_get_session(&*c)).curw_id())
+            c.map_or(null_mut(), |c| winlink_window((*client_get_session(c)).curw_id()))
         } else {
             (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut())
         };
@@ -503,7 +508,7 @@ mod tests {
                 null_mut(),
                 0,
                 0,
-                null_mut(),
+                None,
                 BoxLines::Default,
                 None,
                 None,

@@ -1771,7 +1771,7 @@ unsafe fn server_client_handle_menu_key(c: *mut Client, event: &KeyEvent) -> boo
                 // Taken out first: the owner and the command may change
                 // the window's menu.
                 if let Some(md) = (*w).menu.take() {
-                    menu_choose(c, md, n);
+                    menu_choose((*c).id, md, n);
                     menu_closed(w);
                 }
             }
@@ -1888,7 +1888,7 @@ unsafe fn server_client_handle_key0(
             event.client = Some((*c).id);
             return Some(cmdq_insert_after(after, cmdq_get_key(event, bytes)));
         }
-        Some(cmdq_append(c, cmdq_get_key(event, bytes)))
+        Some(cmdq_append(c.as_ref(), cmdq_get_key(event, bytes)))
     }
 }
 
@@ -2818,7 +2818,7 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, msg: &Message<'_>) 
     unsafe {
         // Queue the error for the client, which then exits.
         let error = |cause: &[u8]| {
-            cmdq_append(c, cmdq_get_error(cause));
+            cmdq_append(c.as_ref(), cmdq_get_error(cause));
 
             (*c).flags |= ClientFlag::EXIT;
         };
@@ -2842,11 +2842,11 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, msg: &Message<'_>) 
         if argv.is_empty() {
             // default-client-command, read when the item runs.
             cmdq_append(
-                c,
+                c.as_ref(),
                 cmdq_get_closure("server_client_default_command", |item| server_client_default_command(item)),
             );
             cmdq_append(
-                c,
+                c.as_ref(),
                 cmdq_get_closure("server_client_command_done", |item| server_client_command_done(item)),
             );
             return 0;
@@ -2870,9 +2870,9 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, msg: &Message<'_>) 
         } else {
             cmdq_get_command(&cmdlist, None)
         };
-        cmdq_append(c, new_item);
+        cmdq_append(c.as_ref(), new_item);
         cmdq_append(
-            c,
+            c.as_ref(),
             cmdq_get_closure("server_client_command_done", |item| server_client_command_done(item)),
         );
 

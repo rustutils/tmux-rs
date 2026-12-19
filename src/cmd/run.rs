@@ -1052,7 +1052,7 @@ unsafe fn cmd_apply_effects(
                     let after = waiter_item(place.after);
                     if item.is_null() || after.is_null() {
                         let c = place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                        cmdq_append(c, cmdq_get_command(list, None));
+                        cmdq_append(c.as_ref(), cmdq_get_command(list, None));
                     } else {
                         let new = cmdq_get_command(list, Some(&cmdq_get_state(item)));
                         let last = cmdq_insert_after(after, new);
@@ -1061,7 +1061,7 @@ unsafe fn cmd_apply_effects(
                 }
                 CmdEffect::QueueError { client, text } => {
                     let c = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                    cmdq_append(c, cmdq_get_error(&text));
+                    cmdq_append(c.as_ref(), cmdq_get_error(&text));
                 }
                 CmdEffect::ClientRetval(retval) => {
                     if !item.is_null() {

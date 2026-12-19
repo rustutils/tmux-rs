@@ -1028,7 +1028,7 @@ unsafe fn window_tree_command_answer(
         mode.data_mut().entered = None;
 
         cmdq_append(
-            c,
+            c.as_ref(),
             window_tree_queued(mode, "window_tree_command_done", |mode, _| window_tree_command_done(mode)),
         );
 
@@ -1083,7 +1083,7 @@ unsafe fn window_tree_kill_current_answer(
 
     // The kill is queued, see window_tree_kill_current_done.
     let item = window_tree_queued(mode, "window_tree_kill_current_done", window_tree_kill_current_done);
-    unsafe { cmdq_append(c, item) };
+    unsafe { cmdq_append(c.as_ref(), item) };
 
     CallbackResult::Close
 }
@@ -1103,7 +1103,7 @@ unsafe fn window_tree_kill_tagged_answer(
 
     // The kill is queued, see window_tree_kill_current_done.
     let item = window_tree_queued(mode, "window_tree_kill_tagged_done", window_tree_kill_tagged_done);
-    unsafe { cmdq_append(c, item) };
+    unsafe { cmdq_append(c.as_ref(), item) };
 
     CallbackResult::Close
 }

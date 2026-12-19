@@ -496,7 +496,7 @@ pub unsafe fn cmd_parse_from_string(s: &(impl AsRef<[u8]> + ?Sized), pi: Option<
 pub unsafe fn cmd_parse_and_append(
     s: &(impl AsRef<[u8]> + ?Sized),
     pi: Option<&CmdParseInput>,
-    c: *mut Client,
+    c: Option<&Client>,
     state: Option<&SharedCmdqState>,
 ) -> Result<(), CString> {
     unsafe {
@@ -2013,7 +2013,7 @@ pub(crate) mod tests {
     fn parse_and_append_error() {
         unsafe {
             init_globals();
-            let error = cmd_parse_and_append("this-does-not-exist", None, null_mut(), None).unwrap_err();
+            let error = cmd_parse_and_append("this-does-not-exist", None, None, None).unwrap_err();
             assert!(!error.is_empty());
         }
     }

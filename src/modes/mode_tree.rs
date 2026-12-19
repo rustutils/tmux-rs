@@ -844,7 +844,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
                 }
                 CmdRetval::Normal
             });
-            cmdq_append(c, accept);
+            cmdq_append(c.as_ref(), accept);
         }
     }
 }
@@ -1111,7 +1111,7 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
             (MODE_TREE_MENU_ITEMS.as_slice(), String::new())
         };
         let mut menu = menu_create(&title);
-        menu_add_items(&mut menu, items, null_mut(), c, null_mut());
+        menu_add_items(&mut menu, items, null_mut(), &*c, null_mut());
 
         let held: Rc<dyn MenuMode> = mode.clone();
         let owner = TreeMenu {
@@ -1138,7 +1138,7 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
             // Unsigned as in C.
             x.wrapping_add_signed(xoff),
             y.wrapping_add_signed(yoff),
-            c,
+            Some(&*c),
             BoxLines::Default,
             None,
             None,
@@ -1294,7 +1294,7 @@ pub unsafe fn mode_tree_run_command(
         let command = cmd_template_replace(template, name, 1);
         if !command.is_empty() {
             let state = cmdq_new_state(fs, None, CmdqStateFlags::empty());
-            if let Err(error) = cmd_parse_and_append(command.to_bytes(), None, c, Some(&state))
+            if let Err(error) = cmd_parse_and_append(command.to_bytes(), None, c.as_ref(), Some(&state))
                 && !c.is_null()
             {
                 let mut error = error.into_bytes();

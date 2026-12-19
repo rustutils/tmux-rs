@@ -120,7 +120,7 @@ unsafe fn hooks_insert_one(
         if !item.is_null() {
             cmdq_insert_after(item, new_item)
         } else {
-            cmdq_append(null_mut(), new_item)
+            cmdq_append(None, new_item)
         }
     }
 }

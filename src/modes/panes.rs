@@ -434,11 +434,11 @@ unsafe fn panes_run_command(data: &PanesData, c: *mut Client, target: *mut Windo
         match data.template.make(&[pane]) {
             Ok(parsed) => {
                 if let Some(list) = parsed.list() {
-                    cmdq_append(c, cmdq_get_command(list, None));
+                    cmdq_append(c.as_ref(), cmdq_get_command(list, None));
                 }
             }
             Err(error) => {
-                cmdq_append(c, cmdq_get_error(error.as_bytes()));
+                cmdq_append(c.as_ref(), cmdq_get_error(error.as_bytes()));
             }
         }
     }

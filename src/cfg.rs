@@ -98,7 +98,7 @@ pub unsafe fn start_cfg() {
         let c = clients_iter().next().unwrap_or(null_mut());
         CFG_CLIENT = client_to_id(c);
         if !c.is_null() {
-            let item = cmdq_append(c, cmdq_get_closure("cfg_client_done", cfg_client_done));
+            let item = cmdq_append(c.as_ref(), cmdq_get_closure("cfg_client_done", cfg_client_done));
             CFG_ITEM.set(Some((*item).id));
         }
 
@@ -119,7 +119,7 @@ pub unsafe fn start_cfg() {
         }
 
         cmdq_append(
-            null_mut(),
+            None,
             cmdq_get_closure("cfg_done", |item| cfg_done(item)),
         );
     }
@@ -187,7 +187,7 @@ pub unsafe fn load_cfg(
         let new_item = if !item.is_null() {
             cmdq_insert_after(item, items)
         } else {
-            cmdq_append(null_mut(), items)
+            cmdq_append(None, items)
         };
         drop(state);
 
@@ -251,7 +251,7 @@ pub unsafe fn cfg_queue(
         if !item.is_null() {
             cmdq_insert_after(item, items)
         } else {
-            cmdq_append(null_mut(), items)
+            cmdq_append(None, items)
         }
     }
 }
