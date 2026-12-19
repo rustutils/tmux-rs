@@ -498,7 +498,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
             print_created(
                 item,
                 template.as_deref(),
-                tc,
+                tc.as_ref(),
                 s,
                 Some(new_wl.id),
                 window_active_pane(winlink_window(new_wl)),

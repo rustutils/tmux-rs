@@ -289,7 +289,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // Print if requested.
         if let Some(template) = &op.print {
             let template = template.as_deref().unwrap_or(NEW_SESSION_TEMPLATE);
-            print_created(item, Some(template), c, s, (*s).curw_id(), null_mut());
+            print_created(item, Some(template), c.as_ref(), s, (*s).curw_id(), null_mut());
         }
 
         if !detached {

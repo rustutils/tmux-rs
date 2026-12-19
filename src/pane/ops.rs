@@ -1199,7 +1199,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
             window_fire_pane_moved(wp, old_w, old_idx, w, new_wl.idx);
             // -P prints here too (3.8).
             if let Some(template) = &op.print {
-                print_created(item, template.as_deref(), tc, dst_s, Some(new_wl.id), wp);
+                print_created(item, template.as_deref(), tc.as_ref(), dst_s, Some(new_wl.id), wp);
             }
             return Ok(());
         }
@@ -1264,7 +1264,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         }
 
         if let Some(template) = &op.print {
-            print_created(item, template.as_deref(), tc, dst_s, Some(wl.id), wp);
+            print_created(item, template.as_deref(), tc.as_ref(), dst_s, Some(wl.id), wp);
         }
         Ok(())
     }
@@ -1310,13 +1310,13 @@ const CREATED_TEMPLATE: &[u8] = b"#{session_name}:#{window_index}.#{pane_index}"
 pub(crate) unsafe fn print_created(
     item: *mut CmdqItem,
     template: Option<&[u8]>,
-    tc: *mut Client,
+    tc: Option<&Client>,
     s: *mut Session,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
 ) {
     unsafe {
-        let cp = format_single(item, template.unwrap_or(CREATED_TEMPLATE), tc.as_ref(), s, wl, wp);
+        let cp = format_single(item, template.unwrap_or(CREATED_TEMPLATE), tc, s, wl, wp);
         cmdq_print_bytes(item, cp.as_slice());
     }
 }
@@ -1528,7 +1528,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         }
 
         if let Some(template) = &split.print {
-            print_created(item, template.as_deref(), tc, s, wl, new_wp);
+            print_created(item, template.as_deref(), tc.as_ref(), s, wl, new_wp);
         }
 
         let mut fs = CmdFindState::from_winlink_pane(wl, new_wp, CmdFindFlags::empty());

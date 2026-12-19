@@ -155,13 +155,13 @@ pub unsafe fn window_client_build(
 /// # Safety
 /// `c` must be a live client with a session and `w` a writer with the
 /// cursor at the preview.
-unsafe fn window_client_draw_info(c: *mut Client, w: &mut PenWriter<'_>, sx: u32, sy: u32) {
+unsafe fn window_client_draw_info(c: &Client, w: &mut PenWriter<'_>, sx: u32, sy: u32) {
     unsafe {
         let (cx, cy) = (w.screen().cx, w.screen().cy);
-        let win = winlink_window((*client_get_session(&*c)).curw_id());
+        let win = winlink_window((*client_get_session(c)).curw_id());
 
-        let mut ft = format_create_defaults(null_mut(), c.as_ref(), null_mut(), None, null_mut());
-        let invalid = (*c).with_tty_term(|t| t.flags.contains(TermFlags::TERM_INVALIDMS));
+        let mut ft = format_create_defaults(null_mut(), Some(c), null_mut(), None, null_mut());
+        let invalid = c.with_tty_term(|t| t.flags.contains(TermFlags::TERM_INVALIDMS));
         format_add!(&mut ft, "clipboard_invalid", "{}", invalid as i32);
 
         let mut i = 0;
@@ -198,7 +198,7 @@ pub unsafe fn window_client_draw(mode: &ClientMode, item: &Line, w: &mut PenWrit
             return;
         }
         if mode.data().preview_is_info {
-            window_client_draw_info(c, w, sx, sy);
+            window_client_draw_info(&*c, w, sx, sy);
             return;
         }
         let win = winlink_window((*client_get_session(&*c)).curw_id());

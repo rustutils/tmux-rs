@@ -654,7 +654,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
                 if width == 0 {
                     continue;
                 }
-                if window_make_pane_status(loop_, c, width, |x| cs.scene.status_cell_type(y, id, x)) {
+                if window_make_pane_status(loop_, &*c, width, |x| cs.scene.status_cell_type(y, id, x)) {
                     (*loop_).flags |= WindowPaneFlags::PANE_NEWSTATUS;
                     redraw = true;
                 }

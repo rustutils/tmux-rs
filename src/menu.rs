@@ -114,7 +114,7 @@ pub unsafe fn menu_add_items(
 ) {
     for loop_ in items {
         unsafe {
-            menu_add_item(menu, Some(loop_), qitem, c, fs);
+            menu_add_item(menu, Some(loop_), qitem, &*c, fs);
         }
     }
 }
@@ -131,7 +131,7 @@ pub unsafe fn menu_add_item(
     menu: &mut Menu,
     item: Option<&ModeMenuItem>,
     qitem: *mut CmdqItem,
-    c: *mut Client,
+    c: &Client,
     fs: *mut CmdFindState,
 ) {
     unsafe {
@@ -141,15 +141,15 @@ pub unsafe fn menu_add_item(
         };
 
         let name = if !fs.is_null() {
-            format_single_from_state(qitem, item.name.as_bytes(), c.as_ref(), fs)
+            format_single_from_state(qitem, item.name.as_bytes(), Some(c), fs)
         } else {
-            format_single(qitem, item.name.as_bytes(), c.as_ref(), null_mut(), None, null_mut())
+            format_single(qitem, item.name.as_bytes(), Some(c), null_mut(), None, null_mut())
         };
         if name.is_empty() {
             return;
         }
 
-        menu.add_expanded(&name, item.key, None, (*c).tty_size().sx);
+        menu.add_expanded(&name, item.key, None, c.tty_size().sx);
     }
 }
 
