@@ -1036,7 +1036,7 @@ pub unsafe fn cmdq_guard(item: *mut CmdqItem, guard: &str, flags: bool) {
         let number = (*item).number;
 
         if !c.is_null() && (*c).flags.intersects(ClientFlag::CONTROL) {
-            control_write_guard(c, guard, t, number, flags);
+            control_write_guard(&mut *c, guard, t, number, flags);
         }
     }
 }
@@ -1119,7 +1119,7 @@ pub unsafe fn cmdq_error_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
             }
             let msg = ByteText(msg);
             if (*c).flags.intersects(ClientFlag::CONTROL) {
-                control_write!(c, "{}", msg);
+                control_write!(&mut *c, "{}", msg);
             } else {
                 file_error!(c, "{}\n", msg);
             }

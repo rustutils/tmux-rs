@@ -345,7 +345,7 @@ pub unsafe fn cfg_print_causes(item: *mut CmdqItem) {
         let control = !c.is_null() && (*c).flags.intersects(ClientFlag::CONTROL);
         for cause in causes {
             if control {
-                control_notify_write!(c, "%config-error {}", cause.to_string_lossy());
+                control_notify_write!(&mut *c, "%config-error {}", cause.to_string_lossy());
             } else {
                 cmdq_print!(item, "{}", cause.to_string_lossy());
             }
@@ -364,7 +364,7 @@ pub unsafe fn cfg_show_causes(s: *mut Session) {
         if !c.is_null() && (*c).flags.intersects(ClientFlag::CONTROL) {
             let causes: Vec<_> = CFG_CAUSES.lock().unwrap().drain(..).collect();
             for cause in causes {
-                control_notify_write!(c, "%config-error {}", cause.to_string_lossy());
+                control_notify_write!(&mut *c, "%config-error {}", cause.to_string_lossy());
             }
             return;
         }

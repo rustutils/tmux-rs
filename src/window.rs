@@ -1784,7 +1784,7 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
         log_debug!("%%{} has {} bytes", (*wp).id, size);
         for c in clients_iter() {
             if !client_get_session(&*c).is_null() && (*c).flags.intersects(ClientFlag::CONTROL) {
-                control_write_output(c, wp);
+                control_write_output(&mut *c, wp);
             }
         }
         input_parse_pane(wp);

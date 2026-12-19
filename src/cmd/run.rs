@@ -1202,7 +1202,7 @@ unsafe fn cmd_apply_effects(
                 CmdEffect::ClientOutput { client, data } => {
                     if let Some(c) = client_from_id(client) {
                         if (*c).flags.intersects(ClientFlag::CONTROL) {
-                            control_write!(c, "{}", String::from_utf8_lossy(&data));
+                            control_write!(&mut *c, "{}", String::from_utf8_lossy(&data));
                         } else {
                             file_print_buffer(c, &data);
                             file_print!(c, "\n");
@@ -1882,14 +1882,14 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
                     return;
                 }
                 match state {
-                    PaneOutputState::On => control_set_pane_on(tc, wp),
-                    PaneOutputState::Off => control_set_pane_off(tc, wp),
-                    PaneOutputState::Continue => control_continue_pane(tc, wp),
-                    PaneOutputState::Pause => control_pause_pane(tc, wp),
+                    PaneOutputState::On => control_set_pane_on(&mut *tc, wp),
+                    PaneOutputState::Off => control_set_pane_off(&mut *tc, wp),
+                    PaneOutputState::Continue => control_continue_pane(&mut *tc, wp),
+                    PaneOutputState::Pause => control_pause_pane(&mut *tc, wp),
                 }
             }
-            ClientRefresh::Subscribe { name, target, format } => control_add_sub(tc, &name, target, &format),
-            ClientRefresh::Unsubscribe(name) => control_remove_sub(tc, &name),
+            ClientRefresh::Subscribe { name, target, format } => control_add_sub(&mut *tc, &name, target, &format),
+            ClientRefresh::Unsubscribe(name) => control_remove_sub(&mut *tc, &name),
             ClientRefresh::WindowSize { window, size: Some((x, y)) } => {
                 log_debug!("refresh-client: client {} window @{}: size {}x{}", (*tc).name, window, x, y);
                 let cw = server_client_add_client_window(tc, window).as_ptr();

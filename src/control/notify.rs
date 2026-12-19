@@ -88,7 +88,7 @@ unsafe fn control_clients(need_session: bool) -> Vec<*mut Client> {
 unsafe fn control_notify_all(line: &str, attached: bool) {
     unsafe {
         for c in control_clients(attached) {
-            control_notify_write!(c, "{}", line);
+            control_notify_write!(&mut *c, "{}", line);
         }
     }
 }
@@ -136,10 +136,10 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
                 }
                 for c in control_clients(true) {
                     if c == cc {
-                        control_notify_write!(c, "%session-changed ${} {}", (*s).id, (*s).name);
+                        control_notify_write!(&mut *c, "%session-changed ${} {}", (*s).id, (*s).name);
                     } else {
                         control_notify_write!(
-                            c,
+                            &mut *c,
                             "%client-session-changed {} ${} {}",
                             (*cc).name,
                             (*s).id,
@@ -209,7 +209,7 @@ unsafe fn control_notify_layout_changed(w: *mut Window) {
             let mut ft = format_create(c.as_ref(), null_mut(), FORMAT_NONE, FormatFlags::empty());
             format_defaults(&mut ft, c.as_ref(), NonNull::new(s), Some(wl.id), None);
             let cp = format_expand(&ft, TEMPLATE);
-            control_notify_write!(c, "{}", String::from_utf8_lossy(&cp));
+            control_notify_write!(&mut *c, "{}", String::from_utf8_lossy(&cp));
         }
     }
 }
@@ -232,9 +232,9 @@ unsafe fn control_notify_window(event: &str, w: *mut Window) {
         for c in control_clients(true) {
             let cs = client_get_session(&*c);
             if winlink_find_by_window_id((*cs).sid(), (*w).id).is_none() {
-                control_notify_write!(c, "%unlinked-{} @{}{}", kind, (*w).id, suffix);
+                control_notify_write!(&mut *c, "%unlinked-{} @{}{}", kind, (*w).id, suffix);
             } else {
-                control_notify_write!(c, "%{} @{}{}", kind, (*w).id, suffix);
+                control_notify_write!(&mut *c, "%{} @{}{}", kind, (*w).id, suffix);
             }
         }
     }

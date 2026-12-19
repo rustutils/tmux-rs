@@ -1078,7 +1078,7 @@ pub unsafe fn server_client_lost(c: *mut Client) {
         }
 
         if (*c).flags.intersects(ClientFlag::CONTROL) {
-            control_stop(c);
+            control_stop(&mut *c);
         }
         if (*c).flags.intersects(ClientFlag::TERMINAL) {
             (*c).with_tty(tty_free);
@@ -2081,7 +2081,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
                 off = 0;
                 continue;
             }
-            match control_pane_offset(c, wp) {
+            match control_pane_offset(&*c, wp) {
                 ControlPaneOffset::None => off = 0,
                 ControlPaneOffset::Off => {}
                 ControlPaneOffset::Ready { offset, full } => {
@@ -2121,7 +2121,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
                     if client_get_session(&*c).is_null() || !(*c).flags.intersects(ClientFlag::CONTROL) {
                         continue;
                     }
-                    control_rebase_pane_offset(c, wp, (*wp).base_offset);
+                    control_rebase_pane_offset(&mut *c, wp, (*wp).base_offset);
                 }
                 (*wp).base_offset = minimum;
             } else {
@@ -2403,10 +2403,10 @@ pub unsafe fn server_client_check_exit(c: *mut Client, force: bool) {
 
         if (*c).flags.intersects(ClientFlag::CONTROL) {
             if force {
-                control_discard_all(c);
+                control_discard_all(&mut *c);
             } else {
-                control_discard(c);
-                if control_all_done(c) == 0 {
+                control_discard(&mut *c);
+                if control_all_done(&*c) == 0 {
                     server_client_start_exit_timer(c);
                     return;
                 }
@@ -2802,7 +2802,7 @@ pub unsafe fn server_client_command_done(item: *mut CmdqItem) -> CmdRetval {
             (*c).flags |= ClientFlag::EXIT;
         } else if !(*c).flags.intersects(ClientFlag::EXIT) {
             if (*c).flags.intersects(ClientFlag::CONTROL) {
-                control_ready(c);
+                control_ready(&mut *c);
             }
             (*c).with_tty(tty_send_requests);
         }
@@ -3006,7 +3006,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
         // }
 
         if (*c).flags.intersects(ClientFlag::CONTROL) {
-            control_start(c);
+            control_start(&mut *c);
         } else if (*c).fd != -1 {
             // The terminal goes to the tty, which closes it if it cannot
             // be used.
@@ -3136,7 +3136,7 @@ pub unsafe fn server_client_set_flags(c: *mut Client, flags: &[u8]) {
                 (*c).flags |= flag;
             }
             if flag == ClientFlag::CONTROL_NOOUTPUT {
-                control_reset_offsets(c);
+                control_reset_offsets(&mut *c);
             }
         }
         proc_send(
@@ -3235,12 +3235,12 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer
             if !(*c).flags.intersects(ClientFlag::UTF8) {
                 let sanitized = ByteText(utf8_sanitize(&msg));
                 if (*c).flags.intersects(ClientFlag::CONTROL) {
-                    control_write!(c, "{}", sanitized);
+                    control_write!(&mut *c, "{}", sanitized);
                 } else {
                     file_print!(c, "{}\n", sanitized);
                 }
             } else if (*c).flags.intersects(ClientFlag::CONTROL) {
-                control_write!(c, "{}", ByteText(msg));
+                control_write!(&mut *c, "{}", ByteText(msg));
             } else {
                 // The bytes as they are, which need not be UTF-8
                 // (show-environment prints names and values as they are).
