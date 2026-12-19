@@ -88,7 +88,7 @@
 66 src/session.rs
 18 src/sort/get.rs
 10 src/spawn.rs
-40 src/status.rs
+34 src/status.rs
 4 src/style.rs
 13 src/tmux.rs
 5 src/tty/keys.rs

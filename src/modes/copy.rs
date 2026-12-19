@@ -401,7 +401,7 @@ impl WindowCopyModeData {
             let mut clear = false;
             if let Some(entry) = command::find(command) {
                 if !c.is_null() && (*c).flags.intersects(ClientFlag::READONLY) && !entry.readonly {
-                    status_message_set!(c, -1, 1, false, false, "client is read-only");
+                    status_message_set!(c.as_mut(), -1, 1, false, false, "client is read-only");
                     return;
                 }
                 // A command whose arguments do not parse does nothing and

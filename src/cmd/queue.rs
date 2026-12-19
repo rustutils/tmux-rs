@@ -1127,7 +1127,7 @@ pub unsafe fn cmdq_error_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
             if let Some(first) = msg.first_mut() {
                 *first = first.to_ascii_uppercase();
             }
-            status_message_set!(c, -1, 1, false, false, "{}", ByteText(msg));
+            status_message_set!(c.as_mut(), -1, 1, false, false, "{}", ByteText(msg));
         }
     }
 }

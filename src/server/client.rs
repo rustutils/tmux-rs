@@ -1001,7 +1001,7 @@ pub unsafe fn server_client_set_session(c: *mut Client, s: *mut Session) {
             winlink_remove_flags((*s).curw_id().expect("current window"), WINLINK_ALERTFLAGS);
             alerts_check_session(&*s);
             tty_update_client_offset(&mut *c);
-            status_timer_start(NonNull::new_unchecked(c));
+            status_timer_start((*c).id);
             server_client_fire_session_changed((*c).id, old);
             server_redraw_client(&mut *c);
         }
@@ -1064,7 +1064,7 @@ pub unsafe fn server_client_lost(c: *mut Client) {
 
         server_client_clear_overlay((*c).id);
         status_prompt_clear(&mut *c);
-        status_message_clear(NonNull::new_unchecked(c));
+        status_message_clear(&mut *c);
 
         file_client_lost((*c).id);
         (*c).windows.clear();
@@ -1815,7 +1815,7 @@ unsafe fn server_client_handle_key0(
             match (*c).status.message_key() {
                 line::MessageKey::NoMessage => {}
                 line::MessageKey::Ignore => return None,
-                line::MessageKey::Clear => status_message_clear(NonNull::new_unchecked(c)),
+                line::MessageKey::Clear => status_message_clear(&mut *c),
             }
             if let Some(done) = crate::overlay::overlay_key((*c).id, &event) {
                 match done {
@@ -1860,7 +1860,7 @@ unsafe fn server_client_handle_key0(
             // incremental prompt, goes on to the key bindings.
             if (*c).prompt.is_some()
                 && matches!(
-                    status_prompt_key(c, event.key, Some(&event.m)),
+                    status_prompt_key((*c).id, event.key, Some(&event.m)),
                     KeyResult::Handled | KeyResult::Close
                 )
             {

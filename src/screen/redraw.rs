@@ -610,11 +610,11 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
 
         if flags.intersects(RedrawFlags::STATUS) {
             let redraw = if (*c).status.message().is_some() {
-                status_message_redraw(c)
+                status_message_redraw((*c).id)
             } else if (*c).prompt.is_some() {
                 status_prompt_redraw(c)
             } else {
-                status_redraw(c)
+                status_redraw((*c).id)
             };
             if redraw == 0 && !all {
                 flags.remove(RedrawFlags::STATUS);

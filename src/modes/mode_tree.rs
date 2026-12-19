@@ -1301,7 +1301,7 @@ pub unsafe fn mode_tree_run_command(
                 if let Some(first) = error.first_mut() {
                     *first = first.to_ascii_uppercase();
                 }
-                status_message_set!(c, -1, 1, false, false, "{}", ByteText::from(error));
+                status_message_set!(c.as_mut(), -1, 1, false, false, "{}", ByteText::from(error));
             }
             drop(state);
         }

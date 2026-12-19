@@ -136,6 +136,7 @@ use crate::sort::get::{
     sort_get_clients, sort_get_key_bindings, sort_get_key_bindings_table, sort_get_panes_window,
     sort_get_sessions, sort_get_winlinks, sort_get_winlinks_session,
 };
+use crate::server::state::with_client;
 use crate::status::{status_message_set, status_prompt_set, status_prompt_update};
 use crate::text_bytes::ByteText;
 use crate::timestamp::Timestamp;
@@ -948,7 +949,7 @@ unsafe fn cmd_apply_effects(
                 CmdEffect::StatusMessage { client, text, look } => {
                     if let Some(c) = client_from_id(client) {
                         status_message_set!(
-                            c,
+                            c.as_mut(),
                             look.delay,
                             i32::from(look.ignore_styles),
                             look.ignore_keys,
@@ -1316,7 +1317,7 @@ unsafe fn cmd_report_error(place: Place, error: &dyn std::fmt::Display) {
         if let Some(first) = text.0.first_mut() {
             *first = first.to_ascii_uppercase();
         }
-        status_message_set!(c, -1, 1, false, false, "{}", text);
+        status_message_set!(c.as_mut(), -1, 1, false, false, "{}", text);
     }
 }
 
@@ -1391,7 +1392,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
                         if item.is_null() {
                             // As run-shell's timer: the message as it is.
                             let c = place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                            status_message_set!(c, -1, 1, false, false, "{}", error);
+                            status_message_set!(c.as_mut(), -1, 1, false, false, "{}", error);
                         } else {
                             cmdq_error!(item, "{error}");
                         }
@@ -1657,14 +1658,13 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut CmdFindState, prompt: Prom
                 Box::new(move |client, text, kind| {
                     // The client is looked up for the answer, and the
                     // wait is this closure's own.
-                    let c = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                    cmd_prompt_answer(c, &raw mut *wait, text.map(<[u8]>::to_vec), kind)
+                    cmd_prompt_answer(client, &raw mut *wait, text.map(<[u8]>::to_vec), kind)
                 }),
                 prompt.flags,
                 prompt.ty,
             ),
             None => status_prompt_set(
-                c,
+                prompt.client,
                 target,
                 &message,
                 &input,
@@ -1681,15 +1681,14 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut CmdFindState, prompt: Prom
 /// what it replies.
 ///
 /// # Safety
-/// `c` must be null or a valid client and `wait` valid for the call.
+/// `wait` must be valid for the call.
 pub unsafe fn cmd_prompt_answer(
-    c: *mut Client,
+    client: Option<ClientId>,
     wait: *mut PromptWait,
     text: Option<Vec<u8>>,
     kind: KeyResult,
 ) -> CallbackResult {
     unsafe {
-        let client = (!c.is_null()).then(|| (*c).id);
         let mut place = (*wait).place;
         if place.item.is_none() {
             place.client = client;
@@ -1698,7 +1697,7 @@ pub unsafe fn cmd_prompt_answer(
             text,
             kind,
             client,
-            client_dead: !c.is_null() && (*c).flags.intersects(ClientFlag::DEAD),
+            client_dead: client.and_then(|id| with_client(id, |c| c.flags.intersects(ClientFlag::DEAD))) == Some(true),
         };
         let then = &mut (*wait).then;
         let (reply, failed) = cmd_with_ctx(&mut place, |ctx| then(ctx, answer));
@@ -1723,7 +1722,11 @@ pub unsafe fn cmd_prompt_answer(
                             prompt::window_pane_update_prompt(wp, &message, &input);
                         }
                     }
-                    None => status_prompt_update(&mut *c, &message, &input),
+                    None => {
+                        if let Some(id) = client {
+                            status_prompt_update(id, &message, &input);
+                        }
+                    }
                 }
                 CallbackResult::Continue
             }

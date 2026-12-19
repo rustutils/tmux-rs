@@ -994,7 +994,7 @@ impl CustomizeHost for AnswerHost {
     fn error(&mut self, message: &str) {
         // SAFETY: the client that answered is live while its prompt
         // answers.
-        unsafe { status_message_set!(self.c, -1, 1, false, false, "{message}") }
+        unsafe { status_message_set!(self.c.as_mut(), -1, 1, false, false, "{message}") }
     }
 
     fn push_changes(&mut self, name: &str) {

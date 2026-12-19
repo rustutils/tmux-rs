@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::{CStr, CString};
-use std::ptr::{NonNull, null_mut};
+use std::ptr::null_mut;
 use std::time::Duration;
 
 use tmux_event::timer_add;
@@ -38,12 +38,13 @@ use crate::prompt::draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt::history::{PromptType, prompt_history_add};
 use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt, PromptFlags};
 use crate::screen::Screen;
-use crate::screen::write::{ScreenPen, WriteTarget};
+use crate::screen::write::{ScreenPen, TargetSink, WriteTarget};
+use crate::screen::writer::ScreenWriter;
 use crate::server::client::{
-    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
+    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_get_session,
     server_client_clear_overlay,
 };
-use crate::server::clients_iter;
+use crate::server::state::{live_client_ids, with_client, with_client_mut};
 use crate::session::Session;
 use crate::style::style_apply;
 use crate::tmux::GLOBAL_S_OPTIONS;
@@ -53,54 +54,55 @@ pub mod line;
 
 
 /// Fire the status timer for a client: redraw the status line and re-arm.
-unsafe fn status_timer_fire(cid: ClientId) {
-    unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        let s: *mut Session = client_get_session(&*c);
+fn status_timer_fire(cid: ClientId) {
+    with_client_mut(cid, |c| {
+        // SAFETY: a client's session is valid or null.
+        let s: *mut Session = unsafe { client_get_session(c) };
 
         // Cancel existing timer before potentially re-arming.
-        (*c).status_timer = None;
+        c.status_timer = None;
 
         if s.is_null() {
             return;
         }
 
-        if (*c).status.message().is_none() && (*c).prompt.is_none() {
-            (*c).flags |= ClientFlag::REDRAWSTATUS;
+        if c.status.message().is_none() && c.prompt.is_none() {
+            c.flags |= ClientFlag::REDRAWSTATUS;
         }
 
-        let interval = options_get_number((*s).options, "status-interval");
+        // SAFETY: the session is valid, checked above.
+        let interval = unsafe { options_get_number((*s).options, "status-interval") };
         if interval != 0 {
-            (*c).status_timer = timer_add(
+            c.status_timer = timer_add(
                 Duration::from_secs(interval as u64),
                 Box::new(move || status_timer_fire(cid)),
             );
         }
-        log_debug!("client {:p}, status interval {}", c, interval);
-    }
+        log_debug!("client {}, status interval {}", c.name, interval);
+    });
 }
 
 /// Start status timer for client.
-pub unsafe fn status_timer_start(c: NonNull<Client>) {
-    unsafe {
-        let c = c.as_ptr();
-        let s: *mut Session = client_get_session(&*c);
+pub fn status_timer_start(id: ClientId) {
+    let start = with_client_mut(id, |c| {
+        // SAFETY: a client's session is valid or null.
+        let s: *mut Session = unsafe { client_get_session(c) };
 
         // Cancel any existing timer.
-        (*c).status_timer = None;
+        c.status_timer = None;
 
-        if !s.is_null() && options_get_number((*s).options, "status") != 0 {
-            status_timer_fire((*c).id);
-        }
+        // SAFETY: the session is checked first.
+        !s.is_null() && unsafe { options_get_number((*s).options, "status") } != 0
+    });
+    if start == Some(true) {
+        status_timer_fire(id);
     }
 }
 
 /// Start status timer for all clients.
-pub unsafe fn status_timer_start_all() {
-    unsafe {
-        for c in clients_iter() {
-            status_timer_start(NonNull::new_unchecked(c));
-        }
+pub fn status_timer_start_all() {
+    for id in live_client_ids() {
+        status_timer_start(id);
     }
 }
 
@@ -205,110 +207,124 @@ pub fn status_free(c: &mut Client) {
     // dropped.
 }
 
-/// Draw status line for client.
-pub unsafe fn status_redraw(c: *mut Client) -> i32 {
+/// Draws the status line of client `id`. The formats are expanded first,
+/// which reads the client, and the status line is changed after.
+///
+/// # Safety
+/// The client must have a session.
+pub unsafe fn status_redraw(id: ClientId) -> i32 {
     unsafe {
-        let s = client_get_session(&*c);
-        let mut gc = GridCell::ZERO;
-
-        let width = (*c).tty_size().sx;
-
-        let mut force = false;
-        let mut changed = false;
-
         log_debug!("status_redraw enter");
 
-        // Shouldn't get here if not the active screen.
-        if (*c).status.overlaid() {
-            fatalx("not the active screen");
-        }
+        // The default cell, the size, and the text of each line: None
+        // for a line without a format, or no lines without status-format.
+        let planned = with_client(id, |c| {
+            let s = client_get_session(c);
 
-        // No status line?
-        let lines = status_line_size(&*c);
-        if (*c).tty_size().sy == 0 || lines == 0 {
-            return 1;
-        }
-
-        // Create format tree.
-        let mut flags = FormatFlags::FORMAT_STATUS;
-        if (*c).flags.intersects(ClientFlag::STATUSFORCE) {
-            flags |= FormatFlags::FORMAT_FORCE;
-        }
-        let mut ft = format_create(c.as_ref(), null_mut(), FORMAT_NONE, flags);
-        format_defaults(&mut ft, c.as_ref(), None, None, None);
-
-        // Set up default colour.
-        style_apply(&mut gc, (*s).options, "status-style", Some(&ft));
-        let fg = Colour::from_raw(options_get_number((*s).options, "status-fg") as i32);
-        if !fg.is_default() {
-            gc.fg = fg;
-        }
-        let bg = Colour::from_raw(options_get_number((*s).options, "status-bg") as i32);
-        if !bg.is_default() {
-            gc.bg = bg;
-        }
-        if (*c).status.set_style(gc) {
-            force = true;
-        }
-
-        // Resize the target screen.
-        let base: *mut Screen = (*c).status.base_mut();
-        if (*base).size_x() != width || (*base).size_y() != lines {
-            (*base).resize(width, lines, false);
-            changed = true;
-            force = true;
-        }
-        // A writer is made for each stretch of drawing, none is held
-        // while the format is expanded or the line entries change.
-        let mut pen = ScreenPen::new(WriteTarget::None);
-
-        // Write the status lines.
-        if options_get(&*(*s).options, "status-format").is_none() {
-            let mut w = pen.writer(&mut *base);
-            for _ in 0..(width * lines) {
-                w.putc(&gc, b' ');
+            // Shouldn't get here if not the active screen.
+            if c.status.overlaid() {
+                fatalx("not the active screen");
             }
-        } else {
-            for i in 0..lines {
-                pen.writer(&mut *base).cursor_to(0, i);
 
-                // Expanding the last line ran other code, look the option
-                // up again.
-                let value = options_get(&*(*s).options, "status-format")
-                    .and_then(|o| o.array_get(&ArrayKey::Number(i)))
-                    .and_then(Value::as_string)
-                    .map(CStr::to_owned);
-                let Some(value) = value else {
-                    let mut w = pen.writer(&mut *base);
-                    for _ in 0..width {
-                        w.putc(&gc, b' ');
-                    }
-                    continue;
-                };
-                let text = format_expand_time(&ft, value.to_bytes());
-                let Some(line_ranges) = (*c).status.update_line(i as usize, text, force) else {
-                    continue;
-                };
-                let ranges: *mut Vec<StyleRange> = line_ranges;
+            // No status line?
+            let width = c.tty_size().sx;
+            let lines = status_line_size(c);
+            if c.tty_size().sy == 0 || lines == 0 {
+                return None;
+            }
+
+            // Create format tree.
+            let mut flags = FormatFlags::FORMAT_STATUS;
+            if c.flags.intersects(ClientFlag::STATUSFORCE) {
+                flags |= FormatFlags::FORMAT_FORCE;
+            }
+            let mut ft = format_create(Some(c), null_mut(), FORMAT_NONE, flags);
+            format_defaults(&mut ft, Some(c), None, None, None);
+
+            // Set up default colour.
+            let mut gc = GridCell::ZERO;
+            style_apply(&mut gc, (*s).options, "status-style", Some(&ft));
+            let fg = Colour::from_raw(options_get_number((*s).options, "status-fg") as i32);
+            if !fg.is_default() {
+                gc.fg = fg;
+            }
+            let bg = Colour::from_raw(options_get_number((*s).options, "status-bg") as i32);
+            if !bg.is_default() {
+                gc.bg = bg;
+            }
+
+            let texts = options_get(&*(*s).options, "status-format").is_some().then(|| {
+                (0..lines)
+                    .map(|i| {
+                        // Expanding the last line ran other code, look the
+                        // option up again.
+                        let value = options_get(&*(*s).options, "status-format")
+                            .and_then(|o| o.array_get(&ArrayKey::Number(i)))
+                            .and_then(Value::as_string)
+                            .map(CStr::to_owned)?;
+                        Some(format_expand_time(&ft, value.to_bytes()))
+                    })
+                    .collect::<Vec<_>>()
+            });
+            Some((gc, width, lines, texts))
+        });
+        let Some(Some((gc, width, lines, texts))) = planned else {
+            return 1;
+        };
+
+        with_client_mut(id, |c| {
+            let mut force = c.status.set_style(gc);
+            let mut changed = false;
+
+            // Resize the target screen. It is drawn on through a pointer,
+            // as the line entries are in the status line too.
+            let base: *mut Screen = c.status.base_mut();
+            if (*base).size_x() != width || (*base).size_y() != lines {
+                (*base).resize(width, lines, false);
                 changed = true;
-
-                // The expansion may hold bytes that are not UTF-8, which
-                // the draw shows as 3.8 does.
-                let text = (*c).status.entries()[i as usize].expanded().unwrap_or_default().to_vec();
-
-                let mut w = pen.writer(&mut *base);
-                for _ in 0..width {
+                force = true;
+            }
+            let mut pen = ScreenPen::new(WriteTarget::None);
+            let blank = |w: &mut ScreenWriter<'_, TargetSink>, n: u32| {
+                for _ in 0..n {
                     w.putc(&gc, b' ');
                 }
-                w.cursor_to(0, i);
-                format_draw(&mut w, &gc, width, &text, Some(&mut *ranges), false);
-            }
-        }
-        pen.writer(&mut *base).finish();
+            };
 
-        // Return if the status line has changed.
-        log_debug!("status_redraw exit: force={}, changed={}", force, changed);
-        (force || changed) as i32
+            // Write the status lines.
+            match texts {
+                None => blank(&mut pen.writer(&mut *base), width * lines),
+                Some(texts) => {
+                    for (i, text) in (0..lines).zip(texts) {
+                        pen.writer(&mut *base).cursor_to(0, i);
+                        let Some(text) = text else {
+                            blank(&mut pen.writer(&mut *base), width);
+                            continue;
+                        };
+                        let Some(line_ranges) = c.status.update_line(i as usize, text, force) else {
+                            continue;
+                        };
+                        let ranges: *mut Vec<StyleRange> = line_ranges;
+                        changed = true;
+
+                        // The expansion may hold bytes that are not UTF-8,
+                        // which the draw shows as 3.8 does.
+                        let text = c.status.entries()[i as usize].expanded().unwrap_or_default().to_vec();
+
+                        let mut w = pen.writer(&mut *base);
+                        blank(&mut w, width);
+                        w.cursor_to(0, i);
+                        format_draw(&mut w, &gc, width, &text, Some(&mut *ranges), false);
+                    }
+                }
+            }
+            pen.writer(&mut *base).finish();
+
+            // Return if the status line has changed.
+            log_debug!("status_redraw exit: force={}, changed={}", force, changed);
+            i32::from(force || changed)
+        })
+        .unwrap_or(1)
     }
 }
 
@@ -326,9 +342,9 @@ pub(crate) use status_message_set;
 /// `no_freeze`, pane output is not drawn while the message shows.
 ///
 /// # Safety
-/// `c` must be null or a valid client.
+/// The client must have a session when the delay is -1.
 pub unsafe fn status_message_set_fmt(
-    c: *mut Client,
+    c: Option<&mut Client>,
     mut delay: i32,
     ignore_styles: i32,
     ignore_keys: bool,
@@ -339,26 +355,28 @@ pub unsafe fn status_message_set_fmt(
         let s = args.to_string();
         log_debug!("status_message_set: {}", s);
 
-        if c.is_null() {
+        let Some(c) = c else {
             server_add_message!("message: {}", s);
             return;
-        }
+        };
 
-        status_message_clear(NonNull::new_unchecked(c));
-        status_push_screen(&mut *c);
-        server_add_message!("{} message: {}", (*c).name, s);
+        status_message_clear(c);
+        status_push_screen(c);
+        server_add_message!("{} message: {}", c.name, s);
 
         // With delay -1, the display-time option is used; zero means wait for
         // key press; more than zero is the actual delay time in milliseconds.
         if delay == -1 {
-            delay = options_get_number((*client_get_session(&*c)).options, "display-time") as i32;
+            delay = options_get_number((*client_get_session(c)).options, "display-time") as i32;
         }
         if delay > 0 {
-            (*c).message_timer = None;
-            let cid = (*c).id;
-            (*c).message_timer = timer_add(
+            c.message_timer = None;
+            let cid = c.id;
+            c.message_timer = timer_add(
                 Duration::from_millis(delay as u64),
-                Box::new(move || status_message_timer_fire(cid)),
+                Box::new(move || {
+                    with_client_mut(cid, status_message_clear);
+                }),
             );
         }
 
@@ -366,92 +384,95 @@ pub unsafe fn status_message_set_fmt(
             text: s,
             ignore_styles: ignore_styles != 0,
         };
-        (*c).status.set_message(message, delay != 0, ignore_keys);
+        c.status.set_message(message, delay != 0, ignore_keys);
 
         if !no_freeze {
-            (*c).set_tty_flags(TtyFlags::TTY_FREEZE);
+            c.set_tty_flags(TtyFlags::TTY_FREEZE);
         }
-        (*c).set_tty_flags(TtyFlags::TTY_NOCURSOR);
-        (*c).flags |= ClientFlag::REDRAWSTATUS;
+        c.set_tty_flags(TtyFlags::TTY_NOCURSOR);
+        c.flags |= ClientFlag::REDRAWSTATUS;
     }
 }
 
 /// Clear status line message.
-pub unsafe fn status_message_clear(c: NonNull<Client>) {
-    unsafe {
-        let c = c.as_ptr();
-        if (*c).status.take_message().is_none() {
-            return;
-        }
-
-        if (*c).prompt.is_none() {
-            (*c).clear_tty_flags(TtyFlags::TTY_NOCURSOR | TtyFlags::TTY_FREEZE);
-        }
-        (*c).flags |= CLIENT_ALLREDRAWFLAGS; /* was frozen and may have changed */
-
-        status_pop_screen(&mut *c);
+pub fn status_message_clear(c: &mut Client) {
+    if c.status.take_message().is_none() {
+        return;
     }
+
+    if c.prompt.is_none() {
+        c.clear_tty_flags(TtyFlags::TTY_NOCURSOR | TtyFlags::TTY_FREEZE);
+    }
+    c.flags |= CLIENT_ALLREDRAWFLAGS; /* was frozen and may have changed */
+
+    status_pop_screen(c);
 }
 
-/// Clear status line message after timer expires.
-unsafe fn status_message_timer_fire(cid: ClientId) {
+/// Draws the message of client `id` on its status line if present, else
+/// on the last line. The message is expanded first, which reads the
+/// client, and the status line is changed after.
+///
+/// # Safety
+/// The client must have a session.
+pub unsafe fn status_message_redraw(id: ClientId) -> i32 {
     unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        status_message_clear(NonNull::new_unchecked(c));
-    }
-}
+        let planned = with_client(id, |c| {
+            let s = client_get_session(c);
+            let size = c.tty_size();
+            if size.sx == 0 || size.sy == 0 || !c.status.overlaid() {
+                return None;
+            }
+            let lines = line::overlay_lines(status_line_size(c));
+            let messageline = line::prompt_line(lines, status_prompt_line_at(c));
+            let (ax, aw) = status_message_area(c);
 
-/// Draw client message on status line of present else on last line.
-pub unsafe fn status_message_redraw(c: *mut Client) -> i32 {
-    unsafe {
-        let s = client_get_session(&*c);
-        let mut gc = GridCell::ZERO;
+            let mut gc = GridCell::ZERO;
+            let mut ft = format_create_defaults(null_mut(), Some(c), null_mut(), None, null_mut());
+            style_apply(&mut gc, (*s).options, "message-style", Some(&ft));
 
-        if (*c).tty_size().sx == 0 || (*c).tty_size().sy == 0 {
-            return 0;
-        }
-        let lines = line::overlay_lines(status_line_size(&*c));
-        let messageline = line::prompt_line(lines, status_prompt_line_at(&*c));
-        let (base, Some(active)) = (*c).status.base_and_active() else {
+            // With styles ignored, # is doubled so format_draw shows the
+            // message as it is.
+            let msg = c.status.message().map(line::StatusMessage::format_text).unwrap_or_default();
+            format_add!(&mut ft, "message", "{msg}");
+            format_add!(&mut ft, "command_prompt", "0");
+            // The expansion may hold bytes that are not UTF-8, which the
+            // draw shows as 3.8 does.
+            let expanded = format_expand_time(&ft, options_get_string((*s).options, "message-format").to_bytes());
+            Some((size.sx, lines, messageline, ax, aw, gc, expanded))
+        });
+        let Some(Some((sx, lines, messageline, ax, aw, gc, expanded))) = planned else {
             return 0;
         };
-        let (base, active): (*mut Screen, *mut Screen) = (base, active);
-        // Snapshot the old Grid before reinit overwrites it.
-        let old_grid = std::mem::replace(&mut (*active).grid, Box::new(Grid::new(0, 0, 0)));
-        // The assignment drops the screen that was there.
-        *active = Screen::new((*c).tty_size().sx, lines, 0);
 
-        let (ax, aw) = status_message_area(&*c);
+        with_client_mut(id, |c| {
+            let (base, Some(active)) = c.status.base_and_active() else {
+                return 0;
+            };
+            // Snapshot the old Grid before reinit overwrites it.
+            let old_grid = std::mem::replace(&mut active.grid, Box::new(Grid::new(0, 0, 0)));
+            // The assignment drops the screen that was there.
+            *active = Screen::new(sx, lines, 0);
 
-        let mut ft = format_create_defaults(null_mut(), c.as_ref(), null_mut(), None, null_mut());
-        style_apply(&mut gc, (*s).options, "message-style", Some(&ft));
+            let mut pen = ScreenPen::new(WriteTarget::None);
+            let mut w = pen.writer(&mut *active);
+            w.fast_copy(&*base, 0, 0, sx, lines);
+            w.cursor_to(ax, messageline);
+            format_draw(&mut w, &gc, aw, expanded.as_slice(), None, false);
+            w.finish();
 
-        // With styles ignored, # is doubled so format_draw shows the
-        // message as it is.
-        let msg = (*c).status.message().map(line::StatusMessage::format_text).unwrap_or_default();
-        format_add!(&mut ft, "message", "{msg}");
-        format_add!(&mut ft, "command_prompt", "0");
-        // The expansion may hold bytes that are not UTF-8, which the
-        // draw shows as 3.8 does.
-        let expanded = format_expand_time(&ft, options_get_string((*s).options, "message-format").to_bytes());
-
-        let mut pen = ScreenPen::new(WriteTarget::None);
-        let mut w = pen.writer(&mut *active);
-        w.fast_copy(&*base, 0, 0, (*c).tty_size().sx, lines);
-        w.cursor_to(ax, messageline);
-        format_draw(&mut w, &gc, aw, expanded.as_slice(), None, false);
-        w.finish();
-
-        if (*active).grid.visible_eq(&old_grid) {
-            return 0;
-        }
-        1
+            i32::from(!active.grid.visible_eq(&old_grid))
+        })
+        .unwrap_or(0)
     }
 }
 
-/// Enable status line prompt.
+/// Opens a prompt on the status line of client `id`. The input is
+/// expanded before the client is changed.
+///
+/// # Safety
+/// `fs` must be null or a valid find state.
 pub unsafe fn status_prompt_set(
-    c: *mut Client,
+    id: ClientId,
     fs: *mut CmdFindState,
     msg: &[u8],
     input: &[u8],
@@ -460,26 +481,33 @@ pub unsafe fn status_prompt_set(
     prompt_type: PromptType,
 ) {
     unsafe {
-        server_client_clear_overlay((*c).id);
+        server_client_clear_overlay(id);
 
-        status_message_clear(NonNull::new_unchecked(c));
-        status_prompt_clear(&mut *c);
-        status_push_screen(&mut *c);
+        let Some(s) = with_client(id, |c| client_get_session(c)) else {
+            return;
+        };
+        let setup = prompt_setup(s, fs, msg, input, prompt_type, flags);
+        let state = if fs.is_null() { CmdFindState::default() } else { *fs };
 
-        let setup = prompt_setup(client_get_session(&*c), fs, msg, input, prompt_type, flags);
-        (*c).prompt = Some(Box::new(Prompt::new(setup)));
-        (*c).prompt_state = if fs.is_null() { CmdFindState::default() } else { *fs };
+        let start = with_client_mut(id, |c| {
+            status_message_clear(c);
+            status_prompt_clear(c);
+            status_push_screen(c);
 
-        (*c).prompt_wait = Some(wait);
+            let prompt = Box::new(Prompt::new(setup));
+            let start = prompt.incremental_start();
+            c.prompt = Some(prompt);
+            c.prompt_state = state;
+            c.prompt_wait = Some(wait);
 
-        if !flags.intersects(PromptFlags::PROMPT_INCREMENTAL | PromptFlags::PROMPT_NOFREEZE) {
-            (*c).set_tty_flags(TtyFlags::TTY_FREEZE);
-        }
-        (*c).flags |= ClientFlag::REDRAWSTATUS;
-
-        let start = (*c).prompt.as_ref().and_then(|p| p.incremental_start());
-        if let Some(fire) = start {
-            status_prompt_fire(c, fire, KeyResult::Handled);
+            if !flags.intersects(PromptFlags::PROMPT_INCREMENTAL | PromptFlags::PROMPT_NOFREEZE) {
+                c.set_tty_flags(TtyFlags::TTY_FREEZE);
+            }
+            c.flags |= ClientFlag::REDRAWSTATUS;
+            start
+        });
+        if let Some(Some(fire)) = start {
+            status_prompt_fire(id, fire, KeyResult::Handled);
         }
     }
 }
@@ -498,98 +526,101 @@ pub fn status_prompt_clear(c: &mut Client) {
     status_pop_screen(c);
 }
 
-/// Update status line prompt with a new prompt string.
-pub unsafe fn status_prompt_update(c: &mut Client, msg: &[u8], input: &[u8]) {
+/// Gives the prompt of client `id` a new message and input. The input is
+/// expanded with the prompt's target before the client is changed, the
+/// message when it is drawn (3.8's `prompt_update`).
+///
+/// # Safety
+/// The client's session must be valid.
+pub unsafe fn status_prompt_update(id: ClientId, msg: &[u8], input: &[u8]) {
     unsafe {
-        if c.prompt.is_none() {
+        let Some(Some((s, mut state))) =
+            with_client(id, |c| c.prompt.is_some().then(|| (client_get_session(c), c.prompt_state)))
+        else {
             return;
-        }
-        // The new input is expanded with the prompt's target, the
-        // message when it is drawn (3.8's prompt_update).
-        let setup = prompt_setup(
-            client_get_session(c),
-            &raw mut c.prompt_state,
-            msg,
-            input,
-            PromptType::Command,
-            PromptFlags::empty(),
-        );
-        if let Some(prompt) = c.prompt.as_mut() {
-            prompt.update(setup.message, &setup.input);
-        }
-        c.flags |= ClientFlag::REDRAWSTATUS;
+        };
+        let setup = prompt_setup(s, &raw mut state, msg, input, PromptType::Command, PromptFlags::empty());
+        with_client_mut(id, |c| {
+            if let Some(prompt) = c.prompt.as_mut() {
+                prompt.update(setup.message, &setup.input);
+            }
+            c.flags |= ClientFlag::REDRAWSTATUS;
+        });
     }
 }
 
 /// Gives the waiting command the answer `fire` and returns the key's
-/// result. The command may update, replace or clear the prompt.
+/// result. The command may update, replace or clear the prompt, so the
+/// client is not borrowed while it runs.
 ///
 /// # Safety
-/// `c` must be a valid client.
-unsafe fn status_prompt_fire(c: *mut Client, fire: Fire, result: KeyResult) -> KeyResult {
+/// The command's entities must be valid.
+unsafe fn status_prompt_fire(id: ClientId, fire: Fire, result: KeyResult) -> KeyResult {
     unsafe {
         // The wait is taken out for the answer, so a command that clears
         // the prompt does not drop it while it runs. It goes back if the
         // prompt is still there and nothing else waits on it.
-        let said = match (*c).prompt_wait.take() {
+        let wait = with_client_mut(id, |c| c.prompt_wait.take()).flatten();
+        let said = match wait {
             Some(mut wait) => {
                 // As 3.8's callbacks get it: a C string, empty if it
                 // holds a NUL.
                 let text = fire.text.clone().map(|t| CString::new(t).map(CString::into_bytes).unwrap_or_default());
-                let said = cmd_prompt_answer(c, &raw mut *wait, text, fire.kind);
-                if (*c).prompt.is_some() && (*c).prompt_wait.is_none() {
-                    (*c).prompt_wait = Some(wait);
-                }
+                let said = cmd_prompt_answer(Some(id), &raw mut *wait, text, fire.kind);
+                with_client_mut(id, |c| {
+                    if c.prompt.is_some() && c.prompt_wait.is_none() {
+                        c.prompt_wait = Some(wait);
+                    }
+                });
                 said
             }
             None => CallbackResult::Close,
         };
-        match (*c).prompt.as_mut() {
+        with_client_mut(id, |c| match c.prompt.as_mut() {
             Some(prompt) => {
                 let result = prompt.fired(&fire, said, result);
                 if said == CallbackResult::Continue {
-                    (*c).flags |= ClientFlag::REDRAWSTATUS;
+                    c.flags |= ClientFlag::REDRAWSTATUS;
                 }
                 result
             }
             None => result,
-        }
+        })
+        .unwrap_or(result)
     }
 }
 
-/// Handle a key in the prompt. A mouse key is a left click on the
-/// prompt's line or not handled (3.8's `status_prompt_key`).
+/// Handle a key in the prompt of client `id`. A mouse key is a left
+/// click on the prompt's line or not handled (3.8's `status_prompt_key`).
 ///
 /// # Safety
-/// `c` must be a valid client with a session, `m` null or the key's
-/// mouse event.
-pub unsafe fn status_prompt_key(c: *mut Client, key: KeyCode, m: Option<&MouseEvent>) -> KeyResult {
+/// The client must have a session.
+pub unsafe fn status_prompt_key(id: ClientId, key: KeyCode, m: Option<&MouseEvent>) -> KeyResult {
     unsafe {
-        let Some(pr) = (*c).prompt.as_deref().map(|p| p as *const Prompt) else {
-            return KeyResult::NotHandled;
-        };
         let out = if KEYC_IS_MOUSE(key) {
-            let Some(m) = m.filter(|m| {
-                MOUSE_BUTTONS(m.report.b) == MOUSE_BUTTON_1
-                    && !MOUSE_DRAG(m.report.b)
-                    && !MOUSE_RELEASE(m.report.b)
-                    && m.report.y == status_prompt_screen_line(&*c)
-            }) else {
+            // The prompt is laid out first, which expands its message.
+            let laid_out = with_client(id, |c| {
+                let pr = c.prompt.as_deref()?;
+                let m = m.filter(|m| {
+                    MOUSE_BUTTONS(m.report.b) == MOUSE_BUTTON_1
+                        && !MOUSE_DRAG(m.report.b)
+                        && !MOUSE_RELEASE(m.report.b)
+                        && m.report.y == status_prompt_screen_line(c)
+                })?;
+                let (ax, aw) = status_message_area(c);
+                let mut state = c.prompt_state;
+                Some((m.report.x, prompt_layout(pr, &raw mut state, ax, aw)))
+            });
+            let Some(Some((x, pl))) = laid_out else {
                 return KeyResult::NotHandled;
             };
-            let (ax, aw) = status_message_area(&*c);
-            // The prompt is not changed while it is laid out.
-            let pl = prompt_layout(pr, &raw mut (*c).prompt_state, ax, aw);
-            match (*c).prompt.as_mut() {
-                Some(p) => p.mouse(m.report.x, &pl),
-                None => return KeyResult::NotHandled,
-            }
+            with_client_mut(id, |c| c.prompt.as_mut().map(|p| p.mouse(x, &pl)))
         } else {
             let mut env = prompt_env(key);
-            match (*c).prompt.as_mut() {
-                Some(p) => p.key(key, &mut env),
-                None => return KeyResult::NotHandled,
-            }
+            with_client_mut(id, |c| c.prompt.as_mut().map(|p| p.key(key, &mut env)))
+        };
+        let Some(Some(out)) = out else {
+            return KeyResult::NotHandled;
         };
 
         if let Some((ty, line)) = &out.history {
@@ -597,14 +628,16 @@ pub unsafe fn status_prompt_key(c: *mut Client, key: KeyCode, m: Option<&MouseEv
         }
         let mut result = out.result;
         for fire in out.fires {
-            result = status_prompt_fire(c, fire, result);
+            result = status_prompt_fire(id, fire, result);
         }
-        if out.redraw && (*c).prompt.is_some() {
-            (*c).flags |= ClientFlag::REDRAWSTATUS;
-        }
-        if (*c).prompt.as_ref().is_some_and(|p| p.closed()) {
-            status_prompt_clear(&mut *c);
-        }
+        with_client_mut(id, |c| {
+            if out.redraw && c.prompt.is_some() {
+                c.flags |= ClientFlag::REDRAWSTATUS;
+            }
+            if c.prompt.as_ref().is_some_and(|p| p.closed()) {
+                status_prompt_clear(c);
+            }
+        });
         result
     }
 }
