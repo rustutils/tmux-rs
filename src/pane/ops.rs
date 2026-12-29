@@ -993,9 +993,9 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
             window_set_active_pane(dst_w, src_wp, 1);
             session_select((*dst_s).sid(), dst_idx);
             *current = CmdFindState::from_session(dst_s, CmdFindFlags::empty());
-            server_redraw_session(dst_s);
+            server_redraw_session((*dst_s).sid());
         } else {
-            server_status_session(dst_s);
+            server_status_session((*dst_s).sid());
         }
 
         window_fire_pane_moved(src_wp, src_w, winlink_of(src_wl).idx, dst_w, dst_idx);
@@ -1196,12 +1196,12 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         server_unzoom_window(w);
 
         if window_count_panes(&*w) == 1 {
-            server_link_window(src_s, src_wl, dst_s, idx, false, !op.detached)?;
+            server_link_window((*src_s).sid(), src_wl, (*dst_s).sid(), idx, false, !op.detached)?;
             if let Some(name) = name {
                 window_set_name(w, name, false);
                 (*(*w).options).set_number("automatic-rename", 0);
             }
-            server_unlink_window(src_s, src_wl.id);
+            server_unlink_window((*src_s).sid(), src_wl.id);
             let Some(new_wl) = winlink_find_by_window((*dst_s).sid(), WindowId((*w).id)) else {
                 return Err(QuietError.into());
             };
@@ -1263,13 +1263,13 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
             *current = CmdFindState::from_session(dst_s, CmdFindFlags::empty());
         }
 
-        server_redraw_session(src_s);
+        server_redraw_session((*src_s).sid());
         if src_s != dst_s {
-            server_redraw_session(dst_s);
+            server_redraw_session((*dst_s).sid());
         }
-        server_status_session_group(src_s);
+        server_status_session_group((*src_s).sid());
         if src_s != dst_s {
-            server_status_session_group(dst_s);
+            server_status_session_group((*dst_s).sid());
         }
 
         if let Some(template) = &op.print {
@@ -1529,7 +1529,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             window_pop_zoom(window_pane_window(wp));
             server_redraw_window(window_pane_window(wp));
         }
-        server_redraw_session(s);
+        server_redraw_session((*s).sid());
 
         // The new pane follows the rest of the drag.
         if mouse

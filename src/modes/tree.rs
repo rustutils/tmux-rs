@@ -395,7 +395,7 @@ unsafe fn window_tree_build(
                 && let Some(sg) = session_group_contains(Some(s))
                 && ((Some(&sg) == current.as_ref() && Some(s) != target)
                     || (Some(&sg) != current.as_ref()
-                        && Some(s) != session_group_sessions(&sg).first().map(|&first| (*first).sid())))
+                        && Some(s) != session_group_sessions(&sg).first().copied()))
             {
                 continue;
             }
@@ -813,7 +813,7 @@ unsafe fn window_tree_swap(
             session_set_current((*s).sid(), Some(cur_winlink.id));
         }
         session_group_synchronize_from((*s).sid());
-        server_redraw_session_group(s);
+        server_redraw_session_group((*s).sid());
         recalculate_sizes();
         true
     }
@@ -1053,7 +1053,7 @@ unsafe fn window_tree_kill_each(
             Kind::None => (),
             Kind::Session => {
                 if let Some(s) = s {
-                    server_destroy_session(s.as_ptr());
+                    server_destroy_session((*s.as_ptr()).sid());
                     session_destroy((*s.as_ptr()).sid(), 1, "window_tree_kill_each");
                 }
             }

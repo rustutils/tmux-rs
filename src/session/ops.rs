@@ -23,7 +23,7 @@ use std::sync::atomic;
 use tmux_log::fatal;
 use tmux_protocol::MsgType;
 
-use crate::server::state::{client_exists, client_flags, each_client_mut, server_state, with_client, with_client_mut, with_client_opt};
+use crate::server::state::{client_exists, client_flags, each_client_mut, server_state, session_is_alive, with_client, with_client_mut, with_client_opt};
 use crate::cfg::{CFG_FINISHED, cfg_show_causes};
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::queue::{
@@ -82,9 +82,9 @@ pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(),
         match op {
             SessionOp::Rename { session, name } => rename_session(session, name)?,
             SessionOp::Kill(session) => {
-                if let Some(s) = session_from_id(session).filter(|&s| session_alive(s)) {
-                    server_destroy_session(s);
-                    session_destroy((*s).sid(), 1, "cmd_kill_session_exec");
+                if session_is_alive(session) {
+                    server_destroy_session(session);
+                    session_destroy(session, 1, "cmd_kill_session_exec");
                 }
             }
             SessionOp::KillOthers { keep, filter } => {
@@ -97,7 +97,7 @@ pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(),
                         && session_alive(s)
                         && filter_true(item, filter.as_ref(), s, None, null_mut())
                     {
-                        server_destroy_session(s);
+                        server_destroy_session((*s).sid());
                         session_destroy((*s).sid(), 1, "cmd_kill_session_exec");
                     }
                 }
@@ -106,14 +106,14 @@ pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(),
             SessionOp::Attach(op) => attach_client(item, op)?,
             SessionOp::New(op) => new_session(item, op)?,
             SessionOp::KillGroup(session) => {
-                if let Some(s) = session_from_id(session).filter(|&s| session_alive(s)) {
-                    let sessions = match session_group_contains(session_ptr_id(s)) {
+                if session_is_alive(session) {
+                    let sessions = match session_group_contains(Some(session)) {
                         Some(group) => session_group_sessions(&group),
-                        None => vec![s],
+                        None => vec![session],
                     };
                     for s in sessions {
                         server_destroy_session(s);
-                        session_destroy((*s).sid(), 1, "cmd_kill_session_exec");
+                        session_destroy(s, 1, "cmd_kill_session_exec");
                     }
                 }
             }
@@ -123,7 +123,7 @@ pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(),
                         (*winlink_window(wl)).flags &= !WINDOW_ALERTFLAGS;
                         winlink_remove_flags(wl.id, WINLINK_ALERTFLAGS);
                     }
-                    server_redraw_session(s);
+                    server_redraw_session(session);
                 }
             }
         }
@@ -563,7 +563,7 @@ unsafe fn rename_session(session: SessionId, name: String) -> Result<(), String>
         // to carry the new name.
         payload.set("session", crate::events::payload_session(s));
 
-        server_status_session(s);
+        server_status_session((*s).sid());
         crate::events::events_fire("session-renamed", payload, null_mut());
     }
     Ok(())

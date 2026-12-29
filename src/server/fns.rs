@@ -30,8 +30,8 @@ use crate::server::client::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, client_get_session, clients_moved,
     server_client_set_session,
 };
-use crate::server::state::{live_client_ids, with_client_mut};
-use crate::session::{Session, session_attach, session_destroy, session_detach, session_from_id, session_group_contains, session_group_count, session_group_sessions, session_has, session_next_session, session_previous_session, session_ptr_id, session_renumber_windows, session_select, sessions_iter};
+use crate::server::state::{live_client_ids, live_session_ids, with_client_mut, with_session};
+use crate::session::{SessionId, session_attach, session_destroy, session_detach, session_from_id, session_group_contains, session_group_count, session_group_sessions, session_curw_id, session_has, session_next_session, session_previous_session, session_ptr_id, session_renumber_windows, session_select, sessions_iter};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::timestamp::Timestamp;
 use crate::tty::term::{TtyCodeCode, tty_term_string};
@@ -53,13 +53,11 @@ pub fn server_status_client(c: &mut Client) {
 }
 
 /// Runs `f` on every client that is not lost and whose session is `s`.
-/// The session is only compared, so it need not be valid. No client may
-/// be borrowed by the caller.
-fn clients_of_session(s: *mut Session, mut f: impl FnMut(&mut Client)) {
+/// No client may be borrowed by the caller.
+fn clients_of_session(s: SessionId, mut f: impl FnMut(&mut Client)) {
     for id in live_client_ids() {
-        // SAFETY: a client's session is valid or unset.
-        with_client_mut(id, |c| unsafe {
-            if client_get_session(c) == s {
+        with_client_mut(id, |c| {
+            if c.session == Some(s) {
                 f(c);
             }
         });
@@ -87,36 +85,35 @@ fn clients_showing(w: *mut Window, mut f: impl FnMut(&mut Client)) {
 }
 
 /// Redraws every client whose session is `s`.
-pub fn server_redraw_session(s: *mut Session) {
+pub fn server_redraw_session(s: SessionId) {
     clients_of_session(s, server_redraw_client);
 }
 
-pub unsafe fn server_redraw_session_group(s: *mut Session) {
-    unsafe {
-        match session_group_contains(session_ptr_id(s)) {
-            None => server_redraw_session(s),
-            Some(name) => {
-                for s in session_group_sessions(&name) {
-                    server_redraw_session(s);
-                }
+/// Redraws every client whose session is `s` or in its group.
+pub fn server_redraw_session_group(s: SessionId) {
+    match session_group_contains(Some(s)) {
+        None => server_redraw_session(s),
+        Some(name) => {
+            for s in session_group_sessions(&name) {
+                server_redraw_session(s);
             }
         }
     }
 }
 
 /// Redraws the status line of every client whose session is `s`.
-pub fn server_status_session(s: *mut Session) {
+pub fn server_status_session(s: SessionId) {
     clients_of_session(s, server_status_client);
 }
 
-pub unsafe fn server_status_session_group(s: *mut Session) {
-    unsafe {
-        match session_group_contains(session_ptr_id(s)) {
-            None => server_status_session(s),
-            Some(name) => {
-                for s in session_group_sessions(&name) {
-                    server_status_session(s);
-                }
+/// Redraws the status line of every client whose session is `s` or in
+/// its group.
+pub fn server_status_session_group(s: SessionId) {
+    match session_group_contains(Some(s)) {
+        None => server_status_session(s),
+        Some(name) => {
+            for s in session_group_sessions(&name) {
+                server_status_session(s);
             }
         }
     }
@@ -146,7 +143,7 @@ pub unsafe fn server_status_window(w: *mut Window) {
 
         for s in sessions_iter() {
             if session_has(session_ptr_id(s), &*w) {
-                server_status_session(s);
+                server_status_session((*s).sid());
             }
         }
     }
@@ -163,7 +160,7 @@ pub unsafe fn server_lock() {
     }
 }
 
-pub unsafe fn server_lock_session(s: *mut Session) {
+pub unsafe fn server_lock_session(s: SessionId) {
     // SAFETY: a client whose session is `s` has a session.
     clients_of_session(s, |c| unsafe { server_lock_client(c) });
 }
@@ -227,16 +224,14 @@ pub unsafe fn server_kill_pane(wp: *mut WindowPane) {
 pub unsafe fn server_kill_window(w: *mut Window, renumber: i32) {
     unsafe {
         window_add_ref(w, "server_kill_window");
-        let sessions: Vec<*mut Session> =
-            sessions_iter().collect();
-        for s in sessions {
-            if !session_has(session_ptr_id(s), &*w) {
+        for s in live_session_ids() {
+            if !session_has(Some(s), &*w) {
                 continue;
             }
 
             server_unzoom_window(w);
-            while let Some(wl) = winlink_find_by_window((*s).sid(), WindowId((*w).id)) {
-                if session_detach((*s).sid(), wl.id) != 0 {
+            while let Some(wl) = winlink_find_by_window(s, WindowId((*w).id)) {
+                if session_detach(s, wl.id) != 0 {
                     server_destroy_session_group(s);
                     break;
                 }
@@ -253,16 +248,17 @@ pub unsafe fn server_kill_window(w: *mut Window, renumber: i32) {
     }
 }
 
-pub unsafe fn server_renumber_session(s: *mut Session) {
+pub unsafe fn server_renumber_session(s: SessionId) {
     unsafe {
-        if options_get_number((*s).options, "renumber-windows") != 0 {
-            match session_group_contains(session_ptr_id(s)) {
+        let Some(options) = with_session(s, |s| s.options) else { return };
+        if options_get_number(options, "renumber-windows") != 0 {
+            match session_group_contains(Some(s)) {
                 Some(name) => {
                     for s in session_group_sessions(&name) {
-                        session_renumber_windows((*s).sid());
+                        session_renumber_windows(s);
                     }
                 }
-                None => session_renumber_windows((*s).sid()),
+                None => session_renumber_windows(s),
             }
         }
     }
@@ -270,30 +266,30 @@ pub unsafe fn server_renumber_session(s: *mut Session) {
 
 pub unsafe fn server_renumber_all() {
     unsafe {
-        for s in sessions_iter() {
+        for s in live_session_ids() {
             server_renumber_session(s);
         }
     }
 }
 
 pub unsafe fn server_link_window(
-    src: *mut Session,
+    src: SessionId,
     srcwl: Winlink,
-    dst: *mut Session,
+    dst: SessionId,
     mut dstidx: i32,
     killflag: bool,
     mut selectflag: bool,
 ) -> Result<(), String> {
     unsafe {
-        let srcsg = session_group_contains(session_ptr_id(src));
-        let dstsg = session_group_contains(session_ptr_id(dst));
+        let srcsg = session_group_contains(Some(src));
+        let dstsg = session_group_contains(Some(dst));
         if src != dst && srcsg.is_some() && srcsg == dstsg {
             return Err("sessions are grouped".to_string());
         }
 
         let mut dstwl = None;
         if dstidx != -1 {
-            dstwl = winlink_find_by_index((*dst).sid(), dstidx);
+            dstwl = winlink_find_by_index(dst, dstidx);
         }
         if let Some(dstwl) = dstwl {
             if dstwl.window == srcwl.window {
@@ -306,7 +302,7 @@ pub unsafe fn server_link_window(
                 winlink_remove_flags(dstwl.id, WINLINK_ALERTFLAGS);
 
                 // Force select/redraw if current.
-                if Some(dstwl.id) == (*dst).curw_id() {
+                if Some(dstwl.id) == session_curw_id(Some(dst)) {
                     selectflag = true;
                 }
                 // This also takes it off the stack and leaves the session
@@ -316,12 +312,15 @@ pub unsafe fn server_link_window(
         }
 
         if dstidx == -1 {
-            dstidx = -1 - options_get_number((*dst).options, "base-index") as i32;
+            let Some(options) = with_session(dst, |s| s.options) else {
+                return Err("no such session".to_string());
+            };
+            dstidx = -1 - options_get_number(options, "base-index") as i32;
         }
-        let dstwl = session_attach((*dst).sid(), winlink_window(srcwl), dstidx)?;
+        let dstwl = session_attach(dst, winlink_window(srcwl), dstidx)?;
 
         if selectflag {
-            session_select((*dst).sid(), winlink_of(Some(dstwl)).idx);
+            session_select(dst, winlink_of(Some(dstwl)).idx);
         }
         server_redraw_session_group(dst);
 
@@ -329,9 +328,9 @@ pub unsafe fn server_link_window(
     }
 }
 
-pub unsafe fn server_unlink_window(s: *mut Session, wl: WinlinkId) {
+pub unsafe fn server_unlink_window(s: SessionId, wl: WinlinkId) {
     unsafe {
-        if session_detach((*s).sid(), wl) != 0 {
+        if session_detach(s, wl) != 0 {
             server_destroy_session_group(s);
         } else {
             server_redraw_session_group(s);
@@ -438,66 +437,71 @@ pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
     }
 }
 
-pub unsafe fn server_destroy_session_group(sess: *mut Session) {
+pub unsafe fn server_destroy_session_group(sess: SessionId) {
     unsafe {
-        match session_group_contains(session_ptr_id(sess)) {
+        match session_group_contains(Some(sess)) {
             None => {
                 server_destroy_session(sess);
-                session_destroy((*sess).sid(), 1, "server_destroy_session_group");
+                session_destroy(sess, 1, "server_destroy_session_group");
             }
             // Collect first: session_destroy removes the session from the
             // group, and frees the group with its last session.
             Some(name) => for s in session_group_sessions(&name) {
                 server_destroy_session(s);
-                session_destroy((*s).sid(), 1, "server_destroy_session_group");
+                session_destroy(s, 1, "server_destroy_session_group");
             }
         }
     }
 }
 
 /// The most recently active session other than `s`, of the detached
-/// ones only with `detached`, or null for none. A tie keeps the first
-/// found, as 3.8's `server_find_session` does.
-unsafe fn server_newest_session(s: *mut Session, detached: bool) -> *mut Session {
-    unsafe {
-        let mut newest: *mut Session = null_mut();
-        for s_loop in sessions_iter() {
-            if s_loop == s || (detached && (*s_loop).attached != 0) {
-                continue;
-            }
-            if newest.is_null() || (*s_loop).activity_time > (*newest).activity_time {
-                newest = s_loop;
-            }
+/// ones only with `detached`, or none. A tie keeps the first found, as
+/// 3.8's `server_find_session` does.
+fn server_newest_session(s: SessionId, detached: bool) -> Option<SessionId> {
+    let mut newest: Option<(SessionId, Timestamp)> = None;
+    for other in live_session_ids() {
+        if other == s {
+            continue;
         }
-        newest
+        let Some((attached, activity)) = with_session(other, |s| (s.attached != 0, s.activity_time)) else {
+            continue;
+        };
+        if detached && attached {
+            continue;
+        }
+        if newest.is_none_or(|(_, latest)| activity > latest) {
+            newest = Some((other, activity));
+        }
     }
+    newest.map(|(id, _)| id)
 }
 
-pub unsafe fn server_destroy_session(s: *mut Session) {
+/// Moves the clients of session `s` to the session detach-on-destroy
+/// picks, or makes them exit when there is none.
+///
+/// # Safety
+/// The session's options and the windows of the sessions must be valid.
+pub unsafe fn server_destroy_session(s: SessionId) {
     unsafe {
-        let detach_on_destroy = options_get_number((*s).options, "detach-on-destroy");
+        let Some(options) = with_session(s, |s| s.options) else { return };
+        let detach_on_destroy = options_get_number(options, "detach-on-destroy");
         let by_name = SortCriteria::new(Some(SortOrder::Name), false);
 
-        let mut s_new: *mut Session = if detach_on_destroy == 0 {
-            server_newest_session(s, false)
-        } else if detach_on_destroy == 2 {
-            server_newest_session(s, true)
-        } else if detach_on_destroy == 3 {
-            session_previous_session(Some((*s).sid()), &by_name).and_then(|id| session_from_id(id)).unwrap_or(null_mut())
-        } else if detach_on_destroy == 4 {
-            session_next_session(Some((*s).sid()), &by_name).and_then(|id| session_from_id(id)).unwrap_or(null_mut())
-        } else {
-            null_mut()
+        let s_new = match detach_on_destroy {
+            0 => server_newest_session(s, false),
+            2 => server_newest_session(s, true),
+            3 => session_previous_session(Some(s), &by_name),
+            4 => session_next_session(Some(s), &by_name),
+            _ => None,
         };
-
-        if s_new == s {
-            s_new = null_mut();
-        }
+        let s_new = s_new.filter(|&new| new != s);
+        // Setting the session takes a pointer still.
+        let s_new = s_new.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         // Setting the session reaches other clients, so each client is
         // borrowed only around it.
         for id in live_client_ids() {
             let moved = with_client_mut(id, |c| {
-                if client_get_session(c) != s {
+                if c.session != Some(s) {
                     return false;
                 }
                 c.session = None;
@@ -519,32 +523,33 @@ pub unsafe fn server_destroy_session(s: *mut Session) {
 
 pub unsafe fn server_check_unattached() {
     unsafe {
-        let sessions: Vec<*mut Session> =
-            sessions_iter().collect();
-        for s in sessions {
-            if (*s).attached != 0 {
+        for s in live_session_ids() {
+            let Some((attached, options)) = with_session(s, |s| (s.attached != 0, s.options)) else {
+                continue;
+            };
+            if attached {
                 continue;
             }
-            match options_get_number((*s).options, "destroy-unattached") {
+            match options_get_number(options, "destroy-unattached") {
                 0 => continue, // off
                 1 => (),       // on
                 2 => {
                     // keep-last
-                    let sg = session_group_contains(session_ptr_id(s));
+                    let sg = session_group_contains(Some(s));
                     if sg.is_none_or(|name| session_group_count(&name) <= 1) {
                         continue;
                     }
                 }
                 3 => {
                     // keep-group
-                    let sg = session_group_contains(session_ptr_id(s));
+                    let sg = session_group_contains(Some(s));
                     if sg.is_some_and(|name| session_group_count(&name) == 1) {
                         continue;
                     }
                 }
                 _ => (),
             }
-            session_destroy((*s).sid(), 1, "server_check_unattached");
+            session_destroy(s, 1, "server_check_unattached");
         }
     }
 }

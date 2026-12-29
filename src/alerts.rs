@@ -214,7 +214,7 @@ unsafe fn alerts_check_bell(w: &Window) -> WindowFlag {
             if s.is_null() { continue; }
             if (*s).curw_id() != Some(wl.id) || (*s).attached == 0 {
                 winlink_add_flags(wl.id, WinlinkFlags::WINLINK_BELL);
-                server_status_session(s);
+                server_status_session((*s).sid());
             }
             if !alerts_action_applies(wl, "bell-action") {
                 continue;
@@ -251,7 +251,7 @@ unsafe fn alerts_check_activity(w: &Window) -> WindowFlag {
             if s.is_null() { continue; }
             if (*s).curw_id() != Some(wl.id) || (*s).attached == 0 {
                 winlink_add_flags(wl.id, WinlinkFlags::WINLINK_ACTIVITY);
-                server_status_session(s);
+                server_status_session((*s).sid());
             }
             if !alerts_action_applies(wl, "activity-action") {
                 continue;
@@ -291,7 +291,7 @@ unsafe fn alerts_check_silence(w: &Window) -> WindowFlag {
             if s.is_null() { continue; }
             if (*s).curw_id() != Some(wl.id) || (*s).attached == 0 {
                 winlink_add_flags(wl.id, WinlinkFlags::WINLINK_SILENCE);
-                server_status_session(s);
+                server_status_session((*s).sid());
             }
             if !alerts_action_applies(wl, "silence-action") {
                 continue;

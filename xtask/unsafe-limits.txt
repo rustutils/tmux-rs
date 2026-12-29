@@ -81,11 +81,11 @@
 3 src/screen.rs
 1 src/server/acl.rs
 120 src/server/client.rs
-40 src/server/fns.rs
+33 src/server/fns.rs
 7 src/server/state.rs
 31 src/server.rs
 10 src/session/ops.rs
-61 src/session.rs
+59 src/session.rs
 16 src/sort/get.rs
 10 src/spawn.rs
 34 src/status.rs

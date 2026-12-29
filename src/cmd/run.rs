@@ -1108,7 +1108,7 @@ unsafe fn cmd_apply_effects(
                         LockTarget::Server => server_lock(),
                         LockTarget::Session(id) => {
                             if let Some(s) = session_from_id(id) {
-                                server_lock_session(s);
+                                server_lock_session((*s).sid());
                             }
                         }
                         LockTarget::Client(id) => {

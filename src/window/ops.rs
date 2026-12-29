@@ -140,7 +140,7 @@ pub unsafe fn window_op_apply(item: *mut CmdqItem, op: WindowOp) -> Result<(), B
                 if !force && !session_is_linked((*s).sid(), &*winlink_window(winlink)) {
                     return Err("window only linked to one session".into());
                 }
-                server_unlink_window(s, winlink);
+                server_unlink_window((*s).sid(), winlink);
                 recalculate_sizes();
             }
             WindowOp::Link(link) => link_window(link)?,
@@ -156,7 +156,7 @@ pub unsafe fn window_op_apply(item: *mut CmdqItem, op: WindowOp) -> Result<(), B
                 if let Some(s) = session_from_id(session) {
                     session_renumber_windows((*s).sid());
                     recalculate_sizes();
-                    server_status_session(s);
+                    server_status_session((*s).sid());
                 }
             }
         }
@@ -200,10 +200,10 @@ unsafe fn swap_window(
             }
         }
         session_group_synchronize_from((*src).sid());
-        server_redraw_session_group(src);
+        server_redraw_session_group((*src).sid());
         if src != dst {
             session_group_synchronize_from((*dst).sid());
-            server_redraw_session_group(dst);
+            server_redraw_session_group((*dst).sid());
         }
         recalculate_sizes();
         Ok(())
@@ -231,7 +231,7 @@ unsafe fn select_window(
                 return Err(step.error().into());
             }
             *current = CmdFindState::from_session(s, CmdFindFlags::empty());
-            server_redraw_session(s);
+            server_redraw_session((*s).sid());
             cmdq_insert_hook!(s, item, current, "after-select-window");
         } else if let Some((wl, toggle)) = target {
             // With -T on the current window, go to the last window.
@@ -242,10 +242,10 @@ unsafe fn select_window(
                 if (*current).s == Some(session) {
                     *current = CmdFindState::from_session(s, CmdFindFlags::empty());
                 }
-                server_redraw_session(s);
+                server_redraw_session((*s).sid());
             } else if session_select((*s).sid(), winlink_of(Some(wl)).idx) == 0 {
                 *current = CmdFindState::from_session(s, CmdFindFlags::empty());
-                server_redraw_session(s);
+                server_redraw_session((*s).sid());
             }
             cmdq_insert_hook!(s, item, current, "after-select-window");
         }
@@ -314,9 +314,9 @@ unsafe fn link_window(link: LinkWindow) -> Result<(), Box<dyn std::error::Error>
             }
         }
 
-        server_link_window(src, winlink_of(Some(link.source)), dst, idx, link.kill, !link.detached)?;
+        server_link_window((*src).sid(), winlink_of(Some(link.source)), (*dst).sid(), idx, link.kill, !link.detached)?;
         if link.unlink_source {
-            server_unlink_window(src, link.source);
+            server_unlink_window((*src).sid(), link.source);
         }
 
         // Renumber the winlinks in the src session only, the destination
@@ -449,7 +449,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
                 return Ok(());
             }
             if session_set_current((*s).sid(), existing) == 0 {
-                server_redraw_session(s);
+                server_redraw_session((*s).sid());
             }
             if c.is_some_and(|c| with_client(c, |c| !client_get_session(c).is_null()) == Some(true)) {
                 (*winlink_window((*s).curw_id())).latest = c;
@@ -489,9 +489,9 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
 
         if !new.detached || Some(new_wl.id) == (*s).curw_id() {
             *current = CmdFindState::from_winlink(new_wl, CmdFindFlags::empty());
-            server_redraw_session_group(s);
+            server_redraw_session_group((*s).sid());
         } else {
-            server_status_session_group(s);
+            server_status_session_group((*s).sid());
         }
 
         if let Some(template) = &new.print {

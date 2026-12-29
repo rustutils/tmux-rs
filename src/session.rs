@@ -353,8 +353,7 @@ pub unsafe fn session_update_activity(sid: SessionId, from: Option<Timestamp>) {
                         if attached != Some(true) {
                             return;
                         }
-                        let Some(s) = session_from_id(sid) else { return };
-                        server_lock_session(s);
+                        server_lock_session(sid);
                         recalculate_sizes();
                     }),
                 );
@@ -602,9 +601,7 @@ unsafe fn session_current_changed(change: crate::links::CurrentChange) {
         }
         (*w_cur).flags &= !WINDOW_ALERTFLAGS;
         for sid in change.cleared {
-            if let Some(s) = session_from_id(sid) {
-                server_status_session(s);
-            }
+            server_status_session(sid);
         }
         window_update_activity(NonNull::new_unchecked(w_cur));
         tty_update_window_offset(w_cur);
@@ -644,11 +641,9 @@ pub fn session_group_contains(target: Option<SessionId>) -> Option<String> {
 }
 
 /// The sessions of a group, in the order they joined.
-pub unsafe fn session_group_sessions(name: &str) -> Vec<*mut Session> {
+pub fn session_group_sessions(name: &str) -> Vec<SessionId> {
     let ids = with_links(|l| l.group_sessions(name));
-    ids.into_iter()
-        .filter_map(|id| unsafe { session_from_id(id) })
-        .collect()
+    ids.into_iter().filter(|&id| session_handle(id).is_some()).collect()
 }
 
 /// Fires a session group event, with the group's name and size.
