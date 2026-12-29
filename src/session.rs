@@ -12,6 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::ptr::{NonNull, null_mut};
@@ -20,7 +21,7 @@ use std::time::Duration;
 
 use tmux_event::{TimerHandle, defer, timer_add};
 
-use crate::server::state::server_state;
+use crate::server::state::{live_session_ids, server_state, session_handle, session_is_alive, with_session, with_session_mut};
 use crate::cmd::window_op::Step;
 
 
@@ -88,7 +89,8 @@ pub struct Session {
     /// `Rc::make_mut`.
     pub environ: Rc<Environ>,
 }
-pub type Sessions = BTreeMap<String, *mut Session>;
+/// The sessions that have not been destroyed, by name.
+pub type Sessions = BTreeMap<String, SessionId>;
 
 /// Iterate over all **alive** sessions as `*mut Session` pointers.
 ///
@@ -97,22 +99,12 @@ pub type Sessions = BTreeMap<String, *mut Session>;
 /// drains. Callers expect to only see live, usable sessions.
 #[inline]
 pub unsafe fn sessions_iter() -> impl Iterator<Item = *mut Session> {
-    unsafe {
-        (*server_state()).sessions_by_name
-            .values()
-            .copied()
-            .collect::<Vec<_>>()
-            .into_iter()
-    }
+    unsafe { live_session_ids().into_iter().filter_map(|id| session_from_id(id)) }
 }
 
 /// Look up a session by ID in the global registry.
 pub unsafe fn session_from_id(id: SessionId) -> Option<*mut Session> {
-    unsafe {
-        (*server_state()).sessions
-            .get_mut(&id)
-            .map(|b| &raw mut **b)
-    }
+    session_handle(id).map(|s| s.as_ptr())
 }
 
 /// Check whether a session is still alive (not yet destroyed).
@@ -121,12 +113,15 @@ pub unsafe fn session_from_id(id: SessionId) -> Option<*mut Session> {
 /// session remains in the registry until its reference count reaches zero and
 /// `session_free` runs.
 pub unsafe fn session_alive(s: *mut Session) -> bool {
-    unsafe { (*server_state()).sessions_by_name.values().any(|&s_ptr| s_ptr == s) }
+    unsafe { !s.is_null() && session_is_alive((*s).sid()) }
 }
 
 /// Find session by name.
 pub unsafe fn session_find(name: &str) -> *mut Session {
-    unsafe { (*server_state()).sessions_by_name.get(name).copied().unwrap_or(null_mut()) }
+    unsafe {
+        let id = (*server_state()).sessions_by_name.get(name).copied();
+        id.and_then(|id| session_from_id(id)).unwrap_or(null_mut())
+    }
 }
 
 /// Find session by id parsed from a string.
@@ -216,7 +211,7 @@ impl Session {
                     }
                 }
             }
-            (*server_state()).sessions_by_name.insert(s.name.to_string(), s.as_mut());
+            (*server_state()).sessions_by_name.insert(s.name.to_string(), s.sid());
 
             log_debug!("new session {} ${}", s.name, s.id);
 
@@ -231,9 +226,9 @@ impl Session {
 
 /// Create a new session.
 ///
-/// Allocates the session in `Server::sessions`. The `Box` in the registry
-/// provides a stable heap address, so the returned `*mut Session` is valid
-/// for the lifetime of the registry entry.
+/// Puts the session in `Server::sessions`, where it stays at one address
+/// until it is freed, so the returned `*mut Session` is valid for as
+/// long as the registry has the session.
 pub unsafe fn session_create(
     prefix: Option<&str>,
     name: Option<&str>,
@@ -243,10 +238,12 @@ pub unsafe fn session_create(
     tio: Option<rustix::termios::Termios>,
 ) -> *mut Session {
     unsafe {
-        let boxed = Session::create(prefix, name, cwd, env, oo, tio);
-        let id = SessionId(boxed.id);
-        let s = (*server_state()).sessions.entry(id).or_insert(boxed);
-        &raw mut **s
+        let session = Session::create(prefix, name, cwd, env, oo, tio);
+        let id = session.sid();
+        let session = Rc::new(RefCell::new(*session));
+        let s = session.as_ptr();
+        (*server_state()).sessions.insert(id, session);
+        s
     }
 }
 
@@ -255,19 +252,20 @@ pub unsafe fn session_create(
 /// returns. Nothing keeps a session across the loop: everything else
 /// holds its ID, and a stale ID finds nothing.
 ///
-/// Removes the session from `Server::sessions`, which drops the `Box<Session>`
-/// and deallocates the memory.
+/// Removes the session from `Server::sessions`, which drops it.
 unsafe fn session_free_deferred(sid: SessionId) {
     unsafe {
-        let Some(s) = session_from_id(sid) else { return };
-
-        log_debug!("session {} freed", (*s).name);
-
-        options_free((*s).options);
-        (*s).name = Cow::Borrowed("");
-        // Drop the Box from the registry. Box drop runs Drop on all fields,
-        // including `cwd: Option<PathBuf>` and the environment.
-        let _ = (*server_state()).sessions.remove(&sid);
+        let options = with_session_mut(sid, |s| {
+            log_debug!("session {} freed", s.name);
+            s.name = Cow::Borrowed("");
+            s.options
+        });
+        let Some(options) = options else { return };
+        options_free(options);
+        // Dropped outside the registry: dropping its fields reaches
+        // nothing, and no borrow of it is alive in the event loop.
+        let freed = (*server_state()).sessions.remove(&sid);
+        drop(freed);
     }
 }
 
@@ -331,15 +329,18 @@ pub unsafe fn session_update_activity(s: *mut Session, from: Option<Timestamp>) 
                 (*s).lock_timer = timer_add(
                     Duration::from_secs(lock_after as u64),
                     Box::new(move || {
-                        let Some(s) = session_from_id(sid) else { return };
-                        if (*s).attached == 0 {
+                        // The session is let go before it is locked,
+                        // which changes its clients.
+                        let attached = with_session(sid, |s| {
+                            if s.attached != 0 {
+                                log_debug!("session {} locked, activity time {}", s.name, s.activity_time.sec);
+                            }
+                            s.attached != 0
+                        });
+                        if attached != Some(true) {
                             return;
                         }
-                        log_debug!(
-                            "session {} locked, activity time {}",
-                            (*s).name,
-                            (*s).activity_time.sec,
-                        );
+                        let Some(s) = session_from_id(sid) else { return };
                         server_lock_session(s);
                         recalculate_sizes();
                     }),

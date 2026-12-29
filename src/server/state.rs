@@ -30,6 +30,12 @@
 //! again. Code that calls out keeps the `ClientId` and borrows for each
 //! change.
 //!
+//! A session is kept the same way, with [`with_session`] and
+//! [`with_session_mut`], and the same rules. The code that is not
+//! converted yet still reaches a session through a pointer
+//! (`session_from_id`), which borrows nothing: until those are gone a
+//! borrow says less about a session than it does about a client.
+//!
 //! The other entities are boxed. A pointer to an entity stays valid
 //! until it is removed, and the lookups in the entity modules
 //! (`session_from_id`, `pane_from_id` and the like) still return such
@@ -67,7 +73,7 @@ pub struct Server {
     pub next_client_id: u64,
 
     /// Every session, owned.
-    pub sessions: BTreeMap<SessionId, Box<Session>>,
+    pub sessions: BTreeMap<SessionId, Rc<RefCell<Session>>>,
     /// The sessions that have not been destroyed, by name.
     pub sessions_by_name: Sessions,
     /// The id the next session gets.
@@ -160,9 +166,7 @@ pub fn next_session_id() -> u32 {
 
 /// How many sessions of this thread's server have not been destroyed.
 pub fn live_session_count() -> usize {
-    // SAFETY: the pointer is valid, and the reference to the index ends
-    // with this call, which reaches nothing else.
-    unsafe { (*server_state()).sessions_by_name.len() }
+    live_session_ids().len()
 }
 
 /// A handle on the client `id` of this thread's server, if there is one.
@@ -264,6 +268,53 @@ pub(crate) unsafe fn client_overlay_ptr(id: ClientId) -> Option<*mut Option<crat
     // SAFETY: the registry keeps the client alive past this call, and
     // only the field's address is taken.
     Some(unsafe { &raw mut (*client.as_ptr()).overlay })
+}
+
+/// A handle on the session `id` of this thread's server, if there is
+/// one. A destroyed session is still there until the event loop frees
+/// it.
+pub(crate) fn session_handle(id: SessionId) -> Option<Rc<RefCell<Session>>> {
+    // SAFETY: the pointer is valid, and the reference to the map ends
+    // when the handle has been cloned.
+    unsafe { (*server_state()).sessions.get(&id).cloned() }
+}
+
+/// Runs `f` on the session `id` of this thread's server to read it, or
+/// returns `None` if there is no such session.
+///
+/// # Panics
+/// If the session is being changed: `f` must not be reached from inside
+/// [`with_session_mut`] for the same session (see the module rules).
+pub fn with_session<R>(id: SessionId, f: impl FnOnce(&Session) -> R) -> Option<R> {
+    let session = session_handle(id)?;
+    let session = session.borrow();
+    Some(f(&session))
+}
+
+/// Runs `f` on the session `id` of this thread's server to change it,
+/// or returns `None` if there is no such session.
+///
+/// # Panics
+/// If the session is already borrowed: `f` must not reach the same
+/// session again (see the module rules).
+pub fn with_session_mut<R>(id: SessionId, f: impl FnOnce(&mut Session) -> R) -> Option<R> {
+    let session = session_handle(id)?;
+    let mut session = session.borrow_mut();
+    Some(f(&mut session))
+}
+
+/// Whether the session `id` has not been destroyed.
+pub fn session_is_alive(id: SessionId) -> bool {
+    live_session_ids().contains(&id)
+}
+
+/// The ids of the sessions that have not been destroyed, in the order
+/// of their names. They are collected first, so the caller may make or
+/// destroy sessions while it goes over them.
+pub fn live_session_ids() -> Vec<SessionId> {
+    // SAFETY: the pointer is valid, and the reference to the index ends
+    // with this call, which reaches nothing else.
+    unsafe { (*server_state()).sessions_by_name.values().copied().collect() }
 }
 
 /// The flags of client `id`, none for a client that is gone.

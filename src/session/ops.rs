@@ -563,7 +563,7 @@ unsafe fn rename_session(session: SessionId, name: String) -> Result<(), String>
 
         (*server_state()).sessions_by_name.remove(&*(*s).name);
         (*s).name = name.clone().into();
-        (*server_state()).sessions_by_name.insert(name, s);
+        (*server_state()).sessions_by_name.insert(name, (*s).sid());
         // The payload was built before the rename, its session item has
         // to carry the new name.
         payload.set("session", crate::events::payload_session(s));
