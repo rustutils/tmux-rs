@@ -57,10 +57,10 @@ use crate::options::{options_get_number, options_get_string};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::{ClientId, client_get_session, client_session, server_client_get_cwd};
+use crate::server::client::{ClientId, client_session, server_client_get_cwd};
 use crate::server::state::{client_exists, with_client, with_client_opt};
-use crate::session::{SessionId, session_from_id, session_group_synchronize_from, session_ptr_id, session_select, session_set_curw_only};
-use crate::tmux::{GLOBAL_OPTIONS, find_home, ptm_fd, shell_argv0, shell_or_default};
+use crate::session::{SessionId, session_curw_id, session_from_id, session_group_synchronize_from, session_options, session_ptr_id, session_select, session_set_curw_only};
+use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, find_home, ptm_fd, shell_argv0, shell_or_default};
 #[cfg(feature = "utempter")]
 use crate::utempter::utempter_add_record;
 use crate::window::border::window_set_fill_cells;
@@ -227,7 +227,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
                 // if this makes it empty.
                 winlink_remove_flags(wl.id, WINLINK_ALERTFLAGS);
                 events_fire_winlink("window-unlinked", winlink_of(Some(wl.id)));
-                let was_current = (*s).curw_id() == Some(wl.id);
+                let was_current = session_curw_id(session_ptr_id(s)) == Some(wl.id);
                 // This also takes it off the stack and leaves the session
                 // without a current window if it was that one.
                 winlink_remove(wl.id);
@@ -241,7 +241,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
         // Then create a window if needed.
         if !sc.flags.intersects(SPAWN_RESPAWN) {
             if idx == -1 {
-                idx = -1 - options_get_number((*s).options, "base-index") as i32;
+                idx = -1 - options_get_number(session_options(session_ptr_id(s)).unwrap_or(GLOBAL_S_OPTIONS), "base-index") as i32;
             }
             // The index is taken when the window exists (C adds the
             // winlink first and sets its window after).
@@ -256,7 +256,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
             (*w).latest = sc.tc;
             let wl = winlink_add((*s).sid(), idx, w).expect("free index");
             sc.wl = Some(wl.id);
-            if (*s).curw().is_none() {
+            if session_curw_id(session_ptr_id(s)).is_none() {
                 session_set_curw_only((*s).sid(), Some(wl.id));
             }
         } else {
@@ -381,7 +381,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
                 dir
             } else {
                 use std::os::unix::ffi::OsStrExt;
-                let base = server_client_get_cwd(c, target_s);
+                let base = server_client_get_cwd(c, session_ptr_id(target_s));
                 let mut joined = base.as_os_str().as_bytes().to_vec();
                 joined.push(b'/');
                 joined.extend_from_slice(&dir);
@@ -389,14 +389,14 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             });
         } else if !sc.flags.intersects(SPAWN_RESPAWN) {
             use std::os::unix::ffi::OsStringExt;
-            cwd = Some(server_client_get_cwd(c, target_s).into_os_string().into_vec());
+            cwd = Some(server_client_get_cwd(c, session_ptr_id(target_s)).into_os_string().into_vec());
         } else {
             cwd = None;
         }
 
         // If we are respawning then get rid of the old process. Otherwise
         // either create a new cell or assign to the one we are given.
-        let hlimit = options_get_number((*s).options, "history-limit") as u32;
+        let hlimit = options_get_number(session_options(session_ptr_id(s)).unwrap_or(GLOBAL_S_OPTIONS), "history-limit") as u32;
         if sc.flags.intersects(SPAWN_RESPAWN) {
             if (*wp0).fd != -1 && !sc.flags.intersects(SPAWN_KILL) {
                 let idx = window_pane_index(wp0).unwrap_or(0);
@@ -439,7 +439,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         // process. Work out the command and arguments and store the working
         // directory.
         let argv: Vec<CString> = if sc.argv.is_empty() && !sc.flags.intersects(SPAWN_RESPAWN) {
-            let cmd = options_get_string((*s).options, "default-command");
+            let cmd = options_get_string(session_options(session_ptr_id(s)).unwrap_or(GLOBAL_S_OPTIONS), "default-command");
             if !cmd.is_empty() {
                 vec![cmd.to_owned()]
             } else {
@@ -491,7 +491,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
 
         // Then the shell. If respawning, use the old one.
         if !sc.flags.intersects(SPAWN_RESPAWN) {
-            let shell = shell_or_default(options_get_string((*s).options, "default-shell"));
+            let shell = shell_or_default(options_get_string(session_options(session_ptr_id(s)).unwrap_or(GLOBAL_S_OPTIONS), "default-shell"));
             (*new_wp).shell = Some(PathBuf::from(shell.to_string_lossy().into_owned()));
         }
         let shell_display = (*new_wp).shell.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
@@ -859,11 +859,9 @@ pub unsafe fn spawn_editor(c: Option<ClientId>, buf: &[u8], done: EditorDone) ->
     unsafe {
         // A key with no client (send-keys from a file) opens nothing.
         let c = c?;
-        let s = with_client(c, |c| client_get_session(c))?;
-        if s.is_null() {
-            return None;
-        }
-        let wl = (*s).curw_id();
+        let s = with_client(c, client_session)?;
+        s?;
+        let wl = session_curw_id(s);
         let w = winlink_window(wl);
         if (*w).state.modal.is_some() {
             return None;
@@ -898,7 +896,7 @@ pub unsafe fn spawn_editor(c: Option<ClientId>, buf: &[u8], done: EditorDone) ->
         cmd.extend_from_slice(es.path.as_os_str().as_bytes());
         let cmd = CString::new(cmd).unwrap_or_default();
         let mut sc = SpawnContext::new();
-        sc.s = Some((*s).sid());
+        sc.s = s;
         sc.wl = wl;
         sc.tc = Some(c);
         sc.wp0 = (*w).state.active;

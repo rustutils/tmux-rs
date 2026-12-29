@@ -26,9 +26,9 @@ use std::ptr::{null_mut};
 use crate::control::control_notify_write;
 use crate::events::{Payload, Sink, events_add_sink};
 use crate::format::{FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand};
-use crate::server::client::{Client, ClientFlag, ClientId, client_get_session, client_session};
+use crate::server::client::{Client, ClientFlag, ClientId, client_session};
 use crate::server::state::{each_client, with_client, with_client_mut};
-use crate::session::{session_from_id, session_ptr_id};
+use crate::session::{session_curw_id, session_from_id, session_name, session_ptr_id};
 use crate::window::{
     Window, WindowId, window_active_pane, window_from_id, winlink_find_by_window,
     winlink_find_by_window_id, winlink_window,
@@ -123,23 +123,24 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
                 let Some(cc) = payload.get_client("client") else {
                     return;
                 };
-                let Some((name, s)) = with_client(cc, |c| (c.name.clone(), client_get_session(c))) else {
+                let Some((name, s)) = with_client(cc, |c| (c.name.clone(), client_session(c))) else {
                     return;
                 };
-                if s.is_null() {
+                let Some(s) = s else {
                     return;
-                }
+                };
+                let session = session_name(s);
                 for id in control_clients(true) {
                     with_client_mut(id, |c| {
                         if id == cc {
-                            control_notify_write!(c, "%session-changed ${} {}", (*s).id, (*s).name);
+                            control_notify_write!(c, "%session-changed ${} {}", s.0, session);
                         } else {
                             control_notify_write!(
                                 c,
                                 "%client-session-changed {} ${} {}",
                                 name,
-                                (*s).id,
-                                (*s).name
+                                s.0,
+                                session
                             );
                         }
                     });
@@ -162,13 +163,13 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
                 let Some(s) = payload.get_session("session").and_then(|id| session_from_id(id)) else {
                     return;
                 };
-                if (*s).curw().is_none() {
+                if session_curw_id(session_ptr_id(s)).is_none() {
                     return;
                 }
                 let line = format!(
                     "%session-window-changed ${} @{}",
                     (*s).id,
-                    (*winlink_window((*s).curw_id())).id
+                    (*winlink_window(session_curw_id(session_ptr_id(s)))).id
                 );
                 control_notify_all(&line, false);
             }
@@ -200,11 +201,11 @@ unsafe fn control_notify_layout_changed(w: *mut Window) {
             // The line is expanded before the client is borrowed to
             // write: expanding reads the client.
             let line = with_client(id, |c| {
-                let s = client_get_session(c);
-                let wl = winlink_find_by_window((*s).sid(), WindowId((*w).id))?;
+                let s = client_session(c);
+                let wl = winlink_find_by_window(s?, WindowId((*w).id))?;
                 // The control client made the tree, so it picks the layout format.
                 let mut ft = format_create(Some(c), null_mut(), FORMAT_NONE, FormatFlags::empty());
-                format_defaults(&mut ft, Some(c), session_ptr_id(s), Some(wl.id), None);
+                format_defaults(&mut ft, Some(c), s, Some(wl.id), None);
                 Some(format_expand(&ft, TEMPLATE))
             });
             if let Some(Some(cp)) = line {
@@ -231,8 +232,8 @@ unsafe fn control_notify_window(event: &str, w: *mut Window) {
         };
         for id in control_clients(true) {
             with_client_mut(id, |c| {
-                let cs = client_get_session(c);
-                if winlink_find_by_window_id((*cs).sid(), (*w).id).is_none() {
+                let cs = client_session(c);
+                if cs.is_none_or(|cs| winlink_find_by_window_id(cs, (*w).id).is_none()) {
                     control_notify_write!(c, "%unlinked-{} @{}{}", kind, (*w).id, suffix);
                 } else {
                     control_notify_write!(c, "%{} @{}{}", kind, (*w).id, suffix);

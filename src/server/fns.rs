@@ -26,9 +26,9 @@ use crate::options::{options_get_number, options_get_string};
 use crate::proc::proc_send;
 use crate::screen::ModeFlag;
 use crate::screen::write::ScreenPen;
-use crate::server::client::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, client_get_session, client_session, clients_moved, server_client_set_session};
+use crate::server::client::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, client_session, clients_moved, server_client_set_session};
 use crate::server::state::{live_client_ids, live_session_ids, with_client_mut, with_session};
-use crate::session::{SessionId, session_attach, session_destroy, session_detach, session_group_contains, session_group_count, session_group_sessions, session_curw_id, session_has, session_next_session, session_previous_session, session_ptr_id, session_renumber_windows, session_select, sessions_iter};
+use crate::session::{SessionId, session_attach, session_curw_id, session_destroy, session_detach, session_group_contains, session_group_count, session_group_sessions, session_has, session_next_session, session_options, session_previous_session, session_ptr_id, session_renumber_windows, session_select, sessions_iter};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::timestamp::Timestamp;
 use crate::tty::term::{TtyCodeCode, tty_term_string};
@@ -40,6 +40,7 @@ use crate::window::{
     window_unzoom, winlink_find_by_index, winlink_find_by_window, winlink_of, winlink_remove,
     winlink_remove_flags, winlink_window,
 };
+use crate::tmux::GLOBAL_S_OPTIONS;
 
 pub fn server_redraw_client(c: &mut Client) {
     c.flags |= CLIENT_ALLREDRAWFLAGS;
@@ -70,9 +71,7 @@ fn clients_showing(w: *mut Window, mut f: impl FnMut(&mut Client)) {
         // SAFETY: a client's session is valid or unset.
         with_client_mut(id, |c| unsafe {
             // A session can be without a current window (upstream 77ce0a83).
-            let s = client_get_session(c);
-            if !s.is_null()
-                && let Some(curw) = (*s).curw()
+            if let Some(curw) = session_curw_id(client_session(c))
                 && winlink_window(curw) == w
             {
                 f(c);
@@ -172,7 +171,7 @@ pub unsafe fn server_lock_client(c: &mut Client) {
             return;
         }
 
-        let cmd = options_get_string((*client_get_session(c)).options, "lock-command");
+        let cmd = options_get_string(session_options(client_session(c)).unwrap_or(GLOBAL_S_OPTIONS), "lock-command");
         let cmd = cmd.to_bytes_with_nul();
         if cmd.len() == 1 || cmd.len() > MAX_IMSGSIZE - IMSG_HEADER_SIZE {
             return;

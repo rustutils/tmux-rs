@@ -35,7 +35,7 @@ use crate::options::{Options, options_get_number};
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::{Client, ClientId, client_get_session, client_session};
+use crate::server::client::{Client, ClientId, client_session};
 use crate::server::fns::server_redraw_window;
 use crate::server::state::with_client;
 use crate::session::{session_curw_id, session_from_id, session_ptr_id};
@@ -173,8 +173,7 @@ pub unsafe fn window_menu<'a>(w: *mut Window) -> Option<&'a mut MenuData> {
 /// `c` must be a valid client with a session.
 pub unsafe fn client_menu<'a>(c: &Client) -> Option<&'a mut MenuData> {
     unsafe {
-        let s = client_get_session(c);
-        let curw = (*s).curw()?;
+        let curw = session_curw_id(client_session(c))?;
         window_menu(winlink_window(curw))
     }
 }

@@ -1076,7 +1076,7 @@ unsafe fn format_job_get(ft: &FormatTree, cmd: &[u8], expanded: &[u8]) -> Option
             job_free(job);
         }
         if decision.start {
-            let cwd = server_client_get_cwd(ft.client, null_mut());
+            let cwd = server_client_get_cwd(ft.client, None);
             let cwd = CString::new(cwd.as_os_str().as_encoded_bytes()).unwrap_or_default();
             let command = CString::new(expanded).unwrap_or_default();
             let job = job_run(

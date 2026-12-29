@@ -29,15 +29,13 @@ use crate::options::{options_get_number_as, options_get_string};
 use crate::overlay::ClientOverlay;
 use crate::overlay::placement::{MousePlace, PlaceView, StatusPlace};
 use crate::popup::{PopupDisplay, PopupDone, popup_display, popup_modify};
-use crate::server::client::{
-    Client, client_get_session, server_client_clear_overlay, server_client_get_cwd,
-};
-use crate::session::{session_from_id, session_ptr_id};
+use crate::server::client::{Client, client_session, server_client_clear_overlay, server_client_get_cwd};
+use crate::session::{session_options};
 use crate::status::{status_at_line, status_line_size};
-use crate::tmux::shell_or_default;
+use crate::tmux::{GLOBAL_S_OPTIONS, shell_or_default};
 use crate::tty::ClientView;
 use crate::window::{pane_from_id, window_from_id, winlink_of};
-use crate::server::state::{client_exists, with_client_mut};
+use crate::server::state::{client_exists, session_handle, with_client_mut};
 
 /// Carries out `op` for the command of `item`, whose target and event
 /// a menu keeps.
@@ -113,8 +111,8 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
         if !client_exists(spec.client) {
             return false;
         }
-        let s = spec.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        if s.is_null() {
+        let s = spec.session.filter(|&id| session_handle(id).is_some());
+        if s.is_none() {
             return false;
         }
         let cwd = match spec.cwd {
@@ -126,13 +124,13 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
         // C's choice: a command of its own, or the default command, or
         // when either is empty the default shell.
         let shell_command = match &spec.program {
-            PopupProgram::Default => Some(options_get_string((*s).options, "default-command").to_bytes().to_vec()),
+            PopupProgram::Default => Some(options_get_string(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "default-command").to_bytes().to_vec()),
             PopupProgram::Shell(command) => Some(command.clone()),
             PopupProgram::Argv(_) => None,
         };
         let (shellcmd, argv): (Option<CString>, Vec<CString>) = match (shell_command, spec.program) {
             (Some(command), _) if command.is_empty() => {
-                let shell = shell_or_default(options_get_string((*s).options, "default-shell"));
+                let shell = shell_or_default(options_get_string(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "default-shell"));
                 (None, vec![shell.to_owned()])
             }
             (Some(command), PopupProgram::Default) => (Some(CString::new(command).unwrap_or_default()), Vec::new()),
@@ -166,7 +164,7 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
             env: env.as_ref(),
             cwd: Some(&cwd),
         };
-        popup_display(spec.client, session_ptr_id(s), popup, Some(done)) == 0
+        popup_display(spec.client, s, popup, Some(done)) == 0
     }
 }
 
@@ -180,7 +178,7 @@ pub unsafe fn place_view(tc: &Client, item: *mut CmdqItem) -> PlaceView {
     unsafe {
         let target = cmdq_get_target(item);
         let event = cmdq_get_event(item);
-        let s = client_get_session(tc);
+        let s = client_session(tc);
         let window = (*target).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
@@ -198,7 +196,7 @@ pub unsafe fn place_view(tc: &Client, item: *mut CmdqItem) -> PlaceView {
             StatusPlace {
                 at_line,
                 lines,
-                top: options_get_number_as::<i64>(&*(*s).options, "status-position") == 0,
+                top: options_get_number_as::<i64>(&*session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "status-position") == 0,
                 window_range,
             }
         });

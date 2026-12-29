@@ -20,12 +20,12 @@ use crate::events::events_fire_window;
 use crate::ffi::function_name;
 use crate::layout::layout_resize;
 use crate::options::{options_get_number, options_get_string};
-use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_get_session, client_session};
-use crate::server::state::{live_client_ids, with_client, with_client_mut};
+use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_session};
+use crate::server::state::{live_client_ids, live_session_ids, with_client, with_client_mut, with_session, with_session_mut};
 use crate::server::fns::server_redraw_window;
-use crate::session::{Session, session_has, session_ptr_id, sessions_iter};
+use crate::session::{Session, session_curw_id, session_has, session_options, session_ptr_id};
 use crate::status::{status_line_size, status_update_cache};
-use crate::tmux::GLOBAL_W_OPTIONS;
+use crate::tmux::{GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 use crate::tty::tty_update_window_offset;
 use crate::window::size::{
     Size, SizeClient, WindowSizeOption, calculate_size, default_size, ignores_size,
@@ -108,14 +108,14 @@ unsafe fn size_clients(
             // SAFETY: the caller passes null or a valid window, and a
             // client's session is valid.
             with_client(id, |c| unsafe {
-                let s = client_get_session(c);
+                let s = client_session(c);
                 let cw = if w.is_null() { None } else { c.windows.get(&(*w).id) };
                 SizeClient {
-                    attached: !s.is_null(),
+                    attached: s.is_some(),
                     flags: c.flags,
                     given: Some(id) == given,
-                    skipped: !s.is_null() && skip(c),
-                    has_window: !s.is_null() && !w.is_null() && session_has(session_ptr_id(s), &*w),
+                    skipped: s.is_some() && skip(c),
+                    has_window: s.is_some() && !w.is_null() && session_has(s, &*w),
                     latest: !w.is_null() && Some(id) == (*w).latest,
                     // C's unsigned sum: a terminal no taller than its
                     // status lines wraps, and such a client is never
@@ -158,13 +158,13 @@ pub unsafe fn default_window_size(
         // a new session.
         let clients = size_clients(c.map(|c| c.id), w, |loop_| {
             if w.is_null() {
-                client_get_session(loop_) != s
+                client_session(loop_) != session_ptr_id(s)
             } else {
                 !session_has(client_session(loop_), &*w)
             }
         });
         let manual = (!w.is_null()).then(|| ((*w).state.manual_sx, (*w).state.manual_sy));
-        let default = options_get_string((*s).options, "default-size").to_bytes();
+        let default = options_get_string(session_options(session_ptr_id(s)).unwrap_or(GLOBAL_S_OPTIONS), "default-size").to_bytes();
         let size = default_size(type_, manual, &clients, default);
         log_debug!("{}: resulting size is {}x{}", "default_window_size", size.sx, size.sy);
         size
@@ -176,14 +176,14 @@ pub unsafe fn default_window_size(
 /// its current window, or else its session does not have `w`.
 unsafe fn recalculate_size_skip_client(loop_: &Client, current: bool, w: *mut Window) -> bool {
     unsafe {
-        let s = client_get_session(loop_);
-        if (*s).curw().is_none() {
+        let s = client_session(loop_);
+        if session_curw_id(s).is_none() {
             return true;
         }
         if current {
-            return winlink_window((*s).curw_id()) != w;
+            return winlink_window(session_curw_id(s)) != w;
         }
-        !session_has(session_ptr_id(s), &*w)
+        !session_has(s, &*w)
     }
 }
 
@@ -235,18 +235,19 @@ pub unsafe fn recalculate_sizes_now(now: i32) {
     unsafe {
         // Clear attached count and update saved status line information for
         // each session.
-        for s in sessions_iter() {
-            (*s).attached = 0;
-            status_update_cache((*s).sid());
+        for s in live_session_ids() {
+            with_session_mut(s, |s| s.attached = 0);
+            status_update_cache(s);
         }
 
         // Increment attached count and check the status line size for each
         // client.
         for id in live_client_ids() {
             with_client(id, |c| {
-                let s = client_get_session(c);
-                if !s.is_null() && !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
-                    (*s).attached += 1;
+                if let Some(s) = client_session(c)
+                    && !c.flags.intersects(CLIENT_UNATTACHEDFLAGS)
+                {
+                    with_session_mut(s, |s| s.attached += 1);
                 }
             });
             // Whether a client's size counts looks at the other clients.
@@ -254,8 +255,8 @@ pub unsafe fn recalculate_sizes_now(now: i32) {
                 continue;
             }
             with_client_mut(id, |c| {
-                let s = client_get_session(c);
-                if c.tty_size().sy <= (*s).statuslines || c.flags.intersects(ClientFlag::CONTROL) {
+                let statuslines = client_session(c).and_then(|s| with_session(s, |s| s.statuslines)).unwrap_or(0);
+                if c.tty_size().sy <= statuslines || c.flags.intersects(ClientFlag::CONTROL) {
                     c.flags |= ClientFlag::STATUSOFF;
                 } else {
                     c.flags &= !ClientFlag::STATUSOFF;

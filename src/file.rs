@@ -18,7 +18,6 @@ use std::path::{Path, PathBuf};
 use std::io::{Read as _, Write as _};
 use std::mem::size_of;
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt};
-use std::ptr::null_mut;
 use std::sync::atomic;
 
 use tmux_event::{EV_READ, EV_WRITE, Evbuffer, IoHandle, defer, io_register};
@@ -256,7 +255,7 @@ pub unsafe fn file_get_path(c: Option<&Client>, file: &Path) -> PathBuf {
         } else {
             // Joined with a / even after a directory that ends in one, as
             // 3.8 joins them.
-            let mut path = OsStringExt::into_vec(server_client_get_cwd(c.map(|c| c.id), null_mut()).into_os_string());
+            let mut path = OsStringExt::into_vec(server_client_get_cwd(c.map(|c| c.id), None).into_os_string());
             path.push(b'/');
             path.extend_from_slice(file.as_os_str().as_bytes());
             PathBuf::from(OsString::from_vec(path))

@@ -26,8 +26,8 @@ use crate::keys::mouse::MouseEvent;
 use crate::libc;
 use crate::options::{ArrayKey, global_option_array_strings, global_option_number};
 use crate::paste::paste_add;
-use crate::server::client::{ClientFlag, ClientId, client_get_session, client_session, server_client_handle_key, server_client_update_theme_colours};
-use crate::session::{session_ptr_id, session_theme_changed};
+use crate::server::client::{ClientFlag, ClientId, client_session, server_client_handle_key, server_client_update_theme_colours};
+use crate::session::{session_curw_id, session_theme_changed};
 use crate::tty::term::{tty_default_features, tty_parse_client_features};
 use crate::tty::{Tty, TtyFlags, tty_invalidate, tty_set_size, tty_update_features};
 use crate::window::{window_update_focus, winlink_window};
@@ -239,16 +239,16 @@ pub unsafe fn tty_keys_next(id: ClientId) -> i32 {
                     let focused = key == Keyc::FocusIn as u64;
                     let s = with_client_mut(id, |c| {
                         c.flags.set(ClientFlag::FOCUSED, focused);
-                        client_get_session(c)
+                        client_session(c)
                     });
                     let Some(s) = s else {
                         return 1;
                     };
                     if focused {
                         events_fire_client("client-focus-in", id);
-                        window_update_focus(winlink_window((*s).curw_id()));
+                        window_update_focus(winlink_window(session_curw_id(s)));
                     } else {
-                        window_update_focus(winlink_window((*s).curw_id()));
+                        window_update_focus(winlink_window(session_curw_id(s)));
                         events_fire_client("client-focus-out", id);
                     }
                 }
@@ -418,8 +418,8 @@ unsafe fn tty_keys_answer(id: ClientId, answer: Answer) {
                 }
                 // Programs that asked are told the theme again now that
                 // the colours are known.
-                if let Some(s) = with_client(id, |c| client_get_session(c)) {
-                    session_theme_changed(session_ptr_id(s));
+                if let Some(s) = with_client(id, client_session) {
+                    session_theme_changed(s);
                 }
             }
             Answer::Palette { index, text } => {

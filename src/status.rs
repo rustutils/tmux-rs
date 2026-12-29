@@ -40,12 +40,9 @@ use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt, PromptFlags};
 use crate::screen::Screen;
 use crate::screen::write::{ScreenPen, TargetSink, WriteTarget};
 use crate::screen::writer::ScreenWriter;
-use crate::server::client::{
-    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_get_session,
-    server_client_clear_overlay,
-};
+use crate::server::client::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_session, server_client_clear_overlay};
 use crate::server::state::{live_client_ids, with_client, with_client_mut, with_session, with_session_mut};
-use crate::session::{Session, SessionId, session_ptr_id};
+use crate::session::{SessionId, session_options};
 use crate::style::style_apply;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::tty::TtyFlags;
@@ -57,12 +54,12 @@ pub mod line;
 fn status_timer_fire(cid: ClientId) {
     with_client_mut(cid, |c| {
         // SAFETY: a client's session is valid or null.
-        let s: *mut Session = unsafe { client_get_session(c) };
+        let s = client_session(c);
 
         // Cancel existing timer before potentially re-arming.
         c.status_timer = None;
 
-        if s.is_null() {
+        if s.is_none() {
             return;
         }
 
@@ -71,7 +68,7 @@ fn status_timer_fire(cid: ClientId) {
         }
 
         // SAFETY: the session is valid, checked above.
-        let interval = unsafe { options_get_number((*s).options, "status-interval") };
+        let interval = unsafe { options_get_number(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "status-interval") };
         if interval != 0 {
             c.status_timer = timer_add(
                 Duration::from_secs(interval as u64),
@@ -86,13 +83,13 @@ fn status_timer_fire(cid: ClientId) {
 pub fn status_timer_start(id: ClientId) {
     let start = with_client_mut(id, |c| {
         // SAFETY: a client's session is valid or null.
-        let s: *mut Session = unsafe { client_get_session(c) };
+        let s = client_session(c);
 
         // Cancel any existing timer.
         c.status_timer = None;
 
         // SAFETY: the session is checked first.
-        !s.is_null() && unsafe { options_get_number((*s).options, "status") } != 0
+        s.is_some() && unsafe { options_get_number(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "status") } != 0
     });
     if start == Some(true) {
         status_timer_fire(id);
@@ -134,20 +131,21 @@ pub fn status_cache(status: i64, position: i64) -> (u32, i32) {
 /// Get screen line of status line. -1 means off.
 pub unsafe fn status_at_line(c: &Client) -> i32 {
     unsafe {
-        let s: *mut Session = client_get_session(c);
+        let s = client_session(c);
         let off = c.flags.intersects(ClientFlag::STATUSOFF | ClientFlag::CONTROL);
         if off {
             return -1;
         }
         // The session is there for a client with a status line.
-        line::at_line(off, (*s).statusat, c.tty_size().sy, status_line_size(c))
+        let statusat = s.and_then(|s| with_session(s, |s| s.statusat)).unwrap_or(-1);
+        line::at_line(off, statusat, c.tty_size().sy, status_line_size(c))
     }
 }
 
 /// Get size of status line for client's session. 0 means off.
 pub unsafe fn status_line_size(c: &Client) -> u32 {
     unsafe {
-        let s: *mut Session = client_get_session(c);
+        let s = client_session(c);
 
         if c
             .flags
@@ -155,22 +153,22 @@ pub unsafe fn status_line_size(c: &Client) -> u32 {
         {
             return 0;
         }
-        if s.is_null() {
-            return options_get_number(GLOBAL_S_OPTIONS, "status") as u32;
+        match s.and_then(|s| with_session(s, |s| s.statuslines)) {
+            Some(lines) => lines,
+            None => options_get_number(GLOBAL_S_OPTIONS, "status") as u32,
         }
-        (*s).statuslines
     }
 }
 
 /// Get the prompt line number for client's session. 1 means at the bottom.
 unsafe fn status_prompt_line_at(c: &Client) -> u32 {
     unsafe {
-        let s = client_get_session(c);
+        let s = client_session(c);
         let lines = status_line_size(c);
         if lines == 0 {
             return 0;
         }
-        let line = options_get_number((*s).options, "message-line") as u32;
+        let line = options_get_number(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "message-line") as u32;
         line::prompt_line(lines, line)
     }
 }
@@ -182,7 +180,7 @@ unsafe fn status_prompt_line_at(c: &Client) -> u32 {
 /// `c` must be a valid client with a session.
 pub unsafe fn status_prompt_screen_line(c: &Client) -> u32 {
     unsafe {
-        let top = options_get_number((*client_get_session(c)).options, "status-position") == 0;
+        let top = options_get_number(session_options(client_session(c)).unwrap_or(GLOBAL_S_OPTIONS), "status-position") == 0;
         line::prompt_screen_line(top, c.tty_size().sy, status_line_size(c), status_prompt_line_at(c))
     }
 }
@@ -231,7 +229,7 @@ pub unsafe fn status_redraw(id: ClientId) -> i32 {
         // The default cell, the size, and the text of each line: None
         // for a line without a format, or no lines without status-format.
         let planned = with_client(id, |c| {
-            let s = client_get_session(c);
+            let s = client_session(c);
 
             // Shouldn't get here if not the active screen.
             if c.status.overlaid() {
@@ -255,22 +253,22 @@ pub unsafe fn status_redraw(id: ClientId) -> i32 {
 
             // Set up default colour.
             let mut gc = GridCell::ZERO;
-            style_apply(&mut gc, (*s).options, "status-style", Some(&ft));
-            let fg = Colour::from_raw(options_get_number((*s).options, "status-fg") as i32);
+            style_apply(&mut gc, session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "status-style", Some(&ft));
+            let fg = Colour::from_raw(options_get_number(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "status-fg") as i32);
             if !fg.is_default() {
                 gc.fg = fg;
             }
-            let bg = Colour::from_raw(options_get_number((*s).options, "status-bg") as i32);
+            let bg = Colour::from_raw(options_get_number(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "status-bg") as i32);
             if !bg.is_default() {
                 gc.bg = bg;
             }
 
-            let texts = options_get(&*(*s).options, "status-format").is_some().then(|| {
+            let texts = options_get(&*session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "status-format").is_some().then(|| {
                 (0..lines)
                     .map(|i| {
                         // Expanding the last line ran other code, look the
                         // option up again.
-                        let value = options_get(&*(*s).options, "status-format")
+                        let value = options_get(&*session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "status-format")
                             .and_then(|o| o.array_get(&ArrayKey::Number(i)))
                             .and_then(Value::as_string)
                             .map(CStr::to_owned)?;
@@ -396,7 +394,7 @@ pub unsafe fn status_message_set_fmt(
         // With delay -1, the display-time option is used; zero means wait for
         // key press; more than zero is the actual delay time in milliseconds.
         if delay == -1 {
-            delay = options_get_number((*client_get_session(c)).options, "display-time") as i32;
+            delay = options_get_number(session_options(client_session(c)).unwrap_or(GLOBAL_S_OPTIONS), "display-time") as i32;
         }
         if delay > 0 {
             c.message_timer = None;
@@ -446,7 +444,7 @@ pub fn status_message_clear(c: &mut Client) {
 pub unsafe fn status_message_redraw(id: ClientId) -> i32 {
     unsafe {
         let planned = with_client(id, |c| {
-            let s = client_get_session(c);
+            let s = client_session(c);
             let size = c.tty_size();
             if size.sx == 0 || size.sy == 0 || !c.status.overlaid() {
                 return None;
@@ -457,7 +455,7 @@ pub unsafe fn status_message_redraw(id: ClientId) -> i32 {
 
             let mut gc = GridCell::ZERO;
             let mut ft = format_create_defaults(null_mut(), Some(c), None, None, null_mut());
-            style_apply(&mut gc, (*s).options, "message-style", Some(&ft));
+            style_apply(&mut gc, session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "message-style", Some(&ft));
 
             // With styles ignored, # is doubled so format_draw shows the
             // message as it is.
@@ -466,7 +464,7 @@ pub unsafe fn status_message_redraw(id: ClientId) -> i32 {
             format_add!(&mut ft, "command_prompt", "0");
             // The expansion may hold bytes that are not UTF-8, which the
             // draw shows as 3.8 does.
-            let expanded = format_expand_time(&ft, options_get_string((*s).options, "message-format").to_bytes());
+            let expanded = format_expand_time(&ft, options_get_string(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "message-format").to_bytes());
             Some((size.sx, lines, messageline, ax, aw, gc, expanded))
         });
         let Some(Some((sx, lines, messageline, ax, aw, gc, expanded))) = planned else {
@@ -512,10 +510,10 @@ pub unsafe fn status_prompt_set(
     unsafe {
         server_client_clear_overlay(id);
 
-        let Some(s) = with_client(id, |c| client_get_session(c)) else {
+        let Some(s) = with_client(id, client_session) else {
             return;
         };
-        let setup = prompt_setup(session_ptr_id(s), fs, msg, input, prompt_type, flags);
+        let setup = prompt_setup(s, fs, msg, input, prompt_type, flags);
         let state = if fs.is_null() { CmdFindState::default() } else { *fs };
 
         let start = with_client_mut(id, |c| {
@@ -564,11 +562,11 @@ pub fn status_prompt_clear(c: &mut Client) {
 pub unsafe fn status_prompt_update(id: ClientId, msg: &[u8], input: &[u8]) {
     unsafe {
         let Some(Some((s, mut state))) =
-            with_client(id, |c| c.prompt.is_some().then(|| (client_get_session(c), c.prompt_state)))
+            with_client(id, |c| c.prompt.is_some().then(|| (client_session(c), c.prompt_state)))
         else {
             return;
         };
-        let setup = prompt_setup(session_ptr_id(s), &raw mut state, msg, input, PromptType::Command, PromptFlags::empty());
+        let setup = prompt_setup(s, &raw mut state, msg, input, PromptType::Command, PromptFlags::empty());
         with_client_mut(id, |c| {
             if let Some(prompt) = c.prompt.as_mut() {
                 prompt.update(setup.message, &setup.input);
@@ -724,8 +722,8 @@ pub unsafe fn status_prompt_redraw(id: ClientId) -> i32 {
 /// `c` must be a valid client with a session.
 unsafe fn status_message_area(c: &Client) -> (u32, u32) {
     unsafe {
-        let s = client_get_session(c);
-        let sy = options_string_to_style((*s).options, "message-style", None);
+        let s = client_session(c);
+        let sy = options_string_to_style(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "message-style", None);
         line::message_area(c.tty_size().sx, sy.as_ref())
     }
 }

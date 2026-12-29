@@ -40,7 +40,7 @@ use crate::screen::redraw::scene::{
 };
 use crate::screen::write::screen_write_stop_sync;
 use crate::screen::CURSOR_MODES;
-use crate::server::client::{Client, ClientFlag, ClientId, client_get_session, client_session};
+use crate::server::client::{Client, ClientFlag, ClientId, client_session};
 use crate::server::{MARKED_PANE, server_is_marked};
 use crate::server::state::{with_client, with_client_mut};
 use crate::status::{status_line_size, status_message_redraw, status_prompt_redraw, status_redraw};
@@ -62,7 +62,8 @@ use crate::window::{
     window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_is_floating,
     window_pane_ptr, window_pane_visible, window_panes, windows_iter, winlink_window,
 };
-use crate::session::{session_curw_id, session_ptr_id};
+use crate::session::{session_curw_id, session_options};
+use crate::tmux::GLOBAL_S_OPTIONS;
 
 pub mod scene;
 
@@ -293,20 +294,20 @@ impl DrawCtx {
 /// Sets up the context of a redraw (`redraw_set_draw_context`).
 unsafe fn redraw_set_draw_context(c: &Client, cs: Rc<ClientScene>, flags: RedrawFlags) -> DrawCtx {
     unsafe {
-        let s = client_get_session(c);
-        let w = winlink_window((*s).curw_id());
+        let s = client_session(c);
+        let w = winlink_window(session_curw_id(s));
         let marked_wp = MARKED_PANE.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         DrawCtx {
             w,
             cs,
             active: window_active_pane(w),
-            marked: if server_is_marked(session_ptr_id(s), (*s).curw_id(), marked_wp) {
+            marked: if server_is_marked(s, session_curw_id(s), marked_wp) {
                 marked_wp
             } else {
                 null_mut()
             },
             status_lines: status_line_size(c),
-            status_top: options_get_number((*s).options, "status-position") == 0,
+            status_top: options_get_number(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "status-position") == 0,
             isolates: c.flags.intersects(ClientFlag::UTF8) && c.with_tty_term(|t| tty_term_has(t, TtyCodeCode::Bidi)),
             default_border: None,
             flags,
@@ -342,9 +343,9 @@ unsafe fn redraw_get_default_border_style(d: &mut DrawCtx, c: &Client) -> (GridC
         if let Some(found) = d.default_border {
             return found;
         }
-        let s = client_get_session(c);
+        let s = client_session(c);
         let oo = (*d.w).options;
-        let ft = format_create_defaults(null_mut(), Some(c), session_ptr_id(s), (*s).curw_id(), null_mut());
+        let ft = format_create_defaults(null_mut(), Some(c), s, session_curw_id(s), null_mut());
         let mut gc = GRID_DEFAULT_CELL;
         style_add(&mut gc, oo, "pane-border-style", Some(&ft));
         let lines = PaneLines::try_from(options_get_number(oo, "pane-border-lines") as i32).unwrap_or_default();

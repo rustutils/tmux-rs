@@ -42,14 +42,14 @@ use crate::overlay::ClientOverlay;
 use crate::screen::Screen;
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::server::state::{client_overlay_ptr, with_client, with_client_mut};
-use crate::server::client::{Client, ClientFlag, ClientId, client_get_session, client_session, server_client_clear_overlay, server_client_set_overlay};
+use crate::server::client::{Client, ClientFlag, ClientId, client_session, server_client_clear_overlay, server_client_set_overlay};
 use crate::server::fns::server_redraw_client;
 use crate::style::{style_apply, style_take_colours};
 use crate::tmux::GLOBAL_W_OPTIONS;
 use crate::tty::draw::{TtyLine, tty_draw_line_cut, tty_style_of};
 use crate::tty::tty_resize;
 use crate::window::{screen_set_default_cursor, winlink_window};
-use crate::session::{SessionId, session_curw_id, session_ptr_id};
+use crate::session::{SessionId, session_curw_id};
 
 pub mod geometry;
 use geometry::{Border, DragOutcome, Dragging, PopupGeometry};
@@ -137,12 +137,12 @@ impl PopupData {
     unsafe fn reapply_styles(&mut self) {
         unsafe {
             with_client(self.c, |c| {
-                let s = client_get_session(c);
-                if s.is_null() {
+                let s = client_session(c);
+                if s.is_none() {
                     return;
                 }
-                let o = (*winlink_window((*s).curw_id())).options;
-                let ft = format_create_defaults(null_mut(), Some(c), session_ptr_id(s), (*s).curw_id(), null_mut());
+                let o = (*winlink_window(session_curw_id(s))).options;
+                let ft = format_create_defaults(null_mut(), Some(c), s, session_curw_id(s), null_mut());
 
                 popup_apply_style(&mut self.defaults, o, "popup-style", &ft, self.style.as_deref());
                 popup_apply_style(

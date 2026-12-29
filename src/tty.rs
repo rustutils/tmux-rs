@@ -36,7 +36,7 @@ use crate::pane::terminal::PaneGeometry;
 use crate::screen::write::WriteTarget;
 use crate::screen::writer::{TtyCmd, TtyPos};
 use crate::screen::{ModeFlag, ProgressBar, Screen, ScreenCursorStyle};
-use crate::server::client::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_get_session, client_session, clients_generation, server_client_get_pane, server_client_lost};
+use crate::server::client::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_session, clients_generation, server_client_get_pane, server_client_lost};
 use crate::server::fns::server_redraw_client;
 use crate::session::{session_curw_id, session_has};
 use crate::status::{status_at_line, status_line_size};
@@ -1145,11 +1145,9 @@ thread_local! {
 /// `c` must be a valid client.
 unsafe fn tty_client_window(c: &Client) -> Option<WindowId> {
     unsafe {
-        let s = client_get_session(c);
-        if s.is_null() {
-            return None;
-        }
-        let w = winlink_window((*s).curw_id());
+        let s = client_session(c);
+        s?;
+        let w = winlink_window(session_curw_id(s));
         (!w.is_null()).then(|| WindowId((*w).id))
     }
 }
@@ -1565,7 +1563,7 @@ pub unsafe fn tty_update_window_offset(w: *mut Window) {
     unsafe {
         each_client_mut(|c| {
             if client_session(c).is_some()
-                && (*client_get_session(c)).curw().is_some()
+                && session_curw_id(client_session(c)).is_some()
                 && winlink_window(session_curw_id(client_session(c))) == w
             {
                 tty_update_client_offset(c);

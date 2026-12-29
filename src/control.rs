@@ -29,7 +29,7 @@ use crate::cmd::queue::{
 };
 use crate::ffi::function_name;
 use crate::libc;
-use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_get_session, client_session};
+use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_session};
 use crate::server::state::{with_client, with_client_mut};
 use crate::text_bytes::ByteText;
 use crate::tmux::{get_timer, setblocking};
@@ -174,11 +174,11 @@ pub fn control_discard_pane(cs: &mut ControlState, pane: u32) {
 }
 pub unsafe fn control_window_pane(c: &Client, pane: u32) -> Option<NonNull<WindowPane>> {
     unsafe {
-        client_session(c)?;
+        let s = client_session(c)?;
         let wp = NonNull::new(window_pane_find_by_id(pane))?;
 
         winlink_find_by_window(
-            (*client_get_session(c)).sid(),
+            s,
             WindowId((*window_pane_window(wp.as_ptr())).id),
         )?;
 
@@ -461,12 +461,8 @@ pub unsafe fn control_check_age(c: &mut Client, wp: *mut WindowPane, pane: u32) 
 pub unsafe fn control_write_output(c: &mut Client, wp: *mut WindowPane) {
     unsafe {
         let pane = (*wp).id;
-        if winlink_find_by_window(
-            (*client_get_session(c)).sid(),
-            WindowId((*window_pane_window(wp)).id),
-        )
-        .is_none()
-        {
+        let linked = client_session(c).and_then(|s| winlink_find_by_window(s, WindowId((*window_pane_window(wp)).id)));
+        if linked.is_none() {
             return;
         }
 

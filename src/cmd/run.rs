@@ -897,7 +897,7 @@ impl CmdHost for ItemHost {
         // command runs.
         unsafe {
             let s = session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-            server_client_get_cwd(client, s).as_os_str().as_bytes().to_vec()
+            server_client_get_cwd(client, session_ptr_id(s)).as_os_str().as_bytes().to_vec()
         }
     }
 }
