@@ -30,7 +30,8 @@ use crate::global::with_key_tables;
 use crate::keys::codes::{KEYC_MASK_FLAGS, KeyCode, KeyEvent};
 use crate::keys::string::key_string_lookup_key;
 use crate::options::CmdList;
-use crate::server::client::{Client, ClientFlag, client_to_id, server_client_set_key_table};
+use crate::server::client::{ClientFlag, ClientId, server_client_set_key_table};
+use crate::server::state::with_client_opt;
 use crate::server::clients_iter;
 
 #[repr(i32)]
@@ -686,18 +687,15 @@ pub unsafe fn key_bindings_read_only(item: *mut CmdqItem) -> CmdRetval {
 pub unsafe fn key_bindings_dispatch(
     bd: &KeyBinding,
     item: *mut CmdqItem,
-    c: *mut Client,
+    c: Option<ClientId>,
     event: Option<&KeyEvent>,
     fs: *mut CmdFindState,
 ) -> *mut CmdqItem {
     unsafe {
         let mut flags = CmdqStateFlags::empty();
 
-        let readonly = if c.is_null() || !(*c).flags.intersects(ClientFlag::READONLY) {
-            true
-        } else {
-            bd.cmds.all_have(CmdFlag::CMD_READONLY)
-        };
+        let read_only = with_client_opt(c, |c| c.is_some_and(|c| c.flags.intersects(ClientFlag::READONLY)));
+        let readonly = !read_only || bd.cmds.all_have(CmdFlag::CMD_READONLY);
 
         let new_items = if readonly {
             if bd.repeat {
@@ -709,7 +707,7 @@ pub unsafe fn key_bindings_dispatch(
             cmdq_get_closure("key_bindings_read_only", |item| key_bindings_read_only(item))
         };
         if item.is_null() {
-            cmdq_append(client_to_id(c), new_items)
+            cmdq_append(c, new_items)
         } else {
             cmdq_insert_after(item, new_items)
         }

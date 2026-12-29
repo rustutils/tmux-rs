@@ -30,7 +30,9 @@ use tmux_protocol::{MsgCommand, MsgType};
 use tmux_style::{RangeType, StyleRange};
 use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
 
-use crate::server::state::{live_client_ids, server_state, with_client, with_client_mut};
+use crate::server::state::{
+    client_log_name, live_client_ids, server_state, with_client, with_client_mut, with_client_opt,
+};
 use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
@@ -1303,26 +1305,35 @@ pub unsafe fn server_client_exec(c: &Client, cmd: &[u8]) {
     }
 }
 
-/// Check for mouse keys.
-pub unsafe fn server_client_check_mouse(c: *mut Client, event: &mut KeyEvent) -> KeyCode {
+/// Works out the key of a mouse report from client `id`, and does what
+/// the report means besides the key: the click timer, the end of a
+/// drag, a modal pane closed by a click outside it and
+/// focus-follows-mouse. The client is borrowed only while the report is
+/// classified.
+pub unsafe fn server_client_check_mouse(id: ClientId, event: &mut KeyEvent) -> KeyCode {
     unsafe {
         let m = &mut event.m;
-        let s = client_get_session(&*c);
-        let view = server_client_mouse_view(&*c, s);
         let double_click = event.key == Keyc::DoubleClick as u64;
-        let outcome = (*c).mouse.classify(m, double_click, &view);
+        let classified = with_client_mut(id, |c| {
+            let s = client_get_session(c);
+            let view = server_client_mouse_view(c, s);
+            let outcome = c.mouse.classify(m, double_click, &view);
 
-        match outcome.timer {
-            ClickTimer::Leave => (),
-            ClickTimer::Stop => (*c).click_timer = None,
-            ClickTimer::Start => {
-                let cid = (*c).id;
-                (*c).click_timer = timer_add(
-                    Duration::from_millis(KEYC_CLICK_TIMEOUT as u64),
-                    Box::new(move || server_client_click_timer_fire(cid)),
-                );
+            match outcome.timer {
+                ClickTimer::Leave => (),
+                ClickTimer::Stop => c.click_timer = None,
+                ClickTimer::Start => {
+                    c.click_timer = timer_add(
+                        Duration::from_millis(KEYC_CLICK_TIMEOUT as u64),
+                        Box::new(move || server_client_click_timer_fire(id)),
+                    );
+                }
             }
-        }
+            (s, outcome)
+        });
+        let Some((s, outcome)) = classified else {
+            return KEYC_UNKNOWN;
+        };
         if outcome.released == Some(MouseDrag::CopySelection) {
             window_copy_drag_release(m);
         }
@@ -1349,7 +1360,7 @@ pub unsafe fn server_client_check_mouse(c: *mut Client, event: &mut KeyEvent) ->
 
         let key = outcome.key;
         if key != KEYC_UNKNOWN && log_get_level() != 0 {
-            log_debug!("{} mouse key is {}", (*c).name, key_string_lookup_key(key, 1));
+            log_debug!("{} mouse key is {}", client_log_name(id), key_string_lookup_key(key, 1));
         }
         key
     }
@@ -1528,45 +1539,51 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         let event: *mut KeyEvent = &raw mut ev;
         // A client named by the event that is gone does nothing, as C's
         // dead client (unattached) did.
-        let ec = match (*event).client {
-            Some(id) => match client_from_id(id) {
-                Some(ec) => ec,
+        let cid = match (*event).client {
+            Some(id) => id,
+            None => match client_to_id(cmdq_get_client(item)) {
+                Some(id) => id,
                 None => return CmdRetval::Normal,
             },
-            None => null_mut(),
         };
-        let c = if ec.is_null() { cmdq_get_client(item) } else { ec };
-        let s = client_get_session(&*c);
+        // The client is borrowed per step: the key may run anything.
+        let Some((s, flags)) = with_client(cid, |c| (client_get_session(c), c.flags)) else {
+            return CmdRetval::Normal;
+        };
 
         // Run on every way out, with the key as it ended up (a mouse key
         // is worked out and a paste is none).
         let finish = move |key: KeyCode| {
             if !s.is_null() && key != Keyc::FocusOut as u64 {
-                server_client_update_latest((*c).id);
+                server_client_update_latest(cid);
             }
             CmdRetval::Normal
         };
 
         // Check the client is good to accept input.
-        if s.is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+        if s.is_null() || flags.intersects(CLIENT_UNATTACHEDFLAGS) {
             return finish((*event).key);
         }
+        let read_only = flags.intersects(ClientFlag::READONLY);
         let mut key = (*event).key;
         let m = &raw mut (*event).m;
         let wl = (*s).curw_id();
 
         // Update the activity timer.
-        (*c).last_activity_time = (*c).activity_time;
-        (*c).activity_time = Timestamp::now();
-        session_update_activity(s, Some((*c).activity_time));
+        let now = Timestamp::now();
+        with_client_mut(cid, |c| {
+            c.last_activity_time = c.activity_time;
+            c.activity_time = now;
+        });
+        session_update_activity(s, Some(now));
 
         // Check for mouse keys.
         (*m).valid = false;
         if key == Keyc::Mouse as u64 || key == Keyc::DoubleClick as u64 {
-            if (*c).flags.intersects(ClientFlag::READONLY) {
+            if read_only {
                 return finish(key);
             }
-            key = server_client_check_mouse(c, &mut *event);
+            key = server_client_check_mouse(cid, &mut *event);
             if key == KEYC_UNKNOWN {
                 return finish(key);
             }
@@ -1577,16 +1594,16 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
             // Mouse drag is in progress, so fire the callback (now that
             // the mouse event is valid).
             if (key & KEYC_MASK_KEY) == Keyc::Dragging as u64 {
-                match (*c).mouse.drag_update {
+                match with_client(cid, |c| c.mouse.drag_update).flatten() {
                     Some(MouseDrag::ResizePane) => {
-                        resize_pane_mouse_update((*c).id, &*m);
+                        resize_pane_mouse_update(cid, &*m);
                     }
                     Some(MouseDrag::CopySelection) => window_copy_drag_update(&*m),
                     Some(MouseDrag::ResizeFloating) => {
-                        resize_floating_mouse_update((*c).id, &*m);
+                        resize_floating_mouse_update(cid, &*m);
                     }
-                    Some(MouseDrag::MoveFloating) => move_floating_mouse_update((*c).id, &*m),
-                    Some(MouseDrag::NewPane) => new_pane_mouse_update((*c).id, &*m),
+                    Some(MouseDrag::MoveFloating) => move_floating_mouse_update(cid, &*m),
+                    Some(MouseDrag::NewPane) => new_pane_mouse_update(cid, &*m),
                     None => unreachable!("a drag in progress has an update"),
                 }
                 return finish(key);
@@ -1600,7 +1617,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         {
             found
         } else {
-            CmdFindState::from_client(c.as_ref(), CmdFindFlags::empty())
+            with_client_opt(Some(cid), |c| CmdFindState::from_client(c, CmdFindFlags::empty()))
                 .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
         };
         let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
@@ -1609,7 +1626,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         let forward = move |paste: bool| {
             // A read-only client's key goes nowhere, not even to a dead
             // pane it would close (upstream 99e3c06d, after 3.8).
-            if (*c).flags.intersects(ClientFlag::READONLY) {
+            if read_only {
                 return finish(key);
             }
             if !paste && server_client_handle_dead_key(wp, key) {
@@ -1624,7 +1641,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
             if !wp.is_null() {
                 // Every key from a client comes with its event, a mouse
                 // one or not, as in C (a tree mode's t moves down then).
-                window_pane_key(wp, Some((*c).id), s, wl, key, Some(&*m));
+                window_pane_key(wp, Some(cid), s, wl, key, Some(&*m));
             }
             finish(key)
         };
@@ -1636,14 +1653,14 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
 
         // Write pasted text to the pane as it was received, without
         // key processing, so it cannot be read as key sequences.
-        if server_client_is_bracket_paste(&mut *c, key) {
+        if with_client_mut(cid, |c| server_client_is_bracket_paste(c, key)) == Some(true) {
             return forward(true);
         }
         if !KEYC_IS_MOUSE(key)
             && key != Keyc::FocusIn as u64
             && key != Keyc::FocusOut as u64
             && (!key & KEYC_SENT) != 0
-            && server_client_is_assume_paste(&mut *c)
+            && with_client_mut(cid, |c| server_client_is_assume_paste(c)) == Some(true)
         {
             return forward(true);
         }
@@ -1666,7 +1683,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
 
         // The key tables. A pane in a mode with a key table uses
         // that table while the client is in its default table.
-        let mode_table = if server_client_is_default_key_table(&*c, &(*c).keys.table)
+        let mode_table = if with_client(cid, |c| server_client_is_default_key_table(c, &c.keys.table)) == Some(true)
             && !wp.is_null()
             && let Some(name) = window_pane_mode_run(wp, |mode, ctx| mode.key_table(ctx)).flatten()
         {
@@ -1684,27 +1701,32 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
             initial_repeat_time: options_get_number_id(so, option_id!("initial-repeat-time"))
                 as u32,
         };
-        let mut env = TablesEnv {
-            default: server_client_with_default_key_table(&*c, <[u8]>::to_vec),
-            activity: (*c).activity_time.as_duration(),
+        let decided = with_client_mut(cid, |c| {
+            let mut env = TablesEnv {
+                default: server_client_with_default_key_table(c, <[u8]>::to_vec),
+                activity: c.activity_time.as_duration(),
+            };
+            let outcome = c.keys.decide(&mut env, key, mode_table, options);
+            if outcome.status {
+                server_status_client(c);
+            }
+            if let KeyAction::Run { repeat_ms: Some(ms), .. } = &outcome.action {
+                c.repeat_timer = None;
+                c.repeat_timer = timer_add(
+                    Duration::from_millis(u64::from(*ms)),
+                    Box::new(move || server_client_repeat_timer_fire(cid)),
+                );
+            }
+            outcome
+        });
+        let Some(outcome) = decided else {
+            return finish(key);
         };
-        let outcome = (*c).keys.decide(&mut env, key, mode_table, options);
-        if outcome.status {
-            server_status_client(&mut *c);
-        }
         match outcome.action {
             KeyAction::Done => finish(key),
             KeyAction::Forward => forward(false),
-            KeyAction::Run { binding, repeat_ms } => {
-                if let Some(ms) = repeat_ms {
-                    (*c).repeat_timer = None;
-                    let cid = (*c).id;
-                    (*c).repeat_timer = timer_add(
-                        Duration::from_millis(u64::from(ms)),
-                        Box::new(move || server_client_repeat_timer_fire(cid)),
-                    );
-                }
-                key_bindings_dispatch(&binding, item, c, Some(&*event), &raw mut fs);
+            KeyAction::Run { binding, .. } => {
+                key_bindings_dispatch(&binding, item, Some(cid), Some(&*event), &raw mut fs);
                 finish(key)
             }
         }
@@ -1741,9 +1763,9 @@ unsafe fn server_client_handle_dead_key(wp: *mut WindowPane, key: KeyCode) -> bo
 /// was queued.
 ///
 /// # Safety
-/// `c` must be a valid client.
-pub unsafe fn server_client_handle_key(c: *mut Client, event: KeyEvent, bytes: KeyBytes) -> bool {
-    unsafe { server_client_handle_key0(c, event, bytes, null_mut()).is_some() }
+/// The client's session must be valid or unset.
+pub unsafe fn server_client_handle_key(id: ClientId, event: KeyEvent, bytes: KeyBytes) -> bool {
+    unsafe { server_client_handle_key0(id, event, bytes, null_mut()).is_some() }
 }
 
 /// Handles a key like `server_client_handle_key`, but queues it after
@@ -1752,13 +1774,13 @@ pub unsafe fn server_client_handle_key(c: *mut Client, event: KeyEvent, bytes: K
 /// if the key was not queued.
 ///
 /// # Safety
-/// `c` must be a valid client and `after` a valid item.
+/// As `server_client_handle_key`, and `after` must be a valid item.
 pub unsafe fn server_client_handle_key_after(
-    c: *mut Client,
+    id: ClientId,
     event: KeyEvent,
     after: *mut CmdqItem,
 ) -> Option<*mut CmdqItem> {
-    unsafe { server_client_handle_key0(c, event, KeyBytes::default(), after) }
+    unsafe { server_client_handle_key0(id, event, KeyBytes::default(), after) }
 }
 
 /// Passes a key to the menu of the client's window, if it has one
@@ -1768,34 +1790,41 @@ pub unsafe fn server_client_handle_key_after(
 /// took the key.
 ///
 /// # Safety
-/// `c` must be a valid client with a session and `event` a valid event.
-unsafe fn server_client_handle_menu_key(c: *mut Client, event: &KeyEvent) -> bool {
+/// The client must have a session.
+unsafe fn server_client_handle_menu_key(id: ClientId, event: &KeyEvent) -> bool {
     unsafe {
-        let w = winlink_window((*client_get_session(&*c)).curw_id());
+        // The client is read for where the mouse is in the window, and
+        // not borrowed while the menu takes the key.
+        let moved = with_client(id, |c| {
+            let w = winlink_window((*client_get_session(c)).curw_id());
+            let mut new_event = *event;
+            if KEYC_IS_MOUSE(event.key) {
+                let m = &mut new_event.m;
+                m.statusat = status_at_line(c);
+                m.statuslines = status_line_size(c);
+
+                let ClientView { ox, oy, .. } = c.view;
+                m.report.x = m.report.x.wrapping_add(ox);
+                if m.statusat == 0 {
+                    if m.report.y < m.statuslines {
+                        (m.report.x, m.report.y) = (u32::MAX, u32::MAX);
+                    } else {
+                        m.report.y = m.report.y - m.statuslines + oy;
+                    }
+                } else if m.statusat > 0 && m.report.y >= m.statusat as u32 {
+                    (m.report.x, m.report.y) = (u32::MAX, u32::MAX);
+                } else {
+                    m.report.y += oy;
+                }
+            }
+            (w, new_event)
+        });
+        let Some((w, new_event)) = moved else {
+            return false;
+        };
         let Some(md) = window_menu(w) else {
             return false;
         };
-
-        let mut new_event = *event;
-        if KEYC_IS_MOUSE(event.key) {
-            let m = &mut new_event.m;
-            m.statusat = status_at_line(&*c);
-            m.statuslines = status_line_size(&*c);
-
-            let ClientView { ox, oy, .. } = (*c).view;
-            m.report.x = m.report.x.wrapping_add(ox);
-            if m.statusat == 0 {
-                if m.report.y < m.statuslines {
-                    (m.report.x, m.report.y) = (u32::MAX, u32::MAX);
-                } else {
-                    m.report.y = m.report.y - m.statuslines + oy;
-                }
-            } else if m.statusat > 0 && m.report.y >= m.statusat as u32 {
-                (m.report.x, m.report.y) = (u32::MAX, u32::MAX);
-            } else {
-                m.report.y += oy;
-            }
-        }
 
         match md.key(&new_event) {
             MenuKey::Stay => {}
@@ -1805,7 +1834,7 @@ unsafe fn server_client_handle_menu_key(c: *mut Client, event: &KeyEvent) -> boo
                 // Taken out first: the owner and the command may change
                 // the window's menu.
                 if let Some(md) = (*w).menu.take() {
-                    menu_choose((*c).id, md, n);
+                    menu_choose(id, md, n);
                     menu_closed(w);
                 }
             }
@@ -1814,51 +1843,60 @@ unsafe fn server_client_handle_menu_key(c: *mut Client, event: &KeyEvent) -> boo
     }
 }
 
+/// Handles a key for client `id`, see `server_client_handle_key`. The
+/// client is borrowed per step: an overlay, a menu, a mode or a prompt
+/// that takes the key may reach any client.
 unsafe fn server_client_handle_key0(
-    c: *mut Client,
+    id: ClientId,
     mut event: KeyEvent,
     bytes: KeyBytes,
     after: *mut CmdqItem,
 ) -> Option<*mut CmdqItem> {
     unsafe {
-        let s = client_get_session(&*c);
+        let (s, flags) = with_client(id, |c| (client_get_session(c), c.flags))?;
 
         // Check the client is good to accept input.
-        if s.is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+        if s.is_null() || flags.intersects(CLIENT_UNATTACHEDFLAGS) {
             return None;
         }
 
         // Theme reports are handled before overlays, so they work also
         // when a popup is open.
         if event.key == Keyc::ReportLightTheme as KeyCode {
-            server_client_report_theme((*c).id, colour::ClientTheme::Light);
+            server_client_report_theme(id, colour::ClientTheme::Light);
             return None;
         }
         if event.key == Keyc::ReportDarkTheme as KeyCode {
-            server_client_report_theme((*c).id, colour::ClientTheme::Dark);
+            server_client_report_theme(id, colour::ClientTheme::Dark);
             return None;
         }
 
         // Key presses in overlay mode and the command prompt are a special
         // case. The queue might be blocked so they need to be processed
         // immediately rather than queued.
-        if !(*c).flags.intersects(ClientFlag::READONLY) {
-            match (*c).status.message_key() {
-                line::MessageKey::NoMessage => {}
-                line::MessageKey::Ignore => return None,
-                line::MessageKey::Clear => status_message_clear(&mut *c),
+        if !flags.intersects(ClientFlag::READONLY) {
+            let ignored = with_client_mut(id, |c| match c.status.message_key() {
+                line::MessageKey::NoMessage => false,
+                line::MessageKey::Ignore => true,
+                line::MessageKey::Clear => {
+                    status_message_clear(c);
+                    false
+                }
+            });
+            if ignored != Some(false) {
+                return None;
             }
-            if let Some(done) = crate::overlay::overlay_key((*c).id, &event) {
+            if let Some(done) = crate::overlay::overlay_key(id, &event) {
                 match done {
                     0 => return None,
                     1 => {
-                        server_client_clear_overlay((*c).id);
+                        server_client_clear_overlay(id);
                         return None;
                     }
                     _ => (),
                 }
             }
-            server_client_clear_overlay((*c).id);
+            server_client_clear_overlay(id);
 
             // A modal pane may close on Escape or C-c, and a pane that
             // captures all keys gets them before the menu, the prompt and
@@ -1880,18 +1918,18 @@ unsafe fn server_client_handle_key0(
                     && !KEYC_IS_MOUSE(event.key)
                     && !flags.intersects(WindowPaneFlags::PANE_EXITED)
                 {
-                    window_pane_key(wp, Some((*c).id), s, wl, event.key, Some(&event.m));
+                    window_pane_key(wp, Some(id), s, wl, event.key, Some(&event.m));
                     return None;
                 }
             }
-            if server_client_handle_menu_key(c, &event) {
+            if server_client_handle_menu_key(id, &event) {
                 return None;
             }
             // A key the prompt did not use, or a cursor key that left an
             // incremental prompt, goes on to the key bindings.
-            if (*c).prompt.is_some()
+            if with_client(id, |c| c.prompt.is_some()) == Some(true)
                 && matches!(
-                    status_prompt_key((*c).id, event.key, Some(&event.m)),
+                    status_prompt_key(id, event.key, Some(&event.m)),
                     KeyResult::Handled | KeyResult::Close
                 )
             {
@@ -1909,7 +1947,7 @@ unsafe fn server_client_handle_key0(
                     .unwrap_or(null_mut());
             }
             if !wp.is_null() && prompt::window_pane_has_prompt(wp) && window_pane_visible(wp) {
-                match prompt::window_pane_prompt_key(wp, c, event.key, Some(&event.m)) {
+                match prompt::window_pane_prompt_key(wp, id, event.key, Some(&event.m)) {
                     KeyResult::Handled | KeyResult::Close | KeyResult::Move => return None,
                     KeyResult::NotHandled if KEYC_IS_MOUSE(event.key) => return None,
                     KeyResult::NotHandled => {}
@@ -1919,10 +1957,10 @@ unsafe fn server_client_handle_key0(
 
         // Add the key to the queue so it happens after any commands queued by previous keys.
         if !after.is_null() {
-            event.client = Some((*c).id);
+            event.client = Some(id);
             return Some(cmdq_insert_after(after, cmdq_get_key(event, bytes)));
         }
-        Some(cmdq_append(Some((*c).id), cmdq_get_key(event, bytes)))
+        Some(cmdq_append(Some(id), cmdq_get_key(event, bytes)))
     }
 }
 
@@ -2372,16 +2410,18 @@ pub fn server_client_remove_pane(id: u32) {
 /// second click (see `server/client/mouse.rs`).
 unsafe fn server_client_click_timer_fire(cid: ClientId) {
     unsafe {
-        let Some(c) = client_from_id(cid) else { return };
         log_debug!("click timer expired");
-        (*c).click_timer = None;
-        if let Some(m) = (*c).mouse.click_timer_expired() {
+        let expired = with_client_mut(cid, |c| {
+            c.click_timer = None;
+            c.mouse.click_timer_expired()
+        });
+        if let Some(Some(m)) = expired {
             let event = KeyEvent {
                 client: None,
                 key: Keyc::DoubleClick as u64,
                 m,
             };
-            server_client_handle_key(c, event, KeyBytes::default());
+            server_client_handle_key(cid, event, KeyBytes::default());
         }
     }
 }

@@ -1637,9 +1637,9 @@ pub struct PromptWait {
 /// `target` must be null or valid.
 unsafe fn cmd_start_prompt(place: Place, target: *mut CmdFindState, prompt: PromptSpec, then: PromptThen) {
     unsafe {
-        let Some(c) = client_from_id(prompt.client) else {
+        if !client_exists(prompt.client) {
             return;
-        };
+        }
         let (message, input) = (prompt.message, prompt.input);
         let mut wait = Box::new(PromptWait {
             place,
@@ -1649,7 +1649,7 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut CmdFindState, prompt: Prom
         match prompt.pane.and_then(|id| pane_from_id(id)) {
             Some(wp) => prompt::window_pane_set_prompt(
                 wp,
-                c,
+                Some(prompt.client),
                 target,
                 &message,
                 &input,
@@ -1802,8 +1802,8 @@ unsafe fn cmd_send_keys_inject_key(
             }
             let event = KeyEvent::new(key | KEYC_SENT);
             if after.is_null() {
-                server_client_handle_key(tc, event, KeyBytes::default());
-            } else if let Some(new_after) = server_client_handle_key_after(tc, event, after) {
+                server_client_handle_key((*tc).id, event, KeyBytes::default());
+            } else if let Some(new_after) = server_client_handle_key_after((*tc).id, event, after) {
                 return new_after;
             }
             return item;
@@ -1821,7 +1821,7 @@ unsafe fn cmd_send_keys_inject_key(
         };
         let table = KeyTableRef::get_or_create(name.as_bytes());
         if let Some(bd) = key_bindings_get(&table, key) {
-            after = key_bindings_dispatch(&bd, after, tc, None, target);
+            after = key_bindings_dispatch(&bd, after, client_to_id(tc), None, target);
         }
         after
     }

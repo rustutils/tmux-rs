@@ -38,6 +38,7 @@ use crate::prompt::{CallbackResult, KeyResult, PromptFlags};
 use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{Screen, redraw};
 use crate::server::client::{Client, ClientId, client_get_session};
+use crate::server::state::{with_client, with_client_opt};
 use crate::status::{status_at_line, status_line_size};
 use crate::tty::ClientView;
 use crate::tty::draw::{TtyLine, tty_draw_line_visible, tty_style_plain};
@@ -64,16 +65,16 @@ unsafe fn window_fire_pane_prompt(name: &str, wp: *mut WindowPane, ty: PromptTyp
     }
 }
 
-/// Opens a prompt on `wp` for client `c` (null for none), replacing any
+/// Opens a prompt on `wp` for client `c` (or none), replacing any
 /// prompt it has, which calls `callback` for each answer.
 ///
 /// # Safety
-/// `wp` must be a valid pane in a valid window, `c` null or a valid
-/// client, `fs` null or a find state.
+/// `wp` must be a valid pane in a valid window, `fs` null or a find
+/// state.
 #[expect(clippy::too_many_arguments, reason = "3.8's window_pane_set_prompt")]
 pub unsafe fn window_pane_set_prompt(
     wp: *mut WindowPane,
-    c: *mut Client,
+    c: Option<ClientId>,
     fs: *mut CmdFindState,
     msg: &[u8],
     input: &[u8],
@@ -82,12 +83,11 @@ pub unsafe fn window_pane_set_prompt(
     ty: PromptType,
 ) {
     unsafe {
-        let s = if c.is_null() { null_mut() } else { client_get_session(&*c) };
+        let s = c.and_then(|id| with_client(id, |c| client_get_session(c))).unwrap_or(null_mut());
         window_pane_clear_prompt(wp);
 
         let setup = prompt_setup(s, fs, msg, input, ty, flags);
-        let client = if c.is_null() { None } else { Some((*c).id) };
-        (*wp).prompt = Some(Box::new(OwnedPrompt::new(setup, client, fs, callback)));
+        (*wp).prompt = Some(Box::new(OwnedPrompt::new(setup, c, fs, callback)));
         (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
 
         let pane = PaneId((*wp).id);
@@ -216,11 +216,11 @@ unsafe fn window_pane_prompt_line(wp: *const WindowPane, c: Option<&Client>) -> 
 /// line. The client is given to the callback for the key only.
 ///
 /// # Safety
-/// `wp` must be a valid pane in a valid window, `c` a valid client with
-/// a session, `m` null or the key's mouse event.
+/// `wp` must be a valid pane in a valid window, `m` null or the key's
+/// mouse event.
 pub unsafe fn window_pane_prompt_key(
     wp: *mut WindowPane,
-    c: *mut Client,
+    c: ClientId,
     key: KeyCode,
     m: Option<&MouseEvent>,
 ) -> KeyResult {
@@ -229,7 +229,7 @@ pub unsafe fn window_pane_prompt_key(
         let Some(pp) = (*wp).prompt.as_deref_mut() else {
             return KeyResult::NotHandled;
         };
-        pp.client = Some((*c).id);
+        pp.client = Some(c);
         let serial = pp.serial();
 
         let out = if KEYC_IS_MOUSE(key) {
@@ -241,7 +241,7 @@ pub unsafe fn window_pane_prompt_key(
                 })
                 .and_then(|m| cmd_mouse_at(wp, m, false));
             match at {
-                Some((x, y)) if y == window_pane_prompt_line(wp, c.as_ref()) => {
+                Some((x, y)) if y == with_client_opt(Some(c), |c| window_pane_prompt_line(wp, c)) => {
                     // The prompt is not changed while it is laid out.
                     let pr = (*wp).prompt.as_ref().map_or(null(), |pp| &raw const pp.prompt);
                     let pl = prompt_layout(pr, window_pane_prompt_state(wp), 0, (*wp).sx);

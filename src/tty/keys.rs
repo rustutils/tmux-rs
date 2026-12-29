@@ -244,7 +244,7 @@ pub unsafe fn tty_keys_next(c: *mut Client) -> i32 {
 
                 // Fire the key.
                 if key != KEYC_UNKNOWN {
-                    server_client_handle_key(c, KeyEvent { client: None, key, m }, bytes);
+                    server_client_handle_key((*c).id, KeyEvent { client: None, key, m }, bytes);
                 }
                 1
             }
