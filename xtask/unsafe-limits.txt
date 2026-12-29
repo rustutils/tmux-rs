@@ -81,7 +81,7 @@
 3 src/screen.rs
 1 src/server/acl.rs
 125 src/server/client.rs
-48 src/server/fns.rs
+40 src/server/fns.rs
 4 src/server/state.rs
 35 src/server.rs
 10 src/session/ops.rs

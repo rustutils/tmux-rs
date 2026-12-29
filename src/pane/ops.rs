@@ -53,7 +53,7 @@ use crate::options::{
 };
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::server::client::{
-    Client, ClientFlag, ClientId, client_from_id, client_get_session, client_to_id, server_client_remove_pane,
+    ClientFlag, ClientId, client_from_id, client_get_session, client_to_id, server_client_remove_pane,
 };
 use crate::server::fns::{
     server_kill_pane, server_kill_window, server_link_window, server_redraw_client,
@@ -61,7 +61,7 @@ use crate::server::fns::{
     server_status_session, server_status_session_group, server_status_window, server_unlink_window,
     server_unzoom_window,
 };
-use crate::server::state::{with_client, with_client_mut};
+use crate::server::state::{with_client, with_client_mut, with_client_opt};
 use crate::server::{
     MARKED_PANE, clients_iter, server_check_marked, server_clear_marked, server_is_marked,
     server_set_marked,
@@ -1208,7 +1208,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
             window_fire_pane_moved(wp, old_w, old_idx, w, new_wl.idx);
             // -P prints here too (3.8).
             if let Some(template) = &op.print {
-                print_created(item, template.as_deref(), tc.as_ref(), dst_s, Some(new_wl.id), wp);
+                print_created(item, template.as_deref(), client_to_id(tc), dst_s, Some(new_wl.id), wp);
             }
             return Ok(());
         }
@@ -1273,7 +1273,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         }
 
         if let Some(template) = &op.print {
-            print_created(item, template.as_deref(), tc.as_ref(), dst_s, Some(wl.id), wp);
+            print_created(item, template.as_deref(), client_to_id(tc), dst_s, Some(wl.id), wp);
         }
         Ok(())
     }
@@ -1315,17 +1315,19 @@ const CREATED_TEMPLATE: &[u8] = b"#{session_name}:#{window_index}.#{pane_index}"
 ///
 /// # Safety
 ///
-/// `item` is a live item, `tc`, `s` and `wp` live or null.
+/// `item` is a live item, `s` and `wp` live or null.
 pub(crate) unsafe fn print_created(
     item: *mut CmdqItem,
     template: Option<&[u8]>,
-    tc: Option<&Client>,
+    tc: Option<ClientId>,
     s: *mut Session,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
 ) {
     unsafe {
-        let cp = format_single(item, template.unwrap_or(CREATED_TEMPLATE), tc, s, wl, wp);
+        // The client is lent only to expand: printing writes to the
+        // item's client, which may be the same one.
+        let cp = with_client_opt(tc, |tc| format_single(item, template.unwrap_or(CREATED_TEMPLATE), tc, s, wl, wp));
         cmdq_print_bytes(item, cp.as_slice());
     }
 }
@@ -1537,7 +1539,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         }
 
         if let Some(template) = &split.print {
-            print_created(item, template.as_deref(), tc.as_ref(), s, wl, new_wp);
+            print_created(item, template.as_deref(), client_to_id(tc), s, wl, new_wp);
         }
 
         let mut fs = CmdFindState::from_winlink_pane(wl, new_wp, CmdFindFlags::empty());

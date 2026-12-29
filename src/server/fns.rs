@@ -30,7 +30,7 @@ use crate::server::client::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, client_get_session, clients_moved,
     server_client_set_session,
 };
-use crate::server::clients_iter;
+use crate::server::state::{live_client_ids, with_client_mut};
 use crate::session::{
     Session, session_attach, session_destroy, session_detach, session_group_contains,
     session_group_count, session_group_sessions, session_has, session_next_session,
@@ -56,14 +56,43 @@ pub fn server_status_client(c: &mut Client) {
     c.flags |= ClientFlag::REDRAWSTATUS;
 }
 
-pub unsafe fn server_redraw_session(s: *mut Session) {
-    unsafe {
-        for c in clients_iter() {
-            if client_get_session(&*c) == s {
-                server_redraw_client(&mut *c);
+/// Runs `f` on every client that is not lost and whose session is `s`.
+/// The session is only compared, so it need not be valid. No client may
+/// be borrowed by the caller.
+fn clients_of_session(s: *mut Session, mut f: impl FnMut(&mut Client)) {
+    for id in live_client_ids() {
+        // SAFETY: a client's session is valid or unset.
+        with_client_mut(id, |c| unsafe {
+            if client_get_session(c) == s {
+                f(c);
             }
-        }
+        });
     }
+}
+
+/// Runs `f` on every client that is not lost and shows window `w` (it
+/// is the current window of the client's session). The window is only
+/// compared, so it need not be valid. No client may be borrowed by the
+/// caller.
+fn clients_showing(w: *mut Window, mut f: impl FnMut(&mut Client)) {
+    for id in live_client_ids() {
+        // SAFETY: a client's session is valid or unset.
+        with_client_mut(id, |c| unsafe {
+            // A session can be without a current window (upstream 77ce0a83).
+            let s = client_get_session(c);
+            if !s.is_null()
+                && let Some(curw) = (*s).curw()
+                && winlink_window(curw) == w
+            {
+                f(c);
+            }
+        });
+    }
+}
+
+/// Redraws every client whose session is `s`.
+pub fn server_redraw_session(s: *mut Session) {
+    clients_of_session(s, server_redraw_client);
 }
 
 pub unsafe fn server_redraw_session_group(s: *mut Session) {
@@ -79,14 +108,9 @@ pub unsafe fn server_redraw_session_group(s: *mut Session) {
     }
 }
 
-pub unsafe fn server_status_session(s: *mut Session) {
-    unsafe {
-        for c in clients_iter() {
-            if client_get_session(&*c) == s {
-                server_status_client(&mut *c);
-            }
-        }
-    }
+/// Redraws the status line of every client whose session is `s`.
+pub fn server_status_session(s: *mut Session) {
+    clients_of_session(s, server_status_client);
 }
 
 pub unsafe fn server_status_session_group(s: *mut Session) {
@@ -104,51 +128,18 @@ pub unsafe fn server_status_session_group(s: *mut Session) {
 
 /// Asks every client that shows window `w` to draw its menu again
 /// (`server_redraw_window_menu`).
-///
-/// # Safety
-/// `w` must be a valid window.
-pub unsafe fn server_redraw_window_menu(w: *mut Window) {
-    unsafe {
-        for c in clients_iter() {
-            let s = client_get_session(&*c);
-            if !s.is_null()
-                && let Some(curw) = (*s).curw()
-                && winlink_window(curw) == w
-            {
-                (*c).flags |= ClientFlag::REDRAWMENU;
-            }
-        }
-    }
+pub fn server_redraw_window_menu(w: *mut Window) {
+    clients_showing(w, |c| c.flags |= ClientFlag::REDRAWMENU);
 }
 
-pub unsafe fn server_redraw_window(w: *mut Window) {
-    unsafe {
-        for c in clients_iter() {
-            // A session can be without a current window (upstream 77ce0a83).
-            let s = client_get_session(&*c);
-            if !s.is_null()
-                && let Some(curw) = (*s).curw()
-                && winlink_window(curw) == w
-            {
-                server_redraw_client(&mut *c);
-            }
-        }
-    }
+/// Redraws every client that shows window `w`.
+pub fn server_redraw_window(w: *mut Window) {
+    clients_showing(w, server_redraw_client);
 }
 
-pub unsafe fn server_redraw_window_borders(w: *mut Window) {
-    unsafe {
-        for c in clients_iter() {
-            // A session can be without a current window (upstream 77ce0a83).
-            let s = client_get_session(&*c);
-            if !s.is_null()
-                && let Some(curw) = (*s).curw()
-                && winlink_window(curw) == w
-            {
-                (*c).flags |= ClientFlag::REDRAWBORDERS;
-            }
-        }
-    }
+/// Redraws the pane borders of every client that shows window `w`.
+pub fn server_redraw_window_borders(w: *mut Window) {
+    clients_showing(w, |c| c.flags |= ClientFlag::REDRAWBORDERS);
 }
 
 pub unsafe fn server_status_window(w: *mut Window) {
@@ -166,23 +157,19 @@ pub unsafe fn server_status_window(w: *mut Window) {
 }
 
 pub unsafe fn server_lock() {
-    unsafe {
-        for c in clients_iter() {
-            if !client_get_session(&*c).is_null() {
-                server_lock_client(&mut *c);
+    for id in live_client_ids() {
+        // SAFETY: a client's session is valid or unset.
+        with_client_mut(id, |c| unsafe {
+            if !client_get_session(c).is_null() {
+                server_lock_client(c);
             }
-        }
+        });
     }
 }
 
 pub unsafe fn server_lock_session(s: *mut Session) {
-    unsafe {
-        for c in clients_iter() {
-            if client_get_session(&*c) == s {
-                server_lock_client(&mut *c);
-            }
-        }
-    }
+    // SAFETY: a client whose session is `s` has a session.
+    clients_of_session(s, |c| unsafe { server_lock_client(c) });
 }
 
 pub unsafe fn server_lock_client(c: &mut Client) {
@@ -510,16 +497,24 @@ pub unsafe fn server_destroy_session(s: *mut Session) {
         if s_new == s {
             s_new = null_mut();
         }
-        for c in clients_iter() {
-            if client_get_session(&*c) != s {
+        // Setting the session reaches other clients, so each client is
+        // borrowed only around it.
+        for id in live_client_ids() {
+            let moved = with_client_mut(id, |c| {
+                if client_get_session(c) != s {
+                    return false;
+                }
+                c.session = None;
+                c.last_session = None;
+                true
+            });
+            if moved != Some(true) {
                 continue;
             }
-            (*c).session = None;
             clients_moved();
-            (*c).last_session = None;
-            server_client_set_session((*c).id, s_new);
+            server_client_set_session(id, s_new);
             if s_new.is_null() {
-                (*c).flags |= ClientFlag::EXIT;
+                with_client_mut(id, |c| c.flags |= ClientFlag::EXIT);
             }
         }
         recalculate_sizes();
