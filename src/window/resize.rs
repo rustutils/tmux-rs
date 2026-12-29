@@ -171,7 +171,7 @@ pub unsafe fn default_window_size(
 /// Whether `loop_` does not count for window `w`: its session has no
 /// current window, or, with aggressive-resize (`current`), `w` is not
 /// its current window, or else its session does not have `w`.
-unsafe fn recalculate_size_skip_client(loop_: &Client, current: bool, w: WindowId) -> bool {
+fn recalculate_size_skip_client(loop_: &Client, current: bool, w: WindowId) -> bool {
     let s = client_session(loop_);
     if session_curw_id(s).is_none() {
         return true;

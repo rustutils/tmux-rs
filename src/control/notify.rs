@@ -210,10 +210,7 @@ unsafe fn control_notify_layout_changed(w: WindowId) {
 
 /// %window-add, %window-close or %window-renamed for clients whose session
 /// has the window, the %unlinked-window-* form for the others.
-///
-/// # Safety
-/// `w` must be a valid window and the client registry hold valid clients.
-unsafe fn control_notify_window(event: &str, w: WindowId) {
+fn control_notify_window(event: &str, w: WindowId) {
     let (kind, suffix) = match event {
         "window-linked" => ("window-add", String::new()),
         "window-unlinked" => ("window-close", String::new()),

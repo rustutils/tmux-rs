@@ -1889,7 +1889,7 @@ pub(crate) mod tests {
     // ---------------------------------------------------------------
 
     /// Build a `Vec<ArgsValue>` of String variants from NUL-terminated byte slices.
-    unsafe fn make_string_values(words: &[&[u8]]) -> Vec<ArgsValue> {
+    fn make_string_values(words: &[&[u8]]) -> Vec<ArgsValue> {
         words
             .iter()
             .map(|w| ArgsValue::new_string(CStr::from_bytes_until_nul(w).unwrap().to_owned()))

@@ -665,7 +665,7 @@ pub fn winlink_free_index(s: SessionId, idx: i32) -> Option<i32> {
 /// Links a window into a session (`winlink_add` and `winlink_set_window`),
 /// taking a window reference. None if the index is taken. The caller fires
 /// window-linked.
-pub unsafe fn winlink_add(s: SessionId, idx: i32, w: WindowId) -> Option<Winlink> {
+pub fn winlink_add(s: SessionId, idx: i32, w: WindowId) -> Option<Winlink> {
     let wl = with_links(|l| l.add(s, idx, w))?;
     window_add_ref(w, "winlink_set_window");
     Some(wl)
@@ -975,7 +975,7 @@ pub unsafe fn window_set_name(w: WindowId, new_name: &[u8], untrusted: bool) {
     }
 }
 
-pub unsafe fn window_resize(w: WindowId, sx: u32, sy: u32, mut xpixel: i32, mut ypixel: i32) {
+pub fn window_resize(w: WindowId, sx: u32, sy: u32, mut xpixel: i32, mut ypixel: i32) {
     if xpixel == 0 {
         xpixel = DEFAULT_XPIXEL as i32;
     }

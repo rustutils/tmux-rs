@@ -117,10 +117,7 @@ pub unsafe fn sort_get_panes_window(w: WindowId, criteria: &SortCriteria) -> Vec
 }
 
 /// The sort key of a winlink. None if its window is gone.
-///
-/// # Safety
-/// The winlink's window must be valid or gone.
-unsafe fn winlink_key(wl: Winlink) -> Option<WinlinkKey> {
+fn winlink_key(wl: Winlink) -> Option<WinlinkKey> {
     with_window(wl.window, |w| WinlinkKey {
         idx: wl.idx,
         name: w.name.clone().unwrap_or_default(),
@@ -135,45 +132,30 @@ unsafe fn winlink_key(wl: Winlink) -> Option<WinlinkKey> {
 /// put them in an order, swapping their indexes would not move them in
 /// the tree (`sort_would_window_tree_swap`). A winlink whose window is
 /// gone refuses too.
-///
-/// # Safety
-/// The winlinks' windows must be valid or gone.
-pub unsafe fn sort_would_window_tree_swap(criteria: &SortCriteria, a: Winlink, b: Winlink) -> bool {
-    unsafe {
-        let (Some(ka), Some(kb)) = (winlink_key(a), winlink_key(b)) else {
-            return true;
-        };
-        would_window_tree_swap(criteria, &ka, &kb)
-    }
+pub fn sort_would_window_tree_swap(criteria: &SortCriteria, a: Winlink, b: Winlink) -> bool {
+    let (Some(ka), Some(kb)) = (winlink_key(a), winlink_key(b)) else {
+        return true;
+    };
+    would_window_tree_swap(criteria, &ka, &kb)
 }
 
 /// Collects the keys of winlinks and sorts them.
-///
-/// # Safety
-/// The windows of the winlinks must be valid or gone.
-unsafe fn sort_winlinks(
+fn sort_winlinks(
     winlinks: impl Iterator<Item = Winlink>,
     criteria: &SortCriteria,
 ) -> Vec<Winlink> {
-    unsafe {
-        let mut l: Vec<(WinlinkKey, Winlink)> = winlinks
-            .filter_map(|wl| Some((winlink_key(wl)?, wl)))
-            .collect();
-        sort_by(&mut l, criteria, |(key, _)| key);
-        l.into_iter().map(|(_, wl)| wl).collect()
-    }
+    let mut l: Vec<(WinlinkKey, Winlink)> = winlinks
+        .filter_map(|wl| Some((winlink_key(wl)?, wl)))
+        .collect();
+    sort_by(&mut l, criteria, |(key, _)| key);
+    l.into_iter().map(|(_, wl)| wl).collect()
 }
 
 /// The winlinks of every session, sessions by name and windows by index
 /// unless sorted otherwise.
-///
-/// # Safety
-/// The windows of the sessions must be valid or gone.
-pub unsafe fn sort_get_winlinks(criteria: &SortCriteria) -> Vec<Winlink> {
-    unsafe {
-        let all: Vec<Winlink> = live_session_ids().into_iter().flat_map(|s| session_windows(Some(s))).collect();
-        sort_winlinks(all.into_iter(), criteria)
-    }
+pub fn sort_get_winlinks(criteria: &SortCriteria) -> Vec<Winlink> {
+    let all: Vec<Winlink> = live_session_ids().into_iter().flat_map(|s| session_windows(Some(s))).collect();
+    sort_winlinks(all.into_iter(), criteria)
 }
 
 /// The winlinks of one session, by index unless sorted otherwise.
@@ -181,7 +163,7 @@ pub unsafe fn sort_get_winlinks(criteria: &SortCriteria) -> Vec<Winlink> {
 /// # Safety
 /// The windows of the session must be valid or gone.
 pub unsafe fn sort_get_winlinks_session(s: SessionId, criteria: &SortCriteria) -> Vec<Winlink> {
-    unsafe { sort_winlinks(session_windows(Some(s)).into_iter(), criteria) }
+    sort_winlinks(session_windows(Some(s)).into_iter(), criteria)
 }
 
 /// A key binding and the name of the table it is in.

@@ -217,24 +217,22 @@ pub fn cmd_find_best_session(list: Option<&[SessionId]>, flags: CmdFindFlags) ->
     best.map(|(s, _)| s)
 }
 
-pub unsafe fn cmd_find_best_session_with_window(fs: &mut CmdFindState) -> i32 {
-    unsafe {
-        let fs_w = fs.w.expect("a state with a window");
-        log_debug!("{}: window is @{}", function_name!(), fs_w.0);
+pub fn cmd_find_best_session_with_window(fs: &mut CmdFindState) -> i32 {
+    let fs_w = fs.w.expect("a state with a window");
+    log_debug!("{}: window is @{}", function_name!(), fs_w.0);
 
-        let slist: Vec<SessionId> = live_session_ids().into_iter().filter(|&s| session_has(Some(s), fs_w)).collect();
-        if slist.is_empty() {
-            return -1;
-        }
-        fs.s = cmd_find_best_session(Some(&slist), fs.flags);
-        if fs.s.is_none() {
-            return -1;
-        }
-        cmd_find_best_winlink_with_window(fs)
+    let slist: Vec<SessionId> = live_session_ids().into_iter().filter(|&s| session_has(Some(s), fs_w)).collect();
+    if slist.is_empty() {
+        return -1;
     }
+    fs.s = cmd_find_best_session(Some(&slist), fs.flags);
+    if fs.s.is_none() {
+        return -1;
+    }
+    cmd_find_best_winlink_with_window(fs)
 }
 
-pub unsafe fn cmd_find_best_winlink_with_window(fs: &mut CmdFindState) -> i32 {
+pub fn cmd_find_best_winlink_with_window(fs: &mut CmdFindState) -> i32 {
     let fs_w = fs.w.expect("a state with a window");
     log_debug!("{}: window is @{}", function_name!(), fs_w.0);
 
@@ -731,10 +729,7 @@ pub unsafe fn cmd_find_get_pane_with_window(fs: &mut CmdFindState, pane: &str) -
 }
 
 /// The active pane of window `w`, if it has one that is still there.
-///
-/// # Safety
-/// `w` must be none or a window of the registry.
-unsafe fn active_pane_of(w: Option<WindowId>) -> Option<PaneId> {
+fn active_pane_of(w: Option<WindowId>) -> Option<PaneId> {
     w.and_then(window_active)
 }
 
@@ -968,7 +963,7 @@ pub fn cmd_find_empty_state(fs: &CmdFindState) -> bool {
     fs.s.is_none() && fs.wl.is_none() && fs.w.is_none() && fs.wp.is_none()
 }
 
-pub unsafe fn cmd_find_valid_state(fs: &CmdFindState) -> bool {
+pub fn cmd_find_valid_state(fs: &CmdFindState) -> bool {
     if fs.s.is_none() || fs.wl.is_none() || fs.w.is_none() || fs.wp.is_none() {
         return false;
     }

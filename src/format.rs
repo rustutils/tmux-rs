@@ -835,7 +835,7 @@ pub fn format_defaults_window(ft: &mut FormatTree, w: Option<WindowId>) {
 }
 
 /// Set default format keys for a winlink.
-pub unsafe fn format_defaults_winlink(ft: &mut FormatTree, wl: Winlink) {
+pub fn format_defaults_winlink(ft: &mut FormatTree, wl: Winlink) {
     if ft.w.is_none() {
         format_defaults_window(ft, Some(wl.window).filter(|&w| window_exists(w)));
     }

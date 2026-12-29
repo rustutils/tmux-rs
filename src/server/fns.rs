@@ -125,7 +125,7 @@ pub fn server_redraw_window_borders(w: WindowId) {
     clients_showing(w, |c| c.flags |= ClientFlag::REDRAWBORDERS);
 }
 
-pub unsafe fn server_status_window(w: WindowId) {
+pub fn server_status_window(w: WindowId) {
     // This is slightly different. We want to redraw the status line of any
     // clients containing this window rather than anywhere it is the
     // current window.

@@ -128,7 +128,7 @@ pub fn redraw_invalidate_scene(w: &Window) {
 }
 
 /// Marks all cached redraw scenes as out of date.
-pub unsafe fn redraw_invalidate_all_scenes() {
+pub fn redraw_invalidate_all_scenes() {
     for w in live_window_ids() {
         with_window(w, redraw_invalidate_scene);
     }

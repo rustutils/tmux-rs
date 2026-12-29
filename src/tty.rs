@@ -1137,10 +1137,7 @@ thread_local! {
 }
 
 /// The window client `c`'s session shows, None without a session.
-///
-/// # Safety
-/// `c` must be a valid client.
-unsafe fn tty_client_window(c: &Client) -> Option<WindowId> {
+fn tty_client_window(c: &Client) -> Option<WindowId> {
     let s = client_session(c);
     s?;
     session_curw_id(s).and_then(winlink_get).map(|wl| wl.window).filter(|&w| window_exists(w))
@@ -1150,37 +1147,32 @@ unsafe fn tty_client_window(c: &Client) -> Option<WindowId> {
 /// whose session's current window it is. Worked out again only after
 /// the links or a client's session changed. Debug builds check the
 /// answer against a walk of every client.
-///
-/// # Safety
-/// The clients in the registry must be valid.
-unsafe fn tty_shown_clients(w: WindowId) -> Rc<[ClientId]> {
-    unsafe {
-        let key = ShownKey {
-            links: with_links(|l| l.generation()),
-            clients: clients_generation(),
-        };
-        if SHOWN.with_borrow(|shown| shown.stale(key)) {
-            let mut clients: Vec<(ClientId, Option<WindowId>)> = Vec::new();
-            each_client(|c| clients.push((c.id, tty_client_window(c))));
-            SHOWN.with_borrow_mut(|shown| shown.rebuild(key, clients));
-        }
-        let shown = SHOWN.with_borrow(|shown| shown.clients(w));
-        if cfg!(debug_assertions) {
-            let mut walked: Vec<ClientId> = Vec::new();
-            each_client(|c| {
-                if tty_client_window(c) == Some(w) {
-                    walked.push(c.id);
-                }
-            });
-            let kept: Vec<ClientId> = shown
-                .iter()
-                .copied()
-                .filter(|&id| with_client(id, |c| !c.flags.intersects(ClientFlag::DEAD)).unwrap_or(false))
-                .collect();
-            debug_assert_eq!(kept, walked, "the clients showing @{} are out of date", w.0);
-        }
-        shown
+fn tty_shown_clients(w: WindowId) -> Rc<[ClientId]> {
+    let key = ShownKey {
+        links: with_links(|l| l.generation()),
+        clients: clients_generation(),
+    };
+    if SHOWN.with_borrow(|shown| shown.stale(key)) {
+        let mut clients: Vec<(ClientId, Option<WindowId>)> = Vec::new();
+        each_client(|c| clients.push((c.id, tty_client_window(c))));
+        SHOWN.with_borrow_mut(|shown| shown.rebuild(key, clients));
     }
+    let shown = SHOWN.with_borrow(|shown| shown.clients(w));
+    if cfg!(debug_assertions) {
+        let mut walked: Vec<ClientId> = Vec::new();
+        each_client(|c| {
+            if tty_client_window(c) == Some(w) {
+                walked.push(c.id);
+            }
+        });
+        let kept: Vec<ClientId> = shown
+            .iter()
+            .copied()
+            .filter(|&id| with_client(id, |c| !c.flags.intersects(ClientFlag::DEAD)).unwrap_or(false))
+            .collect();
+        debug_assert_eq!(kept, walked, "the clients showing @{} are out of date", w.0);
+    }
+    shown
 }
 
 /// Calls `f` for every client that shows `target`, with the place it

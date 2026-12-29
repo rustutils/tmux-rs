@@ -925,7 +925,7 @@ mod tests {
     }
 
     /// Helper to create an `args_value` Vec from `&CStr` slices.
-    unsafe fn make_values(strs: &[&CStr]) -> Vec<ArgsValue> {
+    fn make_values(strs: &[&CStr]) -> Vec<ArgsValue> {
         strs.iter()
             .map(|s| ArgsValue::new_string((*s).to_owned()))
             .collect()

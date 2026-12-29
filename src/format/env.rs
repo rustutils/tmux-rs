@@ -1077,8 +1077,8 @@ unsafe fn format_job_get(ft: &FormatTree, cmd: &[u8], expanded: &[u8]) -> Option
                 None,
                 None,
                 Some(&cwd),
-                Some(Box::new(|job| format_job_update(job))),
-                Some(Box::new(|job| format_job_complete(job))),
+                Some(Box::new(format_job_update)),
+                Some(Box::new(format_job_complete)),
                 JobFlag::JOB_NOWAIT,
                 -1,
                 -1,
@@ -1091,10 +1091,7 @@ unsafe fn format_job_get(ft: &FormatTree, cmd: &[u8], expanded: &[u8]) -> Option
 }
 
 /// Finds the store that holds `job`: the bridge, or a client's.
-///
-/// # Safety
-/// The clients must be valid.
-unsafe fn job_owner(job: JobId) -> Option<JobOwner> {
+fn job_owner(job: JobId) -> Option<JobOwner> {
     if with_format_jobs(|jobs| jobs.has_job(job)) {
         return Some(JobOwner::Global);
     }
@@ -1104,56 +1101,43 @@ unsafe fn job_owner(job: JobId) -> Option<JobOwner> {
 }
 
 /// Redraws the status line of the client that owns a job's store.
-///
-/// # Safety
-/// A client owner must be valid.
-unsafe fn job_redraw(owner: &JobOwner) {
+fn job_redraw(owner: &JobOwner) {
     if let JobOwner::Client(id) = *owner {
         with_client_mut(id, server_status_client);
     }
 }
 
 /// `format_job_update`: keeps the last complete line of output.
-///
-/// # Safety
-/// `job` must be a running job.
-pub unsafe fn format_job_update(job: JobId) {
-    unsafe {
-        let line = job_with_input(job, |evb| {
-            let mut line = None;
-            while let Some(next) = evb.readline() {
-                line = Some(next);
-            }
-            line
-        });
-        let Some(line) = line.flatten() else {
-            return;
-        };
-        let Some(owner) = job_owner(job) else {
-            return;
-        };
-        let now = crate::libc::time(null_mut());
-        if owner.with(|jobs| jobs.update(job, line, now)) {
-            job_redraw(&owner);
+pub fn format_job_update(job: JobId) {
+    let line = job_with_input(job, |evb| {
+        let mut line = None;
+        while let Some(next) = evb.readline() {
+            line = Some(next);
         }
+        line
+    });
+    let Some(line) = line.flatten() else {
+        return;
+    };
+    let Some(owner) = job_owner(job) else {
+        return;
+    };
+    let now = crate::libc::time(null_mut());
+    if owner.with(|jobs| jobs.update(job, line, now)) {
+        job_redraw(&owner);
     }
 }
 
 /// `format_job_complete`: keeps the last line, or all the output without a
 /// newline.
-///
-/// # Safety
-/// `job` must be a job that just finished.
-pub unsafe fn format_job_complete(job: JobId) {
-    unsafe {
-        let out = job_with_input(job, |evb| evb.readline().unwrap_or_else(|| evb.as_slice().to_vec()))
-            .unwrap_or_default();
-        let Some(owner) = job_owner(job) else {
-            return;
-        };
-        if owner.with(|jobs| jobs.complete(job, out)) {
-            job_redraw(&owner);
-        }
+pub fn format_job_complete(job: JobId) {
+    let out = job_with_input(job, |evb| evb.readline().unwrap_or_else(|| evb.as_slice().to_vec()))
+        .unwrap_or_default();
+    let Some(owner) = job_owner(job) else {
+        return;
+    };
+    if owner.with(|jobs| jobs.complete(job, out)) {
+        job_redraw(&owner);
     }
 }
 

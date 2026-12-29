@@ -254,10 +254,7 @@ fn window_customize_key_is_changed(table: &[u8], bd: &KeyBinding) -> bool {
 
 /// A copy of the environment an environment item is in, None for
 /// another item or a session that has gone.
-///
-/// # Safety
-/// The item's session, if any, must be live or gone from the registry.
-unsafe fn window_customize_item_environ(item: &Item) -> Option<Environ> {
+fn window_customize_item_environ(item: &Item) -> Option<Environ> {
     match item.scope {
         Scope::GlobalEnvironment => {
             Some(crate::environ::global_environ_copy())
@@ -271,10 +268,7 @@ unsafe fn window_customize_item_environ(item: &Item) -> Option<Environ> {
 
 /// Changes the environment an environment item is in: the global one, or
 /// its session's. Nothing happens for a session that has gone.
-///
-/// # Safety
-/// As `window_customize_item_environ`.
-unsafe fn window_customize_change_environ(item: &Item, f: impl FnOnce(&mut Environ)) {
+fn window_customize_change_environ(item: &Item, f: impl FnOnce(&mut Environ)) {
     match item.scope {
         Scope::GlobalEnvironment => crate::environ::global_environ_change(f),
         Scope::SessionEnvironment => {
@@ -980,8 +974,7 @@ impl CustomizeHost for AnswerHost {
     }
 
     fn change_environ(&mut self, item: &Item, f: &mut dyn FnMut(&mut Environ)) {
-        // SAFETY: an item's session is found again by its ID.
-        unsafe { window_customize_change_environ(item, f) }
+        window_customize_change_environ(item, f);
     }
 
     fn error(&mut self, message: &str) {
@@ -1013,8 +1006,7 @@ impl CustomizeHost for AnswerHost {
     }
 
     fn environ_entry(&self, item: &Item) -> Option<(Option<Vec<u8>>, bool)> {
-        // SAFETY: an item's session is found again by its ID.
-        let env = unsafe { window_customize_item_environ(item)? };
+        let env = window_customize_item_environ(item)?;
         env.find(&item.environ_name).map(|e| (e.value().map(<[u8]>::to_vec), e.is_hidden()))
     }
 }

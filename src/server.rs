@@ -403,7 +403,7 @@ unsafe fn server_send_exit() {
     }
 }
 
-pub unsafe fn server_update_socket() {
+pub fn server_update_socket() {
     thread_local! {
         /// Whether a session was attached at the last update, -1 at first.
         static LAST: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };

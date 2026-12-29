@@ -716,7 +716,7 @@ pub unsafe fn cmd_mouse_at(wp: *mut WindowPane, m: &MouseEvent, last: bool) -> O
 /// session's current one if the event has no window, None if the window
 /// is not in the session. None if the event is not valid or its session
 /// or window is gone.
-pub unsafe fn cmd_mouse_window(m: &MouseEvent) -> Option<(SessionId, Option<Winlink>)> {
+pub fn cmd_mouse_window(m: &MouseEvent) -> Option<(SessionId, Option<Winlink>)> {
     if !m.valid {
         return None;
     }

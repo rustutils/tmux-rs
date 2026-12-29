@@ -90,7 +90,7 @@ struct PanesData {
 /// The session, winlink and window drawn: the source window in its
 /// session, or in the target's session when it has gone from there, or
 /// in neither (`window_panes_get_source`). None when the window has gone.
-unsafe fn panes_source(data: &PanesData) -> Option<(Option<SessionId>, Option<WinlinkId>, WindowId)> {
+fn panes_source(data: &PanesData) -> Option<(Option<SessionId>, Option<WinlinkId>, WindowId)> {
     let w = Some(data.source_window).filter(|&id| window_exists(id))?;
     let find = |s: Option<SessionId>| s.and_then(|s| winlink_find_by_window(s, data.source_window)).map(|wl| wl.id);
     let (s, wl) = match find(data.source_session) {

@@ -84,10 +84,7 @@ pub fn payload_session(id: SessionId) -> PayloadValue {
 }
 
 /// A window as a payload value, by ID with its name.
-///
-/// # Safety
-/// The panes of window `w` must be valid.
-pub unsafe fn payload_window(w: WindowId) -> PayloadValue {
+pub fn payload_window(w: WindowId) -> PayloadValue {
     PayloadValue::Window { id: w, name: window_name(w) }
 }
 
