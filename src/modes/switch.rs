@@ -49,7 +49,7 @@ use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::ClientId;
 use crate::server::fns::{server_redraw_window, server_unzoom_window};
-use crate::session::{Session, SessionId, session_from_id, session_ptr_id};
+use crate::session::{SessionId, session_name};
 use crate::sort::get::{sort_get_sessions, sort_get_winlinks};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::style::{style_apply, style_parse};
@@ -58,6 +58,7 @@ use crate::window::{
     PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id, pane_ptr_from_id,
     window_pane_reset_mode, window_pane_window, window_zoom, winlink_find_by_index,
 };
+use crate::server::state::session_exists;
 
 const WINDOW_SWITCH_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";
 
@@ -115,11 +116,11 @@ fn switch_match(filter: &[u8], text: &[u8], sx: u32) -> Option<FuzzyMatch> {
 /// (`window_switch_add_session` and `window_switch_add_window`).
 ///
 /// # Safety
-/// `s` must be a valid session and `format` hold no NUL.
-unsafe fn switch_expand(format: &CStr, s: *mut Session, wl: Option<WinlinkId>) -> Vec<u8> {
+/// The window of `wl` must be valid, and `format` hold no NUL.
+unsafe fn switch_expand(format: &CStr, s: SessionId, wl: Option<WinlinkId>) -> Vec<u8> {
     unsafe {
         let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(&mut ft, None, session_ptr_id(s), wl, None);
+        format_defaults(&mut ft, None, Some(s), wl, None);
         format_expand(&ft, format.to_bytes())
     }
 }
@@ -139,14 +140,11 @@ unsafe fn switch_build(data: &mut SwitchData) {
         let items: Vec<_> = match data.list.kind {
             Kind::Session => sort_get_sessions(&sort_crit)
                 .into_iter()
-                .filter_map(|id| Some((id, None, switch_expand(&data.format, session_from_id(id)?, None))))
+                .map(|id| (id, None, switch_expand(&data.format, id, None)))
                 .collect(),
             Kind::Window => sort_get_winlinks(&sort_crit)
                 .into_iter()
-                .filter_map(|wl| {
-                    let s = session_from_id(wl.session)?;
-                    Some((wl.session, Some(wl.idx), switch_expand(&data.format, s, Some(wl.id))))
-                })
+                .map(|wl| (wl.session, Some(wl.idx), switch_expand(&data.format, wl.session, Some(wl.id))))
                 .collect(),
         };
         let sx = data.screen.size_x();
@@ -266,16 +264,12 @@ unsafe fn window_switch_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<
         let has = |flag| args.is_some_and(|a| args_has(a, flag));
         let kind = if has('w') { Kind::Window } else { Kind::Session };
 
-        let s = if fs.is_null() {
-            null_mut()
-        } else {
-            (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())
-        };
+        let s = if fs.is_null() { None } else { (*fs).s.filter(|&id| session_exists(id)) };
         let flags = PromptFlags::PROMPT_INCREMENTAL
             | PromptFlags::PROMPT_NOFORMAT
             | PromptFlags::PROMPT_ISMODE
             | PromptFlags::PROMPT_EDITARROWS;
-        let setup = prompt_setup(session_ptr_id(s), fs, b"(search) ", b"", PromptType::Search, flags);
+        let setup = prompt_setup(s, fs, b"(search) ", b"", PromptType::Search, flags);
         let mut prompt = Prompt::new(setup);
         prompt.update(b"(search) ".to_vec(), b"");
 
@@ -366,16 +360,17 @@ unsafe fn switch_run_command(data: &SwitchData, c: Option<ClientId>) -> bool {
         let Some(item) = data.list.selected() else {
             return false;
         };
-        let Some(s) = session_from_id(item.session) else {
+        let s = item.session;
+        if !session_exists(s) {
             return false;
-        };
+        }
         let (mut fs, target) = match item.winlink {
-            None => (CmdFindState::from_session((*s).sid(), CmdFindFlags::empty()), format!("={}:", (*s).name)),
+            None => (CmdFindState::from_session(s, CmdFindFlags::empty()), format!("={}:", session_name(s))),
             Some(idx) => {
                 let Some(wl) = winlink_find_by_index(item.session, idx) else {
                     return false;
                 };
-                (CmdFindState::from_winlink(wl, CmdFindFlags::empty()), format!("={}:{}.", (*s).name, wl.idx))
+                (CmdFindState::from_winlink(wl, CmdFindFlags::empty()), format!("={}:{}.", session_name(s), wl.idx))
             }
         };
         mode_tree_run_command(c, &raw mut fs, data.command.to_bytes(), Some(&target));

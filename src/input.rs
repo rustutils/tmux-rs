@@ -72,8 +72,8 @@ use crate::screen::write::{
 };
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, client_session};
 use crate::server::fns::{server_redraw_window_borders, server_status_window};
-use crate::server::state::{each_client, each_client_mut, with_client, with_client_mut};
-use crate::session::{session_from_id, session_has};
+use crate::server::state::{each_client, each_client_mut, session_exists, with_client, with_client_mut};
+use crate::session::{session_has};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::tty::term::TtyCodeCode;
 use crate::tty::{TtyFlags, tty_default_colours, tty_putcode_ss, tty_puts, tty_set_selection};
@@ -567,8 +567,8 @@ unsafe fn input_fire_command_event(wp: *mut WindowPane, name: &str) {
         let fs = CmdFindState::from_pane(wp, CmdFindFlags::empty())
             .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
         let mut payload = crate::events::payload_for_pane(wp);
-        if let Some(s) = fs.s.and_then(|id| session_from_id(id)) {
-            payload.set("session", crate::events::payload_session((*s).sid()));
+        if let Some(s) = fs.s.filter(|&id| session_exists(id)) {
+            payload.set("session", crate::events::payload_session(s));
         }
         if let Some(wl) = fs.wl.and_then(winlink_get) {
             payload.set_int("window_index", wl.idx);

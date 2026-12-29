@@ -303,6 +303,18 @@ pub fn with_session_mut<R>(id: SessionId, f: impl FnOnce(&mut Session) -> R) -> 
     Some(f(&mut session))
 }
 
+/// Runs `f` on the session `id`, or on none when `id` is none or the
+/// session is gone, to read it.
+///
+/// # Panics
+/// As [`with_session`].
+pub fn with_session_opt<R>(id: Option<SessionId>, f: impl FnOnce(Option<&Session>) -> R) -> R {
+    match id.and_then(session_handle) {
+        Some(session) => f(Some(&session.borrow())),
+        None => f(None),
+    }
+}
+
 /// Whether the session `id` is still there (a destroyed session is,
 /// until the event loop frees it).
 pub fn session_exists(id: SessionId) -> bool {

@@ -20,7 +20,7 @@ use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
-use crate::server::state::{each_client, live_session_count, next_session_id, session_exists, session_handle, with_client, with_client_opt};
+use crate::server::state::{each_client, live_session_count, next_session_id, session_exists, session_handle, session_is_alive, with_client, with_client_opt, with_session, with_session_opt};
 use crate::cfg::CFG_FILES;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::queue::{CmdqItem, ItemId, cmdq_client_id, cmdq_get_event, cmdq_get_target, cmdq_merge_formats, cmdq_target_client_id, item_from_id};
@@ -37,9 +37,9 @@ use crate::osdep::{osdep_get_cwd, osdep_get_name};
 use crate::paste::{PasteBuffer, paste_get_top};
 use crate::proc::proc_get_peer_uid;
 use crate::screen::Screen;
-use crate::server::client::{Client, ClientFlag, ClientId, client_get_last_session, client_session, server_client_is_default_key_table};
+use crate::server::client::{Client, ClientFlag, ClientId, client_session, server_client_is_default_key_table};
 use crate::server::{MARKED_PANE, server_check_marked};
-use crate::session::{SessionId, session_alive, session_curw_id, session_from_id};
+use crate::session::{SessionId, session_curw_id};
 use crate::status::status_get_range;
 use crate::style::style_add;
 use crate::timestamp::Timestamp;
@@ -224,15 +224,15 @@ pub unsafe fn format_log_debug(ft: &FormatTree, prefix: &str) {
 /// The registries must hold valid entities, and nothing may change
 /// them while the variable runs.
 pub unsafe fn format_var_value(ft: &FormatTree, get: vars::VarFn) -> format_table_type {
-    // The clients are lent for the call.
+    // The clients and the session are lent for the call.
     with_client_opt(ft.c, |client| {
-        with_client_opt(ft.client, |creator| {
+        with_client_opt(ft.client, |creator| with_session_opt(ft.s, |session| {
             // SAFETY: the entities live in their registries for this
             // call, and no variable changes them.
             let vars = unsafe {
                 vars::Vars {
                     kind: ft.type_,
-                    session: ft.s.and_then(|id| session_from_id(id)).map(|s| &*s),
+                    session,
                     winlink: ft.wl,
                     window: ft.w.and_then(|id| window_from_id(id)).map(|w| &*w),
                     pane: ft.wp.and_then(|id| pane_from_id(id)).map(|wp| &*wp),
@@ -244,7 +244,7 @@ pub unsafe fn format_var_value(ft: &FormatTree, get: vars::VarFn) -> format_tabl
                 }
             };
             get(&vars)
-        })
+        }))
     })
 }
 
@@ -348,12 +348,8 @@ impl vars::VarsHost for ServerVars {
         let size = ids.len();
         let sessions = ids
             .into_iter()
-            // SAFETY: the registry holds valid sessions.
-            .filter_map(|id| unsafe { session_from_id(id) }.map(|s| unsafe { &*s }))
-            .map(|s| vars::GroupMember {
-                id: s.sid(),
-                name: s.name.to_string(),
-                attached: s.attached,
+            .filter_map(|id| {
+                with_session(id, |s| vars::GroupMember { id, name: s.name.to_string(), attached: s.attached })
             })
             .collect();
         Some(vars::SessionGroup {
@@ -364,8 +360,7 @@ impl vars::VarsHost for ServerVars {
     }
 
     fn session_name(&self, s: SessionId) -> Option<String> {
-        // SAFETY: the registry holds valid sessions.
-        unsafe { session_from_id(s).map(|s| (*s).name.to_string()) }
+        with_session(s, |s| s.name.to_string())
     }
 
     fn marked_winlink(&self) -> Option<WinlinkId> {
@@ -549,12 +544,8 @@ impl vars::VarsHost for ServerVars {
     }
 
     fn client_last_session(&self, c: &Client) -> Option<String> {
-        // SAFETY: the registry holds valid sessions, and session_alive
-        // only compares pointers.
-        unsafe {
-            let ls = client_get_last_session(c);
-            (!ls.is_null() && session_alive(ls)).then(|| (*ls).name.to_string())
-        }
+        let last = c.last_session.filter(|&s| session_is_alive(s))?;
+        with_session(last, |s| s.name.to_string())
     }
 
     fn client_uid(&self, c: &Client) -> Option<u32> {

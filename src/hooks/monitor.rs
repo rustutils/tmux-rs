@@ -48,13 +48,14 @@ use crate::monitor::{
     monitor_observe,
 };
 use crate::options::{Options, OptionsEntry};
-use crate::session::{Session, SessionId, session_from_id, sessions_iter};
+use crate::session::{SessionId, session_options};
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 use crate::window::{
     WindowPane, pane_from_id, window_from_id, window_pane_find_by_id, window_pane_window,
     winlink_find_by_index, winlink_window,
 };
+use crate::server::state::{live_session_ids, session_is_alive};
 
 /// The tree a hook option is in, by IDs.
 pub type HookTree = OptionTree;
@@ -69,7 +70,7 @@ pub unsafe fn option_tree_ptr(tree: HookTree) -> *mut Options {
             HookTree::Server => GLOBAL_OPTIONS,
             HookTree::GlobalSession => GLOBAL_S_OPTIONS,
             HookTree::GlobalWindow => GLOBAL_W_OPTIONS,
-            HookTree::Session(id) => session_from_id(id).map_or(null_mut(), |s| (*s).options),
+            HookTree::Session(id) => session_options(Some(id)).unwrap_or(null_mut()),
             HookTree::Window(id) => window_from_id(id).map_or(null_mut(), |w| (*w).options),
             HookTree::Pane(id) => pane_from_id(id).map_or(null_mut(), |wp| (*wp).options),
         }
@@ -119,13 +120,11 @@ unsafe fn hooks_monitor_with<R>(id: u32, f: impl FnOnce(&mut HookMonitor) -> R) 
 }
 
 /// The session a monitor watches: its own while it is alive, the first by
-/// name for a global hook. Null for none.
-unsafe fn hooks_monitor_session(session: Option<SessionId>) -> *mut Session {
-    unsafe {
-        match session {
-            Some(id) => sessions_iter().find(|&s| (*s).id == id.0).unwrap_or(null_mut()),
-            None => sessions_iter().next().unwrap_or(null_mut()),
-        }
+/// name for a global hook. None for none.
+fn hooks_monitor_session(session: Option<SessionId>) -> Option<SessionId> {
+    match session {
+        Some(id) => Some(id).filter(|&id| session_is_alive(id)),
+        None => live_session_ids().first().copied(),
     }
 }
 
@@ -138,12 +137,11 @@ unsafe fn hooks_monitor_tick(id: u32) {
         }) else {
             return;
         };
-        let s = hooks_monitor_session(session);
-        if s.is_null() {
+        let Some(s) = hooks_monitor_session(session) else {
             return;
-        }
+        };
 
-        let observed = monitor_observe(&items, None, (*s).sid());
+        let observed = monitor_observe(&items, None, s);
 
         // Expanding formats ran other code, look the monitor up again.
         let changes = hooks_monitor_with(id, |hm| hm.set.check(observed, Timestamp::now().sec));
@@ -158,14 +156,14 @@ unsafe fn hooks_monitor_tick(id: u32) {
 
 /// Fires the event for a change, with the target and payload of
 /// `hooks_monitor_cb`.
-unsafe fn hooks_monitor_report(id: u32, s: *mut Session, change: &MonitorChange) {
+unsafe fn hooks_monitor_report(id: u32, s: SessionId, change: &MonitorChange) {
     unsafe {
         let (wl, wp): (Option<Winlink>, *mut WindowPane) = match change.key {
             MonitorKey::Session => (None, null_mut()),
             MonitorKey::Pane { pane, index } => {
-                (winlink_find_by_index((*s).sid(), index), window_pane_find_by_id(pane))
+                (winlink_find_by_index(s, index), window_pane_find_by_id(pane))
             }
-            MonitorKey::Window { index, .. } => (winlink_find_by_index((*s).sid(), index), null_mut()),
+            MonitorKey::Window { index, .. } => (winlink_find_by_index(s, index), null_mut()),
         };
 
         let fs = if let Some(wl) = wl
@@ -179,7 +177,7 @@ unsafe fn hooks_monitor_report(id: u32, s: *mut Session, change: &MonitorChange)
             CmdFindState::from_pane(wp, CmdFindFlags::empty())
                 .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
         } else {
-            CmdFindState::from_session((*s).sid(), CmdFindFlags::empty())
+            CmdFindState::from_session(s, CmdFindFlags::empty())
         };
 
         let mut payload = Payload::new();
@@ -187,7 +185,7 @@ unsafe fn hooks_monitor_report(id: u32, s: *mut Session, change: &MonitorChange)
         payload.set_target(payload_target(&raw const fs));
         payload.set_string("value", change.value.as_str());
         payload.set_string("last", change.last.as_deref().unwrap_or(""));
-        payload.set("session", payload_session((*s).sid()));
+        payload.set("session", payload_session(s));
         if let Some(wl) = wl {
             payload.set("window", payload_window(winlink_window(wl)));
             payload.set_int("window_index", wl.idx);

@@ -31,7 +31,6 @@ use crate::modes::mode_tree::{ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallba
 use crate::paste::{paste_free, paste_get_name, paste_is_empty, paste_list, paste_replace};
 use crate::screen::write::PenWriter;
 use crate::server::client::ClientId;
-use crate::session::{session_from_id, session_ptr_id};
 use crate::sort::get::sort_buffers;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::spawn;
@@ -114,7 +113,7 @@ unsafe fn window_buffer_build(
         let (mut s, mut wl, mut wp) = (None, None, None);
         let fs = data.target;
         if cmd_find_valid_state(&fs) {
-            s = NonNull::new(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
+            s = fs.s;
             wl = fs.wl;
             wp = NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()));
         }
@@ -125,7 +124,7 @@ unsafe fn window_buffer_build(
                 order: pb.order(),
             };
             let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
-            format_defaults(&mut ft, None, s.and_then(|s| session_ptr_id(s.as_ptr())), wl, wp);
+            format_defaults(&mut ft, None, s, wl, wp);
             format_defaults_paste_buffer(&mut ft, pb);
 
             if let Some(filter) = filter {
@@ -201,7 +200,7 @@ unsafe fn window_buffer_get_key(
         let (mut s, mut wl, mut wp) = (None, None, None);
         let fs = data.target;
         if cmd_find_valid_state(&fs) {
-            s = NonNull::new(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
+            s = fs.s;
             wl = fs.wl;
             wp = NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()));
         }
@@ -211,7 +210,7 @@ unsafe fn window_buffer_get_key(
 
         let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(&mut ft, None, None, None, None);
-        format_defaults(&mut ft, None, s.and_then(|s| session_ptr_id(s.as_ptr())), wl, wp);
+        format_defaults(&mut ft, None, s, wl, wp);
         format_defaults_paste_buffer(&mut ft, pb);
         format_add!(&mut ft, "line", "{line}");
 

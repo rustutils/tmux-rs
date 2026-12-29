@@ -23,7 +23,7 @@ use std::time::Duration;
 use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
-use crate::server::state::{any_client, live_client_ids, live_session_count, session_handle, with_client, with_client_mut};
+use crate::server::state::{any_client, live_client_ids, live_session_count, live_session_ids, session_handle, with_client, with_client_mut};
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::systemd::systemd_create_socket;
@@ -51,9 +51,7 @@ use crate::prompt::history::prompt_history_save;
 use crate::server::acl::{server_acl_init, server_acl_join};
 use crate::server::client::{ClientFlag, ClientId, ExitType, client_session, clients_moved, server_client_create, server_client_loop, server_client_lost};
 use crate::server::fns::server_destroy_pane;
-use crate::session::{
-    Session, SessionId, session_destroy, sessions_iter,
-};
+use crate::session::{SessionId, session_destroy, session_is_attached};
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, START_TIME, get_timer, socket_addr, socket_path};
 use crate::tty::tty_create_log;
@@ -399,10 +397,8 @@ unsafe fn server_send_exit() {
             clients_moved();
         }
 
-        let sessions: Vec<*mut Session> =
-            sessions_iter().collect();
-        for s in sessions {
-            session_destroy((*s).sid(), 1, "server_send_exit");
+        for s in live_session_ids() {
+            session_destroy(s, 1, "server_send_exit");
         }
     }
 }
@@ -412,25 +408,23 @@ pub unsafe fn server_update_socket() {
         /// Whether a session was attached at the last update, -1 at first.
         static LAST: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
     }
-    unsafe {
-        let n = i32::from(sessions_iter().any(|s| (*s).attached != 0));
+    let n = i32::from(live_session_ids().into_iter().any(|s| session_is_attached(Some(s))));
 
-        if n != LAST.get() {
-            LAST.set(n);
+    if n != LAST.get() {
+        LAST.set(n);
 
-            let path = Path::new(OsStr::from_bytes(socket_path().to_bytes()));
-            let Ok(metadata) = std::fs::metadata(path) else {
-                return;
-            };
-            let mut mode = metadata.mode() & 0o777;
-            if n != 0 {
-                // Each read bit turns on the matching execute bit.
-                mode |= (mode & 0o444) >> 2;
-            } else {
-                mode &= !0o111;
-            }
-            _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+        let path = Path::new(OsStr::from_bytes(socket_path().to_bytes()));
+        let Ok(metadata) = std::fs::metadata(path) else {
+            return;
+        };
+        let mut mode = metadata.mode() & 0o777;
+        if n != 0 {
+            // Each read bit turns on the matching execute bit.
+            mode |= (mode & 0o444) >> 2;
+        } else {
+            mode &= !0o111;
         }
+        _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
     }
 }
 

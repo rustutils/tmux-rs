@@ -38,8 +38,8 @@
 53 src/file.rs
 1 src/format/draw.rs
 38 src/format/env.rs
-62 src/format.rs
-16 src/hooks/monitor.rs
+58 src/format.rs
+14 src/hooks/monitor.rs
 12 src/hooks.rs
 8 src/input/keys.rs
 57 src/input.rs
@@ -55,7 +55,7 @@
 18 src/modes/client.rs
 11 src/modes/clock.rs
 96 src/modes/copy.rs
-64 src/modes/customize.rs
+61 src/modes/customize.rs
 68 src/modes/mode_tree.rs
 4 src/modes/ops.rs
 23 src/modes/panes.rs
@@ -80,10 +80,10 @@
 24 src/screen/write.rs
 3 src/screen.rs
 1 src/server/acl.rs
-117 src/server/client.rs
+115 src/server/client.rs
 33 src/server/fns.rs
 7 src/server/state.rs
-31 src/server.rs
+30 src/server.rs
 10 src/session/ops.rs
 51 src/session.rs
 12 src/sort/get.rs

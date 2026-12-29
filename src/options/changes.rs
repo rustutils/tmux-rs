@@ -22,7 +22,7 @@
 
 use std::ptr::null_mut;
 
-use crate::server::state::{each_client, each_client_mut, server_state};
+use crate::server::state::{each_client, each_client_mut, live_session_ids, server_state};
 use crate::alerts::alerts_reset_all;
 use crate::colour::colour_palette_from_option;
 use crate::layout::layout_fix_panes;
@@ -30,7 +30,7 @@ use crate::options::options_get_number;
 use crate::screen::redraw::redraw_invalidate_all_scenes;
 use crate::server::client::{client_session, server_client_set_key_table, server_client_update_theme_colours};
 use crate::server::fns::server_redraw_client;
-use crate::session::{session_update_history, sessions_iter};
+use crate::session::{session_update_history};
 use crate::status::{status_timer_start_all, status_update_cache};
 use crate::tty::keys::tty_keys_build;
 use crate::tty::{TtyFlags, tty_invalidate};
@@ -140,13 +140,13 @@ pub unsafe fn options_push_changes(name: &str) {
         }
 
         if name == "history-limit" {
-            for s in sessions_iter() {
-                session_update_history((*s).sid());
+            for s in live_session_ids() {
+                session_update_history(s);
             }
         }
 
-        for s in sessions_iter() {
-            status_update_cache((*s).sid());
+        for s in live_session_ids() {
+            status_update_cache(s);
         }
 
         recalculate_sizes();

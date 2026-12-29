@@ -55,7 +55,6 @@ use crate::prompt::history::PromptType;
 use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
 use crate::screen::write::PenWriter;
 use crate::server::client::ClientId;
-use crate::session::session_from_id;
 use crate::sort::SortCriteria;
 use crate::spawn;
 use crate::status::status_message_set_for;
@@ -79,6 +78,8 @@ use self::ask::Asked;
 use self::build::{BindingLine, BuildHost, OptionLine};
 use self::state::{Customize, Item, KeyAction, Scope, Target};
 use crate::options::access::ServerOptions;
+use crate::server::state::{with_session, with_session_mut};
+use crate::session::session_name;
 
 static WINDOW_CUSTOMIZE_DEFAULT_FORMAT: &str = concat!(
     "#{?is_option,",
@@ -257,17 +258,14 @@ fn window_customize_key_is_changed(table: &[u8], bd: &KeyBinding) -> bool {
 /// # Safety
 /// The item's session, if any, must be live or gone from the registry.
 unsafe fn window_customize_item_environ(item: &Item) -> Option<Environ> {
-    unsafe {
-        match item.scope {
-            Scope::GlobalEnvironment => {
-                Some(crate::environ::global_environ_copy())
-            }
-            Scope::SessionEnvironment => item
-                .environ_session
-                .and_then(|id| session_from_id(id))
-                .map(|s| (*(*s).environ).clone()),
-            _ => None,
+    match item.scope {
+        Scope::GlobalEnvironment => {
+            Some(crate::environ::global_environ_copy())
         }
+        Scope::SessionEnvironment => item
+            .environ_session
+            .and_then(|id| with_session(id, |s| (*s.environ).clone())),
+        _ => None,
     }
 }
 
@@ -277,16 +275,14 @@ unsafe fn window_customize_item_environ(item: &Item) -> Option<Environ> {
 /// # Safety
 /// As `window_customize_item_environ`.
 unsafe fn window_customize_change_environ(item: &Item, f: impl FnOnce(&mut Environ)) {
-    unsafe {
-        match item.scope {
-            Scope::GlobalEnvironment => crate::environ::global_environ_change(f),
-            Scope::SessionEnvironment => {
-                if let Some(s) = item.environ_session.and_then(|id| session_from_id(id)) {
-                    f(Rc::make_mut(&mut (*s).environ));
-                }
+    match item.scope {
+        Scope::GlobalEnvironment => crate::environ::global_environ_change(f),
+        Scope::SessionEnvironment => {
+            if let Some(s) = item.environ_session {
+                with_session_mut(s, |s| f(Rc::make_mut(&mut s.environ)));
             }
-            _ => (),
         }
+        _ => (),
     }
 }
 
@@ -302,7 +298,7 @@ unsafe fn window_customize_scope_text(
             }
             Scope::Session
             | Scope::SessionEnvironment => {
-                format!("session {}", (*(*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())).name)
+                format!("session {}", (*fs).s.map(session_name).unwrap_or_default())
             }
             Scope::Window => {
                 format!("window {}", winlink_of((*fs).wl).idx)
@@ -416,10 +412,7 @@ impl BuildHost for BuildServer {
     fn environ(&self, scope: Scope) -> Option<Environ> {
         match scope {
             Scope::GlobalEnvironment => Some(crate::environ::global_environ_copy()),
-            // SAFETY: a session found by ID is live.
-            Scope::SessionEnvironment => unsafe {
-                self.fs.s.and_then(|id| session_from_id(id)).map(|s| (*(*s).environ).clone())
-            },
+            Scope::SessionEnvironment => self.fs.s.and_then(|id| with_session(id, |s| (*s.environ).clone())),
             _ => None,
         }
     }
@@ -713,10 +706,10 @@ unsafe fn window_customize_draw_environment(
         let env: &Environ = if global_item {
             &global
         } else {
-            let Some(s) = item.environ_session.and_then(|id| session_from_id(id)) else {
+            let Some(environ) = item.environ_session.and_then(|id| with_session(id, |s| s.environ.clone())) else {
                 return;
             };
-            session_env = (*s).environ.clone();
+            session_env = environ;
             &session_env
         };
         let name = item.environ_name.as_slice();

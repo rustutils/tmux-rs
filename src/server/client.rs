@@ -975,16 +975,6 @@ pub unsafe fn client_get_session(c: &Client) -> *mut Session {
     }
 }
 
-/// Get the client's last session as a raw pointer.
-#[inline]
-pub unsafe fn client_get_last_session(c: &Client) -> *mut Session {
-    unsafe {
-        c.last_session
-            .and_then(|id| session_from_id(id))
-            .unwrap_or(null_mut())
-    }
-}
-
 /// Sets the session of client `id` to `s`, or to none when it is null.
 /// The client is borrowed only while its own fields change: the focus,
 /// size and activity updates reach other clients.

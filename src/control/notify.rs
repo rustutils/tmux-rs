@@ -27,8 +27,8 @@ use crate::control::control_notify_write;
 use crate::events::{Payload, Sink, events_add_sink};
 use crate::format::{FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand};
 use crate::server::client::{Client, ClientFlag, ClientId, client_session};
-use crate::server::state::{each_client, with_client, with_client_mut};
-use crate::session::{session_curw_id, session_from_id, session_name, session_ptr_id};
+use crate::server::state::{each_client, session_exists, with_client, with_client_mut};
+use crate::session::{session_curw_id, session_name};
 use crate::window::{
     Window, WindowId, window_active_pane, window_from_id, winlink_find_by_window,
     winlink_find_by_window_id, winlink_window,
@@ -152,25 +152,21 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
                 }
             }
             "session-renamed" => {
-                if let Some(s) = payload.get_session("session").and_then(|id| session_from_id(id)) {
-                    let line = format!("%session-renamed ${} {}", (*s).id, (*s).name);
+                if let Some(s) = payload.get_session("session").filter(|&id| session_exists(id)) {
+                    let line = format!("%session-renamed ${} {}", s.0, session_name(s));
                     control_notify_all(&line, false);
                 }
             }
             "session-created" | "session-closed" => control_notify_all("%sessions-changed", false),
             "session-window-changed" => {
                 // A session being destroyed has no current window any more.
-                let Some(s) = payload.get_session("session").and_then(|id| session_from_id(id)) else {
+                let Some(s) = payload.get_session("session").filter(|&id| session_exists(id)) else {
                     return;
                 };
-                if session_curw_id(session_ptr_id(s)).is_none() {
+                let Some(curw) = session_curw_id(Some(s)) else {
                     return;
-                }
-                let line = format!(
-                    "%session-window-changed ${} @{}",
-                    (*s).id,
-                    (*winlink_window(session_curw_id(session_ptr_id(s)))).id
-                );
+                };
+                let line = format!("%session-window-changed ${} @{}", s.0, (*winlink_window(curw)).id);
                 control_notify_all(&line, false);
             }
             "paste-buffer-changed" | "paste-buffer-deleted" => {

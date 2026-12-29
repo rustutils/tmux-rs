@@ -28,7 +28,7 @@ use crate::screen::ModeFlag;
 use crate::screen::write::ScreenPen;
 use crate::server::client::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, client_session, clients_moved, server_client_set_session};
 use crate::server::state::{live_client_ids, live_session_ids, with_client_mut, with_session};
-use crate::session::{SessionId, session_attach, session_curw_id, session_destroy, session_detach, session_group_contains, session_group_count, session_group_sessions, session_has, session_next_session, session_options, session_previous_session, session_ptr_id, session_renumber_windows, session_select, sessions_iter};
+use crate::session::{SessionId, session_attach, session_curw_id, session_destroy, session_detach, session_group_contains, session_group_count, session_group_sessions, session_has, session_next_session, session_options, session_previous_session, session_renumber_windows, session_select};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::timestamp::Timestamp;
 use crate::tty::term::{TtyCodeCode, tty_term_string};
@@ -137,9 +137,9 @@ pub unsafe fn server_status_window(w: *mut Window) {
         // clients containing this window rather than anywhere it is the
         // current window.
 
-        for s in sessions_iter() {
-            if session_has(session_ptr_id(s), &*w) {
-                server_status_session((*s).sid());
+        for s in live_session_ids() {
+            if session_has(Some(s), &*w) {
+                server_status_session(s);
             }
         }
     }
