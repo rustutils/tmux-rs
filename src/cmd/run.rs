@@ -960,12 +960,12 @@ unsafe fn cmd_apply_effects(
                     }
                 }
                 CmdEffect::ControlMessage { client, text } => {
-                    if let Some(c) = client_from_id(client) {
+                    if client_exists(client) {
                         // parse 0: server_client_print escapes the text.
                         let mut evb = Evbuffer::new();
                         evb.add(b"%message ");
                         evb.add(&text);
-                        server_client_print(c, 0, &mut evb);
+                        server_client_print(Some(client), 0, &mut evb);
                     }
                 }
                 CmdEffect::Acl(change) => match change {

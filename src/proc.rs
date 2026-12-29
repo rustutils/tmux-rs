@@ -40,7 +40,7 @@ use crate::libc::{
     SIGWINCH, close, errno, gid_t, pid_t, sigaction, sigaddset, sigemptyset, sigprocmask,
     sigset_t, socketpair, uid_t, uname, utsname,
 };
-use crate::server::client::{ClientId, client_from_id, server_client_dispatch};
+use crate::server::client::{ClientId, server_client_dispatch};
 use crate::tmux::{getversion, socket_path};
 
 /// The client or the server process: its name, whether its loop is to
@@ -131,9 +131,7 @@ unsafe fn proc_dispatch(peer: *mut TmuxPeer, msg: Option<&mut Message<'_>>) {
             PeerHandler::Server(id) => {
                 // The peer is removed when its client is lost, so the
                 // client is there.
-                if let Some(c) = client_from_id(id) {
-                    server_client_dispatch(msg, c);
-                }
+                server_client_dispatch(msg, id);
             }
             PeerHandler::Client => client_dispatch(msg.as_deref()),
         }

@@ -1057,7 +1057,7 @@ pub unsafe fn cmdq_guard(item: *mut CmdqItem, guard: &str, flags: bool) {
 /// is shown as it is, without escaping.
 pub unsafe fn cmdq_print_data(item: *mut CmdqItem, evb: &mut Evbuffer) {
     unsafe {
-        server_client_print(cmdq_get_client(item), 1, evb);
+        server_client_print(client_to_id(cmdq_get_client(item)), 1, evb);
     }
 }
 

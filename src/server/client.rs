@@ -1982,12 +1982,15 @@ pub unsafe fn server_client_loop() {
         }
 
         // Check clients.
-        for c in clients_iter() {
-            server_client_check_exit(c, false);
-            if !client_get_session(&*c).is_null() {
-                server_client_check_modes((*c).id);
-                server_client_check_redraw(c);
-                server_client_reset_state(c);
+        for id in live_client_ids() {
+            let attached = with_client_mut(id, |c| {
+                server_client_check_exit(c, false);
+                !client_get_session(c).is_null()
+            });
+            if attached == Some(true) {
+                server_client_check_modes(id);
+                server_client_check_redraw(id);
+                with_client(id, |c| server_client_reset_state(c));
             }
         }
 
@@ -2225,12 +2228,12 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
 /// `tty_region`, `tty_reset` and `tty_update_mode` already take care of not resetting
 /// things that are already in their default state.
 #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
-pub unsafe fn server_client_reset_state(c: *mut Client) {
+pub unsafe fn server_client_reset_state(c: &Client) {
     unsafe {
-        let w = winlink_window((*client_get_session(&*c)).curw_id());
-        let wp = server_client_get_pane(&*c);
+        let w = winlink_window((*client_get_session(c)).curw_id());
+        let wp = server_client_get_pane(c);
         let mut s: *const Screen = null();
-        let oo = (*client_get_session(&*c)).options;
+        let oo = (*client_get_session(c)).options;
         let mut mode = ModeFlag::empty();
         let mut pane_mode = ModeFlag::empty();
         let mut cursor;
@@ -2238,7 +2241,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
         let mut cx = 0;
         let mut cy = 0;
 
-        if (*c)
+        if c
             .flags
             .intersects(ClientFlag::CONTROL | ClientFlag::SUSPENDED)
         {
@@ -2248,45 +2251,45 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
         // Get mode from overlay if any, then the window's menu, else from
         // screen.
         let mut menu = window_menu(w);
-        if (*c).overlay.is_some() {
-            if let Some((os, ox_, oy_)) = crate::overlay::overlay_mode(&*c) {
+        if c.overlay.is_some() {
+            if let Some((os, ox_, oy_)) = crate::overlay::overlay_mode(c) {
                 (s, cx, cy) = (os, ox_, oy_);
             }
         } else if let Some(md) = &mut menu {
             (cx, cy) = md.state.cursor();
             s = &raw mut md.s;
-        } else if (*c).prompt.is_none() {
+        } else if c.prompt.is_none() {
             s = (*wp).active_screen();
         } else {
             // The prompt's screen, whose cursor style the prompt set.
-            s = (*c).status.active_mut();
+            s = c.status.active();
         }
         if !s.is_null() {
             mode = (*s).mode;
         }
         if log_get_level() != 0 {
-            // log_debug( "%s: client %s mode %s", function_name!(), (*c).name, screen_mode_to_string(mode),);
+            // log_debug( "%s: client %s mode %s", function_name!(), c.name, screen_mode_to_string(mode),);
         }
 
         // Move cursor to pane cursor and offset.
-        if (*c).prompt.is_some() {
-            cy = status_prompt_screen_line(&*c);
-            cx = (*c).status.prompt_cx;
-        } else if (*c).overlay.is_none() && menu.is_some() {
+        if c.prompt.is_some() {
+            cy = status_prompt_screen_line(c);
+            cx = c.status.prompt_cx;
+        } else if c.overlay.is_none() && menu.is_some() {
             // The menu's cursor is in the window: on the terminal if the
             // client shows that part of the window.
-            let ClientView { ox, oy, sx, sy, .. } = (*c).view;
+            let ClientView { ox, oy, sx, sy, .. } = c.view;
             if cx < ox || cx >= ox + sx || cy < oy || cy >= oy + sy {
                 mode &= !ModeFlag::MODE_CURSOR;
             } else {
                 cx -= ox;
                 cy -= oy;
-                if status_at_line(&*c) == 0 {
-                    cy += status_line_size(&*c);
+                if status_at_line(c) == 0 {
+                    cy += status_line_size(c);
                 }
             }
-        } else if (*c).overlay.is_none()
-            && let Some((px, py, shown)) = prompt::server_client_prompt_cursor(&*c, wp)
+        } else if c.overlay.is_none()
+            && let Some((px, py, shown)) = prompt::server_client_prompt_cursor(c, wp)
         {
             // The cursor of a pane prompt, in its style.
             cx = px;
@@ -2295,10 +2298,10 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
             if shown {
                 mode |= ModeFlag::MODE_CURSOR;
             }
-        } else if (*c).overlay.is_none() {
+        } else if c.overlay.is_none() {
             cursor = 0;
             pane_mode = (*s).mode;
-            let ClientView { ox, oy, sx, sy, .. } = (*c).view;
+            let ClientView { ox, oy, sx, sy, .. } = c.view;
             // Signed as in C.
             let x = (*wp).xoff.wrapping_add((*s).cx as i32);
             let y = (*wp).yoff.wrapping_add((*s).cy as i32);
@@ -2308,8 +2311,8 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
                 cx = x.wrapping_sub(ox as i32) as u32;
                 cy = y.wrapping_sub(oy as i32) as u32;
 
-                if status_at_line(&*c) == 0 {
-                    cy += status_line_size(&*c);
+                if status_at_line(c) == 0 {
+                    cy += status_line_size(c);
                 }
             }
             if cursor == 0 {
@@ -2326,7 +2329,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
         // Set mouse mode if requested. To support dragging, always use button
         // mode. focus-follows-mouse needs all motion, to see the mouse move.
         if options_get_number(oo, "mouse") != 0 {
-            if (*c).overlay.is_none() && menu.is_none() {
+            if c.overlay.is_none() && menu.is_none() {
                 mode &= !ALL_MOUSE_MODES;
                 for loop_ in window_panes(w) {
                     if (*(*loop_).active_screen())
@@ -2345,7 +2348,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
         }
 
         // Clear bracketed paste mode if at the prompt.
-        if (*c).overlay.is_none() && (*c).prompt.is_some() {
+        if c.overlay.is_none() && c.prompt.is_some() {
             mode &= !ModeFlag::MODE_BRACKETPASTE;
         }
 
@@ -2353,7 +2356,7 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
         // that synchronized output keeps are apart from the mouse and
         // paste modes set above.
         let look = s.as_ref();
-        (*c).with_tty(|tty| {
+        c.with_tty(|tty| {
             // Disable the block flag.
             let flags = tty.flags & TtyFlags::TTY_BLOCK;
             tty.flags &= !TtyFlags::TTY_BLOCK;
@@ -2380,16 +2383,19 @@ pub unsafe fn server_client_reset_state(c: *mut Client) {
     }
 }
 
-unsafe fn server_client_repeat_timer_fire(cid: ClientId) {
+fn server_client_repeat_timer_fire(cid: ClientId) {
+    // SAFETY: called from the event loop with no client borrowed. The
+    // client is found by its id, and its session is valid or unset.
     unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        let mut env = TablesEnv {
-            default: server_client_with_default_key_table(&*c, <[u8]>::to_vec),
-            activity: (*c).activity_time.as_duration(),
-        };
-        if (*c).keys.repeat_expired(&mut env) {
-            server_status_client(&mut *c);
-        }
+        with_client_mut(cid, |c| {
+            let mut env = TablesEnv {
+                default: server_client_with_default_key_table(c, <[u8]>::to_vec),
+                activity: c.activity_time.as_duration(),
+            };
+            if c.keys.repeat_expired(&mut env) {
+                server_status_client(c);
+            }
+        });
     }
 }
 
@@ -2397,18 +2403,16 @@ unsafe fn server_client_repeat_timer_fire(cid: ClientId) {
 /// state (3.8's `server_client_remove_pane`): a drag that stays with it
 /// stops updating.
 pub fn server_client_remove_pane(id: u32) {
-    // SAFETY: clients_iter hands out live clients, and nothing else
-    // holds a reference to their mouse state during the loop.
-    unsafe {
-        for c in clients_iter() {
-            (*c).mouse.remove_pane(PaneId(id));
-        }
+    for c in live_client_ids() {
+        with_client_mut(c, |c| c.mouse.remove_pane(PaneId(id)));
     }
 }
 
 /// The click timer fired: send a double click if the sequence was at a
 /// second click (see `server/client/mouse.rs`).
-unsafe fn server_client_click_timer_fire(cid: ClientId) {
+fn server_client_click_timer_fire(cid: ClientId) {
+    // SAFETY: called from the event loop with no client borrowed. The
+    // client is found by its id, and its session is valid or unset.
     unsafe {
         log_debug!("click timer expired");
         let expired = with_client_mut(cid, |c| {
@@ -2429,35 +2433,39 @@ unsafe fn server_client_click_timer_fire(cid: ClientId) {
 /// Start the exit timer unless it is already running. If the client has
 /// not finished exiting when it fires, `server_client_exit_timer_fire`
 /// stops waiting for it.
-unsafe fn server_client_start_exit_timer(c: *mut Client) {
-    unsafe {
-        if (*c).exit_timer.is_some() {
-            return;
-        }
-        let cid = (*c).id;
-        (*c).exit_timer = timer_add(
-            Duration::from_secs(10),
-            Box::new(move || server_client_exit_timer_fire(cid)),
-        );
+fn server_client_start_exit_timer(c: &mut Client) {
+    if c.exit_timer.is_some() {
+        return;
     }
+    let cid = c.id;
+    c.exit_timer = timer_add(
+        Duration::from_secs(10),
+        Box::new(move || server_client_exit_timer_fire(cid)),
+    );
 }
 
 /// The exit timer fired. A client that was sent its exit message but did
 /// not go away is dropped. A client that is still flushing output has
 /// that output discarded and is sent its exit message.
-unsafe fn server_client_exit_timer_fire(cid: ClientId) {
+fn server_client_exit_timer_fire(cid: ClientId) {
+    // SAFETY: called from the event loop with no client borrowed. The
+    // client is found by its id, and its session is valid or unset.
     unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        (*c).exit_timer = None;
-        if (*c).flags.intersects(ClientFlag::DEAD | ClientFlag::SUSPENDED) {
+        let Some(flags) = with_client_mut(cid, |c| {
+            c.exit_timer = None;
+            c.flags
+        }) else {
+            return;
+        };
+        if flags.intersects(ClientFlag::DEAD | ClientFlag::SUSPENDED) {
             return;
         }
-        if (*c).flags.intersects(ClientFlag::EXITED) {
+        if flags.intersects(ClientFlag::EXITED) {
             log_debug!("client {:?} took too long to exit", cid);
-            server_client_lost((*c).id);
-        } else if (*c).flags.intersects(ClientFlag::EXIT) {
+            server_client_lost(cid);
+        } else if flags.intersects(ClientFlag::EXIT) {
             log_debug!("client {:?} took too long to flush", cid);
-            server_client_check_exit(c, true);
+            with_client_mut(cid, |c| server_client_check_exit(c, true));
         }
     }
 }
@@ -2466,61 +2474,61 @@ unsafe fn server_client_exit_timer_fire(cid: ClientId) {
 /// Send the exit message to a client that should exit, once its output
 /// has been written. If that takes too long the exit timer forces it:
 /// with `force` set, pending output is discarded.
-pub unsafe fn server_client_check_exit(c: *mut Client, force: bool) {
+pub unsafe fn server_client_check_exit(c: &mut Client, force: bool) {
     unsafe {
-        if (*c)
+        if c
             .flags
             .intersects(ClientFlag::DEAD | ClientFlag::EXITED)
         {
             return;
         }
-        if !(*c).flags.intersects(ClientFlag::EXIT) {
+        if !c.flags.intersects(ClientFlag::EXIT) {
             return;
         }
 
-        if (*c).flags.intersects(ClientFlag::CONTROL) {
+        if c.flags.intersects(ClientFlag::CONTROL) {
             if force {
                 control_discard_all(&mut *c);
             } else {
                 control_discard(&mut *c);
-                if control_all_done(&*c) == 0 {
+                if control_all_done(c) == 0 {
                     server_client_start_exit_timer(c);
                     return;
                 }
             }
         }
-        if !force && file_client_buffered((*c).id) {
+        if !force && file_client_buffered(c.id) {
             server_client_start_exit_timer(c);
             return;
         }
-        (*c).flags |= ClientFlag::EXITED;
+        c.flags |= ClientFlag::EXITED;
 
         // Restart the timer: now wait for the client to go away.
-        (*c).exit_timer = None;
+        c.exit_timer = None;
         server_client_start_exit_timer(c);
 
-        match (*c).exit_type {
+        match c.exit_type {
             ExitType::Return => {
                 // Pack as: i32 retval followed by an optional NUL-terminated message
-                let msg_with_nul: Option<CString> = (*c)
+                let msg_with_nul: Option<CString> = c
                     .exit_message
                     .as_deref()
                     .map(|s| CString::new(s).unwrap_or_default());
-                let mut data = (*c).retval.to_ne_bytes().to_vec();
+                let mut data = c.retval.to_ne_bytes().to_vec();
                 if let Some(ref m) = msg_with_nul {
                     data.extend_from_slice(m.as_bytes_with_nul());
                 }
-                proc_send((*c).peer, MsgType::Exit, -1, data.as_ptr().cast(), data.len());
+                proc_send(c.peer, MsgType::Exit, -1, data.as_ptr().cast(), data.len());
             }
             ExitType::Shutdown => {
-                proc_send((*c).peer, MsgType::Shutdown, -1, null(), 0);
+                proc_send(c.peer, MsgType::Shutdown, -1, null(), 0);
             }
             ExitType::Detach => {
-                let name_c = CString::new((*c).exit_session.as_deref().unwrap_or(""))
+                let name_c = CString::new(c.exit_session.as_deref().unwrap_or(""))
                     .unwrap_or_default();
                 proc_send(
-                    (*c).peer,
-                    (*c).exit_msgtype,
+                    c.peer,
+                    c.exit_msgtype,
                     -1,
                     name_c.as_ptr().cast(),
                     name_c.as_bytes_with_nul().len(),
@@ -2568,19 +2576,22 @@ pub unsafe fn server_client_check_modes(id: ClientId) {
     }
 }
 
-/// Check for client redraws.
-pub unsafe fn server_client_check_redraw(c: *mut Client) {
+/// Redraws client `id` if it or a pane of its window asks for it. The
+/// client is borrowed per step: the redraw itself goes by its id.
+///
+/// # Safety
+/// The client must have a session.
+pub unsafe fn server_client_check_redraw(id: ClientId) {
     unsafe {
-        let s = client_get_session(&*c);
-        let w = winlink_window((*client_get_session(&*c)).curw_id());
-
-        let mode = (*c).with_tty(|tty| tty.state.mode);
+        let Some((s, flags, mode)) =
+            with_client(id, |c| (client_get_session(c), c.flags, c.with_tty(|tty| tty.state.mode)))
+        else {
+            return;
+        };
+        let w = winlink_window((*s).curw_id());
         let mut client_flags: ClientFlag = ClientFlag::empty();
 
-        if (*c)
-            .flags
-            .intersects(ClientFlag::CONTROL | ClientFlag::SUSPENDED)
-        {
+        if flags.intersects(ClientFlag::CONTROL | ClientFlag::SUSPENDED) {
             return;
         }
 
@@ -2592,9 +2603,9 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
         if panes {
             client_flags |= ClientFlag::REDRAWWINDOW;
         }
-        let needed = panes || (*c).flags.intersects(CLIENT_ALLREDRAWFLAGS);
+        let needed = panes || flags.intersects(CLIENT_ALLREDRAWFLAGS);
         if !needed {
-            (*c).flags &= !ClientFlag::STATUSFORCE;
+            with_client_mut(id, |c| c.flags &= !ClientFlag::STATUSFORCE);
             return;
         }
 
@@ -2602,57 +2613,74 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
         // consumed. A timer gets us out of the event loop and back here.
         // A deferred client redraws the whole window rather than keeping
         // track of which panes changed (as tmux 3.8 does).
-        let (left, blocked) = (*c).with_tty(|tty| (tty.out.len(), tty.flags.intersects(TtyFlags::TTY_BLOCK)));
-        if left != 0 || blocked {
+        let deferred = with_client_mut(id, |c| {
+            let (left, blocked) = c.with_tty(|tty| (tty.out.len(), tty.flags.intersects(TtyFlags::TTY_BLOCK)));
+            if left == 0 && !blocked {
+                return false;
+            }
             log_debug!("redraw deferred ({} left)", left);
+            c.flags |= client_flags;
+            true
+        });
+        if deferred != Some(false) {
             if REDRAW_TIMER.with_borrow(Option::is_none) {
                 log_debug!("redraw timer started");
                 let timer = timer_add(Duration::from_micros(1000), Box::new(server_client_redraw_timer_fire));
                 REDRAW_TIMER.set(timer);
             }
-            (*c).flags |= client_flags;
             return;
         }
 
         // Unfreeze the tty and turn off the cursor.
-        let tty_flags_ = (*c).with_tty(|tty| {
-            let saved = tty.flags & (TtyFlags::TTY_BLOCK | TtyFlags::TTY_FREEZE | TtyFlags::TTY_NOCURSOR);
-            tty.flags = (tty.flags & !(TtyFlags::TTY_BLOCK | TtyFlags::TTY_FREEZE)) | TtyFlags::TTY_NOCURSOR;
-            saved
-        });
+        let Some(tty_flags_) = with_client(id, |c| {
+            c.with_tty(|tty| {
+                let saved = tty.flags & (TtyFlags::TTY_BLOCK | TtyFlags::TTY_FREEZE | TtyFlags::TTY_NOCURSOR);
+                tty.flags = (tty.flags & !(TtyFlags::TTY_BLOCK | TtyFlags::TTY_FREEZE)) | TtyFlags::TTY_NOCURSOR;
+                saved
+            })
+        }) else {
+            return;
+        };
 
         // If not redrawing the entire window, redraw each pane that needs it.
-        if !(*c).flags.intersects(ClientFlag::REDRAWWINDOW) {
+        if !flags.intersects(ClientFlag::REDRAWWINDOW) {
             for wp in window_panes(w) {
                 if (*wp).flags.intersects(WindowPaneFlags::PANE_REDRAW) {
-                    redraw_pane((*c).id, wp);
+                    redraw_pane(id, wp);
                 }
             }
         }
 
         // Set titles and do the redraw if there are redraw flags (and we are
         // not here just to redraw panes).
-        if (*c).flags.intersects(CLIENT_ALLREDRAWFLAGS) {
-            if options_get_number((*s).options, "set-titles") != 0 {
-                server_client_set_title((*c).id);
-                server_client_set_path(&mut *c);
+        if with_client(id, |c| c.flags.intersects(CLIENT_ALLREDRAWFLAGS)) == Some(true) {
+            let titles = options_get_number((*s).options, "set-titles") != 0;
+            if titles {
+                server_client_set_title(id);
             }
-            server_client_set_progress_bar(&mut *c);
-            redraw_screen((*c).id);
+            with_client_mut(id, |c| {
+                if titles {
+                    server_client_set_path(c);
+                }
+                server_client_set_progress_bar(c);
+            });
+            redraw_screen(id);
         }
 
-        // Put the tty back how it was. The output buffer was empty, so
-        // record how many bytes the redraw generated.
-        (*c).with_tty(|tty| {
-            tty.flags = (tty.flags & !TtyFlags::TTY_NOCURSOR) | (tty_flags_ & TtyFlags::TTY_NOCURSOR);
-            tty_update_mode(tty, mode, None);
-            tty.flags =
-                (tty.flags & !(TtyFlags::TTY_BLOCK | TtyFlags::TTY_FREEZE | TtyFlags::TTY_NOCURSOR)) | tty_flags_;
-            tty.redraw = tty.out.len();
-        });
+        with_client_mut(id, |c| {
+            // Put the tty back how it was. The output buffer was empty, so
+            // record how many bytes the redraw generated.
+            c.with_tty(|tty| {
+                tty.flags = (tty.flags & !TtyFlags::TTY_NOCURSOR) | (tty_flags_ & TtyFlags::TTY_NOCURSOR);
+                tty_update_mode(tty, mode, None);
+                tty.flags =
+                    (tty.flags & !(TtyFlags::TTY_BLOCK | TtyFlags::TTY_FREEZE | TtyFlags::TTY_NOCURSOR)) | tty_flags_;
+                tty.redraw = tty.out.len();
+            });
 
-        // All the redraw flags can now be cleared.
-        (*c).flags &= !(CLIENT_ALLREDRAWFLAGS | ClientFlag::STATUSFORCE);
+            // All the redraw flags can now be cleared.
+            c.flags &= !(CLIENT_ALLREDRAWFLAGS | ClientFlag::STATUSFORCE);
+        });
     }
 }
 
@@ -2733,28 +2761,92 @@ pub unsafe fn server_client_set_progress_bar(c: &mut Client) {
 /// Handles a message from client `c`, or its loss when `msg` is None.
 ///
 /// # Safety
-/// `c` must be a valid client.
-pub unsafe fn server_client_dispatch(msg: Option<&mut Message<'_>>, c: *mut Client) {
+/// The client's session must be valid or unset.
+pub unsafe fn server_client_dispatch(msg: Option<&mut Message<'_>>, id: ClientId) {
     unsafe {
-        if (*c).flags.intersects(ClientFlag::DEAD) {
+        if with_client(id, |c| c.flags.intersects(ClientFlag::DEAD)) != Some(false) {
             return;
         }
 
         let Some(msg) = msg else {
-            server_client_lost((*c).id);
+            server_client_lost(id);
             return;
         };
 
-        if server_client_dispatch_message(c, msg) != 0 {
-            log_debug!("client {:p} invalid message type {}", c, msg.hdr().type_);
-            proc_kill_peer((*c).peer);
+        if server_client_dispatch_message(id, msg) != 0 {
+            log_debug!("client {:?} invalid message type {}", id, msg.hdr().type_);
+            if let Some(peer) = with_client(id, |c| c.peer) {
+                proc_kill_peer(peer);
+            }
+        }
+    }
+}
+
+/// The terminal of client `id` changed size: the window sizes and the
+/// overlay follow, with the client not borrowed.
+fn server_client_resized(id: ClientId) {
+    // SAFETY: called from the event loop with no client borrowed. The
+    // client is found by its id, and its session is valid or unset.
+    unsafe {
+        let old = with_client(id, |c| {
+            (!c.flags.intersects(ClientFlag::CONTROL)).then(|| (c.tty_size().sx, c.tty_size().sy))
+        });
+        if let Some(Some((old_sx, old_sy))) = old {
+            server_client_update_latest(id);
+            with_client(id, |c| {
+                c.with_tty(tty_resize);
+                c.with_tty(|tty| tty_repeat_requests(tty, false));
+            });
+            recalculate_sizes();
+            if !crate::overlay::overlay_resize(id) {
+                server_client_clear_overlay(id);
+            }
+            let attached = with_client_mut(id, |c| {
+                server_redraw_client(c);
+                !client_get_session(c).is_null()
+            });
+            if attached == Some(true) {
+                server_client_fire_resized(id, old_sx, old_sy);
+            }
+        }
+    }
+}
+
+/// A suspended client `id` is back: its terminal is started again and
+/// it is redrawn.
+fn server_client_wakeup(id: ClientId) {
+    // SAFETY: called from the event loop with no client borrowed. The
+    // client is found by its id, and its session is valid or unset.
+    unsafe {
+        let now = Timestamp::now();
+        let woken = with_client_mut(id, |c| {
+            if !c.flags.intersects(ClientFlag::SUSPENDED) {
+                return None;
+            }
+            c.flags &= !ClientFlag::SUSPENDED;
+
+            let s = client_get_session(c);
+            if !c.has_tty_fd() || s.is_null() {
+                return None;
+            } /* exited already */
+
+            c.activity_time = now;
+
+            c.with_tty(tty_start_tty);
+            c.mouse.reset_drag();
+            server_redraw_client(c);
+            Some(s)
+        });
+        if let Some(Some(s)) = woken {
+            recalculate_sizes();
+            session_update_activity(s, Some(now));
         }
     }
 }
 
 /// Handle one message from a client. Returns -1 if the message is
 /// malformed, so the caller drops the client.
-unsafe fn server_client_dispatch_message(c: *mut Client, msg: &mut Message<'_>) -> i32 {
+unsafe fn server_client_dispatch_message(id: ClientId, msg: &mut Message<'_>) -> i32 {
     unsafe {
         let datalen = msg.payload().len();
 
@@ -2779,74 +2871,46 @@ unsafe fn server_client_dispatch_message(c: *mut Client, msg: &mut Message<'_>) 
             | MsgType::IdentifyTerm
             | MsgType::IdentifyTerminfo
             | MsgType::IdentifyTtyName
-            | MsgType::IdentifyDone => return server_client_dispatch_identify(c, msg_type, msg),
-            MsgType::Command => return server_client_dispatch_command(&mut *c, msg),
+            | MsgType::IdentifyDone => return server_client_dispatch_identify(id, msg_type, msg),
+            MsgType::Command => {
+                return with_client_mut(id, |c| server_client_dispatch_command(c, msg)).unwrap_or(0);
+            }
             MsgType::Resize => {
                 if datalen != 0 {
                     return -1;
                 }
 
-                if !(*c).flags.intersects(ClientFlag::CONTROL) {
-                    let (old_sx, old_sy) = ((*c).tty_size().sx, (*c).tty_size().sy);
-                    server_client_update_latest((*c).id);
-                    (*c).with_tty(tty_resize);
-                    (*c).with_tty(|tty| tty_repeat_requests(tty, false));
-                    recalculate_sizes();
-                    if !crate::overlay::overlay_resize((*c).id) {
-                        server_client_clear_overlay((*c).id);
-                    }
-                    server_redraw_client(&mut *c);
-                    if !client_get_session(&*c).is_null() {
-                        server_client_fire_resized((*c).id, old_sx, old_sy);
-                    }
-                }
+                server_client_resized(id);
             }
             MsgType::Exiting => {
                 if datalen != 0 {
                     return -1;
                 }
-                server_client_set_session((*c).id, null_mut());
+                server_client_set_session(id, null_mut());
                 recalculate_sizes();
-                (*c).with_tty(tty_close);
-                proc_send((*c).peer, MsgType::Exited, -1, null_mut(), 0);
+                with_client(id, |c| {
+                    c.with_tty(tty_close);
+                    proc_send(c.peer, MsgType::Exited, -1, null_mut(), 0);
+                });
             }
             MsgType::Wakeup | MsgType::Unlock => {
                 if datalen != 0 {
                     return -1;
                 }
 
-                if !(*c).flags.intersects(ClientFlag::SUSPENDED) {
-                    return 0;
-                }
-                (*c).flags &= !ClientFlag::SUSPENDED;
-
-                if !(*c).has_tty_fd() || client_get_session(&*c).is_null() {
-                    return 0;
-                } /* exited already */
-                let s = client_get_session(&*c);
-
-                (*c).activity_time = Timestamp::now();
-
-                (*c).with_tty(tty_start_tty);
-                (*c).mouse.reset_drag();
-                server_redraw_client(&mut *c);
-                recalculate_sizes();
-
-                if !s.is_null() {
-                    session_update_activity(s, Some((*c).activity_time));
-                }
+                server_client_wakeup(id);
             }
             MsgType::Shell => {
                 if datalen != 0 {
                     return -1;
                 }
 
-                server_client_dispatch_shell(&*c);
+                with_client(id, |c| server_client_dispatch_shell(c));
             }
-            MsgType::WriteReady => return file_write_ready((*c).id, msg),
-            MsgType::WriteDone => return file_write_done((*c).id, msg),
-            MsgType::Read => return file_read_data((*c).id, msg),
-            MsgType::ReadDone => return file_read_done((*c).id, msg),
+            MsgType::WriteReady => return file_write_ready(id, msg),
+            MsgType::WriteDone => return file_write_done(id, msg),
+            MsgType::Read => return file_read_data(id, msg),
+            MsgType::ReadDone => return file_read_done(id, msg),
             _ => (),
         }
         0
@@ -2966,11 +3030,43 @@ pub unsafe fn server_client_dispatch_command(c: &mut Client, msg: &Message<'_>) 
 }
 
 /// Handle identify message. Returns -1 if the message is malformed or
-/// arrives after identification finished.
-#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
-pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType, msg: &mut Message<'_>) -> i32 {
+/// arrives after identification finished. When identification is done
+/// client-created fires and the first client loads the configuration,
+/// with the client not borrowed.
+pub unsafe fn server_client_dispatch_identify(id: ClientId, msg_type: MsgType, msg: &mut Message<'_>) -> i32 {
     unsafe {
-        if (*c).flags.intersects(ClientFlag::IDENTIFIED) {
+        let Some(result) = with_client_mut(id, |c| server_client_identify(c, msg_type, msg)) else {
+            return 0;
+        };
+        if result != 0 || msg_type != MsgType::IdentifyDone {
+            return result;
+        }
+        let flags = with_client(id, |c| c.flags).unwrap_or(ClientFlag::empty());
+        if flags.intersects(ClientFlag::CONTROL | ClientFlag::TERMINAL) {
+            events_fire_client("client-created", id);
+        }
+
+        // If this is the first client, load configuration files. Any later
+        // clients are allowed to continue with their command even if the
+        // config has not been loaded - they might have been run from inside it
+        if !flags.intersects(ClientFlag::EXIT)
+            && !CFG_FINISHED.load(atomic::Ordering::Acquire)
+            && live_client_ids().first() == Some(&id)
+        {
+            start_cfg();
+        }
+        0
+    }
+}
+
+/// Takes what an identify message says into the client, and with the
+/// last one names the client and starts its control mode or terminal.
+/// Returns -1 if the message is malformed or arrives after
+/// identification finished.
+#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
+unsafe fn server_client_identify(c: &mut Client, msg_type: MsgType, msg: &mut Message<'_>) -> i32 {
+    unsafe {
+        if c.flags.intersects(ClientFlag::IDENTIFIED) {
             return -1;
         }
 
@@ -2980,21 +3076,21 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
                 let Some(feat) = msg.read::<i32>() else {
                     return -1;
                 };
-                (*c).term_features |= features::Features::from_bits(feat);
+                c.term_features |= features::Features::from_bits(feat);
                 // log_debug("client %p IDENTIFY_FEATURES %s", c, tty_get_features(feat));
             }
             MsgType::IdentifyFlags => {
                 let Some(flags) = msg.read::<i32>() else {
                     return -1;
                 };
-                (*c).flags |= ClientFlag::from_bits_retain(flags as u64);
+                c.flags |= ClientFlag::from_bits_retain(flags as u64);
                 // log_debug("client %p IDENTIFY_FLAGS %#x", c, flags);
             }
             MsgType::IdentifyLongFlags => {
                 let Some(longflags) = msg.read::<u64>() else {
                     return -1;
                 };
-                (*c).flags |= ClientFlag::from_bits_retain(longflags);
+                c.flags |= ClientFlag::from_bits_retain(longflags);
                 // log_debug("client %p IDENTIFY_LONGFLAGS %#llx", c, (unsigned long long)longflags);
             }
             MsgType::IdentifyTerm => {
@@ -3006,7 +3102,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
                 } else {
                     String::from_utf8_lossy(bytes).into_owned()
                 };
-                (*c).term_name = Some(name);
+                c.term_name = Some(name);
                 // log_debug("client %p IDENTIFY_TERM %s", c, data);
             }
             MsgType::IdentifyTerminfo => {
@@ -3014,7 +3110,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
                 let Some(cap) = msg.string() else {
                     return -1;
                 };
-                (*c).term_caps.push(cap.to_bytes().to_vec());
+                c.term_caps.push(cap.to_bytes().to_vec());
                 // log_debug("client %p IDENTIFY_TERMINFO %s", c, data);
             }
             MsgType::IdentifyTtyName => {
@@ -3023,7 +3119,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
                     return -1;
                 };
                 std::ptr::write(
-                    &raw mut (*c).ttyname,
+                    &raw mut c.ttyname,
                     Some(String::from_utf8_lossy(bytes).into_owned()),
                 );
                 // log_debug("client %p IDENTIFY_TTYNAME %s", c, data);
@@ -3035,7 +3131,7 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
                 // The directory is kept as its bytes, which need not be
                 // UTF-8.
                 let path = |p: &CStr| PathBuf::from(OsStr::from_bytes(p.to_bytes()));
-                (*c).cwd = Some(if rustix::fs::access(cwd, rustix::fs::Access::EXEC_OK).is_ok() {
+                c.cwd = Some(if rustix::fs::access(cwd, rustix::fs::Access::EXEC_OK).is_ok() {
                     path(cwd)
                 } else if let Some(home) = find_home() {
                     path(home)
@@ -3048,22 +3144,22 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
                 if datalen != 0 {
                     return -1;
                 }
-                (*c).fd = msg.take_fd().unwrap_or(-1);
-                // log_debug("client %p IDENTIFY_STDIN %d", c, (*c).fd);
+                c.fd = msg.take_fd().unwrap_or(-1);
+                // log_debug("client %p IDENTIFY_STDIN %d", c, c.fd);
             }
             MsgType::IdentifyStdout => {
                 if datalen != 0 {
                     return -1;
                 }
-                (*c).out_fd = msg.take_fd().unwrap_or(-1);
-                // log_debug("client %p IDENTIFY_STDOUT %d", c, (*c).out_fd);
+                c.out_fd = msg.take_fd().unwrap_or(-1);
+                // log_debug("client %p IDENTIFY_STDOUT %d", c, c.out_fd);
             }
             MsgType::IdentifyEnviron => {
                 let Some(var) = msg.string() else {
                     return -1;
                 };
                 if var.to_bytes().contains(&b'=') {
-                    (*c).environ.put(var.to_bytes(), EnvironFlags::empty());
+                    c.environ.put(var.to_bytes(), EnvironFlags::empty());
                 }
                 // log_debug("client %p IDENTIFY_ENVIRON %s", c, data);
             }
@@ -3071,8 +3167,8 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
                 let Some(pid) = msg.read::<i32>() else {
                     return -1;
                 };
-                (*c).pid = pid;
-                // log_debug("client %p IDENTIFY_CLIENTPID %ld", c, (long)(*c).pid);
+                c.pid = pid;
+                // log_debug("client %p IDENTIFY_CLIENTPID %ld", c, (long)c.pid);
             }
             _ => (),
         }
@@ -3080,46 +3176,33 @@ pub unsafe fn server_client_dispatch_identify(c: *mut Client, msg_type: MsgType,
         if msg_type != MsgType::IdentifyDone {
             return 0;
         }
-        (*c).flags |= ClientFlag::IDENTIFIED;
+        c.flags |= ClientFlag::IDENTIFIED;
 
-        (*c).name = match (*c).ttyname.as_deref() {
+        c.name = match c.ttyname.as_deref() {
             Some(s) if !s.is_empty() => s.to_string(),
-            _ => format!("client-{}", (*c).pid),
+            _ => format!("client-{}", c.pid),
         };
-        // log_debug("client %p name is %s", c, (*c).name);
+        // log_debug("client %p name is %s", c, c.name);
 
         // #[cfg(feature = "cygwin")] // I don't think rust even works on cygwin
         // {
-        //     (*c).fd = open((*c).ttyname, O_RDWR | O_NOCTTY);
+        //     c.fd = open(c.ttyname, O_RDWR | O_NOCTTY);
         // }
 
-        if (*c).flags.intersects(ClientFlag::CONTROL) {
+        if c.flags.intersects(ClientFlag::CONTROL) {
             control_start(&mut *c);
-        } else if (*c).fd != -1 {
+        } else if c.fd != -1 {
             // The terminal goes to the tty, which closes it if it cannot
             // be used.
             // SAFETY: the fd came with MSG_IDENTIFY_STDIN and nothing
             // else owns it; the client gives it up here.
-            let fd = OwnedFd::from_raw_fd(mem::replace(&mut (*c).fd, -1));
-            if (*c).with_tty(|tty| tty_init(tty, fd)).is_ok() {
-                (*c).with_tty(tty_resize);
-                (*c).flags |= ClientFlag::TERMINAL;
+            let fd = OwnedFd::from_raw_fd(mem::replace(&mut c.fd, -1));
+            if c.with_tty(|tty| tty_init(tty, fd)).is_ok() {
+                c.with_tty(tty_resize);
+                c.flags |= ClientFlag::TERMINAL;
             }
-            libc::close((*c).out_fd);
-            (*c).out_fd = -1;
-        }
-        if (*c).flags.intersects(ClientFlag::CONTROL | ClientFlag::TERMINAL) {
-            events_fire_client("client-created", (*c).id);
-        }
-
-        // If this is the first client, load configuration files. Any later
-        // clients are allowed to continue with their command even if the
-        // config has not been loaded - they might have been run from inside it
-        if !(*c).flags.intersects(ClientFlag::EXIT)
-            && !CFG_FINISHED.load(atomic::Ordering::Acquire)
-            && c == clients_iter().next().unwrap_or(null_mut())
-        {
-            start_cfg();
+            libc::close(c.out_fd);
+            c.out_fd = -1;
         }
         0
     }
@@ -3294,8 +3377,10 @@ pub unsafe fn server_client_get_pane(c: &Client) -> *mut WindowPane {
     }
 }
 
-/// Print to a client.
-pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer) {
+/// Prints to client `c`: to its control stream or its stdout when it is
+/// a control client or has no session, otherwise into a view mode in
+/// its pane. The client is borrowed only for the first.
+pub unsafe fn server_client_print(c: Option<ClientId>, parse: i32, evb: &mut Evbuffer) {
     unsafe {
         // The message as C has it: the escaped buffer, or the buffer up
         // to its first NUL.
@@ -3309,31 +3394,37 @@ pub unsafe fn server_client_print(c: *mut Client, parse: i32, evb: &mut Evbuffer
             data[..data.iter().position(|&b| b == 0).unwrap_or(data.len())].to_vec()
         };
 
-        if c.is_null() {
+        let Some(id) = c else {
             return;
-        }
+        };
+        let Some((detached, flags, pane)) =
+            with_client(id, |c| (client_get_session(c).is_null(), c.flags, server_client_get_pane(c)))
+        else {
+            return;
+        };
+        let control = flags.intersects(ClientFlag::CONTROL);
 
-        if client_get_session(&*c).is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
-            if !(*c).flags.intersects(ClientFlag::UTF8) {
+        if detached || control {
+            if !flags.intersects(ClientFlag::UTF8) {
                 let sanitized = ByteText(utf8_sanitize(&msg));
-                if (*c).flags.intersects(ClientFlag::CONTROL) {
-                    control_write!(&mut *c, "{}", sanitized);
+                if control {
+                    with_client_mut(id, |c| control_write!(c, "{}", sanitized));
                 } else {
-                    file_print!(c.as_ref(), "{}\n", sanitized);
+                    with_client(id, |c| file_print!(Some(c), "{}\n", sanitized));
                 }
-            } else if (*c).flags.intersects(ClientFlag::CONTROL) {
-                control_write!(&mut *c, "{}", ByteText(msg));
+            } else if control {
+                with_client_mut(id, |c| control_write!(c, "{}", ByteText(msg)));
             } else {
                 // The bytes as they are, which need not be UTF-8
                 // (show-environment prints names and values as they are).
                 let mut line = msg;
                 line.push(b'\n');
-                file_print_buffer(c.as_ref(), &line);
+                with_client(id, |c| file_print_buffer(Some(c), &line));
             }
             return;
         }
 
-        let Some(wp) = window_copy_view_mode(server_client_get_pane(&*c)) else { return };
+        let Some(wp) = window_copy_view_mode(pane) else { return };
         if parse != 0 {
             while let Some(line) = evb.readline() {
                 window_copy_add(wp, true, &line);

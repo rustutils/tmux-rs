@@ -154,11 +154,6 @@ impl<S> StatusLine<S> {
         self.overlay.as_ref().unwrap_or(&self.base)
     }
 
-    /// The screen the client shows, to change.
-    pub fn active_mut(&mut self) -> &mut S {
-        self.overlay.as_mut().unwrap_or(&mut self.base)
-    }
-
     /// The base and the overlay, to change both (a resize of the base
     /// while the overlay is drawn from it).
     pub fn base_and_active(&mut self) -> (&mut S, Option<&mut S>) {
@@ -369,12 +364,12 @@ mod tests {
             "another"
         });
         assert_eq!(made, 1);
-        assert_eq!(*sl.active_mut(), "overlay");
+        assert_eq!(*sl.active(), "overlay");
         assert_eq!(*sl.base_mut(), "base");
         assert_eq!(sl.pop(), None);
         assert!(sl.overlaid());
         assert_eq!(sl.pop(), Some("overlay"));
-        assert_eq!(*sl.active_mut(), "base");
+        assert_eq!(*sl.active(), "base");
         assert!(!sl.overlaid());
     }
 
