@@ -37,11 +37,7 @@ use crate::style::style_apply;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::window::mode::ModeId;
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
-use crate::window::{
-    PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags,
-    pane_from_id, pane_id_from_ptr, pane_ptr_from_id, screen_set_default_cursor,
-    window_pane_reset_mode, window_pane_set_mode, window_pane_window,
-};
+use crate::window::{PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id, pane_id_from_ptr, pane_ptr_from_id, pane_window_id, screen_set_default_cursor, window_options, window_pane_reset_mode, window_pane_set_mode};
 
 mod command;
 mod copying;
@@ -229,7 +225,7 @@ impl WindowCopyModeData {
     /// # Safety
     /// The mode's pane must be registered.
     unsafe fn window_options(&self) -> *mut Options {
-        unsafe { (*window_pane_window(self.wp())).options }
+        unsafe { window_options(pane_window_id(self.wp())) }
     }
 
     /// The copy-mode-line-numbers option of the window the mode's pane
@@ -814,7 +810,7 @@ unsafe fn window_copy_common_init(ctx: &ModeCtx, backing: Box<Screen>) -> Box<Wi
         };
 
         let modekeys = ModeKey::try_from(
-            options_get_number((*window_pane_window(wp)).options, "mode-keys") as i32,
+            options_get_number(window_options(pane_window_id(wp)), "mode-keys") as i32,
         )
         .expect("invalid modekey");
         let mut mode = CopyMode::new(

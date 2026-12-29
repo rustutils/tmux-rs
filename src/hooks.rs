@@ -60,7 +60,7 @@ use crate::server::CURRENT_TIME;
 use crate::server::client::{ClientId};
 use crate::session::{session_options};
 use crate::tmux::GLOBAL_S_OPTIONS;
-use crate::window::{pane_from_id, winlink_window};
+use crate::window::{pane_from_id, window_options, winlink_window_id};
 use crate::server::state::{client_exists, session_exists, with_client_opt};
 
 pub mod monitor;
@@ -159,7 +159,7 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
                 o = options_get_mut(&mut *oo, hd.name);
             }
             if o.is_none() && fs.wl.is_some() {
-                oo = (*winlink_window(fs.wl)).options;
+                oo = window_options(winlink_window_id(fs.wl));
                 o = options_get_mut(&mut *oo, hd.name);
             }
         }

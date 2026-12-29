@@ -23,7 +23,7 @@ use std::time::Duration;
 use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
-use crate::server::state::{any_client, live_client_ids, live_session_count, live_session_ids, session_exists, with_client, with_client_mut};
+use crate::server::state::{any_client, live_client_ids, live_session_count, live_session_ids, live_window_ids, session_exists, with_client, with_client_mut};
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::systemd::systemd_create_socket;
@@ -57,7 +57,7 @@ use crate::tmux::{GLOBAL_OPTIONS, START_TIME, get_timer, socket_addr, socket_pat
 use crate::tty::tty_create_log;
 use crate::window::{
     PaneId, WindowPane, WindowPaneFlags, pane_from_id,
-    window_pane_destroy_ready, window_pane_wait_finish, window_panes, windows_iter, winlink_get,
+    window_pane_destroy_ready, window_pane_wait_finish, window_panes, winlink_get,
 };
 use crate::{libc, spawn};
 
@@ -557,7 +557,7 @@ unsafe fn server_child_signal() {
 
 unsafe fn server_child_exited(pid: pid_t, status: i32) {
     unsafe {
-        'outer: for w in windows_iter() {
+        'outer: for w in live_window_ids() {
             for wp in window_panes(w) {
                 if (*wp).pid == pid {
                     (*wp).status = status;
@@ -586,7 +586,7 @@ unsafe fn server_child_stopped(pid: pid_t, status: i32) {
             return;
         }
 
-        for w in windows_iter() {
+        for w in live_window_ids() {
             for wp in window_panes(w) {
                 if (*wp).pid == pid && killpg(pid, SIGCONT) != 0 {
                     kill(pid, SIGCONT);

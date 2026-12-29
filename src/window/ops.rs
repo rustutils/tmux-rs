@@ -48,12 +48,8 @@ use crate::spawn::{
 use crate::window::resize::{default_window_size, recalculate_size, recalculate_sizes};
 use crate::window::size::WindowSizeOption;
 use crate::window::state::LayoutPick;
-use crate::window::{
-    PaneId, Window, WindowId, pane_from_id, window_active_pane, window_from_id, window_set_name,
-    winlink_count, winlink_find_by_index, winlink_of, winlink_shuffle_up, winlink_swap_windows,
-    winlink_window,
-};
-use crate::server::state::{client_exists, session_exists, with_client, with_client_opt};
+use crate::window::{PaneId, WindowId, pane_from_id, window_active_pane, window_name, window_options, window_set_name, window_size, winlink_count, winlink_find_by_index, winlink_of, winlink_shuffle_up, winlink_swap_windows, winlink_window_id};
+use crate::server::state::{client_exists, session_exists, window_exists, with_client, with_client_opt, with_window_mut};
 use crate::tmux::GLOBAL_S_OPTIONS;
 
 /// Carries out `op` for the queue item `item`. An error is the
@@ -69,11 +65,11 @@ pub unsafe fn window_op_apply(item: *mut CmdqItem, op: WindowOp) -> Result<(), B
     unsafe {
         match op {
             WindowOp::Rename { window, name } => {
-                let Some(w) = window_from_id(window) else {
+                let Some(w) = Some(window).filter(|&id| window_exists(id)) else {
                     return Ok(());
                 };
                 window_set_name(w, &name, false);
-                (*(*w).options).set_number("automatic-rename", 0);
+                (*window_options(w)).set_number("automatic-rename", 0);
                 server_redraw_window_borders(w);
                 server_status_window(w);
             }
@@ -107,7 +103,7 @@ pub unsafe fn window_op_apply(item: *mut CmdqItem, op: WindowOp) -> Result<(), B
                 if let Err(cause) = spawned {
                     return Err(format!("respawn window failed: {cause}").into());
                 }
-                server_redraw_window(winlink_window(winlink));
+                server_redraw_window(winlink_window_id(winlink));
             }
             WindowOp::Step { session, step } => select_window(item, session, None, Some(step))?,
             WindowOp::Select {
@@ -116,12 +112,12 @@ pub unsafe fn window_op_apply(item: *mut CmdqItem, op: WindowOp) -> Result<(), B
                 toggle,
             } => select_window(item, session, Some((winlink, toggle)), None)?,
             WindowOp::Kill(window) => {
-                if let Some(w) = window_from_id(window) {
+                if let Some(w) = Some(window).filter(|&id| window_exists(id)) {
                     server_kill_window(w, 1);
                 }
             }
             WindowOp::KillOthers { session, keep, filter } => {
-                if let (Some(s), Some(w)) = (Some(session).filter(|&id| session_exists(id)), window_from_id(keep)) {
+                if let (Some(s), Some(w)) = (Some(session).filter(|&id| session_exists(id)), Some(keep).filter(|&id| window_exists(id))) {
                     // Filters come from C strings and hold no NUL.
                     let filter = filter.map(|f| CString::new(f).expect("filter with a NUL"));
                     kill_other_windows(item, s, w, filter.as_ref());
@@ -136,7 +132,7 @@ pub unsafe fn window_op_apply(item: *mut CmdqItem, op: WindowOp) -> Result<(), B
                 if !session_exists(s) {
                     return Ok(());
                 }
-                if !force && !session_is_linked(s, &*winlink_window(winlink)) {
+                if !force && !session_is_linked(s, winlink_window_id(winlink)) {
                     return Err("window only linked to one session".into());
                 }
                 server_unlink_window(s, winlink);
@@ -252,7 +248,7 @@ unsafe fn select_window(
             cmdq_insert_hook!(Some(s), item, current, "after-select-window");
         }
         if c.is_some_and(|c| with_client(c, |c| client_session(c).is_some()) == Some(true)) {
-            (*winlink_window(session_curw_id(Some(s)))).latest = c;
+            with_window_mut(winlink_window_id(session_curw_id(Some(s))), |w| w.latest = c);
         }
         recalculate_sizes();
         Ok(())
@@ -262,7 +258,7 @@ unsafe fn select_window(
 /// kill-window -a: kills every window of `s` but `w` that `filter` is
 /// true for, then `w` if `s` has it more than once and the filter is
 /// true for one of its winlinks.
-unsafe fn kill_other_windows(item: *mut CmdqItem, s: SessionId, w: *mut Window, filter: Option<&CString>) {
+unsafe fn kill_other_windows(item: *mut CmdqItem, s: SessionId, w: WindowId, filter: Option<&CString>) {
     unsafe {
         if winlink_count(s) <= 1 {
             return;
@@ -274,9 +270,9 @@ unsafe fn kill_other_windows(item: *mut CmdqItem, s: SessionId, w: *mut Window, 
         // after it was freed). Compare windows, not winlinks.
         while let Some(other) = session_windows(Some(s))
             .into_iter()
-            .find(|wl| winlink_window(*wl) != w && filter_true(item, filter, Some(s), Some(wl.id), null_mut()))
+            .find(|wl| winlink_window_id(*wl) != w && filter_true(item, filter, Some(s), Some(wl.id), null_mut()))
         {
-            server_kill_window(winlink_window(other), 0);
+            server_kill_window(winlink_window_id(other), 0);
         }
 
         // If the current window appears in the session more than once,
@@ -284,7 +280,7 @@ unsafe fn kill_other_windows(item: *mut CmdqItem, s: SessionId, w: *mut Window, 
         let mut found = 0;
         let mut kill_current = false;
         for wl in session_windows(Some(s)) {
-            if winlink_window(wl) == w {
+            if winlink_window_id(wl) == w {
                 found += 1;
                 if filter_true(item, filter, Some(s), Some(wl.id), null_mut()) {
                     kill_current = true;
@@ -336,23 +332,24 @@ unsafe fn link_window(link: LinkWindow) -> Result<(), Box<dyn std::error::Error>
 unsafe fn resize_window(resize: ResizeWindow) {
     unsafe {
         let s = resize.session;
-        let Some(w) = window_from_id(resize.window).filter(|_| session_exists(s)) else {
+        let Some(w) = Some(resize.window).filter(|&w| window_exists(w) && session_exists(s)) else {
             return;
         };
-        let (mut sx, mut sy) = resize.size((*w).state.sx, (*w).state.sy);
+        let (wsx, wsy) = window_size(w).unwrap_or((0, 0));
+        let (mut sx, mut sy) = resize.size(wsx, wsy);
 
         if let Some(fit) = resize.fit {
             let size = match fit {
                 Fit::Largest => WindowSizeOption::Largest,
                 Fit::Smallest => WindowSizeOption::Smallest,
             };
-            let size = default_window_size(None, Some(s), w, Some(size));
+            let size = default_window_size(None, Some(s), Some(w), Some(size));
             (sx, sy) = (size.sx, size.sy);
         }
 
-        (*(*w).options).set_number("window-size", WindowSizeOption::Manual as i64);
-        (*w).state.manual_sx = sx;
-        (*w).state.manual_sy = sy;
+        (*window_options(w)).set_number("window-size", WindowSizeOption::Manual as i64);
+        with_window_mut(w, |w| w.state.manual_sx = sx);
+        with_window_mut(w, |w| w.state.manual_sy = sy);
         recalculate_size(w, 1);
     }
 }
@@ -365,7 +362,7 @@ unsafe fn select_layout(
     choice: LayoutChoice,
 ) -> Result<(), Box<dyn std::error::Error>> {
     unsafe {
-        let Some(w) = window_from_id(window) else {
+        let Some(w) = Some(window).filter(|&id| window_exists(id)) else {
             return Ok(());
         };
         server_unzoom_window(w);
@@ -373,8 +370,8 @@ unsafe fn select_layout(
         // A control client that has not asked for new-layouts keeps the
         // layout in the old format.
         let old = with_client_opt(client, layout_old_format);
-        let base = options_get_number_as::<u32>(&*(*w).options, "pane-base-index");
-        let oldlayout = (*w).state.keep_old_layout(base, old);
+        let base = options_get_number_as::<u32>(&*window_options(w), "pane-base-index");
+        let oldlayout = with_window_mut(w, |w| w.state.keep_old_layout(base, old)).flatten();
 
         match choice {
             LayoutChoice::Next => {
@@ -388,13 +385,13 @@ unsafe fn select_layout(
                     layout_spread_out(wp);
                 }
             }
-            LayoutChoice::Named { name, undo } => match (*w).state.pick_layout(name.as_deref(), undo, oldlayout.as_ref()) {
+            LayoutChoice::Named { name, undo } => match with_window_mut(w, |w| w.state.pick_layout(name.as_deref(), undo, oldlayout.as_ref())).ok_or("window is gone")? {
                 LayoutPick::Preset(preset) => {
                     layout_set_select(w, preset as u32);
                 }
                 LayoutPick::Parse(name) => {
                     if let Err(cause) = layout_parse(w, name.as_bytes()) {
-                        (*w).state.old_layout = oldlayout;
+                        with_window_mut(w, |w| w.state.old_layout = oldlayout);
                         return Err(format!("{}: {}", cause, name.to_string_lossy()).into());
                     }
                 }
@@ -435,7 +432,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
         {
             let expanded = with_client_opt(c, |c| format_single(item, wname.as_bytes(), c, Some(s), None, null_mut()));
             for wl in session_windows(Some(s)) {
-                if (*winlink_window(wl)).name.as_deref().map(str::as_bytes) != Some(expanded.as_slice()) {
+                if window_name(wl.window).as_bytes() != expanded.as_slice() {
                     continue;
                 }
                 if existing.is_none() {
@@ -455,7 +452,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
                 server_redraw_session(s);
             }
             if c.is_some_and(|c| with_client(c, |c| client_session(c).is_some()) == Some(true)) {
-                (*winlink_window(session_curw_id(Some(s)))).latest = c;
+                with_window_mut(winlink_window_id(session_curw_id(Some(s))), |w| w.latest = c);
             }
             recalculate_sizes();
             return Ok(());
@@ -504,7 +501,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
                 tc,
                 Some(s),
                 Some(new_wl.id),
-                window_active_pane(winlink_window(new_wl)),
+                window_active_pane(winlink_window_id(new_wl)),
             );
         }
 

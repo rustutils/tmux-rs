@@ -42,7 +42,7 @@ use crate::screen::write::screen_write_stop_sync;
 use crate::screen::CURSOR_MODES;
 use crate::server::client::{Client, ClientFlag, ClientId, client_session};
 use crate::server::{MARKED_PANE, server_is_marked};
-use crate::server::state::{with_client, with_client_mut};
+use crate::server::state::{live_window_ids, with_client, with_client_mut, with_window};
 use crate::status::{status_line_size, status_message_redraw, status_prompt_redraw, status_redraw};
 use crate::style::style_add;
 use crate::tty::draw::{TtyLine, tty_draw_line, tty_draw_line_visible, tty_style_of, tty_style_plain};
@@ -57,11 +57,7 @@ use crate::window::border::{
     window_pane_get_border_style,
 };
 use crate::window::visible::VisibleRanges;
-use crate::window::{
-    PaneId, Window, WindowPane, WindowPaneFlags, pane_from_id, window_active_pane, window_geometry,
-    window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_is_floating,
-    window_pane_ptr, window_pane_visible, window_panes, windows_iter, winlink_window,
-};
+use crate::window::{PaneId, Window, WindowId, WindowPane, WindowPaneFlags, pane_from_id, window_active_pane, window_geometry, window_options, window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_is_floating, window_pane_ptr, window_pane_visible, window_panes, winlink_window_id};
 use crate::session::{session_curw_id, session_options};
 use crate::tmux::GLOBAL_S_OPTIONS;
 
@@ -133,10 +129,8 @@ pub fn redraw_invalidate_scene(w: &Window) {
 
 /// Marks all cached redraw scenes as out of date.
 pub unsafe fn redraw_invalidate_all_scenes() {
-    unsafe {
-        for w in windows_iter() {
-            redraw_invalidate_scene(&*w);
-        }
+    for w in live_window_ids() {
+        with_window(w, redraw_invalidate_scene);
     }
 }
 
@@ -155,7 +149,7 @@ unsafe fn redraw_get_window_offset(c: &Client) -> (u32, u32, u32, u32) {
 
 /// When the window has exactly two tiled panes: how their parent lays
 /// them out (`redraw_check_two_pane_colours`).
-unsafe fn redraw_check_two_pane_colours(w: *mut Window) -> Option<LayoutType> {
+unsafe fn redraw_check_two_pane_colours(w: WindowId) -> Option<LayoutType> {
     unsafe {
         let mut count = 0;
         let mut kind = None;
@@ -163,14 +157,17 @@ unsafe fn redraw_check_two_pane_colours(w: *mut Window) -> Option<LayoutType> {
             let Some(lc) = pane_layout_cell(wp) else {
                 continue;
             };
-            if window_pane_is_floating(&*w, PaneId((*wp).id)) {
+            let (floating, parent) = with_window(w, |w| {
+                let layout = &w.state.layout;
+                let parent = layout.cell(lc).and_then(|c| c.parent).and_then(|p| layout.cell(p)).map(|p| p.type_);
+                (window_pane_is_floating(w, PaneId((*wp).id)), parent)
+            })?;
+            if floating {
                 continue;
             }
             count += 1;
-            let layout = &(*w).state.layout;
-            let parent = layout.cell(lc).and_then(|c| c.parent).and_then(|p| layout.cell(p));
             match parent {
-                Some(parent) if count <= 2 => kind = Some(parent.type_),
+                Some(parent) if count <= 2 => kind = Some(parent),
                 _ => return None,
             }
         }
@@ -179,13 +176,24 @@ unsafe fn redraw_check_two_pane_colours(w: *mut Window) -> Option<LayoutType> {
 }
 
 /// Collects what a scene of window `w` for client `c` is built from.
-unsafe fn redraw_scene_input(c: &Client, w: *mut Window) -> SceneInput {
+unsafe fn redraw_scene_input(c: &Client, w: WindowId) -> SceneInput {
     unsafe {
-        let wo = (*w).options;
+        let wo = window_options(w);
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
         let indicators = PaneBorderIndicator::try_from(options_get_number(wo, "pane-border-indicators") as i32)
             .unwrap_or(PaneBorderIndicator::Off);
-        let geometry = window_geometry(w);
+        let (geometry, lines) = with_window(w, |w| {
+            let geometry = window_geometry(w);
+            // Each pane has its own lines: a floating pane's may differ
+            // from its window's.
+            let lines: Vec<PaneLines> = geometry
+                .panes
+                .iter()
+                .map(|rect| window_pane_get_pane_lines(w, &*window_pane_ptr(Some(PaneId(rect.id)))))
+                .collect();
+            (geometry, lines)
+        })
+        .expect("window is gone");
         SceneInput {
             wsx: geometry.sx,
             wsy: geometry.sy,
@@ -200,17 +208,14 @@ unsafe fn redraw_scene_input(c: &Client, w: *mut Window) -> SceneInput {
             panes: geometry
                 .panes
                 .iter()
+                .zip(lines)
                 .rev()
-                .map(|&rect| {
-                    // Each pane has its own lines and status line: a
-                    // floating pane's may differ from its window's.
-                    let wp = window_pane_ptr(Some(PaneId(rect.id)));
-                    ScenePane {
-                        rect,
-                        lines: window_pane_get_pane_lines(&*w, &*wp),
-                        status: window_pane_get_pane_status(wp),
-                        scrollbar_overlay: false,
-                    }
+                .map(|(&rect, lines)| ScenePane {
+                    rect,
+                    lines,
+                    // The status line is each pane's own too.
+                    status: window_pane_get_pane_status(window_pane_ptr(Some(PaneId(rect.id)))),
+                    scrollbar_overlay: false,
                 })
                 .collect(),
             two_panes: redraw_check_two_pane_colours(w),
@@ -229,11 +234,12 @@ unsafe fn redraw_scene_input(c: &Client, w: *mut Window) -> SceneInput {
 /// offset or size (`redraw_get_scene`). The caller stores a new one.
 unsafe fn redraw_get_scene(c: &Client) -> (Rc<ClientScene>, bool) {
     unsafe {
-        let w = winlink_window(session_curw_id(client_session(c)));
+        let w = winlink_window_id(session_curw_id(client_session(c)));
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
+        let generation = with_window(w, |w| w.redraw_scene_generation.get()).expect("window is gone");
         if let Some(cs) = &c.redraw_scene
-            && cs.window == (*w).id
-            && cs.generation == (*w).redraw_scene_generation.get()
+            && cs.window == w.0
+            && cs.generation == generation
             && cs.scene.fits(ox, oy, sx, sy)
         {
             return (cs.clone(), false);
@@ -241,17 +247,17 @@ unsafe fn redraw_get_scene(c: &Client) -> (Rc<ClientScene>, bool) {
         log_debug!(
             "{}: building @{} scene ({}x{} {},{}, generation {})",
             c.name,
-            (*w).id,
+            w.0,
             sx,
             sy,
             ox,
             oy,
-            (*w).redraw_scene_generation.get()
+            generation
         );
         let cs = Rc::new(ClientScene {
             scene: Scene::build(&redraw_scene_input(c, w)),
-            window: (*w).id,
-            generation: (*w).redraw_scene_generation.get(),
+            window: w.0,
+            generation,
         });
         (cs, true)
     }
@@ -259,14 +265,14 @@ unsafe fn redraw_get_scene(c: &Client) -> (Rc<ClientScene>, bool) {
 
 /// The pane a scene's number stands for, when it still exists and is
 /// in window `w`.
-unsafe fn redraw_pane_of(w: *mut Window, id: u32) -> Option<*mut WindowPane> {
+unsafe fn redraw_pane_of(w: WindowId, id: u32) -> Option<*mut WindowPane> {
     unsafe { window_panes(w).find(|&wp| (*wp).id == id) }
 }
 
 /// What a redraw needs besides the scene. The client is a parameter of
 /// the drawing functions, the context keeps no pointer to it.
 struct DrawCtx {
-    w: *mut Window,
+    w: WindowId,
     cs: Rc<ClientScene>,
     /// The window's active pane.
     active: *mut WindowPane,
@@ -295,7 +301,7 @@ impl DrawCtx {
 unsafe fn redraw_set_draw_context(c: &Client, cs: Rc<ClientScene>, flags: RedrawFlags) -> DrawCtx {
     unsafe {
         let s = client_session(c);
-        let w = winlink_window(session_curw_id(s));
+        let w = winlink_window_id(session_curw_id(s));
         let marked_wp = MARKED_PANE.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         DrawCtx {
             w,
@@ -344,7 +350,7 @@ unsafe fn redraw_get_default_border_style(d: &mut DrawCtx, c: &Client) -> (GridC
             return found;
         }
         let s = client_session(c);
-        let oo = (*d.w).options;
+        let oo = window_options(d.w);
         let ft = format_create_defaults(null_mut(), Some(c), s, session_curw_id(s), null_mut());
         let mut gc = GRID_DEFAULT_CELL;
         style_add(&mut gc, oo, "pane-border-style", Some(&ft));
@@ -412,8 +418,8 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: &Client, span: &Span, x: u
                 let (style, lines) = redraw_get_default_border_style(d, c);
                 gc = style;
                 match span.data {
-                    SpanData::Outside => window_get_fill_cell(&*d.w, false, &mut gc),
-                    SpanData::Empty => window_get_fill_cell(&*d.w, true, &mut gc),
+                    SpanData::Outside => drop(with_window(d.w, |w| window_get_fill_cell(w, false, &mut gc))),
+                    SpanData::Empty => drop(with_window(d.w, |w| window_get_fill_cell(w, true, &mut gc))),
                     SpanData::Border(_) => window_get_border_cell(null_mut(), lines, cell_type, &mut gc),
                     _ => window_get_border_cell(null_mut(), PaneLines::Single, cell_type, &mut gc),
                 }
@@ -662,7 +668,7 @@ unsafe fn redraw_draw_client(c: &Client, d: &mut DrawCtx, panes: &[*mut WindowPa
                 }
             }
         }
-        if (*d.w).menu.is_some() && flags.intersects(RedrawFlags::MENU) {
+        if window_menu(d.w).is_some() && flags.intersects(RedrawFlags::MENU) {
             redraw_draw_menu_lines(d, c);
         }
 
@@ -721,7 +727,7 @@ unsafe fn redraw_draw(id: ClientId, wp: *mut WindowPane, mut flags: RedrawFlags)
         }
 
         let planned = with_client(id, |c| {
-            let w = winlink_window(session_curw_id(client_session(c)));
+            let w = winlink_window_id(session_curw_id(client_session(c)));
             let (cs, built) = redraw_get_scene(c);
             let mut d = redraw_set_draw_context(c, cs.clone(), flags);
             let panes: Vec<*mut WindowPane> = window_panes(w).collect();

@@ -59,7 +59,7 @@ use crate::server::fns::{
     server_status_session, server_status_session_group, server_status_window, server_unlink_window,
     server_unzoom_window,
 };
-use crate::server::state::{client_exists, each_client_mut, session_exists, with_client, with_client_mut, with_client_opt};
+use crate::server::state::{client_exists, each_client_mut, session_exists, with_client, with_client_mut, with_client_opt, with_window, with_window_mut};
 use crate::server::{
     MARKED_PANE, server_check_marked, server_clear_marked, server_is_marked,
     server_set_marked,
@@ -74,17 +74,7 @@ use crate::tty::tty_window_bigger;
 use crate::window::border::{PaneLines, PaneStatus, window_set_fill_cells};
 use crate::window::names::default_window_name;
 use crate::window::resize::recalculate_sizes;
-use crate::window::{
-    PaneId, Window, WindowId, WindowPane, WindowPaneFlags, pane_from_id, window_active_pane,
-    window_active_pane_is_over_zoom, window_apply, window_count_panes, window_create,
-    window_fire_pane_moved, window_get_pane_lines, window_get_pane_status, window_pane_find,
-    window_pane_find_by_id, window_pane_has_border, window_pane_is_floating, window_pane_ptr,
-    window_pane_set_window, window_pane_stack_remove, window_pane_start_input, window_pane_visible,
-    window_pane_window, window_panes, window_pop_zoom, window_push_zoom,
-    window_redraw_active_switch, window_remove_pane, window_set_active_pane, window_set_name,
-    window_take_pane, window_unzoom, window_zoom, winlink_find_by_index, winlink_find_by_window,
-    winlink_of, winlink_shuffle_up, winlink_window,
-};
+use crate::window::{PaneId, Window, WindowId, WindowPane, WindowPaneFlags, pane_from_id, pane_window_id, window_active_pane, window_active_pane_is_over_zoom, window_apply, window_create, window_fire_pane_moved, window_modal, window_options, window_pane_find, window_pane_find_by_id, window_pane_floats, window_pane_has_border, window_pane_ids, window_pane_lines_of, window_pane_ptr, window_pane_set_window, window_pane_stack_remove, window_pane_start_input, window_pane_status_of, window_pane_visible, window_panes, window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_remove_pane, window_set_active_pane, window_set_name, window_take_pane, window_unzoom, window_zoom, window_zoomed, winlink_find_by_index, winlink_find_by_window, winlink_of, winlink_shuffle_up, winlink_window_id};
 use crate::tmux::GLOBAL_S_OPTIONS;
 
 /// The spawn context for `req` from the command of `item`, with
@@ -143,7 +133,7 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 keep,
                 filter,
             } => {
-                let w = winlink_window(winlink);
+                let w = winlink_window_id(winlink);
                 let s = session.filter(|&id| session_exists(id));
                 // Filters come from C strings and hold no NUL.
                 let filter = filter.map(|f| CString::new(f).expect("filter with a NUL"));
@@ -158,19 +148,19 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 server_redraw_window(w);
             }
             PaneOp::Rotate { winlink, down, zoom } => {
-                let w = winlink_window(winlink);
+                let w = winlink_window_id(winlink);
                 let current = cmdq_get_current(item);
                 let wl = winlink;
 
                 window_push_zoom(w, false, zoom);
-                let (events, next) = (*w).state.rotate(down);
+                let (events, next) = with_window_mut(w, |w| w.state.rotate(down)).ok_or("window is gone")?;
                 window_apply(w, events);
                 let wp = window_pane_ptr(Some(next));
 
                 window_set_active_pane(w, wp, 1);
                 *current = CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty());
                 window_pop_zoom(w);
-                redraw_invalidate_scene(&*w);
+                with_window(w, redraw_invalidate_scene);
                 server_redraw_window(w);
             }
             PaneOp::Swap {
@@ -182,14 +172,14 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 detached,
                 zoom,
             } => {
-                let dst_w = winlink_window(target);
+                let dst_w = winlink_window_id(target);
                 let dst_wp = window_pane_ptr(Some(target_pane));
-                let mut src_w = winlink_window(source);
+                let mut src_w = winlink_window_id(source);
                 let mut src_wp = window_pane_ptr(Some(source_pane));
                 let dst_idx = winlink_of(Some(target)).idx;
                 let src_idx = winlink_of(Some(source)).idx;
 
-                if (*src_w).state.modal == Some(source_pane) || (*dst_w).state.modal == Some(target_pane) {
+                if window_modal(src_w) == Some(source_pane) || window_modal(dst_w) == Some(target_pane) {
                     return Err("pane is modal".into());
                 }
 
@@ -198,7 +188,7 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 }
 
                 if with != SwapWith::Source {
-                    if window_pane_is_floating(&*dst_w, target_pane) {
+                    if window_pane_floats(dst_w, target_pane) {
                         let way = if with == SwapWith::Next { "down" } else { "up" };
                         if window_pop_zoom(dst_w) {
                             server_redraw_window(dst_w);
@@ -207,7 +197,7 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                     }
                     src_w = dst_w;
                     let forward = with == SwapWith::Next;
-                    src_wp = window_pane_ptr(Some((*dst_w).state.neighbour(target_pane, forward)));
+                    src_wp = window_pane_ptr(with_window(dst_w, |w| w.state.neighbour(target_pane, forward)));
                 }
 
                 if src_w != dst_w && window_push_zoom(src_w, false, zoom) {
@@ -221,17 +211,21 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                     // The order, the cells and the places.
                     let (src_id, dst_id) = (PaneId((*src_wp).id), PaneId((*dst_wp).id));
                     let events = if src_w == dst_w {
-                        (*src_w).state.swap_panes(src_id, dst_id)
+                        with_window_mut(src_w, |w| w.state.swap_panes(src_id, dst_id))
                     } else {
-                        (*src_w).state.swap_panes_with(src_id, &mut (*dst_w).state, dst_id)
-                    };
+                        with_window_mut(src_w, |src| {
+                            with_window_mut(dst_w, |dst| src.state.swap_panes_with(src_id, &mut dst.state, dst_id))
+                        })
+                        .flatten()
+                    }
+                    .ok_or("window is gone")?;
 
-                    window_pane_set_window(src_wp, dst_w);
-                    options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
+                    window_pane_set_window(src_wp, Some(dst_w));
+                    options_set_parent(&mut *(*src_wp).options, window_options(dst_w));
                     (*src_wp).flags |=
                         WindowPaneFlags::PANE_STYLECHANGED | WindowPaneFlags::PANE_THEMECHANGED;
-                    window_pane_set_window(dst_wp, src_w);
-                    options_set_parent(&mut *(*dst_wp).options, (*src_w).options);
+                    window_pane_set_window(dst_wp, Some(src_w));
+                    options_set_parent(&mut *(*dst_wp).options, window_options(src_w));
                     (*dst_wp).flags |=
                         WindowPaneFlags::PANE_STYLECHANGED | WindowPaneFlags::PANE_THEMECHANGED;
 
@@ -258,8 +252,8 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                         colour_palette_from_option(Some(&mut (*src_wp).term.palette), (*src_wp).options);
                         colour_palette_from_option(Some(&mut (*dst_wp).term.palette), (*dst_wp).options);
                     }
-                    redraw_invalidate_scene(&*src_w);
-                    redraw_invalidate_scene(&*dst_w);
+                    with_window(src_w, redraw_invalidate_scene);
+                    with_window(dst_w, redraw_invalidate_scene);
                     server_redraw_window(src_w);
                     server_redraw_window(dst_w);
                     if src_w != dst_w {
@@ -281,21 +275,21 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
             }
             PaneOp::LastPane { winlink, input, zoom } => {
                 let wl = winlink;
-                let w = winlink_window(wl);
+                let w = winlink_window_id(wl);
                 let current = cmdq_get_current(item);
-                let Some(last) = (*w).state.last_pane() else {
+                let Some(last) = with_window(w, |w| w.state.last_pane()).flatten() else {
                     return Err("no last pane".into());
                 };
                 let lastwp = window_pane_ptr(Some(last));
                 match input {
                     Some(on) => {
                         (*lastwp).flags.set(WindowPaneFlags::PANE_INPUTOFF, !on);
-                        server_redraw_window_borders(window_pane_window(lastwp));
-                        server_status_window(window_pane_window(lastwp));
+                        server_redraw_window_borders(pane_window_id(lastwp));
+                        server_status_window(pane_window_id(lastwp));
                     }
                     None => {
                         // Only a pane the zoom hides unzooms it (3.8).
-                        let visible = (*w).state.shown_for_select(last);
+                        let visible = with_window(w, |w| w.state.shown_for_select(last)) == Some(true);
                         if !visible && window_push_zoom(w, false, zoom) {
                             server_redraw_window(w);
                         }
@@ -360,13 +354,13 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                         (*changed).flags |= WindowPaneFlags::PANE_REDRAW
                             | WindowPaneFlags::PANE_STYLECHANGED
                             | WindowPaneFlags::PANE_THEMECHANGED;
-                        server_redraw_window_borders(window_pane_window(changed));
-                        server_status_window(window_pane_window(changed));
+                        server_redraw_window_borders(pane_window_id(changed));
+                        server_status_window(pane_window_id(changed));
                     }
                 }
                 // Marking a floating pane brings it to the top (3.8).
-                let w = window_pane_window(wp);
-                if window_pane_is_floating(&*w, pane) {
+                let w = pane_window_id(wp);
+                if window_pane_floats(w, pane) {
                     window_redraw_active_switch(w, wp);
                     window_set_active_pane(w, wp, 1);
                 }
@@ -391,8 +385,8 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
             PaneOp::ResizeByMouse => start_mouse_drag(item, true),
             PaneOp::MoveByMouse => start_mouse_drag(item, false),
             PaneOp::ToggleZoom { winlink, pane } => {
-                let w = winlink_window(winlink);
-                if (*w).state.zoomed {
+                let w = winlink_window_id(winlink);
+                if window_zoomed(w) {
                     window_unzoom(w, 1);
                 } else {
                     window_zoom(window_pane_ptr(Some(pane)));
@@ -424,8 +418,8 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 }
                 if let Some(wp) = pane_from_id(pane) {
                     (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
-                    server_redraw_window_borders(window_pane_window(wp));
-                    server_status_window(window_pane_window(wp));
+                    server_redraw_window_borders(pane_window_id(wp));
+                    server_status_window(pane_window_id(wp));
                 }
             }
         }
@@ -438,7 +432,7 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
     unsafe {
         let current = cmdq_get_current(item);
         let wl = select.winlink;
-        let w = winlink_window(wl);
+        let w = winlink_window_id(wl);
         let s = select.session.filter(|&id| session_exists(id));
         let mut wp = window_pane_ptr(Some(select.pane));
         let oo = (*wp).options;
@@ -469,8 +463,8 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
 
         if let Some(on) = select.input {
             (*wp).flags.set(WindowPaneFlags::PANE_INPUTOFF, !on);
-            server_redraw_window_borders(window_pane_window(wp));
-            server_status_window(window_pane_window(wp));
+            server_redraw_window_borders(pane_window_id(wp));
+            server_status_window(pane_window_id(wp));
             return Ok(());
         }
 
@@ -478,8 +472,8 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
             let title = format_single_from_target(item, template);
             if (*wp).term.base.set_title(title.as_slice(), false) {
                 input_fire_pane_title_changed(wp, &String::from_utf8_lossy(&title));
-                server_redraw_window_borders(window_pane_window(wp));
-                server_status_window(window_pane_window(wp));
+                server_redraw_window_borders(pane_window_id(wp));
+                server_status_window(pane_window_id(wp));
             }
             return Ok(());
         }
@@ -488,7 +482,7 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
             return Ok(());
         }
         // Only a pane the zoom hides unzooms it (3.8).
-        let visible = (*w).state.shown_for_select(PaneId((*wp).id));
+        let visible = with_window(w, |w| w.state.shown_for_select(PaneId((*wp).id))) == Some(true);
         if !visible && window_push_zoom(w, false, select.zoom) {
             server_redraw_window(w);
         }
@@ -509,21 +503,21 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
 /// that shows `w` and is smaller than it all of it (the offset may
 /// change), otherwise the borders, and the status lines of clients
 /// whose session has `w`.
-unsafe fn select_pane_redraw(w: *mut Window) {
+unsafe fn select_pane_redraw(w: WindowId) {
     unsafe {
         each_client_mut(|c| {
             let s = client_session(c);
             if s.is_none() || c.flags.intersects(ClientFlag::CONTROL) {
                 return;
             }
-            let shows_w = winlink_window(session_curw_id(s)) == w;
+            let shows_w = winlink_window_id(session_curw_id(s)) == w;
             if shows_w && tty_window_bigger(c) {
                 server_redraw_client(c);
             } else {
                 if shows_w {
                     c.flags |= ClientFlag::REDRAWBORDERS;
                 }
-                if session_has(s, &*w) {
+                if session_has(s, w) {
                     c.flags |= ClientFlag::REDRAWSTATUS;
                 }
             }
@@ -536,37 +530,41 @@ unsafe fn select_pane_redraw(w: *mut Window) {
 /// error stops what is left.
 unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
     unsafe {
-        let w = winlink_window(resize.winlink);
+        let w = winlink_window_id(resize.winlink);
         let wp = window_pane_ptr(Some(resize.pane));
         // A floating pane is resized over a zoomed window (3.8). A zoom
         // hides the floating panes, so this unzooms for one of those,
         // which floats once it is shown.
-        if !window_pane_is_floating(&*w, resize.pane) {
+        if !window_pane_floats(w, resize.pane) {
             server_unzoom_window(w);
         }
-        let floating = window_pane_is_floating(&*w, resize.pane);
-        let no_lines = !window_pane_has_border(&*w, &*wp);
+        let floating = window_pane_floats(w, resize.pane);
+        let Some((no_lines, wsx, wsy)) =
+            with_window(w, |w| (!window_pane_has_border(w, &*wp), w.state.sx, w.state.sy))
+        else {
+            return Err("window is gone".to_string());
+        };
 
         // A zoomed window was unzoomed, which may have replaced the
         // pane's cell.
         let lc = pane_layout_cell(wp);
 
         if let Some(width) = &resize.width {
-            let x = size_percentage(width, (*w).state.sx).map_err(|cause| format!("width {cause}"))?;
+            let x = size_percentage(width, wsx).map_err(|cause| format!("width {cause}"))?;
             if floating {
-                resize_floating_to(&mut *w, resize.pane, LayoutType::LeftRight, x as u32, no_lines)?;
+                with_window_mut(w, |w| resize_floating_to(w, resize.pane, LayoutType::LeftRight, x as u32, no_lines)).unwrap_or(Ok(()))?;
             } else {
                 layout_resize_pane_to(wp, LayoutType::LeftRight, x as u32);
             }
         }
         if let Some(height) = &resize.height {
-            let mut y = size_percentage(height, (*w).state.sy).map_err(|cause| format!("height {cause}"))?;
+            let mut y = size_percentage(height, wsy).map_err(|cause| format!("height {cause}"))?;
 
-            if status_line_next_to(window_get_pane_status(&*w), (*wp).yoff, (*wp).sy, (*w).state.sy) {
+            if status_line_next_to(window_pane_status_of(w), (*wp).yoff, (*wp).sy, wsy) {
                 y = y.saturating_add(1);
             }
             if floating {
-                resize_floating_to(&mut *w, resize.pane, LayoutType::TopBottom, y as u32, no_lines)?;
+                with_window_mut(w, |w| resize_floating_to(w, resize.pane, LayoutType::TopBottom, y as u32, no_lines)).unwrap_or(Ok(()))?;
             } else {
                 layout_resize_pane_to(wp, LayoutType::TopBottom, y as u32);
             }
@@ -587,13 +585,11 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
             if floating {
                 // A floating pane grows by the adjustment, at its left or
                 // top edge for -L and -U.
-                let changed = (*w)
-                    .state
-                    .layout
-                    .resize_floating_pane(resize.pane, type_, adjust, opposite)
+                let changed = with_window_mut(w, |w| w.state.layout.resize_floating_pane(resize.pane, type_, adjust, opposite))
+                    .unwrap_or(Ok(false))
                     .map_err(|cause| format!("adjustment {cause}"))?;
                 if changed {
-                    redraw_invalidate_scene(&*w);
+                    with_window(w, redraw_invalidate_scene);
                 }
                 continue;
             }
@@ -604,10 +600,10 @@ unsafe fn resize_pane(resize: ResizePane) -> Result<(), String> {
             layout_resize_pane(wp, type_, adjust, true);
         }
 
-        if lc.and_then(|id| (*w).state.layout.cell(id)).is_some_and(|cell| cell.parent.is_some()) {
-            layout_fix_offsets(&mut *w);
+        if with_window(w, |w| lc.and_then(|id| w.state.layout.cell(id)).is_some_and(|cell| cell.parent.is_some())) == Some(true) {
+            with_window_mut(w, layout_fix_offsets);
         }
-        layout_fix_panes(&*w, null_mut());
+        layout_fix_panes(w, null_mut());
         events_fire_window("window-layout-changed", w);
         server_redraw_window(w);
         Ok(())
@@ -661,7 +657,7 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: ClientId, m: &MouseEvent) {
             with_client_mut(c, |c| c.mouse.drag_update = None);
             return;
         };
-        let w: *mut Window = winlink_window(wl);
+        let w: WindowId = winlink_window_id(wl);
 
         // The window's line of a mouse line: below a status line at the
         // top, or no further than one at the bottom.
@@ -679,11 +675,10 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: ClientId, m: &MouseEvent) {
         let (lx, ly) = (m.report.lx + m.ox, row(m.report.ly));
 
         for offset in OFFSETS {
-            let lc = layout_search_by_border(
-                &*w,
-                (lx as i32 + offset[0]).max(0) as u32,
-                (ly as i32 + offset[1]).max(0) as u32,
-            );
+            let lc = with_window(w, |w| {
+                layout_search_by_border(w, (lx as i32 + offset[0]).max(0) as u32, (ly as i32 + offset[1]).max(0) as u32)
+            })
+            .flatten();
             if let Some(lc) = lc
                 && !cells.contains(&lc)
             {
@@ -695,8 +690,12 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: ClientId, m: &MouseEvent) {
         }
 
         for lc in cells {
-            let parent = (*w).state.layout.cell(lc).and_then(|c| c.parent).expect("a border has a parent");
-            let type_ = (*w).state.layout.cell(parent).expect("a parent cell").type_;
+            let Some(type_) = with_window(w, |w| {
+                let parent = w.state.layout.cell(lc).and_then(|c| c.parent).expect("a border has a parent");
+                w.state.layout.cell(parent).expect("a parent cell").type_
+            }) else {
+                return;
+            };
             if y != ly && type_ == LayoutType::TopBottom {
                 layout_resize_layout(w, lc, type_, y as i32 - ly as i32, false);
                 resized = true;
@@ -735,8 +734,8 @@ unsafe fn start_mouse_drag(item: *mut CmdqItem, resize: bool) {
             with_client_mut(c, |c| c.mouse.take_drag(drag, None));
         };
         let wp = wp.as_ptr();
-        let w = winlink_window(wl);
-        let floating = window_pane_is_floating(&*w, PaneId((*wp).id));
+        let w = winlink_window_id(wl);
+        let floating = window_pane_floats(w, PaneId((*wp).id));
         if resize && !floating {
             take(MouseDrag::ResizePane);
             resize_pane_mouse_update(c, &event.m);
@@ -780,13 +779,13 @@ fn mouse_drag_points(m: &MouseEvent) -> ((i32, i32), (i32, i32)) {
 /// The floating pane under the mouse of a drag, its window and its cell.
 /// None stops the drag: the pane is gone or no longer floats (3.8 would
 /// resize whatever cell it has then).
-unsafe fn mouse_floating_pane(c: ClientId, m: &MouseEvent) -> Option<(*mut WindowPane, *mut Window, LayoutCellId)> {
+unsafe fn mouse_floating_pane(c: ClientId, m: &MouseEvent) -> Option<(*mut WindowPane, WindowId, LayoutCellId)> {
     unsafe {
         let found = cmd_mouse_pane(m).and_then(|MousePane { wp, wl, .. }| {
-            let w = winlink_window(wl);
+            let w = winlink_window_id(wl);
             let pane = PaneId((*wp.as_ptr()).id);
-            window_pane_is_floating(&*w, pane)
-                .then(|| (*w).state.layout.pane_cell(pane))
+            window_pane_floats(w, pane)
+                .then(|| with_window(w, |w| w.state.layout.pane_cell(pane)).flatten())
                 .flatten()
                 .map(|lc| (wp.as_ptr(), w, lc))
         });
@@ -798,10 +797,10 @@ unsafe fn mouse_floating_pane(c: ClientId, m: &MouseEvent) -> Option<(*mut Windo
 }
 
 /// Sets the size and place of floating cell `lc` of `w` and redraws.
-unsafe fn mouse_set_floating(w: *mut Window, lc: LayoutCellId, sx: i32, sy: i32, xoff: i32, yoff: i32) {
+unsafe fn mouse_set_floating(w: WindowId, lc: LayoutCellId, sx: i32, sy: i32, xoff: i32, yoff: i32) {
     unsafe {
-        (*w).state.layout.set_size(lc, sx as u32, sy as u32, xoff, yoff);
-        layout_fix_panes(&*w, null_mut());
+        with_window_mut(w, |w| w.state.layout.set_size(lc, sx as u32, sy as u32, xoff, yoff));
+        layout_fix_panes(w, null_mut());
         server_redraw_window(w);
         server_redraw_window_borders(w);
     }
@@ -817,8 +816,12 @@ pub(crate) unsafe fn resize_floating_mouse_update(c: ClientId, m: &MouseEvent) {
         let Some((wp, w, lc)) = mouse_floating_pane(c, m) else {
             return;
         };
-        let cell = (*w).state.layout.cell(lc).expect("a cell");
-        let (gsx, gsy, gx, gy) = (cell.sx as i32, cell.sy as i32, cell.xoff, cell.yoff);
+        let Some((gsx, gsy, gx, gy)) = with_window(w, |w| {
+            let cell = w.state.layout.cell(lc).expect("a cell");
+            (cell.sx as i32, cell.sy as i32, cell.xoff, cell.yoff)
+        }) else {
+            return;
+        };
         let (xoff, yoff, sx, sy) = ((*wp).xoff, (*wp).yoff, (*wp).sx as i32, (*wp).sy as i32);
         // No scrollbars yet (ENG-118).
         let (left, right) = (xoff - 1, xoff + sx);
@@ -871,8 +874,12 @@ pub(crate) unsafe fn move_floating_mouse_update(c: ClientId, m: &MouseEvent) {
         };
         let ((x, y), (lx, ly)) = mouse_drag_points(m);
         if x != lx || y != ly {
-            let cell = (*w).state.layout.cell(lc).expect("a cell");
-            let (sx, sy, xoff, yoff) = (cell.sx as i32, cell.sy as i32, cell.xoff, cell.yoff);
+            let Some((sx, sy, xoff, yoff)) = with_window(w, |w| {
+                let cell = w.state.layout.cell(lc).expect("a cell");
+                (cell.sx as i32, cell.sy as i32, cell.xoff, cell.yoff)
+            }) else {
+                return;
+            };
             mouse_set_floating(w, lc, sx, sy, xoff + (x - lx), yoff + (y - ly));
         }
     }
@@ -891,9 +898,9 @@ pub(crate) unsafe fn new_pane_mouse_update(c: ClientId, m: &MouseEvent) {
         };
         let wp = window_pane_find_by_id(id.0);
         let found = (!wp.is_null())
-            .then(|| window_pane_window(wp))
+            .then(|| pane_window_id(wp))
             .and_then(|w| {
-                window_pane_is_floating(&*w, id).then(|| (*w).state.layout.pane_cell(id)).flatten().map(|lc| (w, lc))
+                window_pane_floats(w, id).then(|| with_window(w, |w| w.state.layout.pane_cell(id)).flatten()).flatten().map(|lc| (w, lc))
             });
         let Some((w, lc)) = found else {
             with_client_mut(c, |c| c.mouse.drag_update = None);
@@ -901,7 +908,7 @@ pub(crate) unsafe fn new_pane_mouse_update(c: ClientId, m: &MouseEvent) {
         };
         let ((x, y), _) = mouse_drag_points(m);
         let (start_x, start_y) = (start_x as i32, start_y as i32);
-        let border = i32::from(window_pane_has_border(&*w, &*wp));
+        let border = i32::from(with_window(w, |w| window_pane_has_border(w, &*wp)) == Some(true));
 
         // C's unsigned sizes: a size of 0 wraps and is clamped below.
         let (xoff, mut sx) = if x >= start_x {
@@ -935,14 +942,14 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
         let dst_s = join.session.filter(|&id| session_exists(id));
         let dst_wl = Some(join.target);
         let dst_wp = window_pane_ptr(Some(join.target_pane));
-        let dst_w = winlink_window(dst_wl);
+        let dst_w = winlink_window_id(dst_wl);
         let dst_idx = winlink_of(dst_wl).idx;
 
         let src_wl = Some(join.source);
         let src_wp = window_pane_ptr(Some(join.source_pane));
-        let src_w = winlink_window(src_wl);
+        let src_w = winlink_window_id(src_wl);
 
-        if (*src_w).state.modal == Some(join.source_pane) || (*dst_w).state.modal == Some(join.target_pane) {
+        if window_modal(src_w) == Some(join.source_pane) || window_modal(dst_w) == Some(join.target_pane) {
             return Err("pane is modal".into());
         }
 
@@ -951,7 +958,7 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
 
         if src_wp == dst_wp {
             // A floating pane joins the tiled panes of its window.
-            if window_pane_is_floating(&*src_w, join.source_pane) {
+            if window_pane_floats(src_w, join.source_pane) {
                 return tile_pane(src_w, src_wp, join.detached);
             }
             return Err("source and target panes must be different".into());
@@ -974,17 +981,18 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
         window_take_pane(src_w, src_wp, src_w != dst_w);
         let src = PaneId((*src_wp).id);
 
-        window_pane_set_window(src_wp, dst_w);
-        options_set_parent(&mut *(*src_wp).options, (*dst_w).options);
+        window_pane_set_window(src_wp, Some(dst_w));
+        options_set_parent(&mut *(*src_wp).options, window_options(dst_w));
         (*src_wp).flags |=
             WindowPaneFlags::PANE_STYLECHANGED | WindowPaneFlags::PANE_THEMECHANGED;
-        window_apply(dst_w, (*dst_w).state.join_in(src, join.target_pane, join.before, lc));
+        let events = with_window_mut(dst_w, |w| w.state.join_in(src, join.target_pane, join.before, lc));
+        window_apply(dst_w, events.unwrap_or_default());
         colour_palette_from_option(Some(&mut (*src_wp).term.palette), (*src_wp).options);
 
         recalculate_sizes();
 
-        redraw_invalidate_scene(&*src_w);
-        redraw_invalidate_scene(&*dst_w);
+        with_window(src_w, redraw_invalidate_scene);
+        with_window(dst_w, redraw_invalidate_scene);
         server_redraw_window(src_w);
         server_redraw_window(dst_w);
 
@@ -1000,7 +1008,7 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
         }
 
         window_fire_pane_moved(src_wp, src_w, winlink_of(src_wl).idx, dst_w, dst_idx);
-        if window_count_panes(&*src_w) == 0 {
+        if window_pane_ids(src_w).is_empty() {
             server_kill_window(src_w, 1);
         } else {
             events_fire_window("window-layout-changed", src_w);
@@ -1016,19 +1024,19 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
 ///
 /// # Safety
 /// `w` must be a valid window and `wp` one of its panes.
-unsafe fn tile_pane(w: *mut Window, wp: *mut WindowPane, detached: bool) -> Result<(), String> {
+unsafe fn tile_pane(w: WindowId, wp: *mut WindowPane, detached: bool) -> Result<(), String> {
     unsafe {
-        if (*w).state.zoomed {
+        if window_zoomed(w) {
             return Err("can't tile a pane while window is zoomed".into());
         }
-        let status = window_get_pane_status(&*w);
-        (*w).state.tile_pane(PaneId((*wp).id), status)?;
+        let status = window_pane_status_of(w);
+        with_window_mut(w, |w| w.state.tile_pane(PaneId((*wp).id), status)).unwrap_or(Ok(()))?;
         if !detached {
             window_set_active_pane(w, wp, 1);
         }
-        layout_fix_offsets(&mut *w);
-        layout_fix_panes(&*w, null_mut());
-        redraw_invalidate_scene(&*w);
+        with_window_mut(w, layout_fix_offsets);
+        layout_fix_panes(w, null_mut());
+        with_window(w, redraw_invalidate_scene);
         events_fire_window("window-layout-changed", w);
         server_redraw_window(w);
         Ok(())
@@ -1044,30 +1052,33 @@ unsafe fn tile_pane(w: *mut Window, wp: *mut WindowPane, detached: bool) -> Resu
 /// its panes.
 unsafe fn float_pane(
     item: *mut CmdqItem,
-    w: *mut Window,
+    w: WindowId,
     wp: *mut WindowPane,
     geometry: &FloatingArgs,
     detached: bool,
 ) -> Result<(), String> {
     unsafe {
         let pane = PaneId((*wp).id);
-        if window_pane_is_floating(&*w, pane) {
+        if window_pane_floats(w, pane) {
             return Err("pane is already floating".into());
         }
-        if (*w).state.zoomed {
+        if window_zoomed(w) {
             return Err("can't float a pane while window is zoomed".into());
         }
-        let layout = &(*w).state.layout;
-        let start = layout.pane_cell(pane).and_then(|lc| layout.cell(lc)).expect("a pane with a cell").fg;
-        let g = layout_floating_args_parse(item, geometry, window_get_pane_lines(&*w), w, start)
+        let start = with_window(w, |w| {
+            let layout = &w.state.layout;
+            layout.pane_cell(pane).and_then(|lc| layout.cell(lc)).expect("a pane with a cell").fg
+        })
+        .ok_or("window is gone")?;
+        let g = layout_floating_args_parse(item, geometry, window_pane_lines_of(w), w, start)
             .map_err(|cause| format!("failed to float pane: {cause}"))?;
-        let status = window_get_pane_status(&*w);
-        (*w).state.float_pane(pane, g, status);
+        let status = window_pane_status_of(w);
+        with_window_mut(w, |w| w.state.float_pane(pane, g, status));
         if !detached {
             window_set_active_pane(w, wp, 1);
         }
-        layout_fix_offsets(&mut *w);
-        layout_fix_panes(&*w, null_mut());
+        with_window_mut(w, layout_fix_offsets);
+        layout_fix_panes(w, null_mut());
         events_fire_window("window-layout-changed", w);
         server_redraw_window(w);
         Ok(())
@@ -1082,15 +1093,17 @@ unsafe fn float_pane(
 /// must exist.
 unsafe fn move_floating(item: *mut CmdqItem, op: MoveFloating) -> Result<(), String> {
     unsafe {
-        let w = winlink_window(Some(op.winlink));
-        if !window_pane_is_floating(&*w, op.pane) {
+        let w = winlink_window_id(Some(op.winlink));
+        if !window_pane_floats(w, op.pane) {
             return Err("pane is not floating".into());
         }
-        let lc = (*w).state.layout.pane_cell(op.pane).expect("a floating pane has a cell");
-        let c = (*w).state.layout.cell(lc).expect("a cell");
-        let (sx, sy, old_x, old_y) = (c.sx as i32, c.sy as i32, c.xoff, c.yoff);
-        let (wx, wy) = ((*w).state.sx as i32, (*w).state.sy as i32);
-        let border = i32::from(window_pane_has_border(&*w, &*window_pane_ptr(Some(op.pane))));
+        let (lc, (sx, sy, old_x, old_y), (wx, wy), border) = with_window(w, |w| {
+            let lc = w.state.layout.pane_cell(op.pane).expect("a floating pane has a cell");
+            let c = w.state.layout.cell(lc).expect("a cell");
+            let border = i32::from(window_pane_has_border(w, &*window_pane_ptr(Some(op.pane))));
+            (lc, (c.sx as i32, c.sy as i32, c.xoff, c.yoff), (w.state.sx as i32, w.state.sy as i32), border)
+        })
+        .ok_or("window is gone")?;
         let (mut xoff, mut yoff) = (old_x, old_y);
         match op.how {
             FloatingMove::Place(place) => {
@@ -1098,16 +1111,16 @@ unsafe fn move_floating(item: *mut CmdqItem, op: MoveFloating) -> Result<(), Str
                 match layout::floating::place(&place, wx, wy, sx, sy, border) {
                     Some((x, y)) => (xoff, yoff) = (x, y),
                     None => {
-                        if !(*w).state.restack(op.pane, &place) {
+                        if with_window_mut(w, |w| w.state.restack(op.pane, &place)) != Some(true) {
                             return Err(format!("unknown position: {place}"));
                         }
                     }
                 }
                 if (xoff, yoff) != (old_x, old_y) {
-                    (*w).state.layout.set_size(lc, sx as u32, sy as u32, xoff, yoff);
-                    layout_fix_panes(&*w, null_mut());
+                    with_window_mut(w, |w| w.state.layout.set_size(lc, sx as u32, sy as u32, xoff, yoff));
+                    layout_fix_panes(w, null_mut());
                 }
-                redraw_invalidate_scene(&*w);
+                with_window(w, redraw_invalidate_scene);
                 events_fire_window("window-layout-changed", w);
                 server_redraw_window(w);
             }
@@ -1116,8 +1129,8 @@ unsafe fn move_floating(item: *mut CmdqItem, op: MoveFloating) -> Result<(), Str
                 let text = std::str::from_utf8(&z).unwrap_or("\u{fffd}");
                 let z = tmux_compat::strtonum_(text, 0, i64::from(u32::MAX))
                     .map_err(|errstr| format!("z-index {}", errstr.to_string_lossy()))?;
-                (*w).state.set_zindex(op.pane, z as u32);
-                redraw_invalidate_scene(&*w);
+                with_window_mut(w, |w| w.state.set_zindex(op.pane, z as u32));
+                with_window(w, redraw_invalidate_scene);
                 events_fire_window("window-layout-changed", w);
                 server_redraw_window(w);
             }
@@ -1150,8 +1163,8 @@ unsafe fn move_floating(item: *mut CmdqItem, op: MoveFloating) -> Result<(), Str
                     }
                 }
                 if (xoff, yoff) != (old_x, old_y) {
-                    (*w).state.layout.set_size(lc, sx as u32, sy as u32, xoff, yoff);
-                    layout_fix_panes(&*w, null_mut());
+                    with_window_mut(w, |w| w.state.layout.set_size(lc, sx as u32, sy as u32, xoff, yoff));
+                    layout_fix_panes(w, null_mut());
                     events_fire_window("window-layout-changed", w);
                     server_redraw_window(w);
                 }
@@ -1175,11 +1188,10 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
             return Ok(());
         };
         let wp = window_pane_ptr(Some(op.source_pane));
-        let mut w = winlink_window(src_wl);
+        let mut w = winlink_window_id(src_wl);
         let old_w = w;
-        let old_idx = src_wl.idx;
 
-        if (*w).state.modal == Some(op.source_pane) {
+        if window_modal(w) == Some(op.source_pane) {
             return Err("pane is modal".into());
         }
 
@@ -1189,27 +1201,26 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
 
         let mut idx = op.index.unwrap_or(-1);
 
-        let before = op.before;
-        if op.after || before {
+        if op.after || op.before {
             let target = op.target.or_else(|| session_curw_id(Some(dst_s)));
-            idx = winlink_shuffle_up(dst_s, target, before);
+            idx = winlink_shuffle_up(dst_s, target, op.before);
             if idx == -1 {
                 return Err(QuietError.into());
             }
         }
         server_unzoom_window(w);
 
-        if window_count_panes(&*w) == 1 {
+        if window_pane_ids(w).len() == 1 {
             server_link_window(src_s, src_wl, dst_s, idx, false, !op.detached)?;
             if let Some(name) = name {
                 window_set_name(w, name, false);
-                (*(*w).options).set_number("automatic-rename", 0);
+                (*window_options(w)).set_number("automatic-rename", 0);
             }
             server_unlink_window(src_s, src_wl.id);
-            let Some(new_wl) = winlink_find_by_window(dst_s, WindowId((*w).id)) else {
+            let Some(new_wl) = winlink_find_by_window(dst_s, w) else {
                 return Err(QuietError.into());
             };
-            window_fire_pane_moved(wp, old_w, old_idx, w, new_wl.idx);
+            window_fire_pane_moved(wp, old_w, src_wl.idx, w, new_wl.idx);
             // -P prints here too (3.8).
             if let Some(template) = &op.print {
                 print_created(item, template.as_deref(), tc, Some(dst_s), Some(new_wl.id), wp);
@@ -1228,26 +1239,28 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         if MARKED_PANE.wp == Some(pane) {
             server_clear_marked();
         }
-        let status = window_get_pane_status(&*w);
-        window_apply(w, (*w).state.break_out(pane, status));
-        redraw_invalidate_scene(&*w);
+        let status = window_pane_status_of(w);
+        let broke = with_window_mut(w, |w| (w.state.break_out(pane, status), w.state.sx, w.state.sy, w.state.xpixel, w.state.ypixel));
+        let Some((events, sx, sy, xpixel, ypixel)) = broke else { return Ok(()) };
+        window_apply(w, events);
+        with_window(w, redraw_invalidate_scene);
 
-        let new_w = window_create((*w).state.sx, (*w).state.sy, (*w).state.xpixel, (*w).state.ypixel);
-        window_pane_set_window(wp, new_w);
+        let new_w = window_create(sx, sy, xpixel, ypixel);
+        window_pane_set_window(wp, Some(new_w));
         w = new_w;
 
-        options_set_parent(&mut *(*wp).options, (*w).options);
+        options_set_parent(&mut *(*wp).options, window_options(w));
         (*wp).flags |= WindowPaneFlags::PANE_STYLECHANGED | WindowPaneFlags::PANE_THEMECHANGED;
-        (*w).state.first_pane(pane);
-        (*w).latest = tc;
+        with_window_mut(w, |w| {
+            w.state.first_pane(pane);
+            w.latest = tc;
+        });
 
         match &name {
-            None => {
-                window_set_name(w, default_window_name(w).as_bytes(), false);
-            }
+            None => window_set_name(w, default_window_name(w).as_bytes(), false),
             Some(name) => {
                 window_set_name(w, name, false);
-                (*(*w).options).set_number("automatic-rename", 0);
+                (*window_options(w)).set_number("automatic-rename", 0);
             }
         }
         window_set_fill_cells(w);
@@ -1261,7 +1274,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         }
         let wl = winlink_of(Some(session_attach(dst_s, w, idx)?));
         events_fire_window("window-created", w);
-        window_fire_pane_moved(wp, old_w, old_idx, w, wl.idx);
+        window_fire_pane_moved(wp, old_w, src_wl.idx, w, wl.idx);
         if !op.detached {
             session_select(dst_s, wl.idx);
             *current = CmdFindState::from_session(dst_s, CmdFindFlags::empty());
@@ -1348,7 +1361,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         let tc = split.client.filter(|&id| client_exists(id));
         let s = split.session.filter(|&id| session_exists(id));
         let wl = Some(split.winlink);
-        let w = winlink_window(wl);
+        let w = winlink_window_id(wl);
         let wp = window_pane_ptr(Some(split.pane));
 
         let type_ = if split.horizontal {
@@ -1368,14 +1381,14 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
                 // are of the panes as they are tiled and a split that
                 // fails leaves the window unzoomed. -Z zooms it again
                 // after (layout_get_tiled_cell).
-                if !(*w).state.is_visible(split.pane) {
+                if with_window(w, |w| w.state.is_visible(split.pane)) != Some(true) {
                     restore_zoom = false;
                 }
                 if !restore_zoom {
                     window_unzoom(w, 1);
                 }
                 flags |= SPAWN_SPLIT;
-                window_pane_is_floating(&*w, split.pane)
+                window_pane_floats(w, split.pane)
             }
         };
         // new-pane -O makes the window's modal pane, which floats.
@@ -1387,7 +1400,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             if !floating {
                 return Err("modal pane must be floating".into());
             }
-            if (*w).state.modal.is_some() {
+            if window_modal(w).is_some() {
                 return Err("window already has a modal pane".into());
             }
         }
@@ -1404,7 +1417,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         if floating && matches!(split.kind, SplitKind::NewPane { over_zoom: true, .. }) {
             flags |= SPAWN_FLOATOVERZOOM;
         }
-        if (*w).state.zoomed && flags.intersects(SPAWN_FLOATOVERZOOM) {
+        if window_zoomed(w) && flags.intersects(SPAWN_FLOATOVERZOOM) {
             restore_zoom = true;
         }
 
@@ -1422,7 +1435,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         // -B gives the pane its own border lines, else they are the
         // window's.
         let lines = match &split.border_lines {
-            None => window_get_pane_lines(&*w),
+            None => window_pane_lines_of(w),
             Some(name) => {
                 let name = String::from_utf8_lossy(name);
                 let entry = options_search("pane-border-lines").expect("pane-border-lines is in the table");
@@ -1461,7 +1474,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             Ok(wp) => wp.as_ptr(),
             Err(cause) => {
                 if restore_zoom || !floating {
-                    window_pop_zoom(window_pane_window(wp));
+                    window_pop_zoom(pane_window_id(wp));
                 }
                 return Err(format!("create pane failed: {cause}").into());
             }
@@ -1516,9 +1529,9 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         if input {
             match window_pane_start_input(new_wp, item) {
                 Err(cause) => {
-                    window_remove_pane(window_pane_window(wp), new_wp);
+                    window_remove_pane(pane_window_id(wp), new_wp);
                     if restore_zoom || !floating {
-                        window_pop_zoom(window_pane_window(wp));
+                        window_pop_zoom(pane_window_id(wp));
                     }
                     return Err(cause.into());
                 }
@@ -1530,8 +1543,8 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             *current = CmdFindState::from_winlink_pane(wl, new_wp, CmdFindFlags::empty());
         }
         if restore_zoom || !floating {
-            window_pop_zoom(window_pane_window(wp));
-            server_redraw_window(window_pane_window(wp));
+            window_pop_zoom(pane_window_id(wp));
+            server_redraw_window(pane_window_id(wp));
         }
         if let Some(s) = s {
             server_redraw_session(s);

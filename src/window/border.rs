@@ -19,11 +19,9 @@ use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{Client, client_session};
 use crate::style::style_apply;
-use crate::window::{
-    Window, WindowPane, window_active_pane, window_pane_get_pane_lines, window_pane_index,
-    window_pane_window, winlink_window,
-};
+use crate::window::{Window, WindowId, WindowPane, pane_ptr_from_id, pane_window_id, window_active, window_active_pane, window_options, window_pane_get_pane_lines, window_pane_index, winlink_window_id};
 use crate::session::session_curw_id;
+use crate::server::state::{with_window, with_window_mut};
 
 /// Cell positions.
 #[repr(i32)]
@@ -97,22 +95,22 @@ pub const PANE_STATUS_BOTTOM_FLOATING: i64 = 4;
 /// otherwise the fill is the line drawing character for "no border".
 ///
 /// # Safety
-/// `w` must be a valid window.
-unsafe fn window_set_fill_cell(w: *mut Window, inside: bool) -> GridCell {
+/// The panes of window `w` must be valid.
+unsafe fn window_set_fill_cell(w: WindowId, inside: bool) -> GridCell {
     unsafe {
         let mut gc = cell::default_fill();
 
         let mut ft = format_create(
             None,
             null_mut(),
-            (FORMAT_WINDOW | (*w).id) as i32,
+            (FORMAT_WINDOW | w.0) as i32,
             FormatFlags::FORMAT_NOJOBS,
         );
-        format_defaults(&mut ft, None, None, None, NonNull::new(window_active_pane(w)));
+        format_defaults(&mut ft, None, None, None, NonNull::new(pane_ptr_from_id(window_active(w))));
         format_add!(&mut ft, "is_inside", "{}", i32::from(inside));
         format_add!(&mut ft, "is_outside", "{}", i32::from(!inside));
 
-        let value = options_get_string((*w).options, "fill-character");
+        let value = options_get_string(window_options(w), "fill-character");
         let expanded = format_expand(&ft, value.to_bytes());
 
         let mut s = Screen::new(1, 1, 0);
@@ -142,11 +140,15 @@ unsafe fn window_set_fill_cell(w: *mut Window, inside: bool) -> GridCell {
 /// window is made and when fill-character changes.
 ///
 /// # Safety
-/// `w` must be a valid window.
-pub unsafe fn window_set_fill_cells(w: *mut Window) {
+/// The panes of window `w` must be valid.
+pub unsafe fn window_set_fill_cells(w: WindowId) {
     unsafe {
-        (*w).inside_cell = window_set_fill_cell(w, true);
-        (*w).outside_cell = window_set_fill_cell(w, false);
+        let inside = window_set_fill_cell(w, true);
+        let outside = window_set_fill_cell(w, false);
+        with_window_mut(w, |w| {
+            w.inside_cell = inside;
+            w.outside_cell = outside;
+        });
     }
 }
 
@@ -181,7 +183,7 @@ pub unsafe fn window_get_border_cell(
 /// `wp` must be a valid pane.
 pub unsafe fn window_pane_get_border_cell(wp: *mut WindowPane, cell_type: CellType, gc: &mut GridCell) {
     unsafe {
-        let lines = window_pane_get_pane_lines(&*window_pane_window(wp), &*wp);
+        let lines = with_window(pane_window_id(wp), |w| window_pane_get_pane_lines(w, &*wp)).unwrap_or_default();
         window_get_border_cell(wp, lines, cell_type, gc);
     }
 }
@@ -197,7 +199,7 @@ pub unsafe fn window_pane_get_border_cell(wp: *mut WindowPane, cell_type: CellTy
 pub unsafe fn window_pane_get_border_style(wp: *mut WindowPane, c: &Client) -> GridCell {
     unsafe {
         let s = client_session(c);
-        let active = window_active_pane(winlink_window(session_curw_id(s)));
+        let active = window_active_pane(winlink_window_id(session_curw_id(s)));
         let (flag, saved, option) = if wp == active {
             (
                 &raw mut (*wp).active_border_gc_set,

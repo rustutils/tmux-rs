@@ -49,10 +49,7 @@ use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::links::WinlinkId;
 use crate::window::mode::{ModeCtx, WindowModeImpl, window_pane_mode_as};
-use crate::window::{
-    PaneId, WindowPane, WindowPaneFlags, pane_from_id, pane_id_from_ptr,
-    pane_ptr_from_id, window_pane_window, window_zoom,
-};
+use crate::window::{PaneId, WindowPane, WindowPaneFlags, pane_from_id, pane_id_from_ptr, pane_ptr_from_id, pane_window_id, window_options, window_zoom, window_zoomed};
 
 mod draw;
 mod tree;
@@ -548,10 +545,10 @@ pub unsafe fn mode_tree_zoom<D, I>(mode: &ChooseMode<D, I>, args: Option<&Args>)
         let wp: *mut WindowPane = pane_ptr_from_id(mode.wp);
 
         if args.is_some_and(|a| args_has(a, 'Z')) {
-            let zoomed = i32::from((*window_pane_window(wp)).state.zoomed);
+            let zoomed = i32::from(window_zoomed(pane_window_id(wp)));
             mode.zoomed.set(zoomed);
             if zoomed == 0 && window_zoom(wp) == 0 {
-                server_redraw_window(window_pane_window(wp));
+                server_redraw_window(pane_window_id(wp));
             }
         } else {
             mode.zoomed.set(-1);
@@ -626,7 +623,7 @@ unsafe fn mode_tree_free<D, I>(mode: &ChooseMode<D, I>) {
         if mode.zoomed.get() == 0
             && let Some(wp) = mode.wp.and_then(|id| pane_from_id(id))
         {
-            server_unzoom_window(window_pane_window(wp));
+            server_unzoom_window(pane_window_id(wp));
         }
     }
 
@@ -719,7 +716,7 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
     unsafe {
         let wp = pane_ptr_from_id(mode.wp);
         let s = mode.screen();
-        let oo = (*window_pane_window(wp)).options;
+        let oo = window_options(pane_window_id(wp));
 
         let mut look = TreeLook {
             view_name: mode.view_name.get(),

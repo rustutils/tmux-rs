@@ -26,7 +26,8 @@ use crate::links::Winlink;
 use crate::session::{SessionId, session_curw_id, session_find_by_id};
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_OPTIONS;
-use crate::window::{WindowId, WindowPane, window_active_pane, window_find_by_id, window_has_pane, window_pane_find_by_id, winlink_find_by_window, winlink_get, winlink_window};
+use crate::window::{WindowPane, window_active_pane, window_find_by_id, window_has_pane, window_pane_find_by_id, winlink_find_by_window, winlink_get};
+use crate::server::state::with_window;
 
 pub mod attach_session;
 pub mod bind_key;
@@ -716,22 +717,16 @@ pub unsafe fn cmd_mouse_at(wp: *mut WindowPane, m: &MouseEvent, last: bool) -> O
 /// is not in the session. None if the event is not valid or its session
 /// or window is gone.
 pub unsafe fn cmd_mouse_window(m: &MouseEvent) -> Option<(SessionId, Option<Winlink>)> {
-    unsafe {
-        if !m.valid {
-            return None;
-        }
-        let s = session_find_by_id(m.s?.0)?;
-        let wl = if let Some(window) = m.w {
-            let w = window_find_by_id(window.0);
-            if w.is_null() {
-                return None;
-            }
-            winlink_find_by_window(s, WindowId((*w).id))
-        } else {
-            session_curw_id(Some(s)).and_then(winlink_get)
-        };
-        Some((s, wl))
+    if !m.valid {
+        return None;
     }
+    let s = session_find_by_id(m.s?.0)?;
+    let wl = if let Some(window) = m.w {
+        winlink_find_by_window(s, window_find_by_id(window.0)?)
+    } else {
+        session_curw_id(Some(s)).and_then(winlink_get)
+    };
+    Some((s, wl))
 }
 
 /// The pane a mouse event is over, with its session and winlink
@@ -749,15 +744,15 @@ pub unsafe fn cmd_mouse_pane(m: &MouseEvent) -> Option<MousePane> {
         let wl = wl?;
         let wp = if let Some(pane) = m.wp {
             let wp = NonNull::new(window_pane_find_by_id(pane.0))?;
-            if !window_has_pane(&*winlink_window(wl), Some(pane)) {
+            if with_window(wl.window, |w| window_has_pane(w, Some(pane))) != Some(true) {
                 return None;
             }
             wp
         } else {
-            NonNull::new(window_active_pane(winlink_window(wl)))?
+            NonNull::new(window_active_pane(wl.window))?
         };
         // While there is a modal pane the mouse finds no other.
-        let modal = (*winlink_window(wl)).state.modal;
+        let modal = with_window(wl.window, |w| w.state.modal).flatten();
         if let Some(modal) = modal
             && modal.0 != (*wp.as_ptr()).id
         {

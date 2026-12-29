@@ -49,7 +49,7 @@ use crate::job::{JobFlag, JobId, job_free, job_run, job_with_input};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{ArrayKey, Options, OptionsEntry, options_parse_get};
-use crate::server::state::{client_exists, each_client, find_client, live_session_ids, session_exists, with_client, with_client_mut, with_client_opt, with_session};
+use crate::server::state::{client_exists, each_client, find_client, live_session_ids, session_exists, window_exists, with_client, with_client_mut, with_client_opt, with_session, with_window};
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_session, server_client_get_cwd};
 use crate::server::fns::server_status_client;
 use crate::session::{SessionId, session_curw_id, session_options, session_windows};
@@ -61,10 +61,7 @@ use crate::style::style_parse;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::tty::TtyFlags;
 use crate::tty::term::{TermFlags, tty_feature_present, tty_term_has_name};
-use crate::window::{
-    PaneId, pane_from_id, window_active_pane, window_from_id, window_pane_search, winlink_get,
-    winlink_window,
-};
+use crate::window::{PaneId, pane_from_id, window_active_pane, window_options, window_pane_search, winlink_get};
 
 /// The queue item with ID `id`, null for none or an item that is gone.
 /// For one call only.
@@ -385,11 +382,11 @@ unsafe fn format_lookup(ft: &FormatTree, key: &[u8], for_time: bool) -> Option<V
     unsafe {
         if let Ok(name) = std::str::from_utf8(key) {
             let wp = ft.wp.and_then(|id| pane_from_id(id));
-            let w = ft.w.and_then(|id| window_from_id(id));
+            let w = ft.w.filter(|&id| window_exists(id));
             let s = session_options(ft.s);
             let found = options_parse_get(&*GLOBAL_OPTIONS, name, false)
                 .or_else(|| wp.and_then(|wp| options_parse_get(&*(*wp).options, name, false)))
-                .or_else(|| w.and_then(|w| options_parse_get(&*(*w).options, name, false)))
+                .or_else(|| w.and_then(|w| options_parse_get(&*window_options(w), name, false)))
                 .or_else(|| options_parse_get(&*GLOBAL_W_OPTIONS, name, false))
                 .or_else(|| s.and_then(|oo| options_parse_get(&*oo, name, false)))
                 .or_else(|| options_parse_get(&*GLOBAL_S_OPTIONS, name, false));
@@ -449,11 +446,11 @@ unsafe fn add_window_neighbour(nft: &mut FormatTree, wl: Winlink, curw: Option<W
             "{}",
             i32::from(Some(wl.id) == curw)
         );
-        let w = winlink_window(wl);
-        if w.is_null() {
+        let w = wl.window;
+        if !window_exists(w) {
             return;
         }
-        for o in (*(*w).options).entries() {
+        for o in (*window_options(w)).entries() {
             let name = o.name();
             if name.starts_with('@') {
                 let value = o.to_bytes(None, true);
@@ -495,7 +492,7 @@ impl TreeEnv<'_> {
                     l.len()
                 }
                 SortedLoop::Panes => {
-                    let w = ft.w.and_then(|id| window_from_id(id))?;
+                    let w = ft.w.filter(|&id| window_exists(id))?;
                     let l: Vec<PaneId> = sort_get_panes_window(w, &crit).into_iter().map(|wp| PaneId((*wp).id)).collect();
                     with_loop_lists(|lists| loop_list_store(&mut lists.panes, &l));
                     l.len()
@@ -562,7 +559,7 @@ impl TreeEnv<'_> {
                     if global {
                         GLOBAL_W_OPTIONS
                     } else {
-                        ft.w.and_then(|id| window_from_id(id)).map_or(null_mut(), |w| (*w).options)
+                        ft.w.filter(|&id| window_exists(id)).map_or(null_mut(), window_options)
                     }
                 } else if has(b's') {
                     if global {
@@ -706,20 +703,15 @@ impl FormatEnv for TreeEnv<'_> {
     }
 
     fn name_exists(&self, kind: NameKind, name: &[u8]) -> Option<bool> {
-        // SAFETY: the tree is valid (TreeEnv's invariant), and the
-        // registries only hand out live sessions and windows.
-        unsafe {
-            match kind {
-                NameKind::Session => Some(
-                    live_session_ids().into_iter().any(|s| with_session(s, |s| s.name.as_bytes() == name) == Some(true)),
-                ),
-                NameKind::Window => {
-                    let s = self.ft().s.filter(|&s| session_exists(s))?;
-                    Some(session_windows(Some(s)).into_iter().any(|wl| {
-                        let w = winlink_window(wl);
-                        !w.is_null() && (*w).name.as_deref().unwrap_or("").as_bytes() == name
-                    }))
-                }
+        match kind {
+            NameKind::Session => Some(
+                live_session_ids().into_iter().any(|s| with_session(s, |s| s.name.as_bytes() == name) == Some(true)),
+            ),
+            NameKind::Window => {
+                let s = self.ft().s.filter(|&s| session_exists(s))?;
+                Some(session_windows(Some(s)).into_iter().any(|wl| {
+                    with_window(wl.window, |w| w.name.as_deref().unwrap_or("").as_bytes() == name) == Some(true)
+                }))
             }
         }
     }
@@ -868,8 +860,8 @@ impl LoopItem<'_> {
                     let next = next.and_then(winlink_get);
                     let s = ft.s.filter(|&s| session_exists(s));
                     let curw = session_curw_id(s);
-                    let w = wl.map_or(null_mut(), |wl| winlink_window(wl));
-                    let tag = if w.is_null() { FORMAT_NONE } else { FORMAT_WINDOW as i32 | (*w).id as i32 };
+                    let w = wl.map(|wl| wl.window).filter(|&w| window_exists(w));
+                    let tag = w.map_or(FORMAT_NONE, |w| FORMAT_WINDOW as i32 | w.0 as i32);
                     let mut nft = with_client_opt(ft.client, |c| format_create(c, item_of(ft.item), tag, ft.flags));
                     format_add!(&mut nft, "loop_index", "{i}");
                     format_add!(&mut nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
@@ -888,14 +880,14 @@ impl LoopItem<'_> {
                     with_client_opt(ft.c, |c| format_defaults(&mut nft, c, s, wl.map(|wl| wl.id), None));
                     let active = wl.is_some_and(|wl| Some(wl.id) == curw);
                     let message = match wl {
-                        Some(wl) if !w.is_null() => format!("window loop: {} @{}", wl.idx, (*w).id),
+                        Some(wl) if w.is_some() => format!("window loop: {} @{}", wl.idx, wl.window.0),
                         _ => String::new(),
                     };
                     (nft, active, message)
                 }
                 SortedLoop::Panes => {
                     let wp = with_loop_lists(|l| l.panes.get(i).copied()).and_then(|id| pane_from_id(id));
-                    let w = ft.w.and_then(|id| window_from_id(id));
+                    let w = ft.w.filter(|&id| window_exists(id));
                     let tag = wp.map_or(FORMAT_NONE, |wp| FORMAT_PANE as i32 | (*wp).id as i32);
                     let mut nft = with_client_opt(ft.client, |c| format_create(c, item_of(ft.item), tag, ft.flags));
                     format_add!(&mut nft, "loop_index", "{i}");

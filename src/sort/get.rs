@@ -23,13 +23,13 @@ use crate::keys::codes::KEYC_MASK_MODIFIERS;
 use crate::links::Winlink;
 use crate::paste::PasteBuffer;
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, ClientFlag, ClientId};
-use crate::server::state::{each_client, live_session_ids, with_session};
+use crate::server::state::{each_client, live_session_ids, with_session, with_window};
 use crate::session::{Session, SessionId, session_windows};
 use crate::sort::{
     BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria, WinlinkKey, sort_by,
     would_window_tree_swap,
 };
-use crate::window::{PaneId, Window, WindowPane, window_panes, winlink_window};
+use crate::window::{PaneId, WindowId, WindowPane, window_panes};
 
 /// Paste buffers, given newest first, sorted by `criteria`.
 pub fn sort_buffers(buffers: Vec<PasteBuffer>, criteria: &SortCriteria) -> Vec<PasteBuffer> {
@@ -93,7 +93,7 @@ pub fn sort_get_sessions(criteria: &SortCriteria) -> Vec<SessionId> {
 ///
 /// # Safety
 /// `w` must be a valid window whose panes are valid.
-pub unsafe fn sort_get_panes_window(w: *mut Window, criteria: &SortCriteria) -> Vec<*mut WindowPane> {
+pub unsafe fn sort_get_panes_window(w: WindowId, criteria: &SortCriteria) -> Vec<*mut WindowPane> {
     unsafe {
         let mut l: Vec<(PaneKey, *mut WindowPane)> = window_panes(w)
             .zip(0u32..)
@@ -105,7 +105,7 @@ pub unsafe fn sort_get_panes_window(w: *mut Window, criteria: &SortCriteria) -> 
                     index,
                     // Floating panes by their place in the stack, tiled
                     // ones under all of them (`window_pane_zindex`).
-                    z: (*w).state.zindex(PaneId((*wp).id)).unwrap_or(0),
+                    z: with_window(w, |w| w.state.zindex(PaneId((*wp).id))).flatten().unwrap_or(0),
                     title: (*(*wp).active_screen()).title.to_string_lossy().into_owned(),
                 };
                 (key, wp)
@@ -121,19 +121,13 @@ pub unsafe fn sort_get_panes_window(w: *mut Window, criteria: &SortCriteria) -> 
 /// # Safety
 /// The winlink's window must be valid or gone.
 unsafe fn winlink_key(wl: Winlink) -> Option<WinlinkKey> {
-    unsafe {
-        let w = winlink_window(wl);
-        if w.is_null() {
-            return None;
-        }
-        Some(WinlinkKey {
-            idx: wl.idx,
-            name: (*w).name.clone().unwrap_or_default(),
-            creation: (*w).creation_time,
-            activity: (*w).activity_time,
-            size: u64::from((*w).state.sx) * u64::from((*w).state.sy),
-        })
-    }
+    with_window(wl.window, |w| WinlinkKey {
+        idx: wl.idx,
+        name: w.name.clone().unwrap_or_default(),
+        creation: w.creation_time,
+        activity: w.activity_time,
+        size: u64::from(w.state.sx) * u64::from(w.state.sy),
+    })
 }
 
 /// Whether the tree mode should refuse to swap the windows of two

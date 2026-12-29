@@ -15,13 +15,13 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::ptr::{NonNull, null_mut};
+use std::ptr::{null_mut};
 use std::rc::Rc;
 use std::time::Duration;
 
 use tmux_event::{TimerHandle, defer, timer_add};
 
-use crate::server::state::{server_state, session_by_name, session_exists, session_is_alive, session_name_insert, session_name_remove, with_session, with_session_mut};
+use crate::server::state::{server_state, session_by_name, session_exists, session_is_alive, session_name_insert, session_name_remove, window_exists, with_session, with_session_mut, with_window, with_window_mut};
 use crate::cmd::window_op::Step;
 
 
@@ -42,11 +42,7 @@ use crate::timestamp::Timestamp;
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::tty::tty_update_window_offset;
 use crate::window::resize::recalculate_sizes;
-use crate::window::{
-    WINDOW_ALERTFLAGS, Window, WindowId, WindowPaneFlags, window_add_ref, window_panes,
-    window_remove_ref, window_update_activity, window_update_focus, winlink_add,
-    winlink_find_by_index, winlink_get, winlink_remove, winlink_window,
-};
+use crate::window::{WINDOW_ALERTFLAGS, WindowId, WindowPaneFlags, window_add_ref, window_panes, window_remove_ref, window_update_activity, window_update_focus, winlink_add, winlink_find_by_index, winlink_get, winlink_remove, winlink_window_id};
 use crate::status::status_cache;
 
 pub mod ops;
@@ -395,7 +391,7 @@ pub fn session_set_curw_only(s: SessionId, wl: Option<WinlinkId>) {
 /// Attach a window to a session.
 pub unsafe fn session_attach(
     s: SessionId,
-    w: *mut Window,
+    w: WindowId,
     idx: i32,
 ) -> Result<WinlinkId, String> {
     unsafe {
@@ -436,9 +432,8 @@ pub unsafe fn session_detach(s: SessionId, wl: WinlinkId) -> i32 {
 ///
 /// Without a session (an unattached client's) the answer is always
 /// `false`.
-pub fn session_has(s: Option<SessionId>, w: &Window) -> bool {
-    let wid = WindowId(w.id);
-    s.is_some_and(|sid| with_links(|l| l.has(sid, wid)))
+pub fn session_has(s: Option<SessionId>, w: WindowId) -> bool {
+    s.is_some_and(|sid| with_links(|l| l.has(sid, w)))
 }
 
 /// Flags every pane of every window of `s` as having a new theme, so
@@ -450,7 +445,7 @@ pub fn session_has(s: Option<SessionId>, w: &Window) -> bool {
 pub unsafe fn session_theme_changed(s: Option<SessionId>) {
     unsafe {
         for wl in session_windows(s) {
-            for wp in window_panes(winlink_window(wl.id)) {
+            for wp in window_panes(winlink_window_id(wl.id)) {
                 (*wp).flags |= WindowPaneFlags::PANE_THEMECHANGED;
             }
         }
@@ -460,10 +455,11 @@ pub unsafe fn session_theme_changed(s: Option<SessionId>) {
 /// Return if a window is linked outside this session (not including
 /// session groups). The window must be in this session. Like 3.8 this
 /// compares the window's reference count with the group size.
-pub fn session_is_linked(s: SessionId, w: &Window) -> bool {
+pub fn session_is_linked(s: SessionId, w: WindowId) -> bool {
+    let references = with_window(w, |w| w.references).unwrap_or(0);
     match session_group_contains(Some(s)) {
-        Some(name) => w.references != session_group_count(&name),
-        None => w.references != 1,
+        Some(name) => references != session_group_count(&name),
+        None => references != 1,
     }
 }
 
@@ -479,18 +475,12 @@ pub unsafe fn links_apply(events: Vec<LinkEvent>) {
         for event in events {
             match event {
                 LinkEvent::Linked(wl) => {
-                    let w = winlink_window(wl);
-                    if !w.is_null() {
-                        window_add_ref(w, "winlink_set_window");
-                    }
+                    window_add_ref(wl.window, "winlink_set_window");
                     events_fire_winlink("window-linked", wl);
                 }
                 LinkEvent::Unlinked(wl) => events_fire_winlink("window-unlinked", wl),
                 LinkEvent::Removed(wl) => {
-                    let w = winlink_window(wl);
-                    if !w.is_null() {
-                        window_remove_ref(w, "winlink_remove");
-                    }
+                    window_remove_ref(wl.window, "winlink_remove");
                 }
                 LinkEvent::CurrentChanged(change) => session_current_changed(change),
             }
@@ -546,24 +536,22 @@ pub unsafe fn session_set_current(sid: SessionId, wl: Option<WinlinkId>) -> i32 
 /// session-window-changed.
 unsafe fn session_current_changed(change: crate::links::CurrentChange) {
     unsafe {
-        let w_cur = winlink_window(change.new);
-        if w_cur.is_null() {
+        let Some(w_cur) = Some(change.new.window).filter(|&w| window_exists(w)) else {
             return;
-        }
+        };
         if options_get_number(GLOBAL_OPTIONS, "focus-events") != 0 {
-            if let Some(old) = change.old {
-                let w_old = winlink_window(old);
-                if !w_old.is_null() {
-                    window_update_focus(w_old);
-                }
+            if let Some(old) = change.old
+                && window_exists(old.window)
+            {
+                window_update_focus(old.window);
             }
             window_update_focus(w_cur);
         }
-        (*w_cur).flags &= !WINDOW_ALERTFLAGS;
+        with_window_mut(w_cur, |w| w.flags &= !WINDOW_ALERTFLAGS);
         for sid in change.cleared {
             server_status_session(sid);
         }
-        window_update_activity(NonNull::new_unchecked(w_cur));
+        window_update_activity(w_cur);
         tty_update_window_offset(w_cur);
         if session_exists(change.session) {
             session_fire_window_changed(change.session, change.new, change.old);
@@ -581,13 +569,13 @@ unsafe fn session_fire_window_changed(s: SessionId, wl: Winlink, old: Option<Win
         let mut payload = crate::events::Payload::new();
         payload.set_target(crate::events::payload_target(&raw const fs));
         payload.set("session", crate::events::payload_session(s));
-        let w = winlink_window(wl);
+        let w = winlink_window_id(wl);
         payload.set("window", crate::events::payload_window(w));
         payload.set("new_window", crate::events::payload_window(w));
         payload.set_int("window_index", wl.idx);
         payload.set_int("new_window_index", wl.idx);
         if let Some(old) = old {
-            payload.set("old_window", crate::events::payload_window(winlink_window(old)));
+            payload.set("old_window", crate::events::payload_window(winlink_window_id(old)));
             payload.set_int("old_window_index", old.idx);
         }
         crate::events::events_fire("session-window-changed", payload, null_mut());
@@ -686,7 +674,7 @@ pub unsafe fn session_update_history(sid: SessionId) {
         let Some(options) = with_session(sid, |s| s.options) else { return };
         let limit: u32 = options_get_number_as(&*options, "history-limit");
         for wl in session_windows(Some(sid)) {
-            let w = winlink_window(wl);
+            let w = winlink_window_id(wl);
             for wp in window_panes(w) {
                 let gd = &mut (*wp).term.base.grid;
                 let osize = gd.hsize;

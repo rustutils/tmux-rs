@@ -20,7 +20,7 @@ use tmux_event::{EV_READ, EV_WRITE, Evbuffer, IoHandle, TimerHandle, io_register
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 use tmux_types::{Colour, ThemeColours};
 
-use crate::server::state::{each_client, each_client_mut, live_client_ids, with_client, with_client_mut};
+use crate::server::state::{each_client, each_client_mut, live_client_ids, window_exists, with_client, with_client_mut};
 use crate::colour::ColourPalette;
 use crate::ffi::ptr_to_ref;
 use crate::global::{with_links, with_ttys};
@@ -52,10 +52,7 @@ use crate::tty::term::{
     tty_term_string_i, tty_term_string_ii,
 };
 use crate::window::visible::VisibleRanges;
-use crate::window::{
-    Window, WindowId, WindowPane, WindowPaneFlags, pane_ptr_from_id, window_active_pane,
-    window_pane_window, winlink_window,
-};
+use crate::window::{WindowId, WindowPane, WindowPaneFlags, pane_ptr_from_id, pane_window_id, window_active_pane, window_size, winlink_get, winlink_window_id};
 
 pub mod acs;
 pub mod cmd;
@@ -1053,14 +1050,14 @@ unsafe fn tty_target_shown(
                 (ctx.place.rxoff, ctx.place.ryoff) = (rxoff, ryoff);
 
                 if invisible {
-                    return if session_has(client_session(c), &*window_pane_window(wp)) {
+                    return if session_has(client_session(c), pane_window_id(wp)) {
                         Shown::Draw(ctx)
                     } else {
                         Shown::Skip
                     };
                 }
 
-                if winlink_window(session_curw_id(client_session(c))) != window_pane_window(wp) {
+                if winlink_window_id(session_curw_id(client_session(c))) != pane_window_id(wp) {
                     return Shown::Skip;
                 }
                 if pane_layout_cell(wp).is_none() {
@@ -1144,12 +1141,9 @@ thread_local! {
 /// # Safety
 /// `c` must be a valid client.
 unsafe fn tty_client_window(c: &Client) -> Option<WindowId> {
-    unsafe {
-        let s = client_session(c);
-        s?;
-        let w = winlink_window(session_curw_id(s));
-        (!w.is_null()).then(|| WindowId((*w).id))
-    }
+    let s = client_session(c);
+    s?;
+    session_curw_id(s).and_then(winlink_get).map(|wl| wl.window).filter(|&w| window_exists(w))
 }
 
 /// The live clients that show window `w`, in registry order: those
@@ -1229,7 +1223,7 @@ unsafe fn tty_each_shown(
                 if wp.is_null() {
                     return;
                 }
-                let w = WindowId((*window_pane_window(wp)).id);
+                let w = pane_window_id(wp);
                 for &cid in tty_shown_clients(w).iter() {
                     if with_client(cid, &mut each) == Some(false) {
                         break;
@@ -1348,7 +1342,7 @@ pub(crate) unsafe fn tty_write_image(target: WriteTarget, geo: Option<PaneGeomet
 #[cfg(feature = "sixel")]
 pub unsafe fn tty_draw_images(c: &Client, wp: *mut WindowPane, s: &mut Screen) {
     unsafe {
-        if winlink_window(session_curw_id(client_session(c))) != window_pane_window(wp) {
+        if winlink_window_id(session_curw_id(client_session(c))) != pane_window_id(wp) {
             return;
         }
         if pane_layout_cell(wp).is_none() {
@@ -1488,9 +1482,10 @@ pub fn tty_update_mode(tty: &mut Tty, mode: ModeFlag, s: Option<&Screen>) {
 pub unsafe fn tty_window_bigger(c: &Client) -> bool {
     unsafe {
         let size = c.tty_size();
-        let w = winlink_window(session_curw_id(client_session(c)));
+        let w = winlink_window_id(session_curw_id(client_session(c)));
+        let (wsx, wsy) = window_size(w).expect("window is gone");
 
-        size.sx < (*w).state.sx || size.sy - status_line_size(c) < (*w).state.sy
+        size.sx < wsx || size.sy - status_line_size(c) < wsy
     }
 }
 
@@ -1502,29 +1497,30 @@ pub unsafe fn tty_window_bigger(c: &Client) -> bool {
 /// `c` must be a valid client with a current window.
 pub unsafe fn tty_window_offset1(c: &mut Client) -> ClientView {
     unsafe {
-        let w = winlink_window(session_curw_id(client_session(c)));
+        let w = winlink_window_id(session_curw_id(client_session(c)));
+        let (wsx, wsy) = window_size(w).expect("window is gone");
         let wp = server_client_get_pane(&*c);
         let (tsx, tsy) = (c.tty_size().sx, c.tty_size().sy);
         let lines: u32 = status_line_size(&*c);
 
-        if tsx >= (*w).state.sx && tsy - lines >= (*w).state.sy {
+        if tsx >= wsx && tsy - lines >= wsy {
             c.pan_window = None;
-            return ClientView { bigger: false, ox: 0, oy: 0, sx: (*w).state.sx, sy: (*w).state.sy };
+            return ClientView { bigger: false, ox: 0, oy: 0, sx: wsx, sy: wsy };
         }
 
         let sx = tsx;
         let sy = tsy - lines;
 
-        if c.pan_window == Some(WindowId((*w).id)) {
-            if sx >= (*w).state.sx {
+        if c.pan_window == Some(w) {
+            if sx >= wsx {
                 c.pan_ox = 0;
-            } else if c.pan_ox + sx > (*w).state.sx {
-                c.pan_ox = (*w).state.sx - sx;
+            } else if c.pan_ox + sx > wsx {
+                c.pan_ox = wsx - sx;
             }
-            if sy >= (*w).state.sy {
+            if sy >= wsy {
                 c.pan_oy = 0;
-            } else if c.pan_oy + sy > (*w).state.sy {
-                c.pan_oy = (*w).state.sy - sy;
+            } else if c.pan_oy + sy > wsy {
+                c.pan_oy = wsy - sy;
             }
             return ClientView { bigger: true, ox: c.pan_ox, oy: c.pan_oy, sx, sy };
         }
@@ -1537,16 +1533,16 @@ pub unsafe fn tty_window_offset1(c: &mut Client) -> ClientView {
 
             if cx < sx {
                 ox = 0;
-            } else if cx > (*w).state.sx - sx {
-                ox = (*w).state.sx - sx;
+            } else if cx > wsx - sx {
+                ox = wsx - sx;
             } else {
                 ox = cx - sx / 2;
             }
 
             if cy < sy {
                 oy = 0;
-            } else if cy > (*w).state.sy - sy {
-                oy = (*w).state.sy - sy;
+            } else if cy > wsy - sy {
+                oy = wsy - sy;
             } else {
                 // The cursor's row is the last one shown (3.8).
                 oy = cy - sy + 1;
@@ -1559,13 +1555,10 @@ pub unsafe fn tty_window_offset1(c: &mut Client) -> ClientView {
 }
 
 /// Update stored offsets for a window and redraw if necessary.
-pub unsafe fn tty_update_window_offset(w: *mut Window) {
+pub unsafe fn tty_update_window_offset(w: WindowId) {
     unsafe {
         each_client_mut(|c| {
-            if client_session(c).is_some()
-                && session_curw_id(client_session(c)).is_some()
-                && winlink_window(session_curw_id(client_session(c))) == w
-            {
+            if session_curw_id(client_session(c)).and_then(winlink_get).is_some_and(|wl| wl.window == w) {
                 tty_update_client_offset(c);
             }
         });
@@ -1724,7 +1717,7 @@ pub unsafe fn tty_default_colours(wp: *mut WindowPane) -> (GridCell, u32) {
         }
 
         if gc.fg == Colour::DEFAULT {
-            if wp == window_active_pane(window_pane_window(wp)) && (*wp).cached_active_gc.fg != Colour::DEFAULT {
+            if wp == window_active_pane(pane_window_id(wp)) && (*wp).cached_active_gc.fg != Colour::DEFAULT {
                 gc.fg = (*wp).cached_active_gc.fg;
             } else {
                 gc.fg = (*wp).cached_gc.fg;
@@ -1732,14 +1725,14 @@ pub unsafe fn tty_default_colours(wp: *mut WindowPane) -> (GridCell, u32) {
         }
 
         if gc.bg == Colour::DEFAULT {
-            if wp == window_active_pane(window_pane_window(wp)) && (*wp).cached_active_gc.bg != Colour::DEFAULT {
+            if wp == window_active_pane(pane_window_id(wp)) && (*wp).cached_active_gc.bg != Colour::DEFAULT {
                 gc.bg = (*wp).cached_active_gc.bg;
             } else {
                 gc.bg = (*wp).cached_gc.bg;
             }
         }
 
-        let dim = if wp == window_active_pane(window_pane_window(wp)) {
+        let dim = if wp == window_active_pane(pane_window_id(wp)) {
             (*wp).cached_active_dim
         } else {
             (*wp).cached_dim

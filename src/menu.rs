@@ -37,12 +37,10 @@ use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{Client, ClientId, client_session};
 use crate::server::fns::server_redraw_window;
-use crate::server::state::{session_exists, with_client};
+use crate::server::state::{session_exists, window_exists, window_handle, with_client, with_window, with_window_mut};
 use crate::session::{session_curw_id};
 use crate::style::{style_apply, style_take_colours};
-use crate::window::{
-    Window, WindowId, pane_from_id, window_from_id, window_update_focus, winlink_window,
-};
+use crate::window::{Window, WindowId, pane_from_id, window_options, window_update_focus, winlink_get};
 
 pub mod state;
 #[cfg(test)]
@@ -161,9 +159,14 @@ pub fn menu_create(title: &str) -> Menu {
 
 /// The menu of window `w`, if it has one.
 ///
+/// The menu is reached round the window's borrow, as it runs commands
+/// and draws while the window is read.
+///
 /// # Safety
-/// `w` must be a valid window.
-pub unsafe fn window_menu<'a>(w: *mut Window) -> Option<&'a mut MenuData> {
+/// The caller must not keep the menu across a call that could close it,
+/// and must hold no other reference to it.
+pub unsafe fn window_menu<'a>(w: WindowId) -> Option<&'a mut MenuData> {
+    let w = window_handle(w)?.as_ptr();
     unsafe { (*w).menu.as_deref_mut() }
 }
 
@@ -174,7 +177,7 @@ pub unsafe fn window_menu<'a>(w: *mut Window) -> Option<&'a mut MenuData> {
 pub unsafe fn client_menu<'a>(c: &Client) -> Option<&'a mut MenuData> {
     unsafe {
         let curw = session_curw_id(client_session(c))?;
-        window_menu(winlink_window(curw))
+        window_menu(winlink_get(curw)?.window)
     }
 }
 
@@ -217,10 +220,10 @@ impl MenuData {
     fn reapply_styles(&mut self) {
         // SAFETY: the registry's window, session and pane are valid.
         unsafe {
-            let Some(w) = window_from_id(self.w) else {
+            if !window_exists(self.w) {
                 return;
-            };
-            let o = (*w).options;
+            }
+            let o = window_options(self.w);
             let fs = &self.fs;
             let s = fs.s.filter(|&id| session_exists(id));
             let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
@@ -308,10 +311,10 @@ unsafe fn menu_free_data(mut md: Box<MenuData>) {
 /// window (`menu_close`).
 ///
 /// # Safety
-/// `w` must be a valid window.
-pub unsafe fn menu_close(w: *mut Window) {
+/// The panes of window `w` must be valid.
+pub unsafe fn menu_close(w: WindowId) {
     unsafe {
-        if let Some(md) = (*w).menu.take() {
+        if let Some(md) = with_window_mut(w, |w| w.menu.take()).flatten() {
             menu_free_data(md);
             menu_closed(w);
         }
@@ -321,10 +324,10 @@ pub unsafe fn menu_close(w: *mut Window) {
 /// Redraws window `w` after its menu was taken out.
 ///
 /// # Safety
-/// `w` must be a valid window.
-pub unsafe fn menu_closed(w: *mut Window) {
+/// The panes of window `w` must be valid.
+pub unsafe fn menu_closed(w: WindowId) {
     unsafe {
-        redraw_invalidate_scene(&*w);
+        with_window(w, redraw_invalidate_scene);
         window_update_focus(w);
         server_redraw_window(w);
     }
@@ -333,10 +336,10 @@ pub unsafe fn menu_closed(w: *mut Window) {
 /// Frees the menu of window `w`, which is going away (`menu_destroy`).
 ///
 /// # Safety
-/// `w` must be a valid window.
-pub unsafe fn menu_destroy(w: *mut Window) {
+/// The panes of window `w` must be valid.
+pub unsafe fn menu_destroy(w: WindowId) {
     unsafe {
-        if let Some(md) = (*w).menu.take() {
+        if let Some(md) = with_window_mut(w, |w| w.menu.take()).flatten() {
             menu_free_data(md);
         }
     }
@@ -417,19 +420,21 @@ pub unsafe fn menu_display(
         let w = if fs.is_null() {
             // The client is borrowed only here: opening the menu redraws
             // the clients that show the window.
-            c.and_then(|id| with_client(id, |c| winlink_window(session_curw_id(client_session(c))))).unwrap_or(null_mut())
+            c.and_then(|id| with_client(id, |c| session_curw_id(client_session(c)))).flatten().and_then(winlink_get).map(|wl| wl.window)
         } else {
-            (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut())
+            (*fs).w
         };
-        if w.is_null() {
+        let Some((w, sx, sy)) = w.and_then(|w| with_window(w, |win| (w, win.state.sx, win.state.sy))) else {
             return Err(owner);
-        }
-        let o = (*w).options;
+        };
+        let o = window_options(w);
 
-        let mut state = MenuState::new(menu, flags, px, py, (*w).state.sx, (*w).state.sy);
+        let mut state = MenuState::new(menu, flags, px, py, sx, sy);
         state.start_at(starting_choice);
-        (*w).menu_last_px = state.px;
-        (*w).menu_last_py = state.py;
+        with_window_mut(w, |w| {
+            w.menu_last_px = state.px;
+            w.menu_last_py = state.py;
+        });
 
         if lines == BoxLines::Default {
             lines = BoxLines::try_from(options_get_number(o, "menu-border-lines") as i32).unwrap();
@@ -444,7 +449,7 @@ pub unsafe fn menu_display(
 
         let (sx, sy) = state.size();
         let mut md = Box::new(MenuData {
-            w: WindowId((*w).id),
+            w,
             state,
             style: style.map(CStr::to_owned),
             border_style: border_style.map(CStr::to_owned),
@@ -471,9 +476,9 @@ pub unsafe fn menu_display(
         md.s.mode &= !ModeFlag::MODE_CURSOR;
 
         menu_close(w);
-        (*w).menu = Some(md);
+        with_window_mut(w, |w| w.menu = Some(md));
 
-        redraw_invalidate_scene(&*w);
+        with_window(w, redraw_invalidate_scene);
         window_update_focus(w);
         server_redraw_window(w);
         Ok(())

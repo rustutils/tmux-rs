@@ -26,7 +26,16 @@ pub(super) fn of_pane(v: &Vars<'_>, f: impl FnOnce(&WindowPane) -> VarValue) -> 
 /// A value of the lookup's pane and the window it is in.
 fn of_pane_window(v: &Vars<'_>, f: impl FnOnce(&WindowPane, &Window) -> VarValue) -> VarValue {
     match v.pane {
-        Some(wp) => v.host.pane_window(wp).map_or(VarValue::None, |w| f(wp, w)),
+        Some(wp) => {
+            let mut f = Some(f);
+            let mut value = VarValue::None;
+            v.host.with_pane_window(wp, &mut |w| {
+                if let Some(f) = f.take() {
+                    value = f(wp, w);
+                }
+            });
+            value
+        }
         None => VarValue::None,
     }
 }
@@ -309,7 +318,8 @@ pub fn key_mode(v: &Vars<'_>) -> VarValue {
 /// (`tty_default_colours`).
 fn default_colours(v: &Vars<'_>, wp: &WindowPane) -> (Colour, Colour) {
     let (active_style, style) = v.host.pane_styles(wp);
-    let active = v.host.pane_window(wp).is_some_and(|w| is_active(wp, w));
+    let mut active = false;
+    v.host.with_pane_window(wp, &mut |w| active = is_active(wp, w));
     let pick = |a: Colour, n: Colour| if active && a != Colour::DEFAULT { a } else { n };
     (pick(active_style.fg, style.fg), pick(active_style.bg, style.bg))
 }

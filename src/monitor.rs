@@ -34,10 +34,7 @@ use crate::format::{FormatFlags, FormatTree, format_create, format_defaults, for
 use crate::links::WinlinkId;
 use crate::server::client::Client;
 use crate::session::{SessionId, session_windows};
-use crate::window::{
-    WindowPane, window_find_by_id, window_pane_find_by_id, window_pane_window, window_panes,
-    winlink_window,
-};
+use crate::window::{WindowPane, pane_window_id, window_find_by_id, window_pane_find_by_id, window_panes, window_winlinks, winlink_window_id};
 
 /// An item of a set, copied out so the set is not borrowed while formats
 /// are expanded.
@@ -124,8 +121,8 @@ pub unsafe fn monitor_observe(
                     if wp.is_null() || (*wp).fd == -1 {
                         continue;
                     }
-                    let w = window_pane_window(wp);
-                    for wl in (*w).winlinks() {
+                    let w = pane_window_id(wp);
+                    for wl in window_winlinks(w) {
                         if Some(wl.session) != session_id {
                             continue;
                         }
@@ -138,11 +135,10 @@ pub unsafe fn monitor_observe(
                     }
                 }
                 MonitorTarget::Window(id) => {
-                    let w = window_find_by_id(id);
-                    if w.is_null() {
+                    let Some(w) = window_find_by_id(id) else {
                         continue;
-                    }
-                    for wl in (*w).winlinks() {
+                    };
+                    for wl in window_winlinks(w) {
                         if Some(wl.session) != session_id {
                             continue;
                         }
@@ -161,7 +157,7 @@ pub unsafe fn monitor_observe(
         let winlinks = session_windows(Some(s));
         if items.iter().any(|i| i.target == MonitorTarget::AllPanes) {
             for &wl in &winlinks {
-                let w = winlink_window(wl);
+                let w = winlink_window_id(wl);
                 for wp in window_panes(w) {
                     let ft = monitor_create_formats(c, s, Some(wl.id), wp);
                     let key = MonitorKey::Pane {
@@ -178,7 +174,7 @@ pub unsafe fn monitor_observe(
             for &wl in &winlinks {
                 let ft = monitor_create_formats(c, s, Some(wl.id), null_mut());
                 let key = MonitorKey::Window {
-                    window: (*winlink_window(wl)).id,
+                    window: winlink_window_id(wl).0,
                     index: wl.idx,
                 };
                 for item in items.iter().filter(|i| i.target == MonitorTarget::AllWindows) {

@@ -119,8 +119,10 @@ impl VarsHost for TestHost {
     fn client_session(&self, _c: &Client) -> Option<SessionId> {
         None
     }
-    fn pane_window(&self, _wp: &WindowPane) -> Option<&Window> {
-        self.pane_window.as_ref()
+    fn with_pane_window(&self, _wp: &WindowPane, f: &mut dyn FnMut(&Window)) {
+        if let Some(w) = &self.pane_window {
+            f(w);
+        }
     }
     fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a Screen> {
         Some(&wp.term.base)

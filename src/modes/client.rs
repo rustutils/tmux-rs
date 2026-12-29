@@ -32,18 +32,14 @@ use crate::modes::mode_tree::{ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallba
 use crate::modes::tree::preview;
 use crate::screen::write::{BoxLines, PenWriter};
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientId, client_session, server_client_detach, server_client_how_many, server_client_suspend};
-use crate::server::state::{with_client, with_client_mut, with_client_opt};
+use crate::server::state::{with_client, with_client_mut, with_client_opt, with_window};
 use crate::sort::get::sort_get_clients;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::status::{status_at_line, status_line_size};
 use crate::style::style_apply;
 use crate::tty::term::TermFlags;
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
-use crate::window::{
-    PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags,
-    pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_pane_ptr,
-    window_pane_reset_mode, winlink_window,
-};
+use crate::window::{PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_options, window_pane_ptr, window_pane_reset_mode, winlink_window_id};
 use crate::session::session_curw_id;
 
 mod state;
@@ -150,7 +146,7 @@ pub unsafe fn window_client_build(
 unsafe fn window_client_draw_info(c: &Client, w: &mut PenWriter<'_>, sx: u32, sy: u32) {
     unsafe {
         let (cx, cy) = (w.screen().cx, w.screen().cy);
-        let win = winlink_window(session_curw_id(client_session(c)));
+        let win = winlink_window_id(session_curw_id(client_session(c)));
 
         let mut ft = format_create_defaults(null_mut(), Some(c), None, None, null_mut());
         let invalid = c.with_tty_term(|t| t.flags.contains(TermFlags::TERM_INVALIDMS));
@@ -165,7 +161,7 @@ unsafe fn window_client_draw_info(c: &Client, w: &mut PenWriter<'_>, sx: u32, sy
         }
         if sx > 14 && i < sy {
             let mut gc = GRID_DEFAULT_CELL;
-            style_apply(&mut gc, (*win).options, "tree-mode-border-style", None);
+            style_apply(&mut gc, window_options(win), "tree-mode-border-style", None);
             w.cursor_to(cx + 14, cy + i);
             w.vline(sy - i, false, false, Some(&gc));
         }
@@ -191,10 +187,10 @@ pub unsafe fn window_client_draw(mode: &ClientMode, item: &Line, w: &mut PenWrit
             window_client_draw_info(c, w, sx, sy);
             return;
         }
-        let win = winlink_window(session_curw_id(client_session(c)));
+        let win = winlink_window_id(session_curw_id(client_session(c)));
         let mut wp = window_active_pane(win);
         if mode.data().hides(PaneId((*wp).id)) {
-            wp = window_pane_ptr((*win).state.panes.last_active());
+            wp = window_pane_ptr(with_window(win, |w| w.state.panes.last_active()).flatten());
         }
 
         let layout = Layout::new(sy, status_line_size(c), status_at_line(c) == 0);
@@ -206,7 +202,7 @@ pub unsafe fn window_client_draw(mode: &ClientMode, item: &Line, w: &mut PenWrit
 
         w.cursor_to(cx, cy + layout.rule_at);
         let mut gc = GRID_DEFAULT_CELL;
-        style_apply(&mut gc, (*win).options, "tree-mode-border-style", None);
+        style_apply(&mut gc, window_options(win), "tree-mode-border-style", None);
         w.hline(sx, false, false, BoxLines::Default, Some(&gc));
 
         w.cursor_to(cx, cy + layout.status_at);

@@ -54,10 +54,7 @@ use crate::sort::get::{sort_get_sessions, sort_get_winlinks};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::style::{style_apply, style_parse};
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
-use crate::window::{
-    PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id, pane_ptr_from_id,
-    window_pane_reset_mode, window_pane_window, window_zoom, winlink_find_by_index,
-};
+use crate::window::{PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id, pane_ptr_from_id, pane_window_id, window_pane_reset_mode, window_zoom, window_zoomed, winlink_find_by_index};
 use crate::server::state::session_exists;
 
 const WINDOW_SWITCH_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";
@@ -287,8 +284,8 @@ unsafe fn window_switch_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<
 
         // The zoom resizes the pane, and the mode once it has started.
         if has('Z') {
-            let w = window_pane_window(wp);
-            data.zoomed = i32::from((*w).state.zoomed);
+            let w = pane_window_id(wp);
+            data.zoomed = i32::from(window_zoomed(w));
             if data.zoomed == 0 && window_zoom(wp) == 0 {
                 server_redraw_window(w);
             }
@@ -313,7 +310,7 @@ impl Drop for SwitchData {
             if self.zoomed == 0
                 && let Some(wp) = pane_from_id(self.wp)
             {
-                server_unzoom_window(window_pane_window(wp));
+                server_unzoom_window(pane_window_id(wp));
             }
         }
     }

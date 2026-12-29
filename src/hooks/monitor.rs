@@ -51,11 +51,8 @@ use crate::options::{Options, OptionsEntry};
 use crate::session::{SessionId, session_options};
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
-use crate::window::{
-    WindowPane, pane_from_id, window_from_id, window_pane_find_by_id, window_pane_window,
-    winlink_find_by_index, winlink_window,
-};
-use crate::server::state::{live_session_ids, session_is_alive};
+use crate::window::{WindowPane, pane_from_id, pane_window_id, window_options, window_pane_find_by_id, winlink_find_by_index, winlink_window_id};
+use crate::server::state::{live_session_ids, session_is_alive, window_exists};
 
 /// The tree a hook option is in, by IDs.
 pub type HookTree = OptionTree;
@@ -71,7 +68,7 @@ pub unsafe fn option_tree_ptr(tree: HookTree) -> *mut Options {
             HookTree::GlobalSession => GLOBAL_S_OPTIONS,
             HookTree::GlobalWindow => GLOBAL_W_OPTIONS,
             HookTree::Session(id) => session_options(Some(id)).unwrap_or(null_mut()),
-            HookTree::Window(id) => window_from_id(id).map_or(null_mut(), |w| (*w).options),
+            HookTree::Window(id) => if window_exists(id) { window_options(id) } else { null_mut() },
             HookTree::Pane(id) => pane_from_id(id).map_or(null_mut(), |wp| (*wp).options),
         }
     }
@@ -168,7 +165,7 @@ unsafe fn hooks_monitor_report(id: u32, s: SessionId, change: &MonitorChange) {
 
         let fs = if let Some(wl) = wl
             && !wp.is_null()
-            && winlink_window(wl) == window_pane_window(wp)
+            && winlink_window_id(wl) == pane_window_id(wp)
         {
             CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty())
         } else if let Some(wl) = wl {
@@ -187,13 +184,13 @@ unsafe fn hooks_monitor_report(id: u32, s: SessionId, change: &MonitorChange) {
         payload.set_string("last", change.last.as_deref().unwrap_or(""));
         payload.set("session", payload_session(s));
         if let Some(wl) = wl {
-            payload.set("window", payload_window(winlink_window(wl)));
+            payload.set("window", payload_window(winlink_window_id(wl)));
             payload.set_int("window_index", wl.idx);
         }
         if !wp.is_null() {
             payload.set("pane", payload_pane(wp));
             if wl.is_none() {
-                payload.set("window", payload_window(window_pane_window(wp)));
+                payload.set("window", payload_window(pane_window_id(wp)));
             }
         }
         events_fire(&change.name, payload, null_mut());

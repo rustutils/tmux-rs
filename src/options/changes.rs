@@ -22,7 +22,7 @@
 
 use std::ptr::null_mut;
 
-use crate::server::state::{each_client, each_client_mut, live_session_ids, server_state};
+use crate::server::state::{each_client, each_client_mut, live_session_ids, live_window_ids, server_state};
 use crate::alerts::alerts_reset_all;
 use crate::colour::colour_palette_from_option;
 use crate::layout::layout_fix_panes;
@@ -36,10 +36,7 @@ use crate::tty::keys::tty_keys_build;
 use crate::tty::{TtyFlags, tty_invalidate};
 use crate::window::border::window_set_fill_cells;
 use crate::window::resize::recalculate_sizes;
-use crate::window::{
-    WindowPane, WindowPaneFlags, window_active_pane, window_pane_default_cursor,
-    windows_iter,
-};
+use crate::window::{WindowPane, WindowPaneFlags, window_active_pane, window_options, window_pane_default_cursor};
 
 /// Applies a change to option `name`: rebuilds what depends on it, then
 /// updates the status line caches, recalculates sizes and redraws every
@@ -61,12 +58,12 @@ pub unsafe fn options_push_changes(name: &str) {
         }
 
         if name == "automatic-rename" {
-            for w in windows_iter() {
+            for w in live_window_ids() {
                 let active = window_active_pane(w);
                 if active.is_null() {
                     continue;
                 }
-                if options_get_number((*w).options, name) != 0 {
+                if options_get_number(window_options(w), name) != 0 {
                     (*active).flags |= WindowPaneFlags::PANE_CHANGED;
                 }
             }
@@ -79,7 +76,7 @@ pub unsafe fn options_push_changes(name: &str) {
         }
 
         if name == "fill-character" {
-            for w in windows_iter() {
+            for w in live_window_ids() {
                 window_set_fill_cells(w);
             }
         }
@@ -134,8 +131,8 @@ pub unsafe fn options_push_changes(name: &str) {
         }
 
         if name == "pane-border-status" {
-            for w in windows_iter() {
-                layout_fix_panes(&*w, null_mut());
+            for w in live_window_ids() {
+                layout_fix_panes(w, null_mut());
             }
         }
 

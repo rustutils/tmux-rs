@@ -35,19 +35,25 @@
 //! a session: the code keeps a `SessionId`, and an id of a session that
 //! has been freed finds nothing.
 //!
-//! The other entities are boxed. A pointer to an entity stays valid
-//! until it is removed, and the lookups in the entity modules
-//! (`window_from_id`, `pane_from_id` and the like) still return such
-//! pointers for the code that is not converted yet.
+//! A window is kept the same way too, with [`with_window`] and
+//! [`with_window_mut`]: the code keeps a `WindowId`. What decides about
+//! a window (`window/state.rs` and the layout tree) reaches nothing
+//! else, so it runs under [`with_window_mut`] and gives back what is
+//! left to do, which is done once the borrow has ended. A window's menu
+//! is the one thing still reached round the borrow (`window_menu`).
+//!
+//! The panes are boxed. A pointer to a pane stays valid until it is
+//! removed, and `pane_from_id` still returns such a pointer for the code
+//! that is not converted yet.
 
 use std::cell::{RefCell, UnsafeCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem::ManuallyDrop;
 use std::rc::Rc;
 
 use crate::server::client::{Client, ClientFlag, ClientId};
 use crate::session::{Session, SessionId, Sessions};
-use crate::window::{PaneId, Window, WindowId, WindowPane, WindowPaneTree, Windows};
+use crate::window::{PaneId, Window, WindowId, WindowPane, WindowPaneTree};
 
 /// The clients, sessions, windows and panes of a server.
 ///
@@ -79,9 +85,9 @@ pub struct Server {
     pub next_session_id: u32,
 
     /// Every window, owned.
-    pub windows: BTreeMap<WindowId, Box<Window>>,
-    /// The windows that have not been destroyed, by id.
-    pub live_windows: Windows,
+    pub windows: BTreeMap<WindowId, Rc<RefCell<Window>>>,
+    /// The windows that have not been destroyed.
+    pub live_windows: BTreeSet<WindowId>,
     /// The id the next window gets.
     pub next_window_id: u32,
 
@@ -102,7 +108,7 @@ impl Server {
             sessions_by_name: BTreeMap::new(),
             next_session_id: 0,
             windows: BTreeMap::new(),
-            live_windows: BTreeMap::new(),
+            live_windows: BTreeSet::new(),
             next_window_id: 0,
             panes: BTreeMap::new(),
             live_panes: BTreeMap::new(),
@@ -156,11 +162,20 @@ pub fn server_state() -> *mut Server {
     SERVER.with(|s| s.get().cast())
 }
 
+/// Lends this thread's server to `f`, which must reach nothing but the
+/// server's maps and counters: no entity in them, and no call that
+/// could come back to the server.
+fn with_server<R>(f: impl FnOnce(&mut Server) -> R) -> R {
+    // SAFETY: the pointer is valid for as long as the thread runs. The
+    // reference ends with this call, and the callers, all in this
+    // module, pass closures that reach nothing else, so it is the only
+    // one.
+    f(unsafe { &mut *server_state() })
+}
+
 /// The id the next session of this thread's server gets.
 pub fn next_session_id() -> u32 {
-    // SAFETY: the pointer is valid, and reading a number keeps no
-    // reference to the server.
-    unsafe { (*server_state()).next_session_id }
+    with_server(|server| server.next_session_id)
 }
 
 /// How many sessions of this thread's server have not been destroyed.
@@ -170,9 +185,7 @@ pub fn live_session_count() -> usize {
 
 /// A handle on the client `id` of this thread's server, if there is one.
 fn client_handle(id: ClientId) -> Option<Rc<RefCell<Client>>> {
-    // SAFETY: the pointer is valid, and the reference to the map ends
-    // when the handle has been cloned.
-    unsafe { (*server_state()).clients.get(&id).cloned() }
+    with_server(|server| server.clients.get(&id).cloned())
 }
 
 /// Runs `f` on the client `id` of this thread's server to read it, or
@@ -273,9 +286,7 @@ pub(crate) unsafe fn client_overlay_ptr(id: ClientId) -> Option<*mut Option<crat
 /// one. A destroyed session is still there until the event loop frees
 /// it.
 fn session_handle(id: SessionId) -> Option<Rc<RefCell<Session>>> {
-    // SAFETY: the pointer is valid, and the reference to the map ends
-    // when the handle has been cloned.
-    unsafe { (*server_state()).sessions.get(&id).cloned() }
+    with_server(|server| server.sessions.get(&id).cloned())
 }
 
 /// Runs `f` on the session `id` of this thread's server to read it, or
@@ -335,10 +346,7 @@ pub fn live_session_ids() -> Vec<SessionId> {
 /// Lends the index of the sessions that have not been destroyed, by
 /// name. `f` must reach nothing but the index.
 fn with_session_names<R>(f: impl FnOnce(&mut Sessions) -> R) -> R {
-    // SAFETY: the pointer is valid, and the reference to the index ends
-    // with this call. The callers, all here, pass closures that reach
-    // nothing else.
-    f(unsafe { &mut (*server_state()).sessions_by_name })
+    with_server(|server| f(&mut server.sessions_by_name))
 }
 
 /// The session called `name` that has not been destroyed.
@@ -355,6 +363,84 @@ pub(crate) fn session_name_insert(name: String, id: SessionId) {
 /// sessions, which is what destroys it for every lookup.
 pub(crate) fn session_name_remove(name: &str) {
     with_session_names(|names| names.remove(name));
+}
+
+/// A handle on the window `id` of this thread's server, if there is one.
+/// A destroyed window is still there until its last reference is
+/// dropped.
+pub(crate) fn window_handle(id: WindowId) -> Option<Rc<RefCell<Window>>> {
+    with_server(|server| server.windows.get(&id).cloned())
+}
+
+/// Runs `f` on the window `id` of this thread's server to read it, or
+/// returns `None` if there is no such window.
+///
+/// # Panics
+/// If the window is being changed: `f` must not be reached from inside
+/// [`with_window_mut`] for the same window (see the module rules).
+pub fn with_window<R>(id: WindowId, f: impl FnOnce(&Window) -> R) -> Option<R> {
+    let window = window_handle(id)?;
+    let window = window.borrow();
+    Some(f(&window))
+}
+
+/// Runs `f` on the window `id` of this thread's server to change it, or
+/// returns `None` if there is no such window.
+///
+/// # Panics
+/// If the window is already borrowed: `f` must not reach the same
+/// window again (see the module rules).
+pub fn with_window_mut<R>(id: WindowId, f: impl FnOnce(&mut Window) -> R) -> Option<R> {
+    let window = window_handle(id)?;
+    let mut window = window.borrow_mut();
+    Some(f(&mut window))
+}
+
+/// Runs `f` on the window `id`, or on none when `id` is none or the
+/// window is gone, to read it.
+///
+/// # Panics
+/// As [`with_window`].
+pub fn with_window_opt<R>(id: Option<WindowId>, f: impl FnOnce(Option<&Window>) -> R) -> R {
+    match id.and_then(window_handle) {
+        Some(window) => f(Some(&window.borrow())),
+        None => f(None),
+    }
+}
+
+/// Whether the window `id` is still there (a destroyed window is, until
+/// its last reference is dropped).
+pub fn window_exists(id: WindowId) -> bool {
+    window_handle(id).is_some()
+}
+
+/// Lends the index of the windows that have not been destroyed. `f`
+/// must reach nothing but the index.
+fn with_live_windows<R>(f: impl FnOnce(&mut BTreeSet<WindowId>) -> R) -> R {
+    with_server(|server| f(&mut server.live_windows))
+}
+
+/// Whether the window `id` has not been destroyed.
+pub fn window_is_alive(id: WindowId) -> bool {
+    with_live_windows(|live| live.contains(&id))
+}
+
+/// The ids of the windows that have not been destroyed, in order. They
+/// are collected first, so the caller may make or destroy windows while
+/// it goes over them.
+pub fn live_window_ids() -> Vec<WindowId> {
+    with_live_windows(|live| live.iter().copied().collect())
+}
+
+/// Puts window `id` in the index of the live windows.
+pub(crate) fn live_window_insert(id: WindowId) {
+    with_live_windows(|live| live.insert(id));
+}
+
+/// Takes window `id` out of the index of the live windows, which is
+/// what destroys it for every lookup.
+pub(crate) fn live_window_remove(id: WindowId) {
+    with_live_windows(|live| live.remove(&id));
 }
 
 /// The flags of client `id`, none for a client that is gone.

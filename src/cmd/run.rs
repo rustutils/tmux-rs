@@ -130,7 +130,7 @@ use crate::sort::get::{
     sort_get_sessions, sort_get_winlinks, sort_get_winlinks_session,
 };
 use crate::server::state;
-use crate::server::state::{client_exists, each_client, find_client, session_exists, session_is_alive, with_client, with_client_mut, with_client_opt, with_session, with_session_mut};
+use crate::server::state::{client_exists, each_client, find_client, session_exists, session_is_alive, window_exists, with_client, with_client_mut, with_client_opt, with_session, with_session_mut};
 use crate::status::{status_message_set_for, status_prompt_set, status_prompt_update};
 use crate::text_bytes::ByteText;
 use crate::timestamp::Timestamp;
@@ -141,11 +141,7 @@ use crate::wait_channel::{EventWaiter, WaitOutcome, Waiter, wait_channel_start, 
 use crate::window::ops::window_op_apply;
 use crate::window::resize::{recalculate_sizes, recalculate_sizes_now};
 use crate::window::mode::window_pane_mode_run;
-use crate::window::{
-    PaneId, WindowId, WindowPaneFlags, pane_from_id, window_active_pane, window_from_id,
-    window_pane_exited, window_pane_find_by_id, window_pane_key, window_pane_start_input,
-    window_pane_write_to_pty, window_panes, winlink_get, winlink_window,
-};
+use crate::window::{PaneId, WindowId, WindowPaneFlags, pane_from_id, window_active_pane, window_pane_exited, window_pane_find_by_id, window_pane_ids, window_pane_key, window_pane_start_input, window_pane_write_to_pty, window_size, winlink_get, winlink_window_id};
 
 /// Where a command or its continuation runs: for a queue item, or
 /// detached for a client (a command run in the background).
@@ -328,7 +324,7 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
             source_pane: (*source).wp.and_then(pane_info),
             source_winlink: (*source).wl,
             // The window may have gone while the item waited.
-            source_window: (*source).w.filter(|&id| window_from_id(id).is_some()),
+            source_window: (*source).w.filter(|&id| window_exists(id)),
             now: Timestamp::now().sec,
             buffer_limit: buffer_limit(),
             parse_flags: (*(*item).cmd).parse_flags,
@@ -489,10 +485,9 @@ impl CmdHost for ItemHost {
         // SAFETY: a winlink's window and its panes are valid while a
         // command runs.
         unsafe {
-            let w = winlink_window(Some(winlink));
-            if w.is_null() {
+            let Some(w) = winlink_get(winlink).map(|wl| wl.window).filter(|&w| window_exists(w)) else {
                 return Vec::new();
-            }
+            };
             sort_get_panes_window(w, criteria)
                 .into_iter()
                 .map(|wp| PaneId((*wp).id))
@@ -838,12 +833,7 @@ impl CmdHost for ItemHost {
     }
 
     fn window_panes(&mut self, window: WindowId) -> Vec<PaneId> {
-        // SAFETY: the registry holds valid windows, the list is copied.
-        unsafe {
-            window_from_id(window).map_or_else(Vec::new, |w| {
-                window_panes(w).map(|wp| PaneId((*wp).id)).collect()
-            })
-        }
+        window_pane_ids(window)
     }
 
     fn options(&mut self) -> &mut dyn OptionAccess {
@@ -1204,7 +1194,7 @@ unsafe fn cmd_show_in_pane(item: *mut CmdqItem, client: Option<ClientId>, pane: 
             }
             let s = client.and_then(|id| with_client(id, client_session)).flatten();
             if s.is_some() {
-                wp = window_active_pane(winlink_window(session_curw_id(s)));
+                wp = window_active_pane(winlink_window_id(session_curw_id(s)));
             }
             if wp.is_null()
                 && let Some(fs) = CmdFindState::from_nothing(CmdFindFlags::empty())
@@ -1790,9 +1780,9 @@ unsafe fn cmd_refresh_client_apply(id: ClientId, change: ClientRefresh) {
                 let s = client_session(tc);
                 if s.is_some() {
                     let view = tc.view;
-                    let w = winlink_window(session_curw_id(s));
-                    if tc.pan_window != Some(WindowId((*w).id)) {
-                        tc.pan_window = Some(WindowId((*w).id));
+                    let w = winlink_window_id(session_curw_id(s));
+                    if tc.pan_window != Some(w) {
+                        tc.pan_window = Some(w);
                         tc.pan_ox = view.ox;
                         tc.pan_oy = view.oy;
                     }
@@ -1800,7 +1790,7 @@ unsafe fn cmd_refresh_client_apply(id: ClientId, change: ClientRefresh) {
                         direction,
                         adjust,
                         (tc.pan_ox, tc.pan_oy),
-                        ((*w).state.sx, (*w).state.sy),
+                        window_size(w).unwrap_or((0, 0)),
                         (view.sx, view.sy),
                     );
                 }

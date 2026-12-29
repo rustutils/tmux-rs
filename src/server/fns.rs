@@ -34,12 +34,7 @@ use crate::timestamp::Timestamp;
 use crate::tty::term::{TtyCodeCode, tty_term_string};
 use crate::tty::{tty_raw, tty_stop_tty};
 use crate::window::resize::recalculate_sizes;
-use crate::window::{
-    Window, WindowId, WindowPane, WindowPaneFlags, window_add_ref, window_count_panes,
-    window_pane_window, window_pop_zoom, window_push_zoom, window_remove_pane, window_remove_ref,
-    window_unzoom, winlink_find_by_index, winlink_find_by_window, winlink_of, winlink_remove,
-    winlink_remove_flags, winlink_window,
-};
+use crate::window::{WindowId, WindowPane, WindowPaneFlags, pane_window_id, window_add_ref, window_pane_ids, window_pop_zoom, window_push_zoom, window_remove_pane, window_remove_ref, window_unzoom, winlink_find_by_index, winlink_find_by_window, winlink_get, winlink_of, winlink_remove, winlink_remove_flags, winlink_window_id};
 use crate::tmux::GLOBAL_S_OPTIONS;
 
 pub fn server_redraw_client(c: &mut Client) {
@@ -66,13 +61,12 @@ fn clients_of_session(s: SessionId, mut f: impl FnMut(&mut Client)) {
 /// is the current window of the client's session). The window is only
 /// compared, so it need not be valid. No client may be borrowed by the
 /// caller.
-fn clients_showing(w: *mut Window, mut f: impl FnMut(&mut Client)) {
+fn clients_showing(w: WindowId, mut f: impl FnMut(&mut Client)) {
     for id in live_client_ids() {
-        // SAFETY: a client's session is valid or unset.
-        with_client_mut(id, |c| unsafe {
+        with_client_mut(id, |c| {
             // A session can be without a current window (upstream 77ce0a83).
             if let Some(curw) = session_curw_id(client_session(c))
-                && winlink_window(curw) == w
+                && winlink_get(curw).is_some_and(|wl| wl.window == w)
             {
                 f(c);
             }
@@ -117,30 +111,28 @@ pub fn server_status_session_group(s: SessionId) {
 
 /// Asks every client that shows window `w` to draw its menu again
 /// (`server_redraw_window_menu`).
-pub fn server_redraw_window_menu(w: *mut Window) {
+pub fn server_redraw_window_menu(w: WindowId) {
     clients_showing(w, |c| c.flags |= ClientFlag::REDRAWMENU);
 }
 
 /// Redraws every client that shows window `w`.
-pub fn server_redraw_window(w: *mut Window) {
+pub fn server_redraw_window(w: WindowId) {
     clients_showing(w, server_redraw_client);
 }
 
 /// Redraws the pane borders of every client that shows window `w`.
-pub fn server_redraw_window_borders(w: *mut Window) {
+pub fn server_redraw_window_borders(w: WindowId) {
     clients_showing(w, |c| c.flags |= ClientFlag::REDRAWBORDERS);
 }
 
-pub unsafe fn server_status_window(w: *mut Window) {
-    unsafe {
-        // This is slightly different. We want to redraw the status line of any
-        // clients containing this window rather than anywhere it is the
-        // current window.
+pub unsafe fn server_status_window(w: WindowId) {
+    // This is slightly different. We want to redraw the status line of any
+    // clients containing this window rather than anywhere it is the
+    // current window.
 
-        for s in live_session_ids() {
-            if session_has(Some(s), &*w) {
-                server_status_session(s);
-            }
+    for s in live_session_ids() {
+        if session_has(Some(s), w) {
+            server_status_session(s);
         }
     }
 }
@@ -197,9 +189,9 @@ pub unsafe fn server_lock_client(c: &mut Client) {
 
 pub unsafe fn server_kill_pane(wp: *mut WindowPane) {
     unsafe {
-        let w = window_pane_window(wp);
+        let w = pane_window_id(wp);
 
-        if window_count_panes(&*w) == 1 {
+        if window_pane_ids(w).len() == 1 {
             server_kill_window(w, 1);
             recalculate_sizes();
         } else {
@@ -217,16 +209,16 @@ pub unsafe fn server_kill_pane(wp: *mut WindowPane) {
 /// left without windows. Holds a reference to the window meanwhile, as 3.8
 /// does, so detaching its last winlink does not free it while the loop
 /// still looks for more.
-pub unsafe fn server_kill_window(w: *mut Window, renumber: i32) {
+pub unsafe fn server_kill_window(w: WindowId, renumber: i32) {
     unsafe {
         window_add_ref(w, "server_kill_window");
         for s in live_session_ids() {
-            if !session_has(Some(s), &*w) {
+            if !session_has(Some(s), w) {
                 continue;
             }
 
             server_unzoom_window(w);
-            while let Some(wl) = winlink_find_by_window(s, WindowId((*w).id)) {
+            while let Some(wl) = winlink_find_by_window(s, w) {
                 if session_detach(s, wl.id) != 0 {
                     server_destroy_session_group(s);
                     break;
@@ -313,7 +305,7 @@ pub unsafe fn server_link_window(
             };
             dstidx = -1 - options_get_number(options, "base-index") as i32;
         }
-        let dstwl = session_attach(dst, winlink_window(srcwl), dstidx)?;
+        let dstwl = session_attach(dst, winlink_window_id(srcwl), dstidx)?;
 
         if selectflag {
             session_select(dst, winlink_of(Some(dstwl)).idx);
@@ -356,7 +348,7 @@ unsafe fn server_fire_pane_exit(name: &str, wp: *mut WindowPane) {
 
 pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
     unsafe {
-        let w = window_pane_window(wp);
+        let w = pane_window_id(wp);
         let sx = (*wp).term.base.size_x();
         let sy = (*wp).term.base.size_y();
 
@@ -424,7 +416,7 @@ pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
         window_push_zoom(w, false, over);
         window_remove_pane(w, wp);
 
-        if (*w).state.panes.is_empty() {
+        if window_pane_ids(w).is_empty() {
             server_kill_window(w, 1);
         } else {
             window_pop_zoom(w);
@@ -549,7 +541,7 @@ pub unsafe fn server_check_unattached() {
     }
 }
 
-pub unsafe fn server_unzoom_window(w: *mut Window) {
+pub unsafe fn server_unzoom_window(w: WindowId) {
     unsafe {
         if window_unzoom(w, 1) == 0 {
             server_redraw_window(w);

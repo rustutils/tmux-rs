@@ -17,7 +17,7 @@ use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
 
-use crate::server::state::{live_client_ids, live_session_ids, with_client, with_client_mut, with_session};
+use crate::server::state::{live_client_ids, live_session_ids, window_exists, with_client, with_client_mut, with_session};
 use crate::cmd::CmdRetval;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::parse::{
@@ -34,7 +34,7 @@ use crate::options::CmdList;
 use crate::prompt::history::prompt_history_load;
 use crate::server::client::{ClientFlag, ClientId, client_session};
 use crate::session::{SessionId, session_curw_id};
-use crate::window::{window_active_pane, winlink_window};
+use crate::window::{window_active_pane, winlink_get};
 
 /// The client that started the server, whose commands wait until the
 /// configuration is loaded. New sessions take its directory meanwhile.
@@ -380,10 +380,9 @@ pub unsafe fn cfg_show_causes(s: Option<SessionId>) {
             return;
         }
         let Some(curw) = session_curw_id(Some(s)) else { return };
-        let cfg_w = winlink_window(curw);
-        if cfg_w.is_null() {
+        let Some(cfg_w) = winlink_get(curw).map(|wl| wl.window).filter(|&w| window_exists(w)) else {
             return;
-        }
+        };
         let wp = window_active_pane(cfg_w);
 
         let Some(wp) = window_copy_view_mode(wp) else { return };

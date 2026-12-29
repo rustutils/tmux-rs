@@ -48,7 +48,7 @@ use crate::style::{style_apply, style_take_colours};
 use crate::tmux::GLOBAL_W_OPTIONS;
 use crate::tty::draw::{TtyLine, tty_draw_line_cut, tty_style_of};
 use crate::tty::tty_resize;
-use crate::window::{screen_set_default_cursor, winlink_window};
+use crate::window::{screen_set_default_cursor, window_options, winlink_window_id};
 use crate::session::{SessionId, session_curw_id};
 
 pub mod geometry;
@@ -141,7 +141,7 @@ impl PopupData {
                 if s.is_none() {
                     return;
                 }
-                let o = (*winlink_window(session_curw_id(s))).options;
+                let o = window_options(winlink_window_id(session_curw_id(s)));
                 let ft = format_create_defaults(null_mut(), Some(c), s, session_curw_id(s), null_mut());
 
                 popup_apply_style(&mut self.defaults, o, "popup-style", &ft, self.style.as_deref());
@@ -559,7 +559,7 @@ pub unsafe fn popup_display(cid: ClientId, s: Option<SessionId>, popup: PopupDis
             cwd,
         } = popup;
         let style_session = s.or(client_session);
-        let o = (*winlink_window(session_curw_id(style_session))).options;
+        let o = window_options(winlink_window_id(session_curw_id(style_session)));
 
         lines = if lines == BoxLines::Default {
             (options_get_number(o, "popup-border-lines") as i32)

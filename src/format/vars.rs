@@ -215,8 +215,8 @@ pub trait VarsHost {
     /// A client's session, when it has one that still exists.
     fn client_session(&self, c: &Client) -> Option<SessionId>;
 
-    /// The window a pane is in.
-    fn pane_window(&self, wp: &WindowPane) -> Option<&Window>;
+    /// Runs `f` on the window a pane is in, if it is in one.
+    fn with_pane_window(&self, wp: &WindowPane, f: &mut dyn FnMut(&Window));
     /// The screen a pane shows now: its mode's while it is in one, its
     /// own otherwise (C's `wp->screen`).
     fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a Screen>;

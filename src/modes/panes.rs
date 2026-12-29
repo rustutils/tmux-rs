@@ -54,13 +54,8 @@ use crate::session::{SessionId, session_curw_id};
 use crate::style::style_apply;
 use crate::window::border::{CELL_BORDERS, PaneStatus};
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
-use crate::window::{
-    PaneId, Window, WindowId, WindowMode, WindowModeFlags, WindowPane,
-    WindowPaneFlags, pane_from_id, pane_ptr_from_id, window_from_id, window_get_pane_status,
-    window_pane_at_index, window_pane_index, window_pane_reset_mode, window_pane_visible,
-    window_pane_window, window_panes, window_unzoom, window_zoom, winlink_find_by_window,
-};
-use crate::server::state::session_exists;
+use crate::window::{PaneId, WindowId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id, pane_ptr_from_id, pane_window_id, window_active, window_options, window_pane_at_index, window_pane_index, window_pane_reset_mode, window_pane_status_of, window_pane_visible, window_panes, window_unzoom, window_zoom, window_zoomed, winlink_find_by_window};
+use crate::server::state::{session_exists, window_exists, with_window};
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
     name: "panes-mode",
@@ -95,17 +90,15 @@ struct PanesData {
 /// The session, winlink and window drawn: the source window in its
 /// session, or in the target's session when it has gone from there, or
 /// in neither (`window_panes_get_source`). None when the window has gone.
-unsafe fn panes_source(data: &PanesData) -> Option<(Option<SessionId>, Option<WinlinkId>, *mut Window)> {
-    unsafe {
-        let w = window_from_id(data.source_window)?;
-        let find = |s: Option<SessionId>| s.and_then(|s| winlink_find_by_window(s, data.source_window)).map(|wl| wl.id);
-        let (s, wl) = match find(data.source_session) {
-            Some(wl) => (data.source_session, Some(wl)),
-            None => (data.session, find(data.session)),
-        };
-        let s = s.filter(|&id| session_exists(id));
-        Some((s, wl, w))
-    }
+unsafe fn panes_source(data: &PanesData) -> Option<(Option<SessionId>, Option<WinlinkId>, WindowId)> {
+    let w = Some(data.source_window).filter(|&id| window_exists(id))?;
+    let find = |s: Option<SessionId>| s.and_then(|s| winlink_find_by_window(s, data.source_window)).map(|wl| wl.id);
+    let (s, wl) = match find(data.source_session) {
+        Some(wl) => (data.source_session, Some(wl)),
+        None => (data.session, find(data.session)),
+    };
+    let s = s.filter(|&id| session_exists(id));
+    Some((s, wl, w))
 }
 
 /// The layout under `lc` as the map reads it.
@@ -129,20 +122,24 @@ fn map_cell(layout: &Layout, lc: LayoutCellId) -> MapCell {
 
 /// The panes of window `w` as the map reads them: a pane's cell is its
 /// saved one in a zoomed window.
-unsafe fn map_panes(w: *mut Window, root: LayoutCellId, status: PaneStatus) -> Vec<MapPane> {
+unsafe fn map_panes(w: WindowId, root: LayoutCellId, status: PaneStatus) -> Vec<MapPane> {
     unsafe {
-        window_panes(&*w)
-            .map(|wp| {
-                let layout = &(*w).state.layout;
+        window_panes(w)
+            .filter_map(|wp| {
                 let saved = pane_saved_layout_cell(wp);
                 let lc = saved.or_else(|| pane_layout_cell(wp));
-                MapPane {
-                    id: PaneId((*wp).id),
-                    index: window_pane_index(wp),
-                    visible: saved.is_some() || window_pane_visible(wp),
-                    cell: lc.and_then(|lc| layout.cell(lc)).map(|c| (c.xoff as u32, c.yoff as u32, c.sx, c.sy)),
-                    status_border: lc.is_some_and(|lc| layout.add_horizontal_border(root, lc, status)),
-                }
+                let index = window_pane_index(wp);
+                let visible = saved.is_some() || window_pane_visible(wp);
+                with_window(w, |w| {
+                    let layout = &w.state.layout;
+                    MapPane {
+                        id: PaneId((*wp).id),
+                        index,
+                        visible,
+                        cell: lc.and_then(|lc| layout.cell(lc)).map(|c| (c.xoff as u32, c.yoff as u32, c.sx, c.sy)),
+                        status_border: lc.is_some_and(|lc| layout.add_horizontal_border(root, lc, status)),
+                    }
+                })
             })
             .collect()
     }
@@ -179,7 +176,7 @@ unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
         if area.sx == 0 {
             return;
         }
-        let format = options_get_string((*window_pane_window(d.mode_wp)).options, "display-panes-format");
+        let format = options_get_string(window_options(pane_window_id(d.mode_wp)), "display-panes-format");
         if format.is_empty() {
             return;
         }
@@ -199,7 +196,7 @@ unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
 /// Draws pane `wp`'s number `pane` in `area` (`window_panes_draw_number`).
 unsafe fn panes_draw_number(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut WindowPane, pane: u32, area: Area) {
     unsafe {
-        let oo = (*window_pane_window(d.mode_wp)).options;
+        let oo = window_options(pane_window_id(d.mode_wp));
         let has_format = !options_get_string(oo, "display-panes-format").is_empty();
         let look = map::number_look(pane, area, has_format);
         if look == NumberLook::None {
@@ -212,8 +209,8 @@ unsafe fn panes_draw_number(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
             (s, wl) if s.is_some() => (s, wl.or(session_curw_id(s))),
             source => source,
         };
-        let win = window_pane_window(wp);
-        let name = if (*win).state.active == Some(PaneId((*wp).id)) {
+        let win = pane_window_id(wp);
+        let name = if window_active(win) == Some(PaneId((*wp).id)) {
             "display-panes-active-colour"
         } else {
             "display-panes-colour"
@@ -295,23 +292,27 @@ unsafe fn panes_draw_pane(
 unsafe fn panes_draw_screen(data: &mut PanesData) {
     unsafe {
         let Some((source_s, source_wl, w)) = panes_source(data) else { return };
-        let Some(root) = (*w).state.layout.saved_root().or((*w).state.layout.root()) else {
+        let Some((root, (osx, osy), cells)) = with_window(w, |w| {
+            let layout = &w.state.layout;
+            let root = layout.saved_root().or(layout.root())?;
+            let root_cell = layout.cell(root).expect("a root cell");
+            Some((root, (root_cell.sx, root_cell.sy), map_cell(layout, root)))
+        })
+        .flatten() else {
             return;
         };
-        let root_cell = (*w).state.layout.cell(root).expect("a root cell");
         let scale = Scale {
-            osx: root_cell.sx,
-            osy: root_cell.sy,
+            osx,
+            osy,
             dsx: data.screen.size_x(),
             dsy: data.screen.size_y(),
         };
-        let pane_status = window_get_pane_status(&*w);
+        let pane_status = window_pane_status_of(w);
         let status = match pane_status {
             PaneStatus::Top => StatusAt::Top,
             PaneStatus::Bottom => StatusAt::Bottom,
             PaneStatus::Off => StatusAt::Off,
         };
-        let cells = map_cell(&(*w).state.layout, root);
         let panes = map_panes(w, root, pane_status);
 
         let mode_wp = pane_ptr_from_id(Some(data.wp));
@@ -335,7 +336,7 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
         let curw = if s.is_none() { None } else { session_curw_id(s) };
         let ft = format_create_defaults(null_mut(), None, s, curw, mode_wp);
         let mut border_gc = GRID_DEFAULT_CELL;
-        style_apply(&mut border_gc, (*window_pane_window(mode_wp)).options, "display-panes-border-style", Some(&ft));
+        style_apply(&mut border_gc, window_options(pane_window_id(mode_wp)), "display-panes-border-style", Some(&ft));
         for (x, y, kind) in BorderMap::build(&cells, &panes, status, scale).cells() {
             let mut gc = border_gc;
             gc.attr |= GridAttr::GRID_ATTR_CHARSET;
@@ -359,7 +360,7 @@ unsafe fn window_panes_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<d
             return None;
         };
         let wp = ctx.pane();
-        let w = window_pane_window(wp);
+        let w = pane_window_id(wp);
         let (sx, sy) = ((*wp).term.base.size_x(), (*wp).term.base.size_y());
 
         let mut data = Box::new(PanesData {
@@ -379,7 +380,7 @@ unsafe fn window_panes_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<d
 
         // The zoom resizes the pane, and the mode once it has started.
         if start.zoom {
-            data.zoomed = i32::from((*w).state.zoomed);
+            data.zoomed = i32::from(window_zoomed(w));
             if data.zoomed == 0 {
                 panes_set_preview(&mut data, &*wp);
                 if window_zoom(wp) == 0 {
@@ -416,7 +417,7 @@ impl Drop for PanesData {
         // pane is found by its id.
         unsafe {
             let Some(wp) = pane_from_id(self.wp) else { return };
-            let w = window_pane_window(wp);
+            let w = pane_window_id(wp);
             if self.zoomed == 0 {
                 server_unzoom_window(w);
             }
@@ -468,7 +469,7 @@ unsafe fn panes_target(data: &PanesData, key: KeyCode, m: Option<&MouseEvent>) -
         }
         let Some(index) = map::key_index(key) else { return null_mut() };
         let Some((_, _, w)) = panes_source(data) else { return null_mut() };
-        window_pane_at_index(&*w, index)
+        with_window(w, |w| window_pane_at_index(w, index)).unwrap_or(null_mut())
     }
 }
 
@@ -511,8 +512,8 @@ impl WindowModeImpl for PanesData {
                 return true;
             }
 
-            let w = window_pane_window(wp);
-            if (*w).state.zoomed {
+            let w = pane_window_id(wp);
+            if window_zoomed(w) {
                 window_unzoom(w, 1);
             }
             panes_run_command(self, c, target);

@@ -36,10 +36,7 @@ use crate::modes::switch::WINDOW_SWITCH_MODE;
 use crate::modes::tree::WINDOW_TREE_MODE;
 use crate::server::client::server_client_how_many;
 use crate::server::fns::server_redraw_window;
-use crate::window::{
-    pane_from_id, window_pane_reset_mode_all, window_pane_set_mode, window_pane_set_mode_with,
-    window_pane_window,
-};
+use crate::window::{pane_from_id, pane_window_id, window_pane_reset_mode_all, window_pane_set_mode, window_pane_set_mode_with};
 
 /// Carries out `op` for the command of `item`, whose arguments the
 /// mode reads when it starts.
@@ -84,7 +81,7 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                 }
                 // 3.8 redraws the window, for a client in copy mode
                 // before.
-                server_redraw_window(window_pane_window(wp));
+                server_redraw_window(pane_window_id(wp));
             }
             ModeOp::FindWindow { pane, zoom, filter } => {
                 let Some(wp) = pane_from_id(pane) else { return };

@@ -30,7 +30,7 @@ use crate::server::client::{ClientFlag, ClientId, client_session, server_client_
 use crate::session::{session_curw_id, session_theme_changed};
 use crate::tty::term::{tty_default_features, tty_parse_client_features};
 use crate::tty::{Tty, TtyFlags, tty_invalidate, tty_set_size, tty_update_features};
-use crate::window::{window_update_focus, winlink_window};
+use crate::window::{window_update_focus, winlink_window_id};
 use crate::server::state::{with_client, with_client_mut};
 
 pub mod parser;
@@ -246,9 +246,9 @@ pub unsafe fn tty_keys_next(id: ClientId) -> i32 {
                     };
                     if focused {
                         events_fire_client("client-focus-in", id);
-                        window_update_focus(winlink_window(session_curw_id(s)));
+                        window_update_focus(winlink_window_id(session_curw_id(s)));
                     } else {
-                        window_update_focus(winlink_window(session_curw_id(s)));
+                        window_update_focus(winlink_window_id(session_curw_id(s)));
                         events_fire_client("client-focus-out", id);
                     }
                 }

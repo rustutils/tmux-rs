@@ -33,10 +33,7 @@ use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId
 use crate::server::state::{with_client, with_client_mut};
 use crate::text_bytes::ByteText;
 use crate::tmux::{get_timer, setblocking};
-use crate::window::{
-    WindowId, WindowPane, WindowPaneOffset, window_pane_find_by_id, window_pane_window,
-    winlink_find_by_window,
-};
+use crate::window::{WindowPane, WindowPaneOffset, pane_window_id, window_pane_find_by_id, winlink_find_by_window};
 use crate::session::SessionId;
 
 pub mod notify;
@@ -179,7 +176,7 @@ pub unsafe fn control_window_pane(c: &Client, pane: u32) -> Option<NonNull<Windo
 
         winlink_find_by_window(
             s,
-            WindowId((*window_pane_window(wp.as_ptr())).id),
+            pane_window_id(wp.as_ptr()),
         )?;
 
         Some(wp)
@@ -461,7 +458,7 @@ pub unsafe fn control_check_age(c: &mut Client, wp: *mut WindowPane, pane: u32) 
 pub unsafe fn control_write_output(c: &mut Client, wp: *mut WindowPane) {
     unsafe {
         let pane = (*wp).id;
-        let linked = client_session(c).and_then(|s| winlink_find_by_window(s, WindowId((*window_pane_window(wp)).id)));
+        let linked = client_session(c).and_then(|s| winlink_find_by_window(s, pane_window_id(wp)));
         if linked.is_none() {
             return;
         }
@@ -943,13 +940,13 @@ unsafe fn control_sub_change(
                 if wp.is_null() {
                     return;
                 }
-                let w = window_pane_window(wp);
+                let w = pane_window_id(wp);
                 control_notify_write!(
                     c,
                     "%subscription-changed {} ${} @{} {} %{} : {}",
                     name,
                     s.0,
-                    (*w).id,
+                    w.0,
                     index,
                     pane,
                     value,

@@ -34,8 +34,8 @@ use crate::session::{session_options};
 use crate::status::{status_at_line, status_line_size};
 use crate::tmux::{GLOBAL_S_OPTIONS, shell_or_default};
 use crate::tty::ClientView;
-use crate::window::{pane_from_id, window_from_id, winlink_of};
-use crate::server::state::{client_exists, session_exists, with_client_mut};
+use crate::window::{pane_from_id, winlink_of};
+use crate::server::state::{client_exists, session_exists, window_exists, with_client_mut, with_window_opt};
 
 /// Carries out `op` for the command of `item`, whose target and event
 /// a menu keeps.
@@ -179,7 +179,7 @@ pub unsafe fn place_view(tc: &Client, item: *mut CmdqItem) -> PlaceView {
         let target = cmdq_get_target(item);
         let event = cmdq_get_event(item);
         let s = client_session(tc);
-        let window = (*target).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
+        let window = (*target).w.filter(|&id| window_exists(id));
         let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
         let at_line = status_at_line(tc);
@@ -203,11 +203,14 @@ pub unsafe fn place_view(tc: &Client, item: *mut CmdqItem) -> PlaceView {
 
         let ClientView { ox, oy, sx, sy, .. } = tc.view;
         let m = &event.m;
+        let (window_size, last_menu) = with_window_opt(window, |w| {
+            w.map_or(((0, 0), (0, 0)), |w| ((w.state.sx, w.state.sy), (w.menu_last_px, w.menu_last_py)))
+        });
         PlaceView {
             term: (tc.tty_size().sx, tc.tty_size().sy),
             status,
             view: (ox, oy, sx, sy),
-            window: ((*window).state.sx, (*window).state.sy),
+            window: window_size,
             pane: ((*wp).xoff, (*wp).yoff, (*wp).sx, (*wp).sy),
             mouse: m.valid.then_some(MousePlace {
                 x: m.report.x,
@@ -215,7 +218,7 @@ pub unsafe fn place_view(tc: &Client, item: *mut CmdqItem) -> PlaceView {
                 statusat: m.statusat,
                 statuslines: m.statuslines,
             }),
-            last_menu: ((*window).menu_last_px, (*window).menu_last_py),
+            last_menu,
         }
     }
 }

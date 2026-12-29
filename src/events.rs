@@ -49,12 +49,9 @@ use crate::hooks::hooks_event;
 use crate::hooks::monitor::hooks_monitor_event;
 use crate::links::Winlink;
 use crate::server::client::{Client, ClientId};
-use crate::server::state::{session_exists, session_is_alive, with_client, with_session};
+use crate::server::state::{session_exists, session_is_alive, window_exists, with_client, with_session, with_window};
 use crate::session::{SessionId};
-use crate::window::{
-    PaneId, Window, WindowId, WindowPane, pane_from_id, window_from_id, window_has_pane,
-    winlink_find_by_index, winlink_get, winlink_window,
-};
+use crate::window::{PaneId, WindowId, WindowPane, pane_from_id, window_has_pane, window_name, winlink_find_by_index, winlink_get};
 
 /// Registers a sink for events called `name`.
 pub fn events_add_sink(name: &str, sink: Sink) -> SinkId {
@@ -89,14 +86,9 @@ pub fn payload_session(id: SessionId) -> PayloadValue {
 /// A window as a payload value, by ID with its name.
 ///
 /// # Safety
-/// `w` must be a valid window.
-pub unsafe fn payload_window(w: *mut Window) -> PayloadValue {
-    unsafe {
-        PayloadValue::Window {
-            id: WindowId((*w).id),
-            name: (*w).name.as_deref().unwrap_or("").to_string(),
-        }
-    }
+/// The panes of window `w` must be valid.
+pub unsafe fn payload_window(w: WindowId) -> PayloadValue {
+    PayloadValue::Window { id: w, name: window_name(w) }
 }
 
 /// A pane as a payload value.
@@ -148,21 +140,21 @@ pub unsafe fn payload_get_target(payload: &Payload, fs: &mut CmdFindState) -> bo
         let t = payload.target();
         let flags = fs.flags;
         let s = t.session.filter(|&id| session_exists(id));
-        let w = t.window.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
+        let w = t.window.filter(|&id| window_exists(id));
         let wp = t.pane.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         let s_alive = s.is_some_and(session_is_alive);
 
         let mut wl: Option<Winlink> = None;
         if let Some(idx) = t.index
             && s_alive
-            && !w.is_null()
+            && w.is_some()
         {
             wl = s.and_then(|s| winlink_find_by_index(s, idx)).filter(|wl| Some(wl.window) == t.window);
         }
 
         *fs = CmdFindState {
             s,
-            w: if w.is_null() { None } else { t.window },
+            w,
             wp: if wp.is_null() { None } else { t.pane },
             wl: wl.map(|wl| wl.id),
             idx: wl.map_or(-1, |wl| wl.idx),
@@ -174,7 +166,7 @@ pub unsafe fn payload_get_target(payload: &Payload, fs: &mut CmdFindState) -> bo
 
         if let Some(wl) = wl
             && !wp.is_null()
-            && window_has_pane(&*winlink_window(wl), Some(PaneId((*wp).id)))
+            && with_window(wl.window, |w| window_has_pane(w, Some(PaneId((*wp).id)))) == Some(true)
         {
             *fs = CmdFindState::from_winlink_pane(wl, wp, flags);
             if cmd_find_valid_state(fs) {
@@ -195,7 +187,7 @@ pub unsafe fn payload_get_target(payload: &Payload, fs: &mut CmdFindState) -> bo
             }
         }
         if s_alive
-            && !w.is_null()
+            && w.is_some()
             && let Some(found) = CmdFindState::from_session_window(s, w, flags)
             && cmd_find_valid_state(&found)
         {
@@ -272,7 +264,7 @@ pub unsafe fn payload_add_find_state(
         if let Some(s) = (*fs).s.filter(|&id| session_exists(id)) {
             payload.set("session", payload_session(s));
         }
-        if let Some(w) = (*fs).w.and_then(|id| window_from_id(id)) {
+        if let Some(w) = (*fs).w.filter(|&id| window_exists(id)) {
             payload.set("window", payload_window(w));
         }
         if let Some(wl) = (*fs).wl.and_then(winlink_get) {
@@ -342,8 +334,8 @@ pub unsafe fn events_fire_session(name: &str, s: SessionId) {
 /// The payload of a window event.
 ///
 /// # Safety
-/// `w` must be a valid window.
-pub unsafe fn payload_for_window(w: *mut Window) -> Payload {
+/// The panes of window `w` must be valid.
+pub unsafe fn payload_for_window(w: WindowId) -> Payload {
     unsafe {
         let fs = CmdFindState::from_window(w, CmdFindFlags::empty())
             .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
@@ -357,8 +349,8 @@ pub unsafe fn payload_for_window(w: *mut Window) -> Payload {
 /// Fires a window event.
 ///
 /// # Safety
-/// `w` must be a valid window.
-pub unsafe fn events_fire_window(name: &str, w: *mut Window) {
+/// The panes of window `w` must be valid.
+pub unsafe fn events_fire_window(name: &str, w: WindowId) {
     unsafe { events_fire(name, payload_for_window(w), null_mut()) }
 }
 
@@ -373,7 +365,7 @@ pub unsafe fn payload_for_pane(wp: *mut WindowPane) -> Payload {
         let mut payload = Payload::new();
         payload.set_target(payload_target(&raw const fs));
         payload.set("pane", payload_pane(wp));
-        if let Some(w) = (*wp).window.and_then(|id| window_from_id(id)) {
+        if let Some(w) = (*wp).window.filter(|&id| window_exists(id)) {
             payload.set("window", payload_window(w));
         }
         payload
@@ -404,7 +396,7 @@ pub unsafe fn payload_for_winlink(wl: Winlink) -> Payload {
         if session_exists(wl.session) {
             payload.set("session", payload_session(wl.session));
         }
-        if let Some(w) = window_from_id(wl.window) {
+        if let Some(w) = Some(wl.window).filter(|&id| window_exists(id)) {
             payload.set("window", payload_window(w));
         }
         payload.set_int("window_index", wl.idx);

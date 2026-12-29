@@ -27,12 +27,9 @@ use crate::control::control_notify_write;
 use crate::events::{Payload, Sink, events_add_sink};
 use crate::format::{FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand};
 use crate::server::client::{Client, ClientFlag, ClientId, client_session};
-use crate::server::state::{each_client, session_exists, with_client, with_client_mut};
+use crate::server::state::{each_client, session_exists, window_exists, with_client, with_client_mut, with_window};
 use crate::session::{session_curw_id, session_name};
-use crate::window::{
-    Window, WindowId, window_active_pane, window_from_id, winlink_find_by_window,
-    winlink_find_by_window_id, winlink_window,
-};
+use crate::window::{WindowId, window_active_pane, window_name, window_winlinks, winlink_find_by_window, winlink_find_by_window_id, winlink_window_id};
 
 /// The events control clients are told about.
 const CONTROL_EVENTS: [&str; 14] = [
@@ -93,7 +90,7 @@ fn control_notify_all(line: &str, attached: bool) {
 /// must be valid or gone from their registries.
 pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
     unsafe {
-        let window = || payload.get_window("window").and_then(|id| window_from_id(id));
+        let window = || payload.get_window("window").filter(|&id| window_exists(id));
         match name {
             "pane-mode-changed" => {
                 if let Some(value) = payload.print("pane") {
@@ -111,7 +108,7 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
                 if active.is_null() {
                     return;
                 }
-                let line = format!("%window-pane-changed @{} %{}", (*w).id, (*active).id);
+                let line = format!("%window-pane-changed @{} %{}", w.0, (*active).id);
                 control_notify_all(&line, false);
             }
             "window-unlinked" | "window-linked" | "window-renamed" => {
@@ -166,7 +163,7 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
                 let Some(curw) = session_curw_id(Some(s)) else {
                     return;
                 };
-                let line = format!("%session-window-changed ${} @{}", s.0, (*winlink_window(curw)).id);
+                let line = format!("%session-window-changed ${} @{}", s.0, winlink_window_id(curw).0);
                 control_notify_all(&line, false);
             }
             "paste-buffer-changed" | "paste-buffer-deleted" => {
@@ -184,13 +181,13 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
 ///
 /// # Safety
 /// `w` must be a valid window and the client registry hold valid clients.
-unsafe fn control_notify_layout_changed(w: *mut Window) {
+unsafe fn control_notify_layout_changed(w: WindowId) {
     const TEMPLATE: &[u8] =
         b"%layout-change #{window_id} #{window_layout} #{window_visible_layout} #{window_raw_flags}";
     unsafe {
         // When the last pane in a window is closed it has no layout root,
         // and the window goes away soon, so there is nothing to tell.
-        if (*w).winlinks().is_empty() || (*w).state.layout.root().is_none() {
+        if window_winlinks(w).is_empty() || with_window(w, |w| w.state.layout.root().is_none()) != Some(false) {
             return;
         }
         for id in control_clients(true) {
@@ -198,7 +195,7 @@ unsafe fn control_notify_layout_changed(w: *mut Window) {
             // write: expanding reads the client.
             let line = with_client(id, |c| {
                 let s = client_session(c);
-                let wl = winlink_find_by_window(s?, WindowId((*w).id))?;
+                let wl = winlink_find_by_window(s?, w)?;
                 // The control client made the tree, so it picks the layout format.
                 let mut ft = format_create(Some(c), null_mut(), FORMAT_NONE, FormatFlags::empty());
                 format_defaults(&mut ft, Some(c), s, Some(wl.id), None);
@@ -216,25 +213,23 @@ unsafe fn control_notify_layout_changed(w: *mut Window) {
 ///
 /// # Safety
 /// `w` must be a valid window and the client registry hold valid clients.
-unsafe fn control_notify_window(event: &str, w: *mut Window) {
-    unsafe {
-        let (kind, suffix) = match event {
-            "window-linked" => ("window-add", String::new()),
-            "window-unlinked" => ("window-close", String::new()),
-            _ => (
-                "window-renamed",
-                format!(" {}", (*w).name.as_deref().unwrap_or("")),
-            ),
-        };
-        for id in control_clients(true) {
-            with_client_mut(id, |c| {
-                let cs = client_session(c);
-                if cs.is_none_or(|cs| winlink_find_by_window_id(cs, (*w).id).is_none()) {
-                    control_notify_write!(c, "%unlinked-{} @{}{}", kind, (*w).id, suffix);
-                } else {
-                    control_notify_write!(c, "%{} @{}{}", kind, (*w).id, suffix);
-                }
-            });
-        }
+unsafe fn control_notify_window(event: &str, w: WindowId) {
+    let (kind, suffix) = match event {
+        "window-linked" => ("window-add", String::new()),
+        "window-unlinked" => ("window-close", String::new()),
+        _ => (
+            "window-renamed",
+            format!(" {}", window_name(w)),
+        ),
+    };
+    for id in control_clients(true) {
+        with_client_mut(id, |c| {
+            let cs = client_session(c);
+            if cs.is_none_or(|cs| winlink_find_by_window_id(cs, w.0).is_none()) {
+                control_notify_write!(c, "%unlinked-{} @{}{}", kind, w.0, suffix);
+            } else {
+                control_notify_write!(c, "%{} @{}{}", kind, w.0, suffix);
+            }
+        });
     }
 }

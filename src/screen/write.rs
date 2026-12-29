@@ -30,10 +30,8 @@ use crate::server::CURRENT_TIME;
 use crate::server::client::ClientId;
 use crate::tty::{tty_target_redraw, tty_update_window_offset, tty_write, tty_write_sync};
 use crate::window::visible::{PaneFrame, VisibleRanges, WindowGeometry};
-use crate::window::{
-    PaneId, WindowId, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,
-    window_active_pane, window_from_id, window_geometry, window_pane_window,
-};
+use crate::window::{PaneId, WindowId, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id, pane_window_id, window_active_pane, window_geometry};
+use crate::server::state::{window_exists, with_window, with_window_mut};
 
 /// What a screen writer draws on: whose terminals show the screen as
 /// it is written, and where. This is what tmux's `tty_ctx` had as two
@@ -79,8 +77,9 @@ pub enum BoxLines {
 /// Offset timer callback: updates window scroll offset for all TTYs.
 unsafe fn screen_write_offset_timer_fire(wid: WindowId) {
     unsafe {
-        let Some(w) = window_from_id(wid) else { return };
-        tty_update_window_offset(w);
+        if window_exists(wid) {
+            tty_update_window_offset(wid);
+        }
     }
 }
 
@@ -134,7 +133,7 @@ impl TargetSink {
             }
             // SAFETY: the pane is registered and so is its window. Their
             // geometry is not part of the screen the writer holds.
-            self.window = Some(unsafe { window_geometry(window_pane_window(wp)) });
+            self.window = unsafe { with_window((*wp).window?, |w| window_geometry(w)) };
         }
         self.window.as_ref()
     }
@@ -166,7 +165,7 @@ impl TargetSink {
                 (
                     false,
                     sync
-                        || wp != window_active_pane(window_pane_window(wp))
+                        || wp != window_active_pane(pane_window_id(wp))
                         || !std::ptr::eq((*wp).active_screen(), &raw const (*wp).term.base),
                 )
             };
@@ -196,13 +195,10 @@ impl WriterSink for TargetSink {
         }
         // SAFETY: the pane is registered, so its window is valid.
         unsafe {
-            let w = window_pane_window(wp);
-            if (*w).offset_timer.is_none() {
-                let wid = WindowId((*w).id);
-                (*w).offset_timer = timer_add(
-                    Duration::from_micros(10000),
-                    Box::new(move || screen_write_offset_timer_fire(wid)),
-                );
+            let Some(w) = (*wp).window else { return };
+            if with_window(w, |w| w.offset_timer.is_none()) == Some(true) {
+                let timer = timer_add(Duration::from_micros(10000), Box::new(move || screen_write_offset_timer_fire(w)));
+                with_window_mut(w, |w| w.offset_timer = timer);
             }
         }
     }

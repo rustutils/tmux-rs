@@ -44,7 +44,7 @@
 //! screen. A pane's parser lives in its `PaneTerminal`. A popup or copy
 //! mode has an `InputCtx` of its own.
 use std::ffi::CString;
-use std::ptr::{NonNull, null_mut};
+use std::ptr::{null_mut};
 use std::time::Duration;
 
 use tmux_event::{Evbuffer, timer_add};
@@ -72,17 +72,12 @@ use crate::screen::write::{
 };
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, client_session};
 use crate::server::fns::{server_redraw_window_borders, server_status_window};
-use crate::server::state::{each_client, each_client_mut, session_exists, with_client, with_client_mut};
+use crate::server::state::{each_client, each_client_mut, session_exists, with_client, with_client_mut, with_window};
 use crate::session::{session_has};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::tty::term::TtyCodeCode;
 use crate::tty::{TtyFlags, tty_default_colours, tty_putcode_ss, tty_puts, tty_set_selection};
-use crate::window::{
-    PaneId, WindowFlag, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,
-    window_pane_arm_write, window_pane_get_bg, window_pane_get_fg,
-    window_pane_get_fg_control_client, window_pane_get_theme, window_pane_window, window_set_name,
-    window_update_activity, winlink_get,
-};
+use crate::window::{PaneId, WindowFlag, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id, pane_window_id, window_options, window_pane_arm_write, window_pane_get_bg, window_pane_get_fg, window_pane_get_fg_control_client, window_pane_get_theme, window_set_name, window_update_activity, winlink_get};
 use crate::{colour, libc};
 
 pub mod keys;
@@ -355,10 +350,9 @@ unsafe fn input_config(wp: *mut WindowPane) -> InputConfig {
         if wp.is_null() {
             return InputConfig::default();
         }
-        let w = window_pane_window(wp);
         InputConfig {
             has_pane: true,
-            pixels: Some(((*w).state.xpixel, (*w).state.ypixel)),
+            pixels: (*wp).window.and_then(|w| with_window(w, |w| (w.state.xpixel, w.state.ypixel))),
         }
     }
 }
@@ -415,7 +409,7 @@ unsafe fn input_effect(
                 if !wp.is_null() {
                     events_fire_pane("pane-bell", wp);
                     alerts_queue(
-                        NonNull::new(window_pane_window(wp)).unwrap(),
+                        pane_window_id(wp),
                         WindowFlag::BELL,
                     );
                 }
@@ -423,14 +417,14 @@ unsafe fn input_effect(
             InputEffect::TitleChanged(title) => {
                 if !wp.is_null() {
                     input_fire_pane_title_changed(wp, &String::from_utf8_lossy(&title));
-                    server_redraw_window_borders(window_pane_window(wp));
-                    server_status_window(window_pane_window(wp));
+                    server_redraw_window_borders(pane_window_id(wp));
+                    server_status_window(pane_window_id(wp));
                 }
             }
             InputEffect::Redraw => {
                 if !wp.is_null() {
-                    server_redraw_window_borders(window_pane_window(wp));
-                    server_status_window(window_pane_window(wp));
+                    server_redraw_window_borders(pane_window_id(wp));
+                    server_status_window(pane_window_id(wp));
                 }
             }
             InputEffect::Rename(name) => {
@@ -503,8 +497,8 @@ unsafe fn input_effect(
             InputEffect::Sixel { data, p2, bg } => {
                 #[cfg(feature = "sixel")]
                 if !wp.is_null() {
-                    let w = window_pane_window(wp);
-                    let (xpixel, ypixel) = ((*w).state.xpixel, (*w).state.ypixel);
+                    let (xpixel, ypixel) =
+                        with_window(pane_window_id(wp), |w| (w.state.xpixel, w.state.ypixel)).expect("window is gone");
                     if let Some(si) = SixelImage::parse(&data, p2, xpixel, ypixel) {
                         pen.sixel_image(&mut *s, si, bg);
                     }
@@ -600,18 +594,18 @@ unsafe fn input_fire_command_event(wp: *mut WindowPane, name: &str) {
 /// name off, or with an empty name gives it back to automatic-rename.
 unsafe fn input_rename(wp: *mut WindowPane, name: &[u8]) {
     unsafe {
-        let w = window_pane_window(wp);
+        let w = pane_window_id(wp);
 
         if name.is_empty() {
-            let oo = &mut *(*w).options;
+            let oo = &mut *window_options(w);
             if oo.get_only("automatic-rename").is_some() {
                 _ = options_remove_or_default(oo, "automatic-rename", None);
             }
-            if options_get_number((*w).options, "automatic-rename") == 0 {
+            if options_get_number(window_options(w), "automatic-rename") == 0 {
                 window_set_name(w, b"", true);
             }
         } else {
-            (*(*w).options).set_number("automatic-rename", 0);
+            (*window_options(w)).set_number("automatic-rename", 0);
             window_set_name(w, name, true);
         }
         server_redraw_window_borders(w);
@@ -639,7 +633,7 @@ pub unsafe fn input_parse_buffer(wp: *mut WindowPane, buf: *mut u8, len: usize) 
             return;
         }
         (*wp).output_generation = (*wp).output_generation.wrapping_add(1);
-        window_update_activity(NonNull::new(window_pane_window(wp)).unwrap());
+        window_update_activity(pane_window_id(wp));
         let in_mode = !(*wp).modes.is_empty();
 
         // The pane is reached through views (pane/terminal.rs), each used
@@ -769,13 +763,13 @@ unsafe fn input_add_request(
         // The client used last, with when: the first of them on a tie.
         let mut best: Option<(ClientId, crate::timestamp::Timestamp)> = None;
         if !wp.is_null() {
-            let w = window_pane_window(wp);
+            let w = pane_window_id(wp);
             each_client(|c| {
                 if c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
                     return;
                 }
                 let s = client_session(c);
-                if s.is_none() || !session_has(s, &*w) {
+                if s.is_none() || !session_has(s, w) {
                     return;
                 }
                 if !c.tty_flags().intersects(TtyFlags::TTY_STARTED) {

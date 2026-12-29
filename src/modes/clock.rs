@@ -30,10 +30,7 @@ use crate::screen::{ModeFlag, Screen};
 use crate::server::client::ClientId;
 use crate::style::style_apply;
 use crate::window::mode::{ModeCtx, ModeId, ModeStart, WindowModeImpl, window_mode_as};
-use crate::window::{
-    PaneId, WindowMode, WindowModeFlags, WindowPaneFlags, pane_from_id, window_pane_reset_mode,
-    window_pane_window,
-};
+use crate::window::{PaneId, WindowMode, WindowModeFlags, WindowPaneFlags, pane_from_id, pane_window_id, window_options, window_pane_reset_mode};
 use crate::session::SessionId;
 
 pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
@@ -253,10 +250,10 @@ impl ClockMode {
             // A format for the pane, expanded to a colour.
             let ft = format_create_defaults(null_mut(), None, None, None, wp);
             let mut gc = GRID_DEFAULT_CELL;
-            style_apply(&mut gc, (*window_pane_window(wp)).options, "clock-mode-colour", Some(&ft));
+            style_apply(&mut gc, window_options(pane_window_id(wp)), "clock-mode-colour", Some(&ft));
             let colour = gc.fg;
             let style: i32 =
-                options_get_number((*window_pane_window(wp)).options, "clock-mode-style") as i32;
+                options_get_number(window_options(pane_window_id(wp)), "clock-mode-style") as i32;
 
             let mut pen = ScreenPen::new(WriteTarget::None);
             let mut w = pen.writer(&mut self.screen);

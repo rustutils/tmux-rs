@@ -20,7 +20,7 @@ use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
-use crate::server::state::{each_client, live_session_count, next_session_id, session_exists, session_is_alive, with_client, with_client_opt, with_session, with_session_opt};
+use crate::server::state::{each_client, live_session_count, next_session_id, session_exists, session_is_alive, window_exists, with_client, with_client_opt, with_session, with_session_opt, with_window, with_window_opt};
 use crate::cfg::CFG_FILES;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::queue::{CmdqItem, ItemId, cmdq_client_id, cmdq_get_event, cmdq_get_target, cmdq_merge_formats, cmdq_target_client_id, item_from_id};
@@ -47,11 +47,7 @@ use crate::tmux::{GLOBAL_S_OPTIONS, START_TIME, getversion, socket_path, user_na
 use crate::window::names::parse_window_name;
 use crate::window::state::WindowState;
 use crate::window::mode::window_pane_mode_run;
-use crate::window::{
-    PaneId, Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, pane_from_id,
-    window_active_pane, window_from_id, window_linked_anywhere, window_linked_sessions,
-    window_pane_window, winlink_get, winlink_window,
-};
+use crate::window::{PaneId, Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, pane_from_id, window_active_pane, window_linked_anywhere, window_linked_sessions, winlink_get};
 
 pub mod draw;
 pub mod env;
@@ -224,17 +220,17 @@ pub unsafe fn format_log_debug(ft: &FormatTree, prefix: &str) {
 /// The registries must hold valid entities, and nothing may change
 /// them while the variable runs.
 pub unsafe fn format_var_value(ft: &FormatTree, get: vars::VarFn) -> format_table_type {
-    // The clients and the session are lent for the call.
+    // The clients, the session and the window are lent for the call.
     with_client_opt(ft.c, |client| {
-        with_client_opt(ft.client, |creator| with_session_opt(ft.s, |session| {
-            // SAFETY: the entities live in their registries for this
-            // call, and no variable changes them.
+        with_client_opt(ft.client, |creator| with_session_opt(ft.s, |session| with_window_opt(ft.w, |window| {
+            // SAFETY: the pane lives in its registry for this call, and
+            // no variable changes it.
             let vars = unsafe {
                 vars::Vars {
                     kind: ft.type_,
                     session,
                     winlink: ft.wl,
-                    window: ft.w.and_then(|id| window_from_id(id)).map(|w| &*w),
+                    window,
                     pane: ft.wp.and_then(|id| pane_from_id(id)).map(|wp| &*wp),
                     client,
                     creator,
@@ -244,7 +240,7 @@ pub unsafe fn format_var_value(ft: &FormatTree, get: vars::VarFn) -> format_tabl
                 }
             };
             get(&vars)
-        }))
+        })))
     })
 }
 
@@ -429,10 +425,10 @@ impl vars::VarsHost for ServerVars {
         c.session.filter(|&id| session_exists(id))
     }
 
-    fn pane_window(&self, wp: &WindowPane) -> Option<&Window> {
-        // SAFETY: the registry holds valid windows, and nothing changes
-        // them while a variable runs.
-        unsafe { wp.window.and_then(|id| window_from_id(id)).map(|w| &*w) }
+    fn with_pane_window(&self, wp: &WindowPane, f: &mut dyn FnMut(&Window)) {
+        if let Some(w) = wp.window {
+            with_window(w, |w| f(w));
+        }
     }
 
     fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a Screen> {
@@ -803,8 +799,7 @@ pub unsafe fn format_defaults(
         if wp.is_null()
             && let Some(wl) = wl
         {
-            let w_a = winlink_window(wl);
-            if !w_a.is_null() { wp = window_active_pane(w_a); }
+            wp = window_active_pane(wl.window);
         }
 
         if let Some(c) = c {
@@ -835,28 +830,23 @@ pub fn format_defaults_client(ft: &mut FormatTree, c: &Client) {
 }
 
 /// Set default format keys for a window.
-pub unsafe fn format_defaults_window(ft: &mut FormatTree, w: *mut Window) {
-    unsafe {
-        ft.w = if w.is_null() { None } else { Some(WindowId((*w).id)) };
-    }
+pub fn format_defaults_window(ft: &mut FormatTree, w: Option<WindowId>) {
+    ft.w = w;
 }
 
 /// Set default format keys for a winlink.
 pub unsafe fn format_defaults_winlink(ft: &mut FormatTree, wl: Winlink) {
-    unsafe {
-        if ft.w.is_none() {
-            let w_def = winlink_window(wl);
-            format_defaults_window(ft, w_def);
-        }
-        ft.wl = Some(wl);
+    if ft.w.is_none() {
+        format_defaults_window(ft, Some(wl.window).filter(|&w| window_exists(w)));
     }
+    ft.wl = Some(wl);
 }
 
 /// Set default format keys for a window pane.
 pub unsafe fn format_defaults_pane(ft: &mut FormatTree, wp: *mut WindowPane) {
     unsafe {
         if ft.w.is_none() {
-            format_defaults_window(ft, window_pane_window(wp));
+            format_defaults_window(ft, if wp.is_null() { None } else { (*wp).window });
         }
         ft.wp = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
 
@@ -935,6 +925,5 @@ pub fn fuzz_format_expand(input: &[u8]) {
 
 /// Whether window `w` is there and its state has `what`.
 fn window_state_has(w: WindowId, what: impl FnOnce(&WindowState) -> bool) -> bool {
-    // SAFETY: the registry holds valid windows.
-    unsafe { window_from_id(w).is_some_and(|w| what(&(*w).state)) }
+    with_window(w, |w| what(&w.state)).unwrap_or(false)
 }

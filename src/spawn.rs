@@ -58,7 +58,7 @@ use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{ClientId, client_session, server_client_get_cwd};
-use crate::server::state::{client_exists, session_exists, with_client, with_client_opt, with_session};
+use crate::server::state::{client_exists, session_exists, window_exists, with_client, with_client_opt, with_session, with_window, with_window_mut};
 use crate::session::{SessionId, session_curw_id, session_group_synchronize_from, session_name, session_options, session_select, session_set_curw_only};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, find_home, ptm_fd, shell_argv0, shell_or_default};
 #[cfg(feature = "utempter")]
@@ -66,14 +66,7 @@ use crate::utempter::utempter_add_record;
 use crate::window::border::window_set_fill_cells;
 use crate::window::names::default_window_name;
 use crate::window::resize::default_window_size;
-use crate::window::{
-    PaneId, Window, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id,
-    window_add_pane, window_create, window_destroy_panes, window_from_id, window_pane_clear_modes,
-    window_pane_index, window_pane_ptr, window_pane_resize, window_pane_set_event, window_panes,
-    window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_remove_pane,
-    window_set_active_pane, winlink_add, winlink_find_by_index, winlink_free_index, winlink_get,
-    winlink_of, winlink_remove, winlink_remove_flags, winlink_window,
-};
+use crate::window::{PaneId, WindowId, WindowPane, WindowPaneFlags, pane_ptr_from_id, window_active, window_add_pane, window_create, window_destroy_panes, window_options, window_pane_clear_modes, window_pane_index, window_pane_ptr, window_pane_resize, window_pane_set_event, window_panes, window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_remove_pane, window_set_active_pane, window_size, winlink_add, winlink_find_by_index, winlink_free_index, winlink_get, winlink_of, winlink_remove, winlink_remove_flags, winlink_window_id};
 use crate::{layout, libc};
 
 bitflags::bitflags! {
@@ -183,40 +176,46 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
         };
         let s = Some(sid);
         let mut idx = sc.idx;
-        let mut w: *mut Window;
+        let w: WindowId;
         spawn_log("spawn_window", sc);
 
         // If the window already exists, we are respawning, so destroy all the
         // panes except one.
-        if sc.flags.intersects(SpawnFlags::SPAWN_RESPAWN) {
-            w = winlink_window(winlink_of(sc.wl));
-            if !sc.flags.intersects(SPAWN_KILL) {
-                // Check if any pane is still alive (fd != -1).
-                // In the C code, TAILQ_FOREACH left wp as NULL if no
-                // match was found. Replicate that with find().
-                let alive = window_panes(w).any(|p| (*p).fd != -1);
-                if alive {
-                    return Err(format!("window {}:{} still active", session_name(sid), winlink_of(sc.wl).idx));
-                }
+        let respawned = if sc.flags.intersects(SpawnFlags::SPAWN_RESPAWN) {
+            let w = winlink_of(sc.wl).window;
+            // A pane that still runs keeps the window, without -k.
+            if !sc.flags.intersects(SPAWN_KILL) && window_panes(w).any(|p| (*p).fd != -1) {
+                return Err(format!("window {}:{} still active", session_name(sid), winlink_of(sc.wl).idx));
             }
 
-            let wp0_new = window_pane_ptr((*w).state.panes.first());
-            sc.wp0 = pane_id_from_ptr(wp0_new);
-            (*w).state.panes.remove(PaneId((*wp0_new).id));
-
-            layout_free(&mut *w);
+            let first = with_window_mut(w, |w| {
+                let first = w.state.panes.first()?;
+                w.state.panes.remove(first);
+                layout_free(w);
+                Some(first)
+            });
+            let Some(first) = first.flatten() else { return Err("window has no pane".to_string()) };
+            let wp0_new = window_pane_ptr(Some(first));
+            sc.wp0 = Some(first);
             window_destroy_panes(w);
 
             // 3.8 takes the first pane out of the order only, so it is
             // the one pane left in the stacking order.
-            (*w).state.panes.push_front(PaneId((*wp0_new).id));
-            (*w).state.panes.z_push_back(PaneId((*wp0_new).id));
-            window_pane_resize(wp0_new, (*w).state.sx, (*w).state.sy);
+            let size = with_window_mut(w, |w| {
+                w.state.panes.push_front(first);
+                w.state.panes.z_push_back(first);
+                (w.state.sx, w.state.sy)
+            });
+            let (sx, sy) = size.expect("window is gone");
+            window_pane_resize(wp0_new, sx, sy);
 
             layout_init(w, wp0_new);
-            (*w).state.active = None;
+            with_window_mut(w, |w| w.state.active = None);
             window_set_active_pane(w, wp0_new, 0);
-        }
+            Some(w)
+        } else {
+            None
+        };
 
         // Otherwise we have no window so we will need to create one. First
         // check if the given index already exists and destroy it if so.
@@ -242,7 +241,9 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
         }
 
         // Then create a window if needed.
-        if !sc.flags.intersects(SPAWN_RESPAWN) {
+        if let Some(respawned) = respawned {
+            w = respawned;
+        } else {
             if idx == -1 {
                 idx = -1 - options_get_number(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "base-index") as i32;
             }
@@ -251,19 +252,14 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
             let Some(idx) = winlink_free_index(sid, idx) else {
                 return Err(format!("couldn't add window {idx}"));
             };
-            let size = with_client_opt(sc.tc, |c| default_window_size(c, s, null_mut(), None));
+            let size = with_client_opt(sc.tc, |c| default_window_size(c, s, None, None));
             w = window_create(size.sx, size.sy, size.xpixel, size.ypixel);
-            if w.is_null() {
-                return Err(format!("couldn't create window {idx}"));
-            }
-            (*w).latest = sc.tc;
+            with_window_mut(w, |w| w.latest = sc.tc);
             let wl = winlink_add(sid, idx, w).expect("free index");
             sc.wl = Some(wl.id);
             if session_curw_id(s).is_none() {
                 session_set_curw_only(sid, Some(wl.id));
             }
-        } else {
-            w = null_mut();
         }
         sc.flags |= SPAWN_NONOTIFY;
 
@@ -281,10 +277,11 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
         if !sc.flags.intersects(SPAWN_RESPAWN) {
             if let Some(name) = &sc.name {
                 // The command expanded and cleaned the name (3.8).
-                (*w).name = Some(name.clone());
-                (*(*w).options).set_number("automatic-rename", 0);
+                with_window_mut(w, |w| w.name = Some(name.clone()));
+                (*window_options(w)).set_number("automatic-rename", 0);
             } else {
-                (*w).name = Some(default_window_name(w));
+                let name = default_window_name(w);
+                with_window_mut(w, |w| w.name = Some(name));
             }
             window_set_fill_cells(w);
         }
@@ -320,7 +317,7 @@ unsafe fn spawn_fire_pane_created(sc: &SpawnContext, wp: *mut WindowPane) {
         if let Some(s) = sc.s.filter(|&id| session_exists(id)) {
             payload.set("session", crate::events::payload_session(s));
         }
-        if let Some(w) = (*wp).window.and_then(|id| window_from_id(id)) {
+        if let Some(w) = (*wp).window.filter(|&w| window_exists(w)) {
             payload.set("window", crate::events::payload_window(w));
         }
         payload.set_int("window_index", wl.idx);
@@ -356,7 +353,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             let target = cmdq_get_target(item);
             ((*target).s.filter(|&id| session_exists(id)), cmdq_client_id(item))
         };
-        let w = winlink_window(winlink_of(sc.wl));
+        let w = winlink_window_id(winlink_of(sc.wl));
         let new_wp: *mut WindowPane;
         let mut child: Environ;
         let cwd: Option<Vec<u8>>;
@@ -370,7 +367,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             if !sc.flags.intersects(SPAWN_FLOATING) {
                 return Err("modal pane must be floating".into());
             }
-            if (*w).state.modal.is_some() {
+            if with_window(w, |w| w.state.modal).flatten().is_some() {
                 return Err("window already has a modal pane".into());
             }
         }
@@ -431,10 +428,13 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             new_wp = window_add_pane(w, null_mut(), hlimit, sc.flags);
             layout_init(w, new_wp);
         }
-        if sc.flags.intersects(SPAWN_FLOATING)
-            && let Some(lc) = (*w).state.layout.pane_cell(PaneId((*new_wp).id))
-        {
-            (*w).state.layout.set_floating(lc, true);
+        if sc.flags.intersects(SPAWN_FLOATING) {
+            let pane = PaneId((*new_wp).id);
+            with_window_mut(w, |w| {
+                if let Some(lc) = w.state.layout.pane_cell(pane) {
+                    w.state.layout.set_floating(lc, true);
+                }
+            });
         }
         if sc.flags.intersects(SPAWN_FLOATOVERZOOM) {
             (*new_wp).flags |= WindowPaneFlags::PANE_FLOATOVERZOOM;
@@ -518,13 +518,14 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         environ_log!(&child, "spawn_pan: environment ");
 
         // Initialize the window size.
+        let (xpixel, ypixel) = with_window(w, |w| (w.state.xpixel, w.state.ypixel)).expect("window is gone");
         let ws_col = (*new_wp).term.base.size_x() as u16;
         let ws_row = (*new_wp).term.base.size_y() as u16;
         let mut ws = libc::winsize {
             ws_col,
             ws_row,
-            ws_xpixel: ((*w).state.xpixel * u32::from(ws_col)) as u16,
-            ws_ypixel: ((*w).state.ypixel * u32::from(ws_row)) as u16,
+            ws_xpixel: (xpixel * u32::from(ws_col)) as u16,
+            ws_ypixel: (ypixel * u32::from(ws_row)) as u16,
         };
 
         // Block signals until fork has completed.
@@ -698,12 +699,16 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         let notify = i32::from(!sc.flags.intersects(SPAWN_NONOTIFY));
         if sc.flags.intersects(SpawnFlags::SPAWN_MODAL) {
             // The pane active now is active again when the modal one goes.
-            (*w).state.modal_last = (*w).state.active;
-            (*w).state.modal = Some(PaneId((*new_wp).id));
+            let pane = PaneId((*new_wp).id);
+            with_window_mut(w, |w| {
+                w.state.modal_last = w.state.active;
+                w.state.modal = Some(pane);
+            });
             window_redraw_active_switch(w, new_wp);
             window_set_active_pane(w, new_wp, notify);
-        } else if (!sc.flags.intersects(SPAWN_DETACHED) || (*w).state.active.is_none())
-            && (*w).state.modal.is_none()
+        } else if with_window(w, |w| {
+            (!sc.flags.intersects(SPAWN_DETACHED) || w.state.active.is_none()) && w.state.modal.is_none()
+        }) == Some(true)
         {
             window_set_active_pane(w, new_wp, notify);
         }
@@ -867,8 +872,8 @@ pub unsafe fn spawn_editor(c: Option<ClientId>, buf: &[u8], done: EditorDone) ->
         let s = with_client(c, client_session)?;
         s?;
         let wl = session_curw_id(s);
-        let w = winlink_window(wl);
-        if (*w).state.modal.is_some() {
+        let w = winlink_get(wl?)?.window;
+        if with_window(w, |w| w.state.modal)?.is_some() {
             return None;
         }
 
@@ -890,11 +895,11 @@ pub unsafe fn spawn_editor(c: Option<ClientId>, buf: &[u8], done: EditorDone) ->
         }
         let es = Box::new(EditorState { path, done: Some(done) });
 
-        let (wsx, wsy) = ((*w).state.sx, (*w).state.sy);
+        let (wsx, wsy) = window_size(w)?;
         let (sx, sy) = (wsx * 9 / 10, wsy * 9 / 10);
         let g = layout::tree::Geometry { sx, sy, xoff: (wsx / 2 - sx / 2) as i32, yoff: (wsy / 2 - sy / 2) as i32 };
         window_push_zoom(w, false, true);
-        let lc = (*w).state.layout.floating_pane(None, g);
+        let lc = with_window_mut(w, |w| w.state.layout.floating_pane(None, g))?;
 
         let mut cmd = editor.to_bytes().to_vec();
         cmd.push(b' ');
@@ -904,7 +909,7 @@ pub unsafe fn spawn_editor(c: Option<ClientId>, buf: &[u8], done: EditorDone) ->
         sc.s = s;
         sc.wl = wl;
         sc.tc = Some(c);
-        sc.wp0 = (*w).state.active;
+        sc.wp0 = window_active(w);
         sc.lc = Some(lc);
         sc.argv = vec![cmd];
         sc.environ = Some(Environ::new());
