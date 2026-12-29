@@ -52,9 +52,7 @@ use crate::options::{
     options_set_string,
 };
 use crate::screen::redraw::redraw_invalidate_scene;
-use crate::server::client::{
-    ClientFlag, ClientId, client_get_session, server_client_remove_pane,
-};
+use crate::server::client::{ClientFlag, ClientId, client_get_session, client_session, server_client_remove_pane};
 use crate::server::fns::{
     server_kill_pane, server_kill_window, server_link_window, server_redraw_client,
     server_redraw_session, server_redraw_window, server_redraw_window_borders,
@@ -66,7 +64,7 @@ use crate::server::{
     MARKED_PANE, server_check_marked, server_clear_marked, server_is_marked,
     server_set_marked,
 };
-use crate::session::{Session, session_attach, session_from_id, session_has, session_ptr_id, session_select};
+use crate::session::{SessionId, session_attach, session_from_id, session_has, session_ptr_id, session_select};
 use crate::spawn::{
     SPAWN_BEFORE, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE,
     SPAWN_HORIZONTAL, SPAWN_KILL, SPAWN_RESPAWN, SPAWN_SPLIT, SPAWN_ZOOM, SpawnContext, SpawnFlags,
@@ -151,7 +149,7 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 server_unzoom_window(w);
                 // window_panes copies the IDs: panes are removed as it goes.
                 for wp in window_panes(w) {
-                    if (*wp).id == keep.0 || !filter_true(item, filter.as_ref(), s, Some(winlink), wp) {
+                    if (*wp).id == keep.0 || !filter_true(item, filter.as_ref(), session_ptr_id(s), Some(winlink), wp) {
                         continue;
                     }
                     window_remove_pane(w, wp);
@@ -728,7 +726,7 @@ unsafe fn start_mouse_drag(item: *mut CmdqItem, resize: bool) {
         // The drag updates redraw the window, so the client is borrowed
         // only to take the drag.
         let Some(c) = cmdq_client_id(item)
-            .filter(|&c| with_client(c, |c| client_get_session(c)) == Some(s.as_ptr()))
+            .filter(|&c| with_client(c, client_session) == Some(Some(s)))
         else {
             return;
         };
@@ -992,7 +990,7 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
         if !join.detached {
             window_set_active_pane(dst_w, src_wp, 1);
             session_select((*dst_s).sid(), dst_idx);
-            *current = CmdFindState::from_session(dst_s, CmdFindFlags::empty());
+            *current = CmdFindState::from_session((*dst_s).sid(), CmdFindFlags::empty());
             server_redraw_session((*dst_s).sid());
         } else {
             server_status_session((*dst_s).sid());
@@ -1208,7 +1206,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
             window_fire_pane_moved(wp, old_w, old_idx, w, new_wl.idx);
             // -P prints here too (3.8).
             if let Some(template) = &op.print {
-                print_created(item, template.as_deref(), tc, dst_s, Some(new_wl.id), wp);
+                print_created(item, template.as_deref(), tc, session_ptr_id(dst_s), Some(new_wl.id), wp);
             }
             return Ok(());
         }
@@ -1260,7 +1258,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         window_fire_pane_moved(wp, old_w, old_idx, w, wl.idx);
         if !op.detached {
             session_select((*dst_s).sid(), wl.idx);
-            *current = CmdFindState::from_session(dst_s, CmdFindFlags::empty());
+            *current = CmdFindState::from_session((*dst_s).sid(), CmdFindFlags::empty());
         }
 
         server_redraw_session((*src_s).sid());
@@ -1273,7 +1271,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         }
 
         if let Some(template) = &op.print {
-            print_created(item, template.as_deref(), tc, dst_s, Some(wl.id), wp);
+            print_created(item, template.as_deref(), tc, session_ptr_id(dst_s), Some(wl.id), wp);
         }
         Ok(())
     }
@@ -1290,7 +1288,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
 pub(crate) unsafe fn filter_true(
     item: *mut CmdqItem,
     filter: Option<&CString>,
-    s: *mut Session,
+    s: Option<SessionId>,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
 ) -> bool {
@@ -1299,7 +1297,7 @@ pub(crate) unsafe fn filter_true(
     };
     unsafe {
         let mut ft = with_client_opt(cmdq_client_id(item), |c| format_create(c, item, FORMAT_NONE, FormatFlags::empty()));
-        format_defaults(&mut ft, None, session_ptr_id(s), wl, NonNull::new(wp));
+        format_defaults(&mut ft, None, s, wl, NonNull::new(wp));
         let expanded = format_expand(&ft, filter.to_bytes());
         format_true(expanded.as_slice())
     }
@@ -1320,14 +1318,14 @@ pub(crate) unsafe fn print_created(
     item: *mut CmdqItem,
     template: Option<&[u8]>,
     tc: Option<ClientId>,
-    s: *mut Session,
+    s: Option<SessionId>,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
 ) {
     unsafe {
         // The client is lent only to expand: printing writes to the
         // item's client, which may be the same one.
-        let cp = with_client_opt(tc, |tc| format_single(item, template.unwrap_or(CREATED_TEMPLATE), tc, session_ptr_id(s), wl, wp));
+        let cp = with_client_opt(tc, |tc| format_single(item, template.unwrap_or(CREATED_TEMPLATE), tc, s, wl, wp));
         cmdq_print_bytes(item, cp.as_slice());
     }
 }
@@ -1544,7 +1542,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         }
 
         if let Some(template) = &split.print {
-            print_created(item, template.as_deref(), tc, s, wl, new_wp);
+            print_created(item, template.as_deref(), tc, session_ptr_id(s), wl, new_wp);
         }
 
         let mut fs = CmdFindState::from_winlink_pane(wl, new_wp, CmdFindFlags::empty());

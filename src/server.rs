@@ -23,7 +23,7 @@ use std::time::Duration;
 use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
-use crate::server::state::{any_client, live_client_ids, server_state, session_handle, with_client, with_client_mut};
+use crate::server::state::{any_client, live_client_ids, live_session_count, session_handle, with_client, with_client_mut};
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::systemd::systemd_create_socket;
@@ -357,7 +357,7 @@ pub unsafe fn server_loop() -> i32 {
         }
 
         if options_get_number(GLOBAL_OPTIONS, "exit-unattached") == 0
-            && !(*server_state()).sessions_by_name.is_empty()
+            && live_session_count() != 0
         {
             return 0;
         }

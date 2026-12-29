@@ -110,7 +110,7 @@ use crate::server::fns::{
 use crate::server::{
     server_add_accept, server_update_socket,
 };
-use crate::session::{Session, SessionId, session_curw_id, session_find_by_id, session_from_id, session_theme_changed, session_update_activity};
+use crate::session::{Session, SessionId, session_curw_id, session_find_by_id, session_from_id, session_ptr_id, session_theme_changed, session_update_activity};
 use crate::status::{
     line, status_at_line, status_free, status_line_size, status_message_clear, status_prompt_clear,
     status_prompt_key, status_prompt_screen_line, status_timer_start,
@@ -1047,7 +1047,7 @@ unsafe fn server_client_fire_session_changed(id: ClientId, old: Option<SessionId
         if let Some(s) = payload.get("session").cloned() {
             payload.set("new_session", s);
         }
-        if let Some(old) = old.and_then(crate::events::payload_session_id) {
+        if let Some(old) = old.map(crate::events::payload_session) {
             payload.set("old_session", old);
         }
         crate::events::events_fire("client-session-changed", payload, null_mut());
@@ -1619,7 +1619,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
             if !wp.is_null() {
                 // Every key from a client comes with its event, a mouse
                 // one or not, as in C (a tree mode's t moves down then).
-                window_pane_key(wp, Some(cid), s, wl, key, Some(&*m));
+                window_pane_key(wp, Some(cid), session_ptr_id(s), wl, key, Some(&*m));
             }
             finish(key)
         };
@@ -1896,7 +1896,7 @@ unsafe fn server_client_handle_key0(
                     && !KEYC_IS_MOUSE(event.key)
                     && !flags.intersects(WindowPaneFlags::PANE_EXITED)
                 {
-                    window_pane_key(wp, Some(id), s, wl, event.key, Some(&event.m));
+                    window_pane_key(wp, Some(id), session_ptr_id(s), wl, event.key, Some(&event.m));
                     return None;
                 }
             }

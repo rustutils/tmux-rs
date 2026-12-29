@@ -25,7 +25,7 @@ use crate::global::with_global_environ;
 use crate::libc;
 use crate::options::{Options, options_get, options_get_string};
 use crate::tmux::{GLOBAL_OPTIONS, getversion, socket_path};
-use crate::server::state::with_session;
+use crate::server::state::{with_session};
 use crate::session::SessionId;
 use std::rc::Rc;
 

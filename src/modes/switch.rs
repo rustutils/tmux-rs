@@ -370,7 +370,7 @@ unsafe fn switch_run_command(data: &SwitchData, c: Option<ClientId>) -> bool {
             return false;
         };
         let (mut fs, target) = match item.winlink {
-            None => (CmdFindState::from_session(s, CmdFindFlags::empty()), format!("={}:", (*s).name)),
+            None => (CmdFindState::from_session((*s).sid(), CmdFindFlags::empty()), format!("={}:", (*s).name)),
             Some(idx) => {
                 let Some(wl) = winlink_find_by_index(item.session, idx) else {
                     return false;

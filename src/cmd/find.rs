@@ -16,7 +16,7 @@ use std::ptr::{null, null_mut};
 
 use tmux_log::fatalx;
 
-use crate::server::state::{client_exists, each_client, find_client, server_state, with_client, with_client_opt};
+use crate::server::state::{client_exists, each_client, find_client, live_session_ids, server_state, session_by_name, with_client, with_client_opt, with_session};
 use crate::cmd::queue::{CmdqItem, cmdq_error, cmdq_client_id, cmdq_get_current, cmdq_get_event};
 use crate::cmd::{cmd_mouse_pane, cmd_mouse_window};
 use crate::compat::strtonum_;
@@ -26,7 +26,7 @@ use crate::libc;
 use crate::links::WinlinkId;
 use crate::server::client::{Client, ClientId, client_get_session, client_session, server_client_get_pane};
 use crate::server::{MARKED_PANE, server_check_marked};
-use crate::session::{Session, SessionId, session_alive, session_curw_id, session_find, session_find_by_id_str, session_from_id, session_has, session_lastw, session_ptr_id, session_windows, sessions_iter};
+use crate::session::{Session, SessionId, session_alive, session_curw_id, session_find_by_id_str, session_from_id, session_has, session_lastw, session_ptr_id, session_windows, sessions_iter};
 use crate::text_bytes::ByteText;
 use crate::window::state::Direction;
 use crate::window::{
@@ -328,22 +328,21 @@ pub unsafe fn cmd_find_get_session(fs: &mut CmdFindState, session: &str) -> i32 
         log_debug!("{}: {}", function_name!(), session);
 
         if session.starts_with('$') {
-            fs.s = session_id_of(session_find_by_id_str(session));
+            fs.s = session_find_by_id_str(session);
             if fs.s.is_none() {
                 return -1;
             }
             return 0;
         }
 
-        fs.s = session_id_of(session_find(session));
+        fs.s = session_by_name(session);
         if fs.s.is_some() {
             return 0;
         }
 
         let c = cmd_find_client(null_mut(), Some(session.as_bytes()), 1);
-        let s = c.and_then(|c| with_client(c, |c| client_get_session(c))).unwrap_or(null_mut());
-        if !s.is_null() {
-            fs.s = session_id_of(s);
+        if let Some(s) = c.and_then(|c| with_client(c, client_session)).flatten() {
+            fs.s = Some(s);
             return 0;
         }
 
@@ -356,33 +355,39 @@ pub unsafe fn cmd_find_get_session(fs: &mut CmdFindState, session: &str) -> i32 
 
         let session_c = CString::new(session).unwrap();
 
+        // The live sessions with their names.
+        let names: Vec<(SessionId, String)> = live_session_ids()
+            .into_iter()
+            .filter_map(|id| with_session(id, |s| (id, s.name.to_string())))
+            .collect();
+
         // A session whose name starts with the target.
-        let mut s: *mut Session = null_mut();
-        for s_loop in sessions_iter() {
-            if (*s_loop).name.starts_with(session) {
-                if !s.is_null() {
+        let mut found = None;
+        for (id, name) in &names {
+            if name.starts_with(session) {
+                if found.is_some() {
                     return -1;
                 }
-                s = s_loop;
+                found = Some(*id);
             }
         }
-        if !s.is_null() {
-            fs.s = session_id_of(s);
+        if found.is_some() {
+            fs.s = found;
             return 0;
         }
 
-        s = null_mut();
-        for s_loop in sessions_iter() {
-            let name = CString::new((*s_loop).name.as_bytes()).unwrap();
+        // A session whose name matches the target as a pattern.
+        for (id, name) in &names {
+            let name = CString::new(name.as_bytes()).unwrap();
             if libc::fnmatch(session_c.as_ptr().cast(), name.as_ptr().cast(), 0) == 0 {
-                if !s.is_null() {
+                if found.is_some() {
                     return -1;
                 }
-                s = s_loop;
+                found = Some(*id);
             }
         }
-        if !s.is_null() {
-            fs.s = session_id_of(s);
+        if found.is_some() {
+            fs.s = found;
             return 0;
         }
     }
@@ -753,14 +758,6 @@ unsafe fn active_pane_of(w: Option<WindowId>) -> Option<PaneId> {
     unsafe { pane_id_from_ptr(window_active_pane(w.and_then(|id| window_from_id(id)).unwrap_or(null_mut()))) }
 }
 
-/// The id of session `s`, or none if it is null.
-///
-/// # Safety
-/// `s` must be null or valid.
-unsafe fn session_id_of(s: *const Session) -> Option<SessionId> {
-    unsafe { if s.is_null() { None } else { Some(SessionId((*s).id)) } }
-}
-
 /// The id of window `w`, or none if it is null.
 ///
 /// # Safety
@@ -787,12 +784,12 @@ impl CmdFindState {
     /// The current window of session `s` and its active pane.
     ///
     /// # Safety
-    /// `s` must be a valid session with a current window.
-    pub unsafe fn from_session(s: *mut Session, flags: CmdFindFlags) -> Self {
+    /// `s` must be a live session with a current window.
+    pub unsafe fn from_session(s: SessionId, flags: CmdFindFlags) -> Self {
         unsafe {
             let mut fs = Self::cleared(flags);
 
-            fs.s = session_id_of(s);
+            fs.s = Some(s);
             fs.wl = session_curw_id(fs.s);
             fs.w = Some(winlink_of(fs.wl).window);
             fs.wp = active_pane_of(fs.w);
@@ -825,12 +822,12 @@ impl CmdFindState {
     /// it.
     ///
     /// # Safety
-    /// `s` and `w` must be null or valid.
-    pub unsafe fn from_session_window(s: *mut Session, w: *mut Window, flags: CmdFindFlags) -> Option<Self> {
+    /// `w` must be null or valid.
+    pub unsafe fn from_session_window(s: Option<SessionId>, w: *mut Window, flags: CmdFindFlags) -> Option<Self> {
         unsafe {
             let mut fs = Self::cleared(flags);
 
-            fs.s = session_id_of(s);
+            fs.s = s;
             fs.w = if w.is_null() { None } else { Some(WindowId((*w).id)) };
             if cmd_find_best_winlink_with_window(&mut fs) != 0 {
                 return None;
@@ -943,7 +940,7 @@ impl CmdFindState {
             let mp = cmd_mouse_pane(m)?;
             fs.wl = Some(mp.wl.id);
             fs.wp = Some(PaneId((*mp.wp.as_ptr()).id));
-            fs.s = Some((*mp.s.as_ptr()).sid());
+            fs.s = Some(mp.s);
             fs.w = Some(winlink_of(fs.wl).window);
 
             cmd_find_log_state("cmd_find_from_mouse", &fs);
@@ -967,7 +964,7 @@ impl CmdFindState {
             if !s.is_null() {
                 let wp = server_client_get_pane(c);
                 if wp.is_null() {
-                    return Some(Self::from_session(s, flags));
+                    return Some(Self::from_session((*s).sid(), flags));
                 }
                 let mut fs = Self::cleared(flags);
                 fs.wp = Some(PaneId((*wp).id));
@@ -1235,7 +1232,7 @@ pub unsafe fn cmd_find_target(
             match type_ {
                 CmdFindType::Pane => {
                     if let Some(mp) = cmd_mouse_pane(m) {
-                        fs.s = Some((*mp.s.as_ptr()).sid());
+                        fs.s = Some(mp.s);
                         fs.wl = Some(mp.wl.id);
                         fs.wp = Some(PaneId((*mp.wp.as_ptr()).id));
                         fs.w = Some(winlink_of(fs.wl).window);
@@ -1244,7 +1241,7 @@ pub unsafe fn cmd_find_target(
                         fs.wp = None;
                         let found = cmd_mouse_window(m);
                         if let Some((s, _)) = found {
-                            fs.s = Some((*s.as_ptr()).sid());
+                            fs.s = Some(s);
                         }
                         fs.wl = found.and_then(|(_, wl)| wl).map(|wl| wl.id);
                         if fs.wl.is_none() && fs.s.is_some() {
@@ -1260,7 +1257,7 @@ pub unsafe fn cmd_find_target(
                 CmdFindType::Window | CmdFindType::Session => {
                     let found = cmd_mouse_window(m);
                     if let Some((s, _)) = found {
-                        fs.s = Some((*s.as_ptr()).sid());
+                        fs.s = Some(s);
                     }
                     fs.wl = found.and_then(|(_, wl)| wl).map(|wl| wl.id);
                     if fs.wl.is_none() && fs.s.is_some() {

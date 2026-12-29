@@ -21,15 +21,14 @@ use std::time::Duration;
 
 use tmux_event::{TimerHandle, defer, timer_add};
 
-use crate::server::state::{live_session_ids, server_state, session_handle, session_is_alive, with_session, with_session_mut};
+use crate::server::state::{live_session_ids, server_state, session_by_name, session_handle, session_is_alive, session_name_insert, session_name_remove, with_session, with_session_mut};
 use crate::cmd::window_op::Step;
 
 
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::compat::strtonum_;
-use crate::environ::Environ;
+use crate::environ::{Environ, environ_update};
 use crate::events::{events_fire_session, events_fire_winlink};
-use crate::ffi::opt_as_ptr;
 use crate::global::with_links;
 use crate::links::{LinkEvent, Winlink, WinlinkId};
 use crate::options::{
@@ -116,31 +115,16 @@ pub unsafe fn session_alive(s: *mut Session) -> bool {
     unsafe { !s.is_null() && session_is_alive((*s).sid()) }
 }
 
-/// Find session by name.
-pub unsafe fn session_find(name: &str) -> *mut Session {
-    unsafe {
-        let id = (*server_state()).sessions_by_name.get(name).copied();
-        id.and_then(|id| session_from_id(id)).unwrap_or(null_mut())
-    }
+/// Find a session by its id written as `$1`.
+pub fn session_find_by_id_str(s: &str) -> Option<SessionId> {
+    let id = strtonum_(s.strip_prefix('$')?, 0, u32::MAX).ok()?;
+    session_find_by_id(id)
 }
 
-/// Find session by id parsed from a string.
-pub unsafe fn session_find_by_id_str(s: &str) -> *mut Session {
-    unsafe {
-        if !s.starts_with('$') {
-            return null_mut();
-        }
-
-        let Ok(id) = strtonum_(&s[1..], 0, u32::MAX) else {
-            return null_mut();
-        };
-        opt_as_ptr(session_find_by_id(id))
-    }
-}
-
-/// Find session by id. O(log n) via `Server::sessions`.
-pub unsafe fn session_find_by_id(id: u32) -> Option<NonNull<Session>> {
-    unsafe { session_from_id(SessionId(id)).and_then(NonNull::new) }
+/// Find a session by the number of its id. A destroyed session is
+/// found until it is freed.
+pub fn session_find_by_id(id: u32) -> Option<SessionId> {
+    Some(SessionId(id)).filter(|&id| session_handle(id).is_some())
 }
 
 impl Session {
@@ -209,12 +193,12 @@ impl Session {
                         None => format!("{}", s.id).into(),
                     };
 
-                    if !(*server_state()).sessions_by_name.contains_key(&*s.name) {
+                    if session_by_name(&s.name).is_none() {
                         break;
                     }
                 }
             }
-            (*server_state()).sessions_by_name.insert(s.name.to_string(), s.sid());
+            session_name_insert(s.name.to_string(), s.sid());
 
             log_debug!("new session {} ${}", s.name, s.id);
 
@@ -229,9 +213,8 @@ impl Session {
 
 /// Create a new session.
 ///
-/// Puts the session in `Server::sessions`, where it stays at one address
-/// until it is freed, so the returned `*mut Session` is valid for as
-/// long as the registry has the session.
+/// Puts the session in `Server::sessions`, where it stays until it is
+/// freed, and gives its id.
 pub unsafe fn session_create(
     prefix: Option<&str>,
     name: Option<&str>,
@@ -239,14 +222,12 @@ pub unsafe fn session_create(
     env: Environ,
     oo: *mut Options,
     tio: Option<rustix::termios::Termios>,
-) -> *mut Session {
+) -> SessionId {
     unsafe {
         let session = Session::create(prefix, name, cwd, env, oo, tio);
         let id = session.sid();
-        let session = Rc::new(RefCell::new(*session));
-        let s = session.as_ptr();
-        (*server_state()).sessions.insert(id, session);
-        s
+        (*server_state()).sessions.insert(id, Rc::new(RefCell::new(*session)));
+        id
     }
 }
 
@@ -279,30 +260,31 @@ unsafe fn session_free_deferred(sid: SessionId) {
 /// The windows of the session must be valid.
 pub unsafe fn session_destroy(sid: SessionId, notify: i32, from: &str) {
     unsafe {
-        let Some(s) = session_from_id(sid) else { return };
-        log_debug!("session {} destroyed ({from})", (*s).name);
+        let Some(name) = with_session(sid, |s| s.name.to_string()) else { return };
+        log_debug!("session {name} destroyed ({from})");
 
         // Destroyed already. C checks for a current window, which a
         // session whose first window failed has as a dangling pointer, and
         // here does not.
-        if !session_alive(s) {
+        if !session_is_alive(sid) {
             return;
         }
 
-        (*server_state()).sessions_by_name.remove(&*(*s).name);
+        session_name_remove(&name);
         if notify != 0 {
-            events_fire_session("session-closed", s);
+            events_fire_session("session-closed", sid);
         }
 
-        (*s).tio = None; // Box<termios> dropped
-
-        // Drop the timer handle to deregister from the event loop.
-        (*s).lock_timer = None;
+        with_session_mut(sid, |s| {
+            s.tio = None;
+            // Drop the timer handle to deregister from the event loop.
+            s.lock_timer = None;
+        });
 
         session_group_remove(sid);
 
         // Each window is unlinked while it is still linked, as in C.
-        for wl in (*s).windows() {
+        for wl in session_windows(Some(sid)) {
             events_fire_winlink("window-unlinked", wl);
             winlink_remove(wl.id);
         }
@@ -396,6 +378,23 @@ pub fn session_previous_session(s: Option<SessionId>, criteria: &SortCriteria) -
 ///
 /// # Safety
 /// `s` must be null or a valid session.
+/// Updates the environment of session `s` from `src`, the environment
+/// of a client, as its update-environment option says.
+///
+/// # Safety
+/// The session's options must be valid.
+pub unsafe fn session_update_environ(s: SessionId, src: &Environ) {
+    unsafe {
+        let Some(oo) = with_session(s, |s| s.options) else { return };
+        with_session_mut(s, |s| environ_update(oo, src, Rc::make_mut(&mut s.environ)));
+    }
+}
+
+/// The name of session `s`, empty for one that has been freed.
+pub fn session_name(s: SessionId) -> String {
+    with_session(s, |s| s.name.to_string()).unwrap_or_default()
+}
+
 /// The options of session `s`, or none without a session.
 pub fn session_options(s: Option<SessionId>) -> Option<*mut Options> {
     with_session(s?, |s| s.options)
@@ -607,8 +606,8 @@ unsafe fn session_current_changed(change: crate::links::CurrentChange) {
         }
         window_update_activity(NonNull::new_unchecked(w_cur));
         tty_update_window_offset(w_cur);
-        if let Some(s) = session_from_id(change.session) {
-            session_fire_window_changed(s, change.new, change.old);
+        if session_handle(change.session).is_some() {
+            session_fire_window_changed(change.session, change.new, change.old);
         }
     }
 }
@@ -616,8 +615,8 @@ unsafe fn session_current_changed(change: crate::links::CurrentChange) {
 /// Fires session-window-changed, with the new and old current window.
 ///
 /// # Safety
-/// `s` must be valid.
-unsafe fn session_fire_window_changed(s: *mut Session, wl: Winlink, old: Option<Winlink>) {
+/// The windows must be valid.
+unsafe fn session_fire_window_changed(s: SessionId, wl: Winlink, old: Option<Winlink>) {
     unsafe {
         let fs = CmdFindState::from_winlink(wl, CmdFindFlags::empty());
         let mut payload = crate::events::Payload::new();
@@ -654,7 +653,9 @@ pub fn session_group_sessions(name: &str) -> Vec<SessionId> {
 /// The session's windows must be valid.
 unsafe fn session_group_fire(event: &str, name: &str, s: SessionId) {
     unsafe {
-        let Some(s) = session_from_id(s) else { return };
+        if session_handle(s).is_none() {
+            return;
+        }
         let mut payload = crate::events::payload_for_session(s);
         payload.set_string("group", name);
         payload.set_uint("group_size", session_group_count(name));

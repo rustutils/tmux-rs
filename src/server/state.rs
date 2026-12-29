@@ -312,9 +312,32 @@ pub fn session_is_alive(id: SessionId) -> bool {
 /// of their names. They are collected first, so the caller may make or
 /// destroy sessions while it goes over them.
 pub fn live_session_ids() -> Vec<SessionId> {
+    with_session_names(|names| names.values().copied().collect())
+}
+
+/// Lends the index of the sessions that have not been destroyed, by
+/// name. `f` must reach nothing but the index.
+fn with_session_names<R>(f: impl FnOnce(&mut Sessions) -> R) -> R {
     // SAFETY: the pointer is valid, and the reference to the index ends
-    // with this call, which reaches nothing else.
-    unsafe { (*server_state()).sessions_by_name.values().copied().collect() }
+    // with this call. The callers, all here, pass closures that reach
+    // nothing else.
+    f(unsafe { &mut (*server_state()).sessions_by_name })
+}
+
+/// The session called `name` that has not been destroyed.
+pub fn session_by_name(name: &str) -> Option<SessionId> {
+    with_session_names(|names| names.get(name).copied())
+}
+
+/// Puts session `id` in the index of the live sessions as `name`.
+pub(crate) fn session_name_insert(name: String, id: SessionId) {
+    with_session_names(|names| names.insert(name, id));
+}
+
+/// Takes the session called `name` out of the index of the live
+/// sessions, which is what destroys it for every lookup.
+pub(crate) fn session_name_remove(name: &str) {
+    with_session_names(|names| names.remove(name));
 }
 
 /// The flags of client `id`, none for a client that is gone.

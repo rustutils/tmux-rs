@@ -227,7 +227,7 @@ unsafe fn select_window(
             if !session_step((*s).sid(), step) {
                 return Err(step.error().into());
             }
-            *current = CmdFindState::from_session(s, CmdFindFlags::empty());
+            *current = CmdFindState::from_session((*s).sid(), CmdFindFlags::empty());
             server_redraw_session((*s).sid());
             cmdq_insert_hook!(session_ptr_id(s), item, current, "after-select-window");
         } else if let Some((wl, toggle)) = target {
@@ -237,11 +237,11 @@ unsafe fn select_window(
                     return Err(Step::Last.error().into());
                 }
                 if (*current).s == Some(session) {
-                    *current = CmdFindState::from_session(s, CmdFindFlags::empty());
+                    *current = CmdFindState::from_session((*s).sid(), CmdFindFlags::empty());
                 }
                 server_redraw_session((*s).sid());
             } else if session_select((*s).sid(), winlink_of(Some(wl)).idx) == 0 {
-                *current = CmdFindState::from_session(s, CmdFindFlags::empty());
+                *current = CmdFindState::from_session((*s).sid(), CmdFindFlags::empty());
                 server_redraw_session((*s).sid());
             }
             cmdq_insert_hook!(session_ptr_id(s), item, current, "after-select-window");
@@ -270,7 +270,7 @@ unsafe fn kill_other_windows(item: *mut CmdqItem, s: *mut Session, w: *mut Windo
         while let Some(other) = (*s)
             .windows()
             .into_iter()
-            .find(|wl| winlink_window(*wl) != w && filter_true(item, filter, s, Some(wl.id), null_mut()))
+            .find(|wl| winlink_window(*wl) != w && filter_true(item, filter, session_ptr_id(s), Some(wl.id), null_mut()))
         {
             server_kill_window(winlink_window(other), 0);
         }
@@ -282,7 +282,7 @@ unsafe fn kill_other_windows(item: *mut CmdqItem, s: *mut Session, w: *mut Windo
         for wl in (*s).windows() {
             if winlink_window(wl) == w {
                 found += 1;
-                if filter_true(item, filter, s, Some(wl.id), null_mut()) {
+                if filter_true(item, filter, session_ptr_id(s), Some(wl.id), null_mut()) {
                     kill_current = true;
                 }
             }
@@ -496,7 +496,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
                 item,
                 template.as_deref(),
                 tc,
-                s,
+                session_ptr_id(s),
                 Some(new_wl.id),
                 window_active_pane(winlink_window(new_wl)),
             );

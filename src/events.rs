@@ -49,8 +49,8 @@ use crate::hooks::hooks_event;
 use crate::hooks::monitor::hooks_monitor_event;
 use crate::links::Winlink;
 use crate::server::client::{Client, ClientId};
-use crate::server::state::{with_client, with_session};
-use crate::session::{Session, SessionId, session_alive, session_from_id};
+use crate::server::state::{session_is_alive, with_client, with_session};
+use crate::session::{SessionId, session_alive, session_from_id, session_ptr_id};
 use crate::window::{
     PaneId, Window, WindowId, WindowPane, pane_from_id, window_from_id, window_has_pane,
     winlink_find_by_index, winlink_get, winlink_window,
@@ -79,22 +79,11 @@ pub fn payload_client(c: &Client) -> PayloadValue {
     }
 }
 
-/// A session as a payload value, by ID with its name.
-///
-/// # Safety
-/// `s` must be a valid session.
-pub unsafe fn payload_session(s: *mut Session) -> PayloadValue {
-    unsafe {
-        PayloadValue::Session {
-            id: SessionId((*s).id),
-            name: (*s).name.to_string(),
-        }
-    }
-}
-
-/// The session `id` as a payload value, or none if it has been freed.
-pub fn payload_session_id(id: SessionId) -> Option<PayloadValue> {
-    with_session(id, |s| PayloadValue::Session { id, name: s.name.to_string() })
+/// A session as a payload value, by ID with its name. A session that
+/// has been freed has no name.
+pub fn payload_session(id: SessionId) -> PayloadValue {
+    let name = with_session(id, |s| s.name.to_string()).unwrap_or_default();
+    PayloadValue::Session { id, name }
 }
 
 /// A window as a payload value, by ID with its name.
@@ -210,14 +199,14 @@ pub unsafe fn payload_get_target(payload: &Payload, fs: &mut CmdFindState) -> bo
         }
         if s_alive
             && !w.is_null()
-            && let Some(found) = CmdFindState::from_session_window(s, w, flags)
+            && let Some(found) = CmdFindState::from_session_window(session_ptr_id(s), w, flags)
             && cmd_find_valid_state(&found)
         {
             *fs = found;
             return true;
         }
         if s_alive {
-            *fs = CmdFindState::from_session(s, flags);
+            *fs = CmdFindState::from_session((*s).sid(), flags);
             if cmd_find_valid_state(fs) {
                 return true;
             }
@@ -284,7 +273,7 @@ pub unsafe fn payload_add_find_state(
             payload.set("client", payload_client(c));
         }
         if let Some(s) = (*fs).s.and_then(|id| session_from_id(id)) {
-            payload.set("session", payload_session(s));
+            payload.set("session", payload_session((*s).sid()));
         }
         if let Some(w) = (*fs).w.and_then(|id| window_from_id(id)) {
             payload.set("window", payload_window(w));
@@ -332,11 +321,11 @@ pub unsafe fn events_fire_client(name: &str, id: ClientId) {
 /// has no target.
 ///
 /// # Safety
-/// `s` must be a valid session.
-pub unsafe fn payload_for_session(s: *mut Session) -> Payload {
+/// The current window of the session must be valid.
+pub unsafe fn payload_for_session(s: SessionId) -> Payload {
     unsafe {
         let mut payload = Payload::new();
-        if session_alive(s) {
+        if session_is_alive(s) {
             let fs = CmdFindState::from_session(s, CmdFindFlags::empty());
             payload.set_target(payload_target(&raw const fs));
         }
@@ -349,7 +338,7 @@ pub unsafe fn payload_for_session(s: *mut Session) -> Payload {
 ///
 /// # Safety
 /// `s` must be a valid session.
-pub unsafe fn events_fire_session(name: &str, s: *mut Session) {
+pub unsafe fn events_fire_session(name: &str, s: SessionId) {
     unsafe { events_fire(name, payload_for_session(s), null_mut()) }
 }
 
@@ -416,7 +405,7 @@ pub unsafe fn payload_for_winlink(wl: Winlink) -> Payload {
         target.index = Some(wl.idx);
         payload.set_target(target);
         if let Some(s) = session_from_id(wl.session) {
-            payload.set("session", payload_session(s));
+            payload.set("session", payload_session((*s).sid()));
         }
         if let Some(w) = window_from_id(wl.window) {
             payload.set("window", payload_window(w));

@@ -315,7 +315,7 @@ unsafe fn spawn_fire_pane_created(sc: &SpawnContext, wp: *mut WindowPane) {
         let mut payload = crate::events::Payload::new();
         payload.set_target(crate::events::payload_target(&raw const fs));
         if let Some(s) = sc.s.and_then(|id| session_from_id(id)) {
-            payload.set("session", crate::events::payload_session(s));
+            payload.set("session", crate::events::payload_session((*s).sid()));
         }
         if let Some(w) = (*wp).window.and_then(|id| window_from_id(id)) {
             payload.set("window", crate::events::payload_window(w));

@@ -571,7 +571,7 @@ unsafe fn input_fire_command_event(wp: *mut WindowPane, name: &str) {
             .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
         let mut payload = crate::events::payload_for_pane(wp);
         if let Some(s) = fs.s.and_then(|id| session_from_id(id)) {
-            payload.set("session", crate::events::payload_session(s));
+            payload.set("session", crate::events::payload_session((*s).sid()));
         }
         if let Some(wl) = fs.wl.and_then(winlink_get) {
             payload.set_int("window_index", wl.idx);

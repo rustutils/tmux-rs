@@ -123,12 +123,13 @@ use crate::server::fns::{
     server_status_client,
 };
 use crate::session::ops::session_op_apply;
-use crate::session::{SessionId, session_alive, session_find, session_from_id, session_ptr_id};
+use crate::session::{SessionId, session_alive, session_from_id, session_ptr_id};
 use crate::sort::SortCriteria;
 use crate::sort::get::{
     sort_get_clients, sort_get_key_bindings, sort_get_key_bindings_table, sort_get_panes_window,
     sort_get_sessions, sort_get_winlinks, sort_get_winlinks_session,
 };
+use crate::server::state;
 use crate::server::state::{client_exists, each_client, find_client, with_client, with_client_mut, with_client_opt};
 use crate::status::{status_message_set_for, status_prompt_set, status_prompt_update};
 use crate::text_bytes::ByteText;
@@ -555,7 +556,7 @@ impl CmdHost for ItemHost {
         // the registry when it finds a pane.
         unsafe {
             let m = &cmdq_get_event(self.item).m;
-            Some((*cmd_mouse_pane(m)?.s.as_ptr()).sid())
+            Some(cmd_mouse_pane(m)?.s)
         }
     }
 
@@ -795,11 +796,7 @@ impl CmdHost for ItemHost {
         // Session names are checked names, so one that is not UTF-8
         // names no session.
         let name = std::str::from_utf8(name).ok()?;
-        // SAFETY: the name index holds live sessions while a command runs.
-        unsafe {
-            let s = session_find(name);
-            (!s.is_null()).then(|| (*s).sid())
-        }
+        state::session_by_name(name)
     }
 
     fn session_name(&mut self, session: SessionId) -> Option<Vec<u8>> {
@@ -1147,7 +1144,7 @@ unsafe fn cmd_apply_effects(
                     let tc = client.filter(|&id| client_exists(id));
                     let event = cmdq_get_event(item);
                     if let Some(mp) = cmd_mouse_pane(&event.m) {
-                        window_pane_key(mp.wp.as_ptr(), tc, mp.s.as_ptr(), (*cmdq_get_target(item)).wl, event.m.key, Some(&event.m));
+                        window_pane_key(mp.wp.as_ptr(), tc, Some(mp.s), (*cmdq_get_target(item)).wl, event.m.key, Some(&event.m));
                     }
                 }
                 CmdEffect::ResetPane(pane) => {
@@ -1794,7 +1791,7 @@ unsafe fn cmd_send_keys_inject_key(
         let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl = (*target).wl;
         let Some(name) = window_pane_mode_run(wp, |mode, ctx| mode.key_table(ctx)).flatten() else {
-            if window_pane_key(wp, tc, s, wl, key, None) != 0 {
+            if window_pane_key(wp, tc, session_ptr_id(s), wl, key, None) != 0 {
                 return null_mut();
             }
             return item;

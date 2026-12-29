@@ -23,13 +23,10 @@ use crate::cmd::find::{CmdFindFlags, CmdFindType};
 use crate::cmd::parse::CmdParseInputFlags;
 use crate::keys::mouse::MouseEvent;
 use crate::links::Winlink;
-use crate::session::{Session, session_find_by_id};
+use crate::session::{SessionId, session_curw_id, session_find_by_id};
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_OPTIONS;
-use crate::window::{
-    WindowId, WindowPane, window_active_pane, window_find_by_id, window_has_pane,
-    window_pane_find_by_id, winlink_find_by_window, winlink_window,
-};
+use crate::window::{WindowId, WindowPane, window_active_pane, window_find_by_id, window_has_pane, window_pane_find_by_id, winlink_find_by_window, winlink_get, winlink_window};
 
 pub mod attach_session;
 pub mod bind_key;
@@ -718,7 +715,7 @@ pub unsafe fn cmd_mouse_at(wp: *mut WindowPane, m: &MouseEvent, last: bool) -> O
 /// session's current one if the event has no window, None if the window
 /// is not in the session. None if the event is not valid or its session
 /// or window is gone.
-pub unsafe fn cmd_mouse_window(m: &MouseEvent) -> Option<(NonNull<Session>, Option<Winlink>)> {
+pub unsafe fn cmd_mouse_window(m: &MouseEvent) -> Option<(SessionId, Option<Winlink>)> {
     unsafe {
         if !m.valid {
             return None;
@@ -729,9 +726,9 @@ pub unsafe fn cmd_mouse_window(m: &MouseEvent) -> Option<(NonNull<Session>, Opti
             if w.is_null() {
                 return None;
             }
-            winlink_find_by_window((*s.as_ptr()).sid(), WindowId((*w).id))
+            winlink_find_by_window(s, WindowId((*w).id))
         } else {
-            (*s.as_ptr()).curw()
+            session_curw_id(Some(s)).and_then(winlink_get)
         };
         Some((s, wl))
     }
@@ -742,7 +739,7 @@ pub unsafe fn cmd_mouse_window(m: &MouseEvent) -> Option<(NonNull<Session>, Opti
 #[derive(Clone, Copy)]
 pub struct MousePane {
     pub wp: NonNull<WindowPane>,
-    pub s: NonNull<Session>,
+    pub s: SessionId,
     pub wl: Winlink,
 }
 

@@ -2139,7 +2139,7 @@ pub unsafe fn window_pane_paste(wp: *mut WindowPane, key: KeyCode, buf: &[u8]) {
 pub unsafe fn window_pane_key(
     wp: *mut WindowPane,
     c: Option<ClientId>,
-    s: *mut Session,
+    s: Option<SessionId>,
     wl: Option<WinlinkId>,
     key: KeyCode,
     m: Option<&MouseEvent>,
@@ -2150,7 +2150,7 @@ pub unsafe fn window_pane_key(
     unsafe {
         if c.is_some()
             && window_pane_mode_run(wp, |mode, ctx| {
-                mode.key(ctx, c, session_ptr_id(s), wl, key & !KEYC_MASK_FLAGS, m)
+                mode.key(ctx, c, s, wl, key & !KEYC_MASK_FLAGS, m)
             }) == Some(true)
         {
             return 0;

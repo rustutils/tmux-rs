@@ -179,7 +179,7 @@ unsafe fn hooks_monitor_report(id: u32, s: *mut Session, change: &MonitorChange)
             CmdFindState::from_pane(wp, CmdFindFlags::empty())
                 .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
         } else {
-            CmdFindState::from_session(s, CmdFindFlags::empty())
+            CmdFindState::from_session((*s).sid(), CmdFindFlags::empty())
         };
 
         let mut payload = Payload::new();
@@ -187,7 +187,7 @@ unsafe fn hooks_monitor_report(id: u32, s: *mut Session, change: &MonitorChange)
         payload.set_target(payload_target(&raw const fs));
         payload.set_string("value", change.value.as_str());
         payload.set_string("last", change.last.as_deref().unwrap_or(""));
-        payload.set("session", payload_session(s));
+        payload.set("session", payload_session((*s).sid()));
         if let Some(wl) = wl {
             payload.set("window", payload_window(winlink_window(wl)));
             payload.set_int("window_index", wl.idx);
