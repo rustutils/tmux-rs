@@ -27,7 +27,7 @@ use crate::cmd::{CmdList, CmdListInner, cmd_get_alias, cmd_list_print, cmd_parse
 use crate::environ::global_environ_value;
 use crate::ffi::function_name;
 use crate::libc;
-use crate::server::client::{Client, ClientId};
+use crate::server::client::ClientId;
 use crate::text_bytes::ByteText;
 
 pub type CmdParseResult = Result<CmdList, CString>;
@@ -496,7 +496,7 @@ pub unsafe fn cmd_parse_from_string(s: &(impl AsRef<[u8]> + ?Sized), pi: Option<
 pub unsafe fn cmd_parse_and_append(
     s: &(impl AsRef<[u8]> + ?Sized),
     pi: Option<&CmdParseInput>,
-    c: Option<&Client>,
+    c: Option<ClientId>,
     state: Option<&SharedCmdqState>,
 ) -> Result<(), CString> {
     unsafe {

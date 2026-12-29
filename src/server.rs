@@ -23,7 +23,7 @@ use std::time::Duration;
 use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
-use crate::server::state::server_state;
+use crate::server::state::{live_client_ids, server_state, with_client};
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::systemd::systemd_create_socket;
@@ -361,10 +361,10 @@ pub unsafe fn server_loop() -> i32 {
         CURRENT_TIME = libc::time(null_mut());
 
         loop {
-            let mut items = cmdq_next(null_mut());
-            for c in clients_iter() {
-                if (*c).flags.intersects(ClientFlag::IDENTIFIED) {
-                    items += cmdq_next(c);
+            let mut items = cmdq_next(None);
+            for id in live_client_ids() {
+                if with_client(id, |c| c.flags.intersects(ClientFlag::IDENTIFIED)) == Some(true) {
+                    items += cmdq_next(Some(id));
                 }
             }
 

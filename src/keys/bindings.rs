@@ -30,7 +30,7 @@ use crate::global::with_key_tables;
 use crate::keys::codes::{KEYC_MASK_FLAGS, KeyCode, KeyEvent};
 use crate::keys::string::key_string_lookup_key;
 use crate::options::CmdList;
-use crate::server::client::{Client, ClientFlag, server_client_set_key_table};
+use crate::server::client::{Client, ClientFlag, client_to_id, server_client_set_key_table};
 use crate::server::clients_iter;
 
 #[repr(i32)]
@@ -709,7 +709,7 @@ pub unsafe fn key_bindings_dispatch(
             cmdq_get_closure("key_bindings_read_only", |item| key_bindings_read_only(item))
         };
         if item.is_null() {
-            cmdq_append(c.as_ref(), new_items)
+            cmdq_append(client_to_id(c), new_items)
         } else {
             cmdq_insert_after(item, new_items)
         }

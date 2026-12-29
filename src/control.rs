@@ -29,7 +29,7 @@ use crate::cmd::queue::{
 };
 use crate::ffi::function_name;
 use crate::libc;
-use crate::server::client::{
+use crate::server::client::{client_to_id, 
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
 };
 use crate::server::state::with_client_mut;
@@ -582,10 +582,10 @@ unsafe fn control_read_fire(cid: ClientId) {
             let state =
                 cmdq_new_state(null_mut(), None, CmdqStateFlags::CMDQ_STATE_CONTROL);
             // A control client may send bytes that are not UTF-8.
-            if let Err(error) = cmd_parse_and_append(&line, None, c.as_ref(), Some(&state)) {
+            if let Err(error) = cmd_parse_and_append(&line, None, client_to_id(c), Some(&state)) {
                 let error = ByteText::from(error.into_bytes());
                 // The queue passes the running item.
-                cmdq_append(c.as_ref(), cmdq_get_closure("control_error", move |item| control_error(item, &error)));
+                cmdq_append(client_to_id(c), cmdq_get_closure("control_error", move |item| control_error(item, &error)));
             }
             drop(state);
         }

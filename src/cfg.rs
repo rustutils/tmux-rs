@@ -98,7 +98,7 @@ pub unsafe fn start_cfg() {
         let c = clients_iter().next().unwrap_or(null_mut());
         CFG_CLIENT = client_to_id(c);
         if !c.is_null() {
-            let item = cmdq_append(c.as_ref(), cmdq_get_closure("cfg_client_done", cfg_client_done));
+            let item = cmdq_append(client_to_id(c), cmdq_get_closure("cfg_client_done", cfg_client_done));
             CFG_ITEM.set(Some((*item).id));
         }
 

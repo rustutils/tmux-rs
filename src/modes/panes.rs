@@ -46,7 +46,7 @@ use crate::links::WinlinkId;
 use crate::options::options_get_string;
 use crate::screen::write::{PenWriter, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::Client;
+use crate::server::client::{Client, client_to_id};
 use crate::server::fns::{
     server_redraw_window, server_redraw_window_borders, server_status_window, server_unzoom_window,
 };
@@ -434,11 +434,11 @@ unsafe fn panes_run_command(data: &PanesData, c: *mut Client, target: *mut Windo
         match data.template.make(&[pane]) {
             Ok(parsed) => {
                 if let Some(list) = parsed.list() {
-                    cmdq_append(c.as_ref(), cmdq_get_command(list, None));
+                    cmdq_append(client_to_id(c), cmdq_get_command(list, None));
                 }
             }
             Err(error) => {
-                cmdq_append(c.as_ref(), cmdq_get_error(error.as_bytes()));
+                cmdq_append(client_to_id(c), cmdq_get_error(error.as_bytes()));
             }
         }
     }

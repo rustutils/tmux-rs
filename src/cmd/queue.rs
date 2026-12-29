@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::CStr;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
@@ -51,6 +51,7 @@ use crate::server::client::{
     Client, ClientFlag, ClientId, client_from_id, client_get_session, client_to_id,
     server_client_key_callback, server_client_print,
 };
+use crate::server::state::client_log_name;
 use crate::session::{Session, session_from_id};
 use crate::status::status_message_set;
 use crate::text_bytes::ByteText;
@@ -261,45 +262,56 @@ thread_local! {
     /// The global queue, for commands without a client (hooks, the
     /// configuration before a client attaches).
     static GLOBAL_QUEUE: RefCell<CmdqList> = RefCell::new(CmdqList::default());
+
+    /// The queue of each client, by the client's id. They are kept here
+    /// and not in the client, so queueing an item never borrows a
+    /// client: code that holds one may append to its queue.
+    static CLIENT_QUEUES: RefCell<HashMap<ClientId, CmdqList>> = RefCell::new(HashMap::new());
+}
+
+/// Makes the queue of a new client.
+pub fn cmdq_client_new(id: ClientId) {
+    CLIENT_QUEUES.with_borrow_mut(|queues| queues.insert(id, CmdqList::default()));
+}
+
+/// Drops the queue of a client that is freed.
+pub fn cmdq_client_free(id: ClientId) {
+    CLIENT_QUEUES.with_borrow_mut(|queues| queues.remove(&id));
+}
+
+/// Whether the queue of client `id` holds no item. A client without a
+/// queue has none.
+pub fn cmdq_client_is_empty(id: ClientId) -> bool {
+    CLIENT_QUEUES.with_borrow(|queues| queues.get(&id).is_none_or(|q| q.list.is_empty()))
 }
 
 /// Runs `f` on a queue. `f` only looks at the queue and calls nothing
-/// that could reach a client or another queue.
+/// that could reach another queue.
 ///
-/// # Safety
-/// No reference to the client's queue may be alive. A client's queue
-/// is there while its client is in the registry, and a client is freed
-/// only when its queue is empty, so a queued item's client is there.
-unsafe fn with_queue<R>(queue: QueueRef, f: impl FnOnce(&mut CmdqList) -> R) -> R {
+/// A client's queue is there while its client is in the registry, and a
+/// client is freed only when its queue is empty, so a queued item's
+/// queue is there.
+fn with_queue<R>(queue: QueueRef, f: impl FnOnce(&mut CmdqList) -> R) -> R {
     match queue {
         QueueRef::Global => GLOBAL_QUEUE.with_borrow_mut(f),
-        QueueRef::Client(id) => {
-            // SAFETY: a client in the registry is valid, and the caller
-            // guarantees nothing else borrows its queue.
-            let queue = unsafe { client_from_id(id).map(|c| &mut (*c).queue) };
-            match queue {
-                Some(q) => f(q),
-                None => fatalx("queue of a freed client"),
-            }
-        }
+        QueueRef::Client(id) => CLIENT_QUEUES.with_borrow_mut(|queues| match queues.get_mut(&id) {
+            Some(q) => f(q),
+            None => fatalx("queue of a freed client"),
+        }),
     }
 }
 
 /// The queue of client `c`, or the global queue without one.
-fn queue_ref(c: Option<&Client>) -> QueueRef {
-    c.map_or(QueueRef::Global, |c| QueueRef::Client(c.id))
+fn queue_ref(c: Option<ClientId>) -> QueueRef {
+    c.map_or(QueueRef::Global, QueueRef::Client)
 }
 
 /// Name of a command queue for logs: the client name in angle brackets,
-/// or `<global>`.
-pub fn cmdq_name(c: Option<&Client>) -> String {
-    let Some(c) = c else {
-        return "<global>".to_string();
-    };
-    if c.name.is_empty() {
-        format!("<{:p}>", c as *const Client)
-    } else {
-        format!("<{}>", c.name)
+/// or `<global>`. A client that is being changed is named by its id.
+pub fn cmdq_name(c: Option<ClientId>) -> String {
+    match c {
+        None => "<global>".to_string(),
+        Some(id) => format!("<{}>", client_log_name(id)),
     }
 }
 
@@ -447,12 +459,13 @@ pub unsafe fn cmdq_merge_formats(item: *mut CmdqItem, ft: &mut FormatTree) {
     }
 }
 
-/// Appends new items to the queue of client `c` (the global queue when
-/// null) and returns the last of them.
+/// Appends new items to the queue of client `c` (the global queue
+/// without one) and returns the last of them. The client is not
+/// borrowed.
 ///
 /// # Safety
-/// The items must be valid.
-pub unsafe fn cmdq_append(c: Option<&Client>, items: NewItems) -> *mut CmdqItem {
+/// The items must be valid and the client not freed.
+pub unsafe fn cmdq_append(c: Option<ClientId>, items: NewItems) -> *mut CmdqItem {
     unsafe {
         let queue = queue_ref(c);
 
@@ -461,7 +474,7 @@ pub unsafe fn cmdq_append(c: Option<&Client>, items: NewItems) -> *mut CmdqItem 
             let Some(item) = item_from_id(id) else {
                 continue;
             };
-            (*item).client = c.map(|c| c.id);
+            (*item).client = c;
             (*item).queue = Some(queue);
             with_queue(queue, |q| q.list.push_back(id));
             log_debug!("{} {}: {}", function_name!(), cmdq_name(c), (*item).name());
@@ -480,7 +493,6 @@ pub unsafe fn cmdq_append(c: Option<&Client>, items: NewItems) -> *mut CmdqItem 
 pub unsafe fn cmdq_insert_after(mut after: *mut CmdqItem, items: NewItems) -> *mut CmdqItem {
     unsafe {
         let client_id = (*after).client;
-        let c = client_id.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let Some(queue_ref) = (*after).queue else {
             fatalx("insert after an item that is not queued");
         };
@@ -499,7 +511,7 @@ pub unsafe fn cmdq_insert_after(mut after: *mut CmdqItem, items: NewItems) -> *m
             log_debug!(
                 "{} {}: {} after {}",
                 "cmdq_insert_after",
-                cmdq_name(c.as_ref()),
+                cmdq_name(client_id),
                 (*item).name(),
                 (*after).name(),
             );
@@ -745,7 +757,7 @@ pub unsafe fn cmdq_add_message(item: *mut CmdqItem) {
 pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
 
     unsafe {
-        let name = cmdq_name(cmdq_get_client(item).as_ref());
+        let name = cmdq_name((*item).client);
         let state = (*item).state.clone();
         let cmd = (*item).cmd;
         let saved = (*item).client;
@@ -927,9 +939,10 @@ pub unsafe fn cmdq_fire_callback(item: *mut CmdqItem) -> CmdRetval {
     }
 }
 
-/// Runs the items of a client's queue (or the global queue when null)
-/// until it is empty or an item waits. Returns how many ran.
-pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
+/// Runs the items of a client's queue (or the global queue without one)
+/// until it is empty or an item waits. Returns how many ran. The client
+/// is not borrowed: the items borrow it as they need.
+pub unsafe fn cmdq_next(c: Option<ClientId>) -> u32 {
     thread_local! {
         /// Number of the last command item run, for logs.
         static NUMBER: Cell<u32> = const { Cell::new(0) };
@@ -938,8 +951,8 @@ pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
     let mut retval: CmdRetval;
 
     unsafe {
-        let queue = queue_ref(c.as_ref());
-        let name = cmdq_name(c.as_ref());
+        let queue = queue_ref(c);
+        let name = cmdq_name(c);
         let front = || with_queue(queue, |q| q.list.front().copied());
 
         let Some(first) = front() else {
@@ -1015,7 +1028,7 @@ pub unsafe fn cmdq_next(c: *mut Client) -> u32 {
 
 /// The item a queue is running now, or null when it runs nothing or the
 /// item waits.
-pub unsafe fn cmdq_running(c: Option<&Client>) -> *mut CmdqItem {
+pub unsafe fn cmdq_running(c: Option<ClientId>) -> *mut CmdqItem {
     unsafe {
         let Some(item) = with_queue(queue_ref(c), |q| q.item).and_then(item_from_id) else {
             return null_mut();

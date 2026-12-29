@@ -40,7 +40,7 @@ use crate::prompt::history::PromptType;
 use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
 use crate::screen::Screen;
 use crate::screen::write::{BoxLines, PenWriter};
-use crate::server::client::Client;
+use crate::server::client::{Client, client_to_id};
 use crate::server::fns::{
     server_destroy_session, server_kill_pane, server_kill_window, server_redraw_session_group,
     server_renumber_all,
@@ -1028,7 +1028,7 @@ unsafe fn window_tree_command_answer(
         mode.data_mut().entered = None;
 
         cmdq_append(
-            c.as_ref(),
+            client_to_id(c),
             window_tree_queued(mode, "window_tree_command_done", |mode, _| window_tree_command_done(mode)),
         );
 
@@ -1083,7 +1083,7 @@ unsafe fn window_tree_kill_current_answer(
 
     // The kill is queued, see window_tree_kill_current_done.
     let item = window_tree_queued(mode, "window_tree_kill_current_done", window_tree_kill_current_done);
-    unsafe { cmdq_append(c.as_ref(), item) };
+    unsafe { cmdq_append(client_to_id(c), item) };
 
     CallbackResult::Close
 }
@@ -1103,7 +1103,7 @@ unsafe fn window_tree_kill_tagged_answer(
 
     // The kill is queued, see window_tree_kill_current_done.
     let item = window_tree_queued(mode, "window_tree_kill_tagged_done", window_tree_kill_tagged_done);
-    unsafe { cmdq_append(c.as_ref(), item) };
+    unsafe { cmdq_append(client_to_id(c), item) };
 
     CallbackResult::Close
 }

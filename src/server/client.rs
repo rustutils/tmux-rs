@@ -37,8 +37,9 @@ use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::parse::cmd_parse_from_arguments;
 use crate::cmd::queue::{
-    CmdqItem, CmdqList, cmdq_append, cmdq_error, cmdq_get_client, cmdq_get_closure,
-    cmdq_get_command, cmdq_get_error, cmdq_get_key, cmdq_insert_after, cmdq_next,
+    CmdqItem, cmdq_append, cmdq_client_free, cmdq_client_is_empty, cmdq_client_new, cmdq_error,
+    cmdq_get_client, cmdq_get_closure, cmdq_get_command, cmdq_get_error, cmdq_get_key,
+    cmdq_insert_after, cmdq_next,
 };
 use crate::cmd::run::PromptWait;
 use crate::cmd::{CmdFlag, CmdRetval, cmd_unpack_argv};
@@ -260,8 +261,6 @@ pub struct Client {
     /// the client is identified.
     pub name: String,
     pub peer: PeerId,
-    /// The client's command queue.
-    pub queue: CmdqList,
 
     pub windows: ClientWindows,
 
@@ -685,7 +684,6 @@ impl Client {
             redraw_scene: None,
             name: String::new(),
             peer: PeerId::default(),
-            queue: CmdqList::default(),
             windows: BTreeMap::new(),
             control_state: None,
             pause_age: 0,
@@ -752,6 +750,7 @@ pub unsafe fn server_client_create(fd: i32) -> *mut Client {
         let client = Rc::new(RefCell::new(Client::new(id)));
         let c: *mut Client = client.as_ptr();
         (*server_state()).clients.insert(id, client);
+        cmdq_client_new(id);
         // c remains valid: the server owns the client, whose heap address
         // is stable.
 
@@ -1105,9 +1104,7 @@ pub unsafe fn server_client_lost(id: ClientId) {
         // Let commands waiting in wait-for go, so they and the client are
         // freed instead of waiting forever.
         crate::wait_channel::wait_for_client_lost(id);
-        if let Some(c) = client_from_id(id) {
-            cmdq_next(c);
-        }
+        cmdq_next(Some(id));
 
         let Some((attached, closed)) = with_client(id, |c| {
             let closed = !c.name.is_empty() && c.flags.intersects(ClientFlag::CONTROL | ClientFlag::TERMINAL);
@@ -1221,7 +1218,7 @@ pub unsafe fn server_client_free_when_done(c: &Client) {
 /// Whether a client is lost and nothing waits on it.
 fn server_client_can_free(c: &Client) -> bool {
     c.flags.intersects(ClientFlag::DEAD)
-        && c.queue.list.is_empty()
+        && cmdq_client_is_empty(c.id)
         && !file_client_has_files(c.id)
 }
 
@@ -1240,6 +1237,7 @@ unsafe fn server_client_free_deferred(cid: ClientId) {
         // Remove from the server, which drops the client.
         let removed = (*server_state()).clients.remove(&cid);
         debug_assert!(removed.is_some(), "client {cid:?} not found in registry");
+        cmdq_client_free(cid);
         // The tty goes after the client, dropped outside the store.
         let tty = with_ttys(|ttys| ttys.remove(cid));
         drop(tty);
@@ -1924,7 +1922,7 @@ unsafe fn server_client_handle_key0(
             event.client = Some((*c).id);
             return Some(cmdq_insert_after(after, cmdq_get_key(event, bytes)));
         }
-        Some(cmdq_append(c.as_ref(), cmdq_get_key(event, bytes)))
+        Some(cmdq_append(Some((*c).id), cmdq_get_key(event, bytes)))
     }
 }
 
@@ -2742,7 +2740,7 @@ unsafe fn server_client_dispatch_message(c: *mut Client, msg: &mut Message<'_>) 
             | MsgType::IdentifyTerminfo
             | MsgType::IdentifyTtyName
             | MsgType::IdentifyDone => return server_client_dispatch_identify(c, msg_type, msg),
-            MsgType::Command => return server_client_dispatch_command(c, msg),
+            MsgType::Command => return server_client_dispatch_command(&mut *c, msg),
             MsgType::Resize => {
                 if datalen != 0 {
                     return -1;
@@ -2860,16 +2858,17 @@ pub unsafe fn server_client_command_done(item: *mut CmdqItem) -> CmdRetval {
 }
 
 /// Handle command message. Returns -1 if the message is malformed.
-pub unsafe fn server_client_dispatch_command(c: *mut Client, msg: &Message<'_>) -> i32 {
+pub unsafe fn server_client_dispatch_command(c: &mut Client, msg: &Message<'_>) -> i32 {
     unsafe {
+        let id = Some(c.id);
         // Queue the error for the client, which then exits.
-        let error = |cause: &[u8]| {
-            cmdq_append(c.as_ref(), cmdq_get_error(cause));
+        let error = |c: &mut Client, cause: &[u8]| {
+            cmdq_append(id, cmdq_get_error(cause));
 
-            (*c).flags |= ClientFlag::EXIT;
+            c.flags |= ClientFlag::EXIT;
         };
 
-        if (*c).flags.intersects(ClientFlag::EXIT) {
+        if c.flags.intersects(ClientFlag::EXIT) {
             return 0;
         }
 
@@ -2881,18 +2880,18 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, msg: &Message<'_>) 
         }
 
         let Some(argv) = cmd_unpack_argv(buf, data.argc) else {
-            error(b"command too long");
+            error(c, b"command too long");
             return 0;
         };
 
         if argv.is_empty() {
             // default-client-command, read when the item runs.
             cmdq_append(
-                c.as_ref(),
+                id,
                 cmdq_get_closure("server_client_default_command", |item| server_client_default_command(item)),
             );
             cmdq_append(
-                c.as_ref(),
+                id,
                 cmdq_get_closure("server_client_command_done", |item| server_client_command_done(item)),
             );
             return 0;
@@ -2902,23 +2901,23 @@ pub unsafe fn server_client_dispatch_command(c: *mut Client, msg: &Message<'_>) 
         let cmdlist = match cmd_parse_from_arguments(&values, None) {
             Ok(cmdlist) => cmdlist,
             Err(err) => {
-                error(err.as_bytes());
+                error(c, err.as_bytes());
                 return 0;
             }
         };
         drop(values);
         drop(argv);
 
-        let new_item = if (*c).flags.intersects(ClientFlag::READONLY)
+        let new_item = if c.flags.intersects(ClientFlag::READONLY)
             && !cmdlist.all_have(CmdFlag::CMD_READONLY)
         {
             cmdq_get_closure("server_client_read_only", |item| server_client_read_only(item))
         } else {
             cmdq_get_command(&cmdlist, None)
         };
-        cmdq_append(c.as_ref(), new_item);
+        cmdq_append(id, new_item);
         cmdq_append(
-            c.as_ref(),
+            id,
             cmdq_get_closure("server_client_command_done", |item| server_client_command_done(item)),
         );
 

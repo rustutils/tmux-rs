@@ -165,6 +165,13 @@ pub fn live_session_count() -> usize {
     unsafe { (*server_state()).sessions_by_name.len() }
 }
 
+/// A handle on the client `id` of this thread's server, if there is one.
+fn client_handle(id: ClientId) -> Option<Rc<RefCell<Client>>> {
+    // SAFETY: the pointer is valid, and the reference to the map ends
+    // when the handle has been cloned.
+    unsafe { (*server_state()).clients.get(&id).cloned() }
+}
+
 /// Runs `f` on the client `id` of this thread's server to read it, or
 /// returns `None` if there is no such client. A lost client is still
 /// there until nothing waits on it.
@@ -173,9 +180,7 @@ pub fn live_session_count() -> usize {
 /// If the client is being changed: `f` must not be reached from inside
 /// [`with_client_mut`] for the same client (see the module rules).
 pub fn with_client<R>(id: ClientId, f: impl FnOnce(&Client) -> R) -> Option<R> {
-    // SAFETY: the pointer is valid, and the reference to the map ends
-    // when the handle has been cloned, before `f` runs.
-    let client = unsafe { (*server_state()).clients.get(&id).cloned() }?;
+    let client = client_handle(id)?;
     let client = client.borrow();
     Some(f(&client))
 }
@@ -187,10 +192,20 @@ pub fn with_client<R>(id: ClientId, f: impl FnOnce(&Client) -> R) -> Option<R> {
 /// If the client is already borrowed: `f` must not reach the same client
 /// again (see the module rules).
 pub fn with_client_mut<R>(id: ClientId, f: impl FnOnce(&mut Client) -> R) -> Option<R> {
-    // SAFETY: as in with_client.
-    let client = unsafe { (*server_state()).clients.get(&id).cloned() }?;
+    let client = client_handle(id)?;
     let mut client = client.borrow_mut();
     Some(f(&mut client))
+}
+
+/// A name for client `id` in the log: its name, or its id when it has
+/// none yet, is gone or is being changed. It never panics, so it may be
+/// called while the client is borrowed.
+pub fn client_log_name(id: ClientId) -> String {
+    let client = client_handle(id);
+    match client.as_ref().map(|c| c.try_borrow()) {
+        Some(Ok(c)) if !c.name.is_empty() => c.name.clone(),
+        _ => format!("client {}", id.0),
+    }
 }
 
 /// The ids of the clients of this thread's server that are not lost, as

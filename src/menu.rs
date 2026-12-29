@@ -36,7 +36,6 @@ use crate::screen::redraw::redraw_invalidate_scene;
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{Client, ClientId, client_get_session};
-use crate::server::state::with_client;
 use crate::server::fns::server_redraw_window;
 use crate::session::session_from_id;
 use crate::style::{style_apply, style_take_colours};
@@ -376,13 +375,9 @@ pub unsafe fn menu_choose(cid: ClientId, mut md: Box<MenuData>, n: usize) {
         let state = cmdq_new_state(&raw mut md.fs, event, CmdqStateFlags::empty());
 
         let command = item.command.as_deref().unwrap_or_default();
-        // Telling a tree mode may have reached the client, so it is
-        // borrowed only now.
-        with_client(cid, |c| {
-            if let Err(error) = cmd_parse_and_append(command, None, Some(c), Some(&state)) {
-                cmdq_append(Some(c), cmdq_get_error(error.as_bytes()));
-            }
-        });
+        if let Err(error) = cmd_parse_and_append(command, None, Some(cid), Some(&state)) {
+            cmdq_append(Some(cid), cmdq_get_error(error.as_bytes()));
+        }
     }
 }
 

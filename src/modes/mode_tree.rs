@@ -844,7 +844,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
                 }
                 CmdRetval::Normal
             });
-            cmdq_append(c.as_ref(), accept);
+            cmdq_append(client_to_id(c), accept);
         }
     }
 }
@@ -1294,7 +1294,7 @@ pub unsafe fn mode_tree_run_command(
         let command = cmd_template_replace(template, name, 1);
         if !command.is_empty() {
             let state = cmdq_new_state(fs, None, CmdqStateFlags::empty());
-            if let Err(error) = cmd_parse_and_append(command.to_bytes(), None, c.as_ref(), Some(&state))
+            if let Err(error) = cmd_parse_and_append(command.to_bytes(), None, client_to_id(c), Some(&state))
                 && !c.is_null()
             {
                 let mut error = error.into_bytes();
