@@ -31,7 +31,7 @@ use crate::keys::codes::{KEYC_IS_MOUSE, KeyCode};
 use crate::keys::mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::prompt;
 use crate::prompt::draw::{
-    OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
+    OwnedPrompt, answer_text, prompt_paint, prompt_plan, prompt_env, prompt_layout, prompt_setup,
 };
 use crate::prompt::history::{PromptType, prompt_history_add};
 use crate::prompt::{CallbackResult, KeyResult, PromptFlags};
@@ -333,7 +333,7 @@ pub unsafe fn redraw_draw_pane_prompt(c: &Client, view: &redraw::RedrawView, wp:
         let mut pen = ScreenPen::new(WriteTarget::None);
         let mut w = pen.writer(&mut screen);
         // The prompt is not changed while it is drawn.
-        (*wp).prompt_cx = prompt_draw(pr, window_pane_prompt_state(wp), &mut w, 0, (*wp).sx, 0);
+        (*wp).prompt_cx = prompt_paint(prompt_plan(pr, window_pane_prompt_state(wp), 0, (*wp).sx), &mut w, 0);
         w.finish();
 
         let line = TtyLine { px: offset, py: 0, nx: width, atx: px, aty: cy };

@@ -42,7 +42,7 @@ use crate::keys::codes::{
 use crate::keys::mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEASE, MouseEvent};
 use crate::links::WinlinkId;
 use crate::modes::mode_tree::{mode_tree_arg, mode_tree_run_command, mode_tree_template};
-use crate::prompt::draw::{answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup};
+use crate::prompt::draw::{answer_text, prompt_paint, prompt_plan, prompt_env, prompt_layout, prompt_setup};
 use crate::prompt::history::{PromptType, prompt_history_add};
 use crate::prompt::{CallbackResult, Fire, KeyOutcome, KeyResult, Prompt, PromptFlags};
 use crate::screen::write::{ScreenPen, WriteTarget};
@@ -241,7 +241,7 @@ unsafe fn switch_draw(data: &mut SwitchData) {
         }
 
         w.screen_mut().mode |= ModeFlag::MODE_CURSOR;
-        let cx = prompt_draw(&raw const data.prompt, &raw mut data.state, &mut w, 0, sx, sy - 1);
+        let cx = prompt_paint(prompt_plan(&raw const data.prompt, &raw mut data.state, 0, sx), &mut w, sy - 1);
         w.cursor_to(cx, sy - 1);
         w.finish();
     }

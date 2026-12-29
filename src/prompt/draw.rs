@@ -281,7 +281,7 @@ fn prompt_align(sy: &Style) -> Align {
 
 /// Where the parts of the prompt go in an area of `aw` columns from `ax`
 /// (3.8's `prompt_layout`). Mouse handling uses it, drawing uses
-/// [`prompt_draw`].
+/// [`prompt_plan`] and [`prompt_paint`].
 ///
 /// # Safety
 /// As [`prompt_expand`].
@@ -293,34 +293,44 @@ pub unsafe fn prompt_layout(pr: *const Prompt, fs: *mut CmdFindState, ax: u32, a
     }
 }
 
-/// Draws the prompt on line `py` of the screen of `w`, in an area of
-/// `aw` columns from `ax`, and returns the cursor column (3.8's
-/// `prompt_draw`). It also sets the screen's default cursor style and
-/// colour from the prompt cursor options, so the terminal cursor shows
-/// them while the prompt has it.
+/// A prompt ready to draw: its formats are expanded and its cells laid
+/// out, so drawing it reads nothing but this.
+pub struct PromptPlan {
+    expanded: Expanded,
+    layout: Layout,
+    input: Vec<tmux_utf8::Utf8Data>,
+    completions: Option<Vec<tmux_utf8::Utf8Data>>,
+    /// The cursor style and colour, as [`Prompt::cursor`] gives them.
+    cursor: (u32, i32),
+    ax: u32,
+    aw: u32,
+}
+
+/// Expands and lays out the prompt for an area of `aw` columns from
+/// `ax`, for [`prompt_paint`] to draw.
 ///
 /// # Safety
 /// `pr` must be valid for the call and not change during it, `fs` null or
-/// a find state. Expanding the prompt's formats must not reach the screen
-/// of `w`, which is a client's status line or a pane prompt's own screen.
-pub unsafe fn prompt_draw<S: WriterSink>(
-    pr: *const Prompt,
-    fs: *mut CmdFindState,
-    w: &mut ScreenWriter<'_, S>,
-    ax: u32,
-    aw: u32,
-    py: u32,
-) -> u32 {
+/// a find state.
+pub unsafe fn prompt_plan(pr: *const Prompt, fs: *mut CmdFindState, ax: u32, aw: u32) -> PromptPlan {
     // SAFETY: the caller passes a valid prompt and a null or valid find
     // state.
-    let (e, pl, input, completions, (cursor_style, cursor_colour)) = unsafe {
-        let e = prompt_expand(pr, fs);
-        let label_width = if aw == 0 { 0 } else { tmux_format::format_width(&e.label) };
-        let pl = (*pr).layout(ax, aw, label_width, prompt_align(&e.style));
-        let input = (*pr).input_cells(&pl);
-        let completions = (*pr).completion_cells(&pl);
-        (e, pl, input, completions, (*pr).cursor())
-    };
+    unsafe {
+        let expanded = prompt_expand(pr, fs);
+        let label_width = if aw == 0 { 0 } else { tmux_format::format_width(&expanded.label) };
+        let layout = (*pr).layout(ax, aw, label_width, prompt_align(&expanded.style));
+        let input = (*pr).input_cells(&layout);
+        let completions = (*pr).completion_cells(&layout);
+        PromptPlan { expanded, layout, input, completions, cursor: (*pr).cursor(), ax, aw }
+    }
+}
+
+/// Draws a planned prompt on line `py` of the screen of `w` and returns
+/// the cursor column. It also sets the screen's default cursor style and
+/// colour from the prompt cursor options, so the terminal cursor shows
+/// them while the prompt has it.
+pub fn prompt_paint<S: WriterSink>(plan: PromptPlan, w: &mut ScreenWriter<'_, S>, py: u32) -> u32 {
+    let PromptPlan { expanded: e, layout: pl, input, completions, cursor: (cursor_style, cursor_colour), ax, aw } = plan;
     let s = w.screen_mut();
     s.default_cstyle = ScreenCursorStyle::Default;
     s.default_mode = ModeFlag::empty();
@@ -355,6 +365,7 @@ pub unsafe fn prompt_draw<S: WriterSink>(
     }
     pl.cursor_x
 }
+
 /// The answer a prompt's callback is given: the text as C code reads it
 /// (`None` when the prompt was cancelled) and the kind of key.
 ///

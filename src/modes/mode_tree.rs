@@ -33,7 +33,7 @@ use crate::keys::mouse::{MOUSE_BUTTON_1, MOUSE_BUTTONS, MOUSE_DRAG, MOUSE_RELEAS
 use crate::menu::{MenuFlags, MenuOutcome, MenuOwner, menu_add_items, menu_create, menu_display};
 use crate::options::options_get_number;
 use crate::prompt::draw::{
-    OwnedPrompt, answer_text, prompt_draw, prompt_env, prompt_layout, prompt_setup,
+    OwnedPrompt, answer_text, prompt_paint, prompt_plan, prompt_env, prompt_layout, prompt_setup,
 };
 use crate::prompt::history::{PromptType, prompt_history_add};
 use crate::prompt::{CallbackResult, Fire, KeyResult, PromptFlags};
@@ -784,7 +784,7 @@ unsafe fn mode_tree_draw_prompt<D, I>(mode: &ChooseMode<D, I>, w: &mut PenWriter
     w.screen_mut().mode |= ModeFlag::MODE_CURSOR;
     // The prompt is not changed while it is drawn.
     // SAFETY: the prompt and its state are the mode's, valid for the call.
-    let cx = unsafe { prompt_draw(&raw const op.prompt, &raw mut op.state, w, 0, sx, py) };
+    let cx = unsafe { prompt_paint(prompt_plan(&raw const op.prompt, &raw mut op.state, 0, sx), w, py) };
     mode.prompt_cx.set(cx);
     w.cursor_to(cx, py);
 }

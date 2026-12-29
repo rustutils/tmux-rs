@@ -612,7 +612,7 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
             let redraw = if (*c).status.message().is_some() {
                 status_message_redraw((*c).id)
             } else if (*c).prompt.is_some() {
-                status_prompt_redraw(c)
+                status_prompt_redraw((*c).id)
             } else {
                 status_redraw((*c).id)
             };

@@ -34,7 +34,7 @@ use crate::message_log::server_add_message;
 use crate::options::{
     ArrayKey, Value, options_get, options_get_number, options_get_string, options_string_to_style,
 };
-use crate::prompt::draw::{prompt_draw, prompt_env, prompt_layout, prompt_setup};
+use crate::prompt::draw::{prompt_env, prompt_layout, prompt_paint, prompt_plan, prompt_setup};
 use crate::prompt::history::{PromptType, prompt_history_add};
 use crate::prompt::{CallbackResult, Fire, KeyResult, Prompt, PromptFlags};
 use crate::screen::Screen;
@@ -642,40 +642,50 @@ pub unsafe fn status_prompt_key(id: ClientId, key: KeyCode, m: Option<&MouseEven
     }
 }
 
-/// Draw client prompt on status line of present else on last line.
-pub unsafe fn status_prompt_redraw(c: *mut Client) -> i32 {
-    unsafe {
-        let Some(pr) = (*c).prompt.as_deref().map(|p| p as *const Prompt) else {
-            return 0;
-        };
-        if (*c).tty_size().sx == 0 || (*c).tty_size().sy == 0 {
-            return 0;
+/// Redraws the prompt on the status line of client `id` and returns 1
+/// if it changed. The prompt is expanded and laid out while the client
+/// is only read, then drawn.
+///
+/// # Safety
+/// The client's session and its options must be valid.
+pub unsafe fn status_prompt_redraw(id: ClientId) -> i32 {
+    // SAFETY: the client's prompt is not changed while it is read, and
+    // its find state is valid or unset.
+    let planned = with_client(id, |c| unsafe {
+        let pr = c.prompt.as_deref()?;
+        let size = c.tty_size();
+        if size.sx == 0 || size.sy == 0 || !c.status.overlaid() {
+            return None;
         }
-        let lines = line::overlay_lines(status_line_size(&*c));
-        let promptline = line::prompt_line(lines, status_prompt_line_at(&*c));
-        let (ax, aw) = status_message_area(&*c);
-        let (base, Some(active)) = (*c).status.base_and_active() else {
+        let lines = line::overlay_lines(status_line_size(c));
+        let promptline = line::prompt_line(lines, status_prompt_line_at(c));
+        let (ax, aw) = status_message_area(c);
+        let plan = prompt_plan(pr, (&raw const c.prompt_state).cast_mut(), ax, aw);
+        Some((size.sx, lines, promptline, plan))
+    });
+    let Some(Some((sx, lines, promptline, plan))) = planned else {
+        return 0;
+    };
+
+    with_client_mut(id, |c| {
+        let (base, Some(active)) = c.status.base_and_active() else {
             return 0;
         };
-        let (base, active): (*mut Screen, *mut Screen) = (base, active);
         // Snapshot the old Grid before reinit overwrites it.
-        let old_grid = std::mem::replace(&mut (*active).grid, Box::new(Grid::new(0, 0, 0)));
+        let old_grid = std::mem::replace(&mut active.grid, Box::new(Grid::new(0, 0, 0)));
         // The assignment drops the screen that was there.
-        *active = Screen::new((*c).tty_size().sx, lines, 0);
+        *active = Screen::new(sx, lines, 0);
 
         let mut pen = ScreenPen::new(WriteTarget::None);
         let mut w = pen.writer(&mut *active);
-        w.fast_copy(&*base, 0, 0, (*c).tty_size().sx, lines);
-        // The prompt is not changed while it is drawn.
-        let cx = prompt_draw(pr, &raw mut (*c).prompt_state, &mut w, ax, aw, promptline);
+        w.fast_copy(&*base, 0, 0, sx, lines);
+        let cx = prompt_paint(plan, &mut w, promptline);
         w.finish();
-        (*c).status.prompt_cx = cx;
-
-        if (*active).grid.visible_eq(&old_grid) {
-            return 0;
-        }
-        1
-    }
+        let changed = !active.grid.visible_eq(&old_grid);
+        c.status.prompt_cx = cx;
+        i32::from(changed)
+    })
+    .unwrap_or(0)
 }
 
 /// The columns of the message and prompt area, from the width and
