@@ -197,6 +197,25 @@ pub fn with_client_mut<R>(id: ClientId, f: impl FnOnce(&mut Client) -> R) -> Opt
     Some(f(&mut client))
 }
 
+/// Runs `f` with the client `id` to read, or with none when `id` is
+/// none or the client is gone: for functions that take an optional
+/// client.
+///
+/// # Panics
+/// As [`with_client`].
+pub fn with_client_opt<R>(id: Option<ClientId>, f: impl FnOnce(Option<&Client>) -> R) -> R {
+    match id.and_then(client_handle) {
+        Some(client) => f(Some(&client.borrow())),
+        None => f(None),
+    }
+}
+
+/// Whether the client `id` is still there (a lost client is, until
+/// nothing waits on it).
+pub fn client_exists(id: ClientId) -> bool {
+    client_handle(id).is_some()
+}
+
 /// A name for client `id` in the log: its name, or its id when it has
 /// none yet, is gone or is being changed. It never panics, so it may be
 /// called while the client is borrowed.

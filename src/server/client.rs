@@ -1324,7 +1324,7 @@ pub unsafe fn server_client_check_mouse(c: *mut Client, event: &mut KeyEvent) ->
             }
         }
         if outcome.released == Some(MouseDrag::CopySelection) {
-            window_copy_drag_release(c, m);
+            window_copy_drag_release(m);
         }
         if let Some(modal) = outcome.close_modal {
             let wp = window_pane_find_by_id(modal.0);
@@ -1581,7 +1581,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
                     Some(MouseDrag::ResizePane) => {
                         resize_pane_mouse_update(c, &*m);
                     }
-                    Some(MouseDrag::CopySelection) => window_copy_drag_update(c, &*m),
+                    Some(MouseDrag::CopySelection) => window_copy_drag_update(&*m),
                     Some(MouseDrag::ResizeFloating) => {
                         resize_floating_mouse_update(c, &*m);
                     }
@@ -1624,7 +1624,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
             if !wp.is_null() {
                 // Every key from a client comes with its event, a mouse
                 // one or not, as in C (a tree mode's t moves down then).
-                window_pane_key(wp, c, s, wl, key, Some(&*m));
+                window_pane_key(wp, Some((*c).id), s, wl, key, Some(&*m));
             }
             finish(key)
         };
@@ -1880,7 +1880,7 @@ unsafe fn server_client_handle_key0(
                     && !KEYC_IS_MOUSE(event.key)
                     && !flags.intersects(WindowPaneFlags::PANE_EXITED)
                 {
-                    window_pane_key(wp, c, s, wl, event.key, Some(&event.m));
+                    window_pane_key(wp, Some((*c).id), s, wl, event.key, Some(&event.m));
                     return None;
                 }
             }

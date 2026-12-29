@@ -54,11 +54,11 @@ use crate::options::{
 use crate::prompt::history::PromptType;
 use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
 use crate::screen::write::PenWriter;
-use crate::server::client::Client;
+use crate::server::client::ClientId;
 use crate::session::session_from_id;
 use crate::sort::SortCriteria;
 use crate::spawn;
-use crate::status::status_message_set;
+use crate::status::status_message_set_for;
 use crate::style::style_apply;
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
 use crate::window::{
@@ -757,7 +757,7 @@ unsafe fn window_customize_draw(
     }
 }
 
-unsafe fn window_customize_menu(mode: &CustomizeMode, c: *mut Client, key: KeyCode) {
+unsafe fn window_customize_menu(mode: &CustomizeMode, c: Option<ClientId>, key: KeyCode) {
     unsafe {
         mode_tree_key_if_shown(mode, c, key);
     }
@@ -841,7 +841,7 @@ unsafe fn window_customize_edited(pane: PaneId, edit: &edit::Edit, text: Option<
         let Some(text) = text else {
             return;
         };
-        let mut host = window_customize_host(&mode, null_mut());
+        let mut host = window_customize_host(&mode, None);
         if edit::finish(&mut host, edit, &text) {
             window_customize_changed(&mode);
         }
@@ -865,7 +865,7 @@ unsafe fn window_customize_changed(mode: &CustomizeMode) {
 ///
 /// # Safety
 /// `c` must be null or a live client.
-unsafe fn window_customize_ask(c: *mut Client, mode: &Rc<CustomizeMode>, asked: Asked) {
+unsafe fn window_customize_ask(c: Option<ClientId>, mode: &Rc<CustomizeMode>, asked: Asked) {
     unsafe {
         if let Asked::Prompt(a) = asked {
             window_customize_prompt_for(c, mode, &a.prompt, &a.input, a.answer, a.item);
@@ -878,7 +878,7 @@ unsafe fn window_customize_ask(c: *mut Client, mode: &Rc<CustomizeMode>, asked: 
 /// # Safety
 /// `c` must be null or a live client.
 unsafe fn window_customize_prompt_for(
-    c: *mut Client,
+    c: Option<ClientId>,
     mode: &Rc<CustomizeMode>,
     prompt: &str,
     input: &[u8],
@@ -913,7 +913,7 @@ unsafe fn window_customize_prompt_for(
 ///
 /// # Safety
 /// As `cmd_find_valid_state`.
-unsafe fn window_customize_host(mode: &CustomizeMode, c: *mut Client) -> AnswerHost {
+unsafe fn window_customize_host(mode: &CustomizeMode, c: Option<ClientId>) -> AnswerHost {
     unsafe {
         let fs = window_customize_find_state(&mode.data());
         AnswerHost {
@@ -927,7 +927,7 @@ unsafe fn window_customize_host(mode: &CustomizeMode, c: *mut Client) -> AnswerH
 
 /// The server as the answers see it, for one answer from client `c`.
 struct AnswerHost {
-    c: *mut Client,
+    c: Option<ClientId>,
     /// The mode's target when the host was made.
     fs: CmdFindState,
     /// The mode's target when the answer came.
@@ -994,7 +994,7 @@ impl CustomizeHost for AnswerHost {
     fn error(&mut self, message: &str) {
         // SAFETY: the client that answered is live while its prompt
         // answers.
-        unsafe { status_message_set!(self.c.as_mut(), -1, 1, false, false, "{message}") }
+        unsafe { status_message_set_for!(self.c, -1, 1, false, false, "{message}") }
     }
 
     fn push_changes(&mut self, name: &str) {
@@ -1048,7 +1048,7 @@ fn window_customize_parse_commands(command: &[u8]) -> Result<CmdList, String> {
 unsafe fn window_customize_change_item(mode: &CustomizeMode, item: &Item) {
     unsafe {
         let current = window_customize_is_current(mode, item);
-        let mut host = window_customize_host(mode, null_mut());
+        let mut host = window_customize_host(mode, None);
         let change = mode.data().change;
         if answer::change(&mut host, item, change, current) {
             mode_tree_up(mode, 0);
@@ -1059,7 +1059,7 @@ unsafe fn window_customize_change_item(mode: &CustomizeMode, item: &Item) {
 pub unsafe fn window_customize_change_each(
     mode: &CustomizeMode,
     item: &Option<Item>,
-    _c: *mut Client,
+    _c: Option<ClientId>,
     _key: KeyCode,
 ) {
     unsafe {
@@ -1075,7 +1075,7 @@ pub unsafe fn window_customize_change_each(
 /// # Safety
 /// The mode's pane must be live while the mode is.
 unsafe fn window_customize_change_current_answer(
-    _c: *mut Client,
+    _c: Option<ClientId>,
     mode: &CustomizeMode,
     text: Option<&[u8]>,
 ) -> CallbackResult {
@@ -1099,7 +1099,7 @@ unsafe fn window_customize_change_current_answer(
 /// `c` must be null or a live client, the mode's pane live while the
 /// mode is.
 unsafe fn window_customize_change_tagged_answer(
-    c: *mut Client,
+    c: Option<ClientId>,
     mode: &CustomizeMode,
     text: Option<&[u8]>,
 ) -> CallbackResult {
@@ -1120,10 +1120,10 @@ unsafe fn window_customize_change_tagged_answer(
 /// # Safety
 /// `c` must be null or a live client.
 unsafe fn window_customize_confirm(
-    c: *mut Client,
+    c: Option<ClientId>,
     mode: &Rc<CustomizeMode>,
     prompt: &str,
-    answer: unsafe fn(*mut Client, &CustomizeMode, Option<&[u8]>) -> CallbackResult,
+    answer: unsafe fn(Option<ClientId>, &CustomizeMode, Option<&[u8]>) -> CallbackResult,
 ) {
     unsafe {
         let flags = mode.data().accept_flags();
@@ -1142,7 +1142,7 @@ unsafe fn window_customize_confirm(
 
 unsafe fn window_customize_key(
     mode: Rc<ChooseMode<Customize, Option<Item>>>,
-    c: *mut Client,
+    c: Option<ClientId>,
     mut key: KeyCode,
     m: Option<&MouseEvent>,
 ) {

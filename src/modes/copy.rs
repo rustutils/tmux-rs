@@ -30,9 +30,10 @@ use crate::keys::mouse::{MOUSE_WHEEL, MouseDrag, MouseEvent};
 use crate::paste::{paste_add, paste_get_top, paste_set};
 use crate::screen::Screen;
 use crate::screen::write::{TargetSink, WriteTarget};
-use crate::server::client::{Client, ClientFlag};
+use crate::server::client::{ClientFlag, ClientId};
 use crate::session::Session;
-use crate::status::status_message_set;
+use crate::server::state::{with_client_mut, with_client_opt};
+use crate::status::status_message_set_for;
 use crate::style::style_apply;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::window::mode::ModeId;
@@ -191,7 +192,7 @@ impl WindowModeImpl for WindowCopyModeData {
     unsafe fn command(
         &mut self,
         _ctx: &ModeCtx,
-        c: *mut Client,
+        c: Option<ClientId>,
         s: *mut Session,
         wl: Option<WinlinkId>,
         args: Option<&Args>,
@@ -373,7 +374,7 @@ impl WindowCopyModeData {
     /// a valid client or null and `s` a valid session or null.
     unsafe fn do_command(
         &mut self,
-        c: *mut Client,
+        c: Option<ClientId>,
         s: *mut Session,
         wl: Option<WinlinkId>,
         args: Option<&Args>,
@@ -400,8 +401,9 @@ impl WindowCopyModeData {
             let mut action = Action::Move;
             let mut clear = false;
             if let Some(entry) = command::find(command) {
-                if !c.is_null() && (*c).flags.intersects(ClientFlag::READONLY) && !entry.readonly {
-                    status_message_set!(c.as_mut(), -1, 1, false, false, "client is read-only");
+                let read_only = with_client_opt(c, |c| c.is_some_and(|c| c.flags.intersects(ClientFlag::READONLY)));
+                if read_only && !entry.readonly {
+                    status_message_set_for!(c, -1, 1, false, false, "client is read-only");
                     return;
                 }
                 // A command whose arguments do not parse does nothing and
@@ -458,7 +460,7 @@ impl WindowCopyModeData {
     /// `wargs` the command's arguments parsed with its template.
     unsafe fn run_core(
         &mut self,
-        c: *mut Client,
+        c: Option<ClientId>,
         s: *mut Session,
         wl: Option<WinlinkId>,
         args: &Args,
@@ -483,7 +485,8 @@ impl WindowCopyModeData {
             let wp = self.wp();
             let expand = |i: u32| {
                 let a = args_string(wargs, i)?;
-                let expanded = self.lend(|| format_single(null_mut(), a.to_bytes(), c.as_ref(), s, wl, wp));
+                let expanded =
+                    self.lend(|| with_client_opt(c, |c| format_single(null_mut(), a.to_bytes(), c, s, wl, wp)));
                 Some(expanded)
             };
             let (copy_prefix, pipe_command) = match cmd {
@@ -522,7 +525,7 @@ impl WindowCopyModeData {
                 arg,
                 start_output: args_has(wargs, 'o'),
                 separators,
-                dragging: !c.is_null() && (*c).mouse.dragging(),
+                dragging: with_client_opt(c, |c| c.is_some_and(|c| c.mouse.dragging())),
                 search: search.as_deref(),
                 copy_prefix: copy_prefix.as_deref(),
                 pipe_command: pipe_command.as_deref(),
@@ -712,17 +715,22 @@ impl WindowCopyModeData {
     ///
     /// # Safety
     /// As `under_mouse`, and `c` must be a valid client or null.
-    unsafe fn start_drag(this: Option<&mut Self>, c: *mut Client, m: &MouseEvent) {
+    unsafe fn start_drag(this: Option<&mut Self>, c: Option<ClientId>, m: &MouseEvent) {
         unsafe {
-            if c.is_null() {
+            let Some(c) = c else {
                 return;
-            }
+            };
             let Some((data, wp)) = Self::under_mouse(this, m) else { return };
             let Some((x, y)) = cmd_mouse_at(wp.as_ptr(), m, true) else { return };
-            (*c).mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
+            let taken = with_client_mut(c, |c| {
+                c.mouse.take_drag(MouseDrag::CopySelection, Some(MouseDrag::CopySelection));
+            });
+            if taken.is_none() {
+                return;
+            }
 
             data.draw(|mode, sink, look, host| mode.start_drag(sink, look, host, x, y));
-            Self::drag_update(Some(data), c, m);
+            Self::drag_update(Some(data), m);
         }
     }
 
@@ -730,12 +738,9 @@ impl WindowCopyModeData {
     /// while the mouse is past the pane's top or bottom.
     ///
     /// # Safety
-    /// As `start_drag`.
-    unsafe fn drag_update(this: Option<&mut Self>, c: *mut Client, m: &MouseEvent) {
+    /// As `under_mouse`.
+    unsafe fn drag_update(this: Option<&mut Self>, m: &MouseEvent) {
         unsafe {
-            if c.is_null() {
-                return;
-            }
             let Some((data, wp)) = Self::under_mouse(this, m) else { return };
             data.dragtimer = None;
 
@@ -1030,12 +1035,12 @@ pub unsafe fn window_copy_lent_formats(wp: *mut WindowPane, ft: &mut FormatTree)
     }
 }
 
-/// Starts a drag in the copy mode under the mouse (copy-mode -M).
+/// Starts a drag in the copy mode under the mouse for client `c`
+/// (copy-mode -M). Nothing starts without a client.
 ///
 /// # Safety
-/// The mouse event's session and pane must be valid or gone, and `c`
-/// must be a valid client or null.
-pub unsafe fn window_copy_start_drag(c: *mut Client, m: &MouseEvent) {
+/// The mouse event's session and pane must be valid or gone.
+pub unsafe fn window_copy_start_drag(c: Option<ClientId>, m: &MouseEvent) {
     unsafe { WindowCopyModeData::start_drag(None, c, m) }
 }
 
@@ -1043,8 +1048,8 @@ pub unsafe fn window_copy_start_drag(c: *mut Client, m: &MouseEvent) {
 ///
 /// # Safety
 /// As `window_copy_start_drag`.
-pub unsafe fn window_copy_drag_update(c: *mut Client, m: &MouseEvent) {
-    unsafe { WindowCopyModeData::drag_update(None, c, m) }
+pub unsafe fn window_copy_drag_update(m: &MouseEvent) {
+    unsafe { WindowCopyModeData::drag_update(None, m) }
 }
 
 /// The drag-end callback of the copy mode under the mouse: ends the
@@ -1052,11 +1057,8 @@ pub unsafe fn window_copy_drag_update(c: *mut Client, m: &MouseEvent) {
 ///
 /// # Safety
 /// As `window_copy_start_drag`.
-pub unsafe fn window_copy_drag_release(c: *mut Client, m: &MouseEvent) {
+pub unsafe fn window_copy_drag_release(m: &MouseEvent) {
     unsafe {
-        if c.is_null() {
-            return;
-        }
         let Some((data, wp)) = WindowCopyModeData::under_mouse(None, m) else { return };
         if let Some((x, y)) = cmd_mouse_at(wp.as_ptr(), m, false) {
             data.draw(|mode, sink, look, host| mode.drag_release(sink, look, host, x, y));

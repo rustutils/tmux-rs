@@ -20,7 +20,7 @@ use crate::keys::codes::KeyCode;
 use crate::keys::mouse::MouseEvent;
 use crate::links::WinlinkId;
 use crate::screen::Screen;
-use crate::server::client::Client;
+use crate::server::client::ClientId;
 use crate::server::fns::server_kill_pane;
 use crate::session::Session;
 use crate::window::{PaneId, WindowPane, pane_from_id};
@@ -155,16 +155,18 @@ pub trait WindowModeImpl: AsAny {
     /// As [`WindowModeImpl::resize`].
     unsafe fn style_changed(&mut self, _ctx: &ModeCtx) {}
 
-    /// A key for the pane, without its flags. Returns false when the
-    /// mode takes no keys: the key goes to the pane's program.
+    /// A key for the pane from client `c`, without its flags. Returns
+    /// false when the mode takes no keys: the key goes to the pane's
+    /// program. No client is borrowed during the call, so the mode may
+    /// read or change any.
     ///
     /// # Safety
-    /// As [`WindowModeImpl::resize`]; `c` must be a valid client, `s`
-    /// a valid session or null.
+    /// As [`WindowModeImpl::resize`]; `s` must be a valid session or
+    /// null.
     unsafe fn key(
         &mut self,
         _ctx: &ModeCtx,
-        _c: *mut Client,
+        _c: Option<ClientId>,
         _s: *mut Session,
         _wl: Option<WinlinkId>,
         _key: KeyCode,
@@ -185,11 +187,11 @@ pub trait WindowModeImpl: AsAny {
     /// whose kind has [`WindowMode::commands`].
     ///
     /// # Safety
-    /// As [`WindowModeImpl::key`], with `c` valid or null.
+    /// As [`WindowModeImpl::key`].
     unsafe fn command(
         &mut self,
         _ctx: &ModeCtx,
-        _c: *mut Client,
+        _c: Option<ClientId>,
         _s: *mut Session,
         _wl: Option<WinlinkId>,
         _args: Option<&Args>,

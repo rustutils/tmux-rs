@@ -27,7 +27,7 @@ use crate::links::WinlinkId;
 use crate::options::options_get_number;
 use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::Client;
+use crate::server::client::ClientId;
 use crate::session::Session;
 use crate::style::style_apply;
 use crate::window::mode::{ModeCtx, ModeId, ModeStart, WindowModeImpl, window_mode_as};
@@ -226,7 +226,7 @@ impl WindowModeImpl for ClockMode {
     unsafe fn key(
         &mut self,
         ctx: &ModeCtx,
-        _c: *mut Client,
+        _c: Option<ClientId>,
         _s: *mut Session,
         _wl: Option<WinlinkId>,
         _key: KeyCode,

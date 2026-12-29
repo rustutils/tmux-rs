@@ -52,11 +52,11 @@
 24 src/menu.rs
 2 src/message_log.rs
 24 src/modes/buffer.rs
-20 src/modes/client.rs
+18 src/modes/client.rs
 11 src/modes/clock.rs
 96 src/modes/copy.rs
 64 src/modes/customize.rs
-70 src/modes/mode_tree.rs
+68 src/modes/mode_tree.rs
 4 src/modes/ops.rs
 23 src/modes/panes.rs
 23 src/modes/switch.rs

@@ -39,10 +39,11 @@ use crate::prompt::history::{PromptType, prompt_history_add};
 use crate::prompt::{CallbackResult, Fire, KeyResult, PromptFlags};
 use crate::screen::write::{BoxLines, PenWriter, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::{Client, ClientId, client_from_id, client_get_session, client_to_id};
+use crate::server::client::{ClientId, client_get_session, client_to_id};
+use crate::server::state::with_client;
 use crate::server::fns::{server_redraw_window, server_unzoom_window};
 use crate::sort::{SortCriteria, SortOrder};
-use crate::status::status_message_set;
+use crate::status::status_message_set_for;
 use crate::style::style_apply;
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_S_OPTIONS;
@@ -111,7 +112,7 @@ pub struct ModeTreeCallbacks<D, I> {
 /// Builds a mode's items: see [`ModeTreeCallbacks::build`].
 pub type BuildFn<D, I> = unsafe fn(&ChooseMode<D, I>, &mut ModeTree<I>, &SortCriteria, &mut u64, Option<&[u8]>);
 /// Runs a key chosen from the mode's menu, for the client that chose.
-pub type MenuFn<D, I> = unsafe fn(&ChooseMode<D, I>, *mut Client, KeyCode);
+pub type MenuFn<D, I> = unsafe fn(&ChooseMode<D, I>, Option<ClientId>, KeyCode);
 /// How many lines the preview wants on a screen of the height given.
 pub type HeightFn<D, I> = fn(&ChooseMode<D, I>, u32) -> u32;
 /// Whether an item matches a search, ignoring the case of ASCII letters
@@ -123,13 +124,13 @@ pub type KeyFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, u32) -> KeyCode;
 pub type SwapFn<D, I> = unsafe fn(&ChooseMode<D, I>, &I, &I, &SortCriteria) -> bool;
 
 /// A function [`mode_tree_each_tagged`] calls for each item.
-pub type ModeTreeEachCb<D, I> = unsafe fn(&ChooseMode<D, I>, &I, *mut Client, KeyCode);
+pub type ModeTreeEachCb<D, I> = unsafe fn(&ChooseMode<D, I>, &I, Option<ClientId>, KeyCode);
 
 /// The callback of a prompt in a mode: gets the mode, the client that
 /// answered (null when none or gone) and the answer (`None` when the
 /// prompt was cancelled), and says whether the prompt stays. What it
 /// keeps is dropped with the prompt (3.8's free callback).
-pub type ModePromptCallback<D, I> = dyn FnMut(&Rc<ChooseMode<D, I>>, *mut Client, Option<&[u8]>) -> CallbackResult;
+pub type ModePromptCallback<D, I> = dyn FnMut(&Rc<ChooseMode<D, I>>, Option<ClientId>, Option<&[u8]>) -> CallbackResult;
 
 /// A prompt open in a mode.
 type ModePrompt<D, I> = OwnedPrompt<ModePromptCallback<D, I>>;
@@ -204,7 +205,7 @@ impl<D, I> ChooseMode<D, I> {
 /// A choose mode's key function: the mode, the client, the key and the
 /// mouse event.
 pub type ChooseKeyFn<D, I> =
-    unsafe fn(Rc<ChooseMode<D, I>>, *mut Client, KeyCode, Option<&MouseEvent>);
+    unsafe fn(Rc<ChooseMode<D, I>>, Option<ClientId>, KeyCode, Option<&MouseEvent>);
 
 /// What a kind of choose mode does besides its tree: its keys, its
 /// update, and what it does as it ends before the tree is closed.
@@ -249,7 +250,7 @@ impl<D: 'static, I: Clone + 'static> WindowModeImpl for ChooseEntry<D, I> {
     unsafe fn key(
         &mut self,
         _ctx: &ModeCtx,
-        c: *mut Client,
+        c: Option<ClientId>,
         _s: *mut Session,
         _wl: Option<WinlinkId>,
         key: KeyCode,
@@ -289,7 +290,7 @@ pub unsafe fn mode_tree_current<D: 'static, I: Clone + 'static>(
 /// `c` must be a valid client.
 pub unsafe fn mode_tree_key_if_shown<D: 'static, I: Clone + 'static>(
     mode: &ChooseMode<D, I>,
-    c: *mut Client,
+    c: Option<ClientId>,
     key: KeyCode,
 ) {
     unsafe {
@@ -448,7 +449,7 @@ pub fn mode_tree_count_tagged<D, I>(mode: &ChooseMode<D, I>) -> u32 {
 pub unsafe fn mode_tree_each_tagged<D, I: Clone>(
     mode: &ChooseMode<D, I>,
     cb: ModeTreeEachCb<D, I>,
-    c: *mut Client,
+    c: Option<ClientId>,
     key: KeyCode,
     current: i32,
 ) {
@@ -808,7 +809,7 @@ pub fn mode_tree_clear_prompt<D, I>(mode: &ChooseMode<D, I>) {
 /// The mode's pane must be live and `c` null or a valid client.
 pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
-    c: *mut Client,
+    c: Option<ClientId>,
     prompt: &[u8],
     input: &[u8],
     ty: PromptType,
@@ -816,15 +817,14 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
     callback: Box<ModePromptCallback<D, I>>,
 ) {
     unsafe {
-        let s = if c.is_null() { null_mut() } else { client_get_session(&*c) };
+        let s = c.and_then(|id| with_client(id, |c| client_get_session(c))).unwrap_or(null_mut());
         let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
 
         mode_tree_clear_prompt(mode);
         mode.prompt_top.set(options_get_number(oo, "status-position") == 0);
 
         let setup = prompt_setup(s, null_mut(), prompt, input, ty, flags | PromptFlags::PROMPT_ISMODE);
-        let client = if c.is_null() { None } else { Some((*c).id) };
-        *mode.prompt.borrow_mut() = Some(Box::new(OwnedPrompt::new(setup, client, null_mut(), callback)));
+        *mode.prompt.borrow_mut() = Some(Box::new(OwnedPrompt::new(setup, c, null_mut(), callback)));
 
         mode_tree_draw(mode);
         (*pane_ptr_from_id(mode.wp)).flags |= WindowPaneFlags::PANE_REDRAW;
@@ -832,19 +832,19 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
         // A single key prompt with PROMPT_ACCEPT (the modes' -y) is
         // answered y from the queue, after what queued it (3.8). The item
         // holds a handle on the mode.
-        if flags.contains(PromptFlags::PROMPT_SINGLE) && flags.contains(PromptFlags::PROMPT_ACCEPT) && !c.is_null() {
+        if flags.contains(PromptFlags::PROMPT_SINGLE) && flags.contains(PromptFlags::PROMPT_ACCEPT) && c.is_some() {
             let mode = Rc::clone(mode);
             // The item's client is null or live while it runs, and the
             // item holds the mode.
             let accept = cmdq_get_closure("mode_tree_prompt_accept", move |item| {
-                let c = cmdq_get_client(item);
+                let c = client_to_id(cmdq_get_client(item));
                 let mut key = b'y' as KeyCode;
-                if mode.prompt.borrow().is_some() && !c.is_null() {
+                if mode.prompt.borrow().is_some() && c.is_some() {
                     mode_tree_key(&mode, c, &mut key, None);
                 }
                 CmdRetval::Normal
             });
-            cmdq_append(client_to_id(c), accept);
+            cmdq_append(c, accept);
         }
     }
 }
@@ -864,9 +864,7 @@ fn mode_tree_prompt_fire<D, I>(mode: &Rc<ChooseMode<D, I>>, fire: Fire, result: 
         };
         (op.serial(), op.client, callback)
     };
-    // SAFETY: a client is looked up by its ID, and is null when gone.
-    let c = client.and_then(|id| unsafe { client_from_id(id) }).unwrap_or(null_mut());
-    let said = callback(mode, c, answer_text(&fire));
+    let said = callback(mode, client, answer_text(&fire));
     let mut prompt = mode.prompt.borrow_mut();
     match prompt.as_mut() {
         Some(op) if op.serial() == serial => {
@@ -885,7 +883,7 @@ fn mode_tree_prompt_fire<D, I>(mode: &Rc<ChooseMode<D, I>>, fire: Fire, result: 
 /// the key's mouse event.
 unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
-    c: *mut Client,
+    c: Option<ClientId>,
     key: KeyCode,
     m: Option<&MouseEvent>,
 ) -> KeyResult {
@@ -895,7 +893,7 @@ unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
             let Some(op) = prompt.as_deref_mut() else {
                 return KeyResult::NotHandled;
             };
-            op.client = if c.is_null() { None } else { Some((*c).id) };
+            op.client = c;
             op.serial()
         };
 
@@ -1073,9 +1071,6 @@ impl<D, I> MenuMode for ChooseMode<D, I> {
             }
             tree.current = line;
         }
-        // A client that is gone is no client, where 3.8 passes its freed
-        // pointer.
-        let c = c.and_then(|id| unsafe { client_from_id(id) }).unwrap_or(null_mut());
         unsafe { self.cbs.menu.expect("a mode with a menu has a menu callback")(&self, c, key) };
     }
 }
@@ -1089,7 +1084,7 @@ impl<D, I> MenuMode for ChooseMode<D, I> {
 /// `c` must be a valid client with a session.
 pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
-    c: *mut Client,
+    c: Option<ClientId>,
     mut x: u32,
     y: u32,
     outside: i32,
@@ -1111,12 +1106,17 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
             (MODE_TREE_MENU_ITEMS.as_slice(), String::new())
         };
         let mut menu = menu_create(&title);
-        menu_add_items(&mut menu, items, null_mut(), &*c, null_mut());
+        let Some(id) = c else {
+            return;
+        };
+        if with_client(id, |c| menu_add_items(&mut menu, items, null_mut(), c, null_mut())).is_none() {
+            return;
+        }
 
         let held: Rc<dyn MenuMode> = mode.clone();
         let owner = TreeMenu {
             mode: Some(held),
-            c: client_to_id(c),
+            c,
             line,
         };
 
@@ -1138,7 +1138,7 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
             // Unsigned as in C.
             x.wrapping_add_signed(xoff),
             y.wrapping_add_signed(yoff),
-            Some(&*c),
+            Some(id),
             BoxLines::Default,
             None,
             None,
@@ -1160,7 +1160,7 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
 #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
     mode: &Rc<ChooseMode<D, I>>,
-    c: *mut Client,
+    c: Option<ClientId>,
     key: &mut KeyCode,
     m: Option<&MouseEvent>,
 ) -> (bool, Option<(u32, u32)>) {
@@ -1285,7 +1285,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
 }
 
 pub unsafe fn mode_tree_run_command(
-    c: *mut Client,
+    c: Option<ClientId>,
     fs: *mut CmdFindState,
     template: &[u8],
     name: Option<&str>,
@@ -1294,14 +1294,14 @@ pub unsafe fn mode_tree_run_command(
         let command = cmd_template_replace(template, name, 1);
         if !command.is_empty() {
             let state = cmdq_new_state(fs, None, CmdqStateFlags::empty());
-            if let Err(error) = cmd_parse_and_append(command.to_bytes(), None, client_to_id(c), Some(&state))
-                && !c.is_null()
+            if let Err(error) = cmd_parse_and_append(command.to_bytes(), None, c, Some(&state))
+                && c.is_some()
             {
                 let mut error = error.into_bytes();
                 if let Some(first) = error.first_mut() {
                     *first = first.to_ascii_uppercase();
                 }
-                status_message_set!(c.as_mut(), -1, 1, false, false, "{}", ByteText::from(error));
+                status_message_set_for!(c, -1, 1, false, false, "{}", ByteText::from(error));
             }
             drop(state);
         }

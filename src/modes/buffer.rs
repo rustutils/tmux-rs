@@ -30,7 +30,7 @@ use crate::modes::mode_tree::help::BUFFER;
 use crate::modes::mode_tree::{ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, SearchFn, mode_tree_add, mode_tree_arg, mode_tree_build, mode_tree_down, mode_tree_draw, mode_tree_each_tagged, mode_tree_get_current, mode_tree_is_current, mode_tree_key, mode_tree_run_command, mode_tree_start, mode_tree_template, mode_tree_up, mode_tree_zoom, search_contains, ChooseKind, mode_tree_entry, mode_tree_key_if_shown, mode_tree_current};
 use crate::paste::{paste_free, paste_get_name, paste_is_empty, paste_list, paste_replace};
 use crate::screen::write::PenWriter;
-use crate::server::client::Client;
+use crate::server::client::ClientId;
 use crate::session::session_from_id;
 use crate::sort::get::sort_buffers;
 use crate::sort::{SortCriteria, SortOrder};
@@ -185,7 +185,7 @@ fn window_buffer_search(
     search_contains(name.as_bytes(), s, icase) || search_contains(pb.data(), s, icase)
 }
 
-unsafe fn window_buffer_menu(mode: &BufferMode, c: *mut Client, key: KeyCode) {
+unsafe fn window_buffer_menu(mode: &BufferMode, c: Option<ClientId>, key: KeyCode) {
     unsafe {
         mode_tree_key_if_shown(mode, c, key);
     }
@@ -288,7 +288,7 @@ unsafe fn window_buffer_draw_waiting(mode: &BufferMode) {
 unsafe fn window_buffer_do_delete(
     mode: &BufferMode,
     item: &Line,
-    _c: *mut Client,
+    _c: Option<ClientId>,
     _key: KeyCode,
 ) {
     if mode_tree_is_current(mode, item) && !mode_tree_down(mode, 0) {
@@ -305,7 +305,7 @@ unsafe fn window_buffer_do_delete(
 unsafe fn window_buffer_do_paste(
     mode: &BufferMode,
     item: &Line,
-    c: *mut Client,
+    c: Option<ClientId>,
     _key: KeyCode,
 ) {
     unsafe {
@@ -354,7 +354,7 @@ unsafe fn window_buffer_edited(ed: Edit, new: Option<Vec<u8>>) {
 unsafe fn window_buffer_start_edit(
     mode: &BufferMode,
     item: &Line,
-    c: *mut Client,
+    c: Option<ClientId>,
 ) {
     unsafe {
         if mode.data().editor.is_some() {
@@ -381,7 +381,7 @@ unsafe fn window_buffer_start_edit(
 
 unsafe fn window_buffer_key(
     mode: Rc<ChooseMode<Buffers, Line>>,
-    c: *mut Client,
+    c: Option<ClientId>,
     mut key: KeyCode,
     m: Option<&MouseEvent>,
 ) {

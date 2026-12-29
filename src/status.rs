@@ -337,6 +337,23 @@ macro_rules! status_message_set {
 }
 pub(crate) use status_message_set;
 
+/// As `status_message_set!` for the client with an id, or none: the
+/// client is borrowed while the message is set, and a client that is
+/// gone gets none.
+macro_rules! status_message_set_for {
+   ($id:expr, $delay:expr, $ignore_styles:expr, $ignore_keys:expr, $no_freeze:expr, $fmt:literal $(, $args:expr)* $(,)?) => {
+        match $id {
+            Some(id) => {
+                crate::server::state::with_client_mut(id, |c| {
+                    crate::status::status_message_set_fmt(Some(c), $delay, $ignore_styles, $ignore_keys, $no_freeze, format_args!($fmt $(, $args)*));
+                });
+            }
+            None => crate::status::status_message_set_fmt(None, $delay, $ignore_styles, $ignore_keys, $no_freeze, format_args!($fmt $(, $args)*)),
+        }
+    };
+}
+pub(crate) use status_message_set_for;
+
 /// Sets a status line message on client `c`, or only logs it without
 /// a client. A delay of -1 is display-time, 0 waits for a key. Unless
 /// `no_freeze`, pane output is not drawn while the message shows.

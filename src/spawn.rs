@@ -58,8 +58,9 @@ use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{
-    Client, ClientId, client_from_id, client_get_session, server_client_get_cwd,
+    ClientId, client_from_id, client_get_session, server_client_get_cwd,
 };
+use crate::server::state::with_client;
 use crate::session::{
     SessionId, session_from_id, session_group_synchronize_from, session_select,
     session_set_curw_only,
@@ -861,13 +862,11 @@ pub fn spawn_editor_finish(wp: &mut WindowPane) {
 /// middle (`spawn_editor`). `done` is called when the editor is done.
 /// None when there is no client, the window has a modal pane already or
 /// nothing could be started, and `done` is dropped without a call.
-pub unsafe fn spawn_editor(c: *mut Client, buf: &[u8], done: EditorDone) -> Option<Editor> {
+pub unsafe fn spawn_editor(c: Option<ClientId>, buf: &[u8], done: EditorDone) -> Option<Editor> {
     unsafe {
         // A key with no client (send-keys from a file) opens nothing.
-        if c.is_null() {
-            return None;
-        }
-        let s = client_get_session(&*c);
+        let c = c?;
+        let s = with_client(c, |c| client_get_session(c))?;
         if s.is_null() {
             return None;
         }
@@ -908,7 +907,7 @@ pub unsafe fn spawn_editor(c: *mut Client, buf: &[u8], done: EditorDone) -> Opti
         let mut sc = SpawnContext::new();
         sc.s = Some((*s).sid());
         sc.wl = wl;
-        sc.tc = Some((*c).id);
+        sc.tc = Some(c);
         sc.wp0 = (*w).state.active;
         sc.lc = Some(lc);
         sc.argv = vec![cmd];

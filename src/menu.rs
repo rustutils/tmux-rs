@@ -37,6 +37,7 @@ use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{Client, ClientId, client_get_session};
 use crate::server::fns::server_redraw_window;
+use crate::server::state::with_client;
 use crate::session::session_from_id;
 use crate::style::{style_apply, style_take_colours};
 use crate::window::{
@@ -405,7 +406,7 @@ pub unsafe fn menu_display(
     item: *mut CmdqItem,
     px: u32,
     py: u32,
-    c: Option<&Client>,
+    c: Option<ClientId>,
     mut lines: BoxLines,
     style: Option<&CStr>,
     selected_style: Option<&CStr>,
@@ -415,7 +416,9 @@ pub unsafe fn menu_display(
 ) -> Result<(), Option<MenuOwner>> {
     unsafe {
         let w = if fs.is_null() {
-            c.map_or(null_mut(), |c| winlink_window((*client_get_session(c)).curw_id()))
+            // The client is borrowed only here: opening the menu redraws
+            // the clients that show the window.
+            c.and_then(|id| with_client(id, |c| winlink_window((*client_get_session(c)).curw_id()))).unwrap_or(null_mut())
         } else {
             (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut())
         };

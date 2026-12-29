@@ -32,9 +32,10 @@ use crate::modes::mode_tree::{ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallba
 use crate::modes::tree::preview;
 use crate::screen::write::{BoxLines, PenWriter};
 use crate::server::client::{
-    CLIENT_UNATTACHEDFLAGS, Client, client_from_id, client_get_session, server_client_detach,
+    CLIENT_UNATTACHEDFLAGS, Client, ClientId, client_get_session, server_client_detach,
     server_client_how_many, server_client_suspend,
 };
+use crate::server::state::{with_client, with_client_mut, with_client_opt};
 use crate::sort::get::sort_get_clients;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::status::{status_at_line, status_line_size};
@@ -90,14 +91,6 @@ static WINDOW_CLIENT_ORDER_SEQ: [SortOrder; 4] = [
     SortOrder::Creation,
     SortOrder::Activity,
 ];
-
-/// The client of a line, or null when it is gone.
-///
-/// # Safety
-/// As `client_from_id`.
-unsafe fn window_client_item_client(item: &Line) -> *mut Client {
-    unsafe { client_from_id(item.client).unwrap_or(null_mut()) }
-}
 
 /// The client mode.
 type ClientMode = ChooseMode<Clients, Line>;
@@ -187,27 +180,25 @@ unsafe fn window_client_draw_info(c: &Client, w: &mut PenWriter<'_>, sx: u32, sy
 /// # Safety
 /// `w` must have the cursor at the preview.
 pub unsafe fn window_client_draw(mode: &ClientMode, item: &Line, w: &mut PenWriter<'_>, sx: u32, sy: u32) {
-    unsafe {
-        let c = window_client_item_client(item);
-        if c.is_null() {
-            return;
-        }
+    // The client of the line is only read, and nothing is drawn when it
+    // is gone.
+    with_client(item.client, |c| unsafe {
         let (cx, cy) = (w.screen().cx, w.screen().cy);
 
-        if client_get_session(&*c).is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+        if client_get_session(c).is_null() || c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
             return;
         }
         if mode.data().preview_is_info {
-            window_client_draw_info(&*c, w, sx, sy);
+            window_client_draw_info(c, w, sx, sy);
             return;
         }
-        let win = winlink_window((*client_get_session(&*c)).curw_id());
+        let win = winlink_window((*client_get_session(c)).curw_id());
         let mut wp = window_active_pane(win);
         if mode.data().hides(PaneId((*wp).id)) {
             wp = window_pane_ptr((*win).state.panes.last_active());
         }
 
-        let layout = Layout::new(sy, status_line_size(&*c), status_at_line(&*c) == 0);
+        let layout = Layout::new(sy, status_line_size(c), status_at_line(c) == 0);
 
         w.cursor_to(cx, cy + layout.pane_at);
         if !wp.is_null() {
@@ -220,11 +211,11 @@ pub unsafe fn window_client_draw(mode: &ClientMode, item: &Line, w: &mut PenWrit
         w.hline(sx, false, false, BoxLines::Default, Some(&gc));
 
         w.cursor_to(cx, cy + layout.status_at);
-        w.fast_copy(&*(*c).status.base_mut(), 0, 0, sx, layout.status_rows);
-    }
+        w.fast_copy(c.status.base(), 0, 0, sx, layout.status_rows);
+    });
 }
 
-pub unsafe fn window_client_menu(mode: &ClientMode, c: *mut Client, key: KeyCode) {
+pub unsafe fn window_client_menu(mode: &ClientMode, c: Option<ClientId>, key: KeyCode) {
     unsafe {
         mode_tree_key_if_shown(mode, c, key);
     }
@@ -237,7 +228,7 @@ pub unsafe fn window_client_get_key(
 ) -> KeyCode {
     unsafe {
         let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(&mut ft, window_client_item_client(item).as_ref(), None, None, None);
+        with_client_opt(Some(item.client), |c| format_defaults(&mut ft, c, None, None, None));
         format_add!(&mut ft, "line", "{line}");
 
         let expanded = format_expand(&ft, mode.data().key_format.to_bytes());
@@ -299,29 +290,26 @@ unsafe fn window_client_update(mode: &ChooseMode<Clients, Line>) {
 pub unsafe fn window_client_do_detach(
     mode: &ClientMode,
     item: &Line,
-    _c: *mut Client,
+    _c: Option<ClientId>,
     key: KeyCode,
 ) {
     unsafe {
         if mode_tree_is_current(mode, item) {
             mode_tree_down(mode, 0);
         }
-        let c = window_client_item_client(item);
-        if c.is_null() {
-            return;
-        }
-        match Away::of(key) {
-            Some(Away::Detach) => server_client_detach(&mut *c, MsgType::Detach),
-            Some(Away::Kill) => server_client_detach(&mut *c, MsgType::DetachKill),
-            Some(Away::Suspend) => server_client_suspend(&mut *c),
+        // Nothing happens to a client that is gone.
+        with_client_mut(item.client, |c| match Away::of(key) {
+            Some(Away::Detach) => server_client_detach(c, MsgType::Detach),
+            Some(Away::Kill) => server_client_detach(c, MsgType::DetachKill),
+            Some(Away::Suspend) => server_client_suspend(c),
             None => (),
-        }
+        });
     }
 }
 
 unsafe fn window_client_key(
     mode: Rc<ChooseMode<Clients, Line>>,
-    c: *mut Client,
+    c: Option<ClientId>,
     mut key: KeyCode,
     m: Option<&MouseEvent>,
 ) {

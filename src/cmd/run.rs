@@ -136,7 +136,7 @@ use crate::sort::get::{
     sort_get_clients, sort_get_key_bindings, sort_get_key_bindings_table, sort_get_panes_window,
     sort_get_sessions, sort_get_winlinks, sort_get_winlinks_session,
 };
-use crate::server::state::with_client;
+use crate::server::state::{client_exists, with_client};
 use crate::status::{status_message_set, status_prompt_set, status_prompt_update};
 use crate::text_bytes::ByteText;
 use crate::timestamp::Timestamp;
@@ -1147,7 +1147,8 @@ unsafe fn cmd_apply_effects(
                     }
                 }
                 CmdEffect::ModeCommand { pane, client } => {
-                    let tc = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+                    // A client that is gone is no client.
+                    let tc = client.filter(|&id| client_exists(id));
                     if let Some(wp) = pane_from_id(pane)
                         && (*wp).mode().is_some_and(|wme| wme.mode.commands)
                     {
@@ -1161,7 +1162,7 @@ unsafe fn cmd_apply_effects(
                     }
                 }
                 CmdEffect::MouseKey { client } => {
-                    let tc = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+                    let tc = client.filter(|&id| client_exists(id));
                     let event = cmdq_get_event(item);
                     if let Some(mp) = cmd_mouse_pane(&event.m) {
                         window_pane_key(mp.wp.as_ptr(), tc, mp.s.as_ptr(), (*cmdq_get_target(item)).wl, event.m.key, Some(&event.m));
@@ -1813,7 +1814,7 @@ unsafe fn cmd_send_keys_inject_key(
         let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl = (*target).wl;
         let Some(name) = window_pane_mode_run(wp, |mode, ctx| mode.key_table(ctx)).flatten() else {
-            if window_pane_key(wp, tc, s, wl, key, None) != 0 {
+            if window_pane_key(wp, client_to_id(tc), s, wl, key, None) != 0 {
                 return null_mut();
             }
             return item;

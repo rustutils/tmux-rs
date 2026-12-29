@@ -47,7 +47,7 @@ use crate::prompt::history::{PromptType, prompt_history_add};
 use crate::prompt::{CallbackResult, Fire, KeyOutcome, KeyResult, Prompt, PromptFlags};
 use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::Client;
+use crate::server::client::ClientId;
 use crate::server::fns::{server_redraw_window, server_unzoom_window};
 use crate::session::{Session, SessionId, session_from_id};
 use crate::sort::get::{sort_get_sessions, sort_get_winlinks};
@@ -344,7 +344,7 @@ impl WindowModeImpl for SwitchData {
     unsafe fn key(
         &mut self,
         ctx: &ModeCtx,
-        c: *mut Client,
+        c: Option<ClientId>,
         _s: *mut Session,
         _wl: Option<WinlinkId>,
         key: KeyCode,
@@ -361,7 +361,7 @@ impl WindowModeImpl for SwitchData {
 ///
 /// # Safety
 /// `c` must be null or a valid client.
-unsafe fn switch_run_command(data: &SwitchData, c: *mut Client) -> bool {
+unsafe fn switch_run_command(data: &SwitchData, c: Option<ClientId>) -> bool {
     unsafe {
         let Some(item) = data.list.selected() else {
             return false;
@@ -390,7 +390,7 @@ unsafe fn switch_run_command(data: &SwitchData, c: *mut Client) -> bool {
 unsafe fn switch_key(
     data: &mut SwitchData,
     wp: *mut WindowPane,
-    c: *mut Client,
+    c: Option<ClientId>,
     key: KeyCode,
     m: Option<&MouseEvent>,
 ) {

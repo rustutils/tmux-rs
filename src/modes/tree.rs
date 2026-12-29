@@ -40,7 +40,7 @@ use crate::prompt::history::PromptType;
 use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
 use crate::screen::Screen;
 use crate::screen::write::{BoxLines, PenWriter};
-use crate::server::client::{Client, client_to_id};
+use crate::server::client::{ClientId, client_to_id};
 use crate::server::fns::{
     server_destroy_session, server_kill_pane, server_kill_window, server_redraw_session_group,
     server_renumber_all,
@@ -754,7 +754,7 @@ unsafe fn window_tree_search(
     }
 }
 
-unsafe fn window_tree_menu(mode: &TreeMode, c: *mut Client, key: KeyCode) {
+unsafe fn window_tree_menu(mode: &TreeMode, c: Option<ClientId>, key: KeyCode) {
     unsafe {
         mode_tree_key_if_shown(mode, c, key);
     }
@@ -926,7 +926,7 @@ unsafe fn window_tree_found(item: Line) -> (Option<Found>, Option<Winlink>, Opti
 unsafe fn window_tree_command_each(
     mode: &TreeMode,
     &item: &Line,
-    c: *mut Client,
+    c: Option<ClientId>,
     _key: KeyCode,
 ) {
     unsafe {
@@ -970,7 +970,7 @@ unsafe fn window_tree_kill_current_done(mode: &TreeMode, item: *mut CmdqItem) ->
     unsafe {
         if !mode.is_dead() {
             let current = mode_tree_get_current(mode);
-            window_tree_kill_each(mode, &current, cmdq_get_client(item), KEYC_NONE);
+            window_tree_kill_each(mode, &current, client_to_id(cmdq_get_client(item)), KEYC_NONE);
             server_renumber_all();
         }
         window_tree_command_done(mode)
@@ -985,7 +985,7 @@ unsafe fn window_tree_kill_current_done(mode: &TreeMode, item: *mut CmdqItem) ->
 unsafe fn window_tree_kill_tagged_done(mode: &TreeMode, item: *mut CmdqItem) -> CmdRetval {
     unsafe {
         if !mode.is_dead() {
-            mode_tree_each_tagged(mode, window_tree_kill_each, cmdq_get_client(item), KEYC_NONE, 1);
+            mode_tree_each_tagged(mode, window_tree_kill_each, client_to_id(cmdq_get_client(item)), KEYC_NONE, 1);
             server_renumber_all();
         }
         window_tree_command_done(mode)
@@ -1011,7 +1011,7 @@ fn window_tree_queued(
 /// `c` must be null or a live client.
 unsafe fn window_tree_command_answer(
     mode: &Rc<TreeMode>,
-    c: *mut Client,
+    c: Option<ClientId>,
     text: Option<&[u8]>,
 ) -> CallbackResult {
     unsafe {
@@ -1028,7 +1028,7 @@ unsafe fn window_tree_command_answer(
         mode.data_mut().entered = None;
 
         cmdq_append(
-            client_to_id(c),
+            c,
             window_tree_queued(mode, "window_tree_command_done", |mode, _| window_tree_command_done(mode)),
         );
 
@@ -1039,7 +1039,7 @@ unsafe fn window_tree_command_answer(
 unsafe fn window_tree_kill_each(
     _: &TreeMode,
     &item: &Line,
-    _: *mut Client,
+    _: Option<ClientId>,
     _: KeyCode,
 ) {
     unsafe {
@@ -1074,7 +1074,7 @@ unsafe fn window_tree_kill_each(
 /// `c` must be null or a live client.
 unsafe fn window_tree_kill_current_answer(
     mode: &Rc<TreeMode>,
-    c: *mut Client,
+    c: Option<ClientId>,
     text: Option<&[u8]>,
 ) -> CallbackResult {
     if mode.is_dead() || !answered_yes(text) {
@@ -1083,7 +1083,7 @@ unsafe fn window_tree_kill_current_answer(
 
     // The kill is queued, see window_tree_kill_current_done.
     let item = window_tree_queued(mode, "window_tree_kill_current_done", window_tree_kill_current_done);
-    unsafe { cmdq_append(client_to_id(c), item) };
+    unsafe { cmdq_append(c, item) };
 
     CallbackResult::Close
 }
@@ -1094,7 +1094,7 @@ unsafe fn window_tree_kill_current_answer(
 /// `c` must be null or a live client.
 unsafe fn window_tree_kill_tagged_answer(
     mode: &Rc<TreeMode>,
-    c: *mut Client,
+    c: Option<ClientId>,
     text: Option<&[u8]>,
 ) -> CallbackResult {
     if mode.is_dead() || !answered_yes(text) {
@@ -1103,7 +1103,7 @@ unsafe fn window_tree_kill_tagged_answer(
 
     // The kill is queued, see window_tree_kill_current_done.
     let item = window_tree_queued(mode, "window_tree_kill_tagged_done", window_tree_kill_tagged_done);
-    unsafe { cmdq_append(client_to_id(c), item) };
+    unsafe { cmdq_append(c, item) };
 
     CallbackResult::Close
 }
@@ -1111,7 +1111,7 @@ unsafe fn window_tree_kill_tagged_answer(
 #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn window_tree_key(
     mode: Rc<ChooseMode<Tree, Line>>,
-    c: *mut Client,
+    c: Option<ClientId>,
     mut key: KeyCode,
     m: Option<&MouseEvent>,
 ) {

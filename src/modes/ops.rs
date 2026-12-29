@@ -34,7 +34,7 @@ use crate::modes::customize::WINDOW_CUSTOMIZE_MODE;
 use crate::modes::panes::WINDOW_PANES_MODE;
 use crate::modes::switch::WINDOW_SWITCH_MODE;
 use crate::modes::tree::WINDOW_TREE_MODE;
-use crate::server::client::{client_from_id, server_client_how_many};
+use crate::server::client::server_client_how_many;
 use crate::server::fns::server_redraw_window;
 use crate::window::{
     pane_from_id, window_pane_reset_mode_all, window_pane_set_mode, window_pane_set_mode_with,
@@ -125,8 +125,8 @@ unsafe fn copy_mode(item: *mut CmdqItem, copy: CopyMode) {
         // goes on with the freed pane).
         let Some(wp) = pane_from_id(copy.pane) else { return };
         window_copy_set_line_numbers(wp, copy.line_numbers);
-        if started && let Some(c) = copy.drag.and_then(|id| client_from_id(id)) {
-            window_copy_start_drag(c, &cmdq_get_event(item).m);
+        if started && copy.drag.is_some() {
+            window_copy_start_drag(copy.drag, &cmdq_get_event(item).m);
         }
         if copy.page_up {
             window_copy_pageup(wp, 0);

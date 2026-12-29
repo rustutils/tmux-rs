@@ -46,7 +46,7 @@ use crate::links::WinlinkId;
 use crate::options::options_get_string;
 use crate::screen::write::{PenWriter, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::{Client, client_to_id};
+use crate::server::client::ClientId;
 use crate::server::fns::{
     server_redraw_window, server_redraw_window_borders, server_status_window, server_unzoom_window,
 };
@@ -428,17 +428,17 @@ impl Drop for PanesData {
 
 /// Runs the template for pane `target` in client `c`'s queue
 /// (`window_panes_run_command`).
-unsafe fn panes_run_command(data: &PanesData, c: *mut Client, target: *mut WindowPane) {
+unsafe fn panes_run_command(data: &PanesData, c: Option<ClientId>, target: *mut WindowPane) {
     unsafe {
         let pane = format!("%{}", (*target).id).into_bytes();
         match data.template.make(&[pane]) {
             Ok(parsed) => {
                 if let Some(list) = parsed.list() {
-                    cmdq_append(client_to_id(c), cmdq_get_command(list, None));
+                    cmdq_append(c, cmdq_get_command(list, None));
                 }
             }
             Err(error) => {
-                cmdq_append(client_to_id(c), cmdq_get_error(error.as_bytes()));
+                cmdq_append(c, cmdq_get_error(error.as_bytes()));
             }
         }
     }
@@ -489,7 +489,7 @@ impl WindowModeImpl for PanesData {
     unsafe fn key(
         &mut self,
         ctx: &ModeCtx,
-        c: *mut Client,
+        c: Option<ClientId>,
         _s: *mut Session,
         _wl: Option<WinlinkId>,
         key: KeyCode,

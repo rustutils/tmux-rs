@@ -133,6 +133,11 @@ impl<S> StatusLine<S> {
         }
     }
 
+    /// The screen the status lines are drawn into, to read.
+    pub fn base(&self) -> &S {
+        &self.base
+    }
+
     /// The screen the status lines are drawn into, to draw.
     pub fn base_mut(&mut self) -> &mut S {
         &mut self.base
