@@ -17,7 +17,7 @@ use std::ptr::{null, null_mut};
 use tmux_log::fatalx;
 
 use crate::server::state::{client_exists, each_client, find_client, server_state, with_client, with_client_opt};
-use crate::cmd::queue::{CmdqItem, cmdq_error, cmdq_get_client, cmdq_get_current, cmdq_get_event};
+use crate::cmd::queue::{CmdqItem, cmdq_error, cmdq_client_id, cmdq_get_current, cmdq_get_event};
 use crate::cmd::{cmd_mouse_pane, cmd_mouse_window};
 use crate::compat::strtonum_;
 use crate::ffi::function_name;
@@ -1186,7 +1186,7 @@ pub unsafe fn cmd_find_target(
         } else if cmd_find_valid_state(&*cmdq_get_current(item)) {
             current = *cmdq_get_current(item);
             log_debug!("{}: current is from queue", function_name!());
-        } else if let Some(from_client) = CmdFindState::from_client(cmdq_get_client(item).as_ref(), flags) {
+        } else if let Some(from_client) = with_client_opt(cmdq_client_id(item), |c| CmdFindState::from_client(c, flags)) {
             current = from_client;
             log_debug!("{}: current is from client", function_name!());
         } else {
@@ -1215,8 +1215,10 @@ pub unsafe fn cmd_find_target(
         // command that uses it then crashes the server (select-window
         // -t@ from a binding). tmux-rs sets the client's session.
         if matches!(target.as_bytes(), b"@" | b"{active}" | b"{current}") {
-            let c = cmdq_get_client(item);
-            let s = if c.is_null() { None } else { (*c).session.and_then(|id| session_from_id(id)) };
+            let s = cmdq_client_id(item)
+                .and_then(|c| with_client(c, |c| c.session))
+                .flatten()
+                .and_then(|id| session_from_id(id));
             let Some(s) = s else {
                 cmdq_error!(item, "no current client");
                 return_error!(fs, flags);

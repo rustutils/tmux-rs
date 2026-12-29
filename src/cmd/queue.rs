@@ -48,12 +48,12 @@ use crate::libc::{getuid, time_t, uid_t};
 use crate::message_log::server_add_message;
 use crate::proc::proc_get_peer_uid;
 use crate::server::client::{
-    Client, ClientFlag, ClientId, client_from_id, client_get_session, client_to_id,
+    ClientFlag, ClientId, client_get_session, 
     server_client_key_callback, server_client_print,
 };
-use crate::server::state::client_log_name;
+use crate::server::state::{client_exists, client_log_name, with_client, with_client_mut, with_client_opt};
 use crate::session::{Session, session_from_id};
-use crate::status::status_message_set;
+use crate::status::status_message_set_for;
 use crate::text_bytes::ByteText;
 use crate::tmux::user_name;
 use crate::utf8::utf8_sanitize;
@@ -323,25 +323,23 @@ pub unsafe fn cmdq_get_name(item: *mut CmdqItem) -> String {
     unsafe { (*item).name() }
 }
 
-/// The client the item runs for: its queue's client, or the client a
-/// global queue item took when it fired. Null when there is none.
-pub unsafe fn cmdq_get_client(item: *mut CmdqItem) -> *mut Client {
-    unsafe {
-        (*item)
-            .client
-            .and_then(|id| client_from_id(id))
-            .unwrap_or(null_mut())
-    }
+/// The ID of the client the item runs for: its queue's client, or the
+/// client a global queue item took when it fired. None when it has none
+/// or the client is gone.
+///
+/// # Safety
+/// `item` must be valid.
+pub unsafe fn cmdq_client_id(item: *mut CmdqItem) -> Option<ClientId> {
+    unsafe { (*item).client.filter(|&id| client_exists(id)) }
 }
 
-/// The client -t named (or the item's client), set when the item fires.
-pub unsafe fn cmdq_get_target_client(item: *mut CmdqItem) -> *mut Client {
-    unsafe {
-        (*item)
-            .target_client
-            .and_then(|id| client_from_id(id))
-            .unwrap_or(null_mut())
-    }
+/// The ID of the client -t named (or the item's client), set when the
+/// item fires. None when there is none or the client is gone.
+///
+/// # Safety
+/// `item` must be valid.
+pub unsafe fn cmdq_target_client_id(item: *mut CmdqItem) -> Option<ClientId> {
+    unsafe { (*item).target_client.filter(|&id| client_exists(id)) }
 }
 
 /// A handle to the state the item shares with its command list.
@@ -705,7 +703,7 @@ pub unsafe fn cmdq_find_flag(
 ) -> CmdRetval {
     unsafe {
         if (*flag).flag == 0 {
-            *fs = CmdFindState::from_client(cmdq_get_target_client(item).as_ref(), CmdFindFlags::empty())
+            *fs = with_client_opt(cmdq_target_client_id(item), |c| CmdFindState::from_client(c, CmdFindFlags::empty()))
                 .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
             return CmdRetval::Normal;
         }
@@ -724,30 +722,30 @@ pub unsafe fn cmdq_find_flag(
 /// Adds the command an item runs to the server message log.
 pub unsafe fn cmdq_add_message(item: *mut CmdqItem) {
     unsafe {
-        let c = cmdq_get_client(item);
         let state = (*item).state.clone();
-        let user;
 
         let tmp = cmd_print(&*(*item).cmd);
-        if !c.is_null() {
-            let uid = proc_get_peer_uid((*c).peer);
-            if uid != -1i32 as uid_t && uid != getuid() {
-                user = match user_name(uid) {
+        with_client_opt(cmdq_client_id(item), |c| {
+            let Some(c) = c else {
+                server_add_message!("command: {}", tmp);
+                return;
+            };
+            let uid = proc_get_peer_uid(c.peer);
+            let user = if uid != -1i32 as uid_t && uid != getuid() {
+                match user_name(uid) {
                     Some(name) => ByteText([&b"["[..], &name, b"]"].concat()),
                     None => ByteText::from("[unknown]"),
-                };
+                }
             } else {
-                user = ByteText::default();
-            }
-            if !client_get_session(&*c).is_null() && (*state.as_ptr()).event.key != KEYC_NONE {
+                ByteText::default()
+            };
+            if !client_get_session(c).is_null() && (*state.as_ptr()).event.key != KEYC_NONE {
                 let key = key_string_lookup_key((*state.as_ptr()).event.key, 0);
-                server_add_message!("{}{} key {}: {}", (*c).name, user, key, tmp);
+                server_add_message!("{}{} key {}: {}", c.name, user, key, tmp);
             } else {
-                server_add_message!("{}{} command: {}", (*c).name, user, tmp);
+                server_add_message!("{}{} command: {}", c.name, user, tmp);
             }
-        } else {
-            server_add_message!("command: {}", tmp);
-        }
+        });
     }
 }
 
@@ -763,9 +761,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
         let saved = (*item).client;
 
         // Commands of a client that has gone away do not run.
-        if let Some(c) = (*item).client.and_then(|id| client_from_id(id))
-            && (*c).flags.intersects(ClientFlag::DEAD)
-        {
+        if (*item).client.and_then(|id| with_client(id, |c| c.flags.intersects(ClientFlag::DEAD))) == Some(true) {
             return CmdRetval::Error;
         }
 
@@ -795,7 +791,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                     fsp = &raw mut (*item).target;
                 } else if cmd_find_valid_state(&(*(*item).state.as_ptr()).current) {
                     fsp = &raw mut (*(*item).state.as_ptr()).current;
-                } else if let Some(found) = CmdFindState::from_client(cmdq_get_client(item).as_ref(), CmdFindFlags::empty()) {
+                } else if let Some(found) = with_client_opt(cmdq_client_id(item), |c| CmdFindState::from_client(c, CmdFindFlags::empty())) {
                     fs = found;
                     fsp = &raw mut fs;
                 }
@@ -822,8 +818,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
         // A read-only control client runs only commands marked
         // read-only (upstream 610bf013, after 3.8).
         if flags
-            && let Some(c) = saved.and_then(|id| client_from_id(id))
-            && (*c).flags.intersects(ClientFlag::READONLY)
+            && saved.and_then(|id| with_client(id, |c| c.flags.intersects(ClientFlag::READONLY))) == Some(true)
             && !entry.flags.intersects(CmdFlag::CMD_READONLY)
         {
             cmdq_error!(item, "client is read-only");
@@ -877,7 +872,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                 &raw mut (*item).target
             } else if cmd_find_valid_state(&(*(*item).state.as_ptr()).current) {
                 &raw mut (*(*item).state.as_ptr()).current
-            } else if let Some(found) = CmdFindState::from_client(cmdq_get_client(item).as_ref(), CmdFindFlags::empty()) {
+            } else if let Some(found) = with_client_opt(cmdq_client_id(item), |c| CmdFindState::from_client(c, CmdFindFlags::empty())) {
                 fs = found;
                 &raw mut fs
             } else {
@@ -1043,12 +1038,15 @@ pub unsafe fn cmdq_running(c: Option<ClientId>) -> *mut CmdqItem {
 /// Writes a %begin, %end or %error guard to a control client.
 pub unsafe fn cmdq_guard(item: *mut CmdqItem, guard: &str, flags: bool) {
     unsafe {
-        let c = cmdq_get_client(item);
         let t = (*item).time;
         let number = (*item).number;
 
-        if !c.is_null() && (*c).flags.intersects(ClientFlag::CONTROL) {
-            control_write_guard(&mut *c, guard, t, number, flags);
+        if let Some(c) = cmdq_client_id(item) {
+            with_client_mut(c, |c| {
+                if c.flags.intersects(ClientFlag::CONTROL) {
+                    control_write_guard(c, guard, t, number, flags);
+                }
+            });
         }
     }
 }
@@ -1057,7 +1055,7 @@ pub unsafe fn cmdq_guard(item: *mut CmdqItem, guard: &str, flags: bool) {
 /// is shown as it is, without escaping.
 pub unsafe fn cmdq_print_data(item: *mut CmdqItem, evb: &mut Evbuffer) {
     unsafe {
-        server_client_print(client_to_id(cmdq_get_client(item)), 1, evb);
+        server_client_print(cmdq_client_id(item), 1, evb);
     }
 }
 
@@ -1102,7 +1100,7 @@ pub(crate) use cmdq_error;
 /// message for an attached client.
 pub unsafe fn cmdq_error_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
     unsafe {
-        let c = cmdq_get_client(item);
+        let c = cmdq_client_id(item);
         let cmd = (*item).cmd;
 
         // The bytes as 3.8 prints them: a name that is not UTF-8 stays
@@ -1112,7 +1110,7 @@ pub unsafe fn cmdq_error_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
 
         log_debug!("cmdq_error: {}", text);
 
-        if c.is_null() {
+        let Some(c) = c else {
             // While the configuration loads the error is a cause, shown
             // when it is done. Later it goes to the message log. A
             // callback item has no command and so no source.
@@ -1124,23 +1122,32 @@ pub unsafe fn cmdq_error_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
                 (true, Some(file)) => server_add_message!("message: {}:{}: {}", file, line, text),
                 (true, None) => server_add_message!("message: {}", text),
             }
-        } else if client_get_session(&*c).is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
-            server_add_message!("{} message: {}", (*c).name, text);
-            if !(*c).flags.intersects(ClientFlag::UTF8) {
+            return;
+        };
+        // The client is borrowed per step.
+        let read = with_client(c, |c| {
+            (client_get_session(c).is_null(), c.flags.intersects(ClientFlag::CONTROL), c.flags.intersects(ClientFlag::UTF8), c.name.clone())
+        });
+        let Some((detached, control, utf8, name)) = read else {
+            return;
+        };
+        if detached || control {
+            server_add_message!("{} message: {}", name, text);
+            if !utf8 {
                 msg = utf8_sanitize(&msg);
             }
             let msg = ByteText(msg);
-            if (*c).flags.intersects(ClientFlag::CONTROL) {
-                control_write!(&mut *c, "{}", msg);
+            if control {
+                with_client_mut(c, |c| control_write!(c, "{}", msg));
             } else {
-                file_error!(c.as_ref(), "{}\n", msg);
+                with_client(c, |c| file_error!(Some(c), "{}\n", msg));
             }
-            (*c).retval = 1;
+            with_client_mut(c, |c| c.retval = 1);
         } else {
             if let Some(first) = msg.first_mut() {
                 *first = first.to_ascii_uppercase();
             }
-            status_message_set!(c.as_mut(), -1, 1, false, false, "{}", ByteText(msg));
+            status_message_set_for!(Some(c), -1, 1, false, false, "{}", ByteText(msg));
         }
     }
 }

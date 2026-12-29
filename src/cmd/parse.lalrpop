@@ -3,7 +3,7 @@ use std::ptr::{NonNull, null_mut};
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::environ::{EnvironFlags, global_environ_put};
 use crate::format::{FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand, format_true};
-use crate::server::client::client_from_id;
+use crate::server::state::with_client_opt;
 use crate::session::session_from_id;
 use crate::window::pane_from_id;
 use crate::cmd::parse::CmdParseInputFlags;
@@ -51,21 +51,22 @@ pub Format: Vec<u8> = {
 pub Expanded: Vec<u8> = {
     <arg1:Format> => unsafe {
       let pi = (*ps.as_ptr()).input.as_mut().map(|e|&raw mut *e).unwrap_or_default();
-      let c = (*pi).c.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
       let flags = FormatFlags::FORMAT_NOJOBS;
-
-      let fs = if cmd_find_valid_state(&(*pi).fs) {
-        (*pi).fs
-      } else {
-        CmdFindState::from_client(c.as_ref(), CmdFindFlags::empty())
-          .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
-      };
-      let mut ft = format_create(c.as_ref(), (*pi).item, FORMAT_NONE, flags);
-      format_defaults(&mut ft, c.as_ref(), NonNull::new(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())), fs.wl, NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())));
 
       // The word was a C string, so it ends at its first NUL.
       let format = arg1.split(|&b| b == 0).next().unwrap_or_default();
-      let mut value = format_expand(&ft, format);
+      // The client is lent while the word is expanded.
+      let mut value = with_client_opt((*pi).c, |c| {
+        let fs = if cmd_find_valid_state(&(*pi).fs) {
+          (*pi).fs
+        } else {
+          CmdFindState::from_client(c, CmdFindFlags::empty())
+            .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
+        };
+        let mut ft = format_create(c, (*pi).item, FORMAT_NONE, flags);
+        format_defaults(&mut ft, c, NonNull::new(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())), fs.wl, NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())));
+        format_expand(&ft, format)
+      });
       drop(arg1);
       // The value keeps its NUL, as the parser's other words do.
       value.push(0);

@@ -30,13 +30,14 @@ use crate::overlay::ClientOverlay;
 use crate::overlay::placement::{MousePlace, PlaceView, StatusPlace};
 use crate::popup::{PopupDisplay, PopupDone, popup_display, popup_modify};
 use crate::server::client::{
-    Client, client_from_id, client_get_session, server_client_clear_overlay, server_client_get_cwd,
+    Client, client_get_session, server_client_clear_overlay, server_client_get_cwd,
 };
 use crate::session::session_from_id;
 use crate::status::{status_at_line, status_line_size};
 use crate::tmux::shell_or_default;
 use crate::tty::ClientView;
 use crate::window::{pane_from_id, window_from_id, winlink_of};
+use crate::server::state::{client_exists, with_client_mut};
 
 /// Carries out `op` for the command of `item`, whose target and event
 /// a menu keeps.
@@ -59,7 +60,9 @@ pub unsafe fn overlay_op_apply(item: *mut CmdqItem, op: OverlayOp) {
 /// nothing waits for it.
 unsafe fn menu_open(item: *mut CmdqItem, open: MenuOpen) {
     unsafe {
-        let Some(tc) = client_from_id(open.client) else { return };
+        if !client_exists(open.client) {
+            return;
+        }
         let (style, selected, border) = (c_string(&open.style), c_string(&open.selected_style), c_string(&open.border_style));
         // A menu without an owner: if it does not open there is nothing
         // to give back.
@@ -70,7 +73,7 @@ unsafe fn menu_open(item: *mut CmdqItem, open: MenuOpen) {
             item,
             open.at.0,
             open.at.1,
-            Some((*tc).id),
+            Some(open.client),
             open.lines,
             style.as_deref(),
             selected.as_deref(),
@@ -89,13 +92,13 @@ fn c_string(text: &Option<Vec<u8>>) -> Option<CString> {
 /// Changes the client's open popup (display-popup while one is open).
 unsafe fn popup_change(modify: PopupModify) {
     unsafe {
-        let Some(tc) = client_from_id(modify.client) else { return };
-        if !matches!((*tc).overlay, Some(ClientOverlay::Popup(_))) {
-            return;
-        }
         let title = CString::new(modify.title).unwrap_or_default();
         let (style, border) = (c_string(&modify.style), c_string(&modify.border_style));
-        popup_modify(&mut *tc, Some(&title), style.as_deref(), border.as_deref(), modify.lines, modify.flags);
+        with_client_mut(modify.client, |tc| {
+            if matches!(tc.overlay, Some(ClientOverlay::Popup(_))) {
+                popup_modify(tc, Some(&title), style.as_deref(), border.as_deref(), modify.lines, modify.flags);
+            }
+        });
     }
 }
 
@@ -107,14 +110,16 @@ unsafe fn popup_change(modify: PopupModify) {
 /// Called from the command queue, with the registries valid.
 pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
     unsafe {
-        let Some(tc) = client_from_id(spec.client) else { return false };
+        if !client_exists(spec.client) {
+            return false;
+        }
         let s = spec.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         if s.is_null() {
             return false;
         }
         let cwd = match spec.cwd {
             Some(cwd) => CString::new(cwd),
-            None => CString::new(server_client_get_cwd(tc, s).as_os_str().as_bytes()),
+            None => CString::new(server_client_get_cwd(Some(spec.client), s).as_os_str().as_bytes()),
         }
         .unwrap_or_default();
 

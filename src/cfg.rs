@@ -25,7 +25,7 @@ use crate::cmd::parse::{
 };
 use crate::cmd::queue::{
     CmdqItem, CmdqStateFlags, ItemId, NewItems, cmdq_add_format, cmdq_append, cmdq_continue,
-    cmdq_copy_state, cmdq_get_client, cmdq_get_closure, cmdq_get_command, cmdq_get_state,
+    cmdq_copy_state, cmdq_client_id, cmdq_get_closure, cmdq_get_command, cmdq_get_state,
     cmdq_insert_after, cmdq_new_state, cmdq_print,
 };
 use crate::control::control_notify_write;
@@ -340,13 +340,14 @@ pub fn cfg_add_cause_fmt(args: std::fmt::Arguments) {
 pub unsafe fn cfg_print_causes(item: *mut CmdqItem) {
     let causes: Vec<_> = CFG_CAUSES.lock().unwrap().drain(..).collect();
     unsafe {
-        let c = cmdq_get_client(item);
-        let control = !c.is_null() && (*c).flags.intersects(ClientFlag::CONTROL);
+        let control = cmdq_client_id(item)
+            .filter(|&c| with_client(c, |c| c.flags.intersects(ClientFlag::CONTROL)) == Some(true));
         for cause in causes {
-            if control {
-                control_notify_write!(&mut *c, "%config-error {}", cause.to_string_lossy());
-            } else {
-                cmdq_print!(item, "{}", cause.to_string_lossy());
+            match control {
+                Some(c) => {
+                    with_client_mut(c, |c| control_notify_write!(c, "%config-error {}", cause.to_string_lossy()));
+                }
+                None => cmdq_print!(item, "{}", cause.to_string_lossy()),
             }
         }
     }

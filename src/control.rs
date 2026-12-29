@@ -24,15 +24,15 @@ use tmux_event::{EV_READ, EV_WRITE, Evbuffer, IoHandle, TimerHandle, io_register
 use crate::cmd::CmdRetval;
 use crate::cmd::parse::cmd_parse_and_append;
 use crate::cmd::queue::{
-    CmdqItem, CmdqStateFlags, cmdq_append, cmdq_get_client, cmdq_get_closure, cmdq_guard,
+    CmdqItem, CmdqStateFlags, cmdq_append, cmdq_client_id, cmdq_get_closure, cmdq_guard,
     cmdq_new_state,
 };
 use crate::ffi::function_name;
 use crate::libc;
-use crate::server::client::{client_to_id, 
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
+use crate::server::client::{
+    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_get_session,
 };
-use crate::server::state::with_client_mut;
+use crate::server::state::{with_client, with_client_mut};
 use crate::session::Session;
 use crate::text_bytes::ByteText;
 use crate::tmux::{get_timer, setblocking};
@@ -541,10 +541,11 @@ pub unsafe fn control_write_output(c: &mut Client, wp: *mut WindowPane) {
 /// Reports a command line that did not parse, in a guard block.
 unsafe fn control_error(item: *mut CmdqItem, error: &ByteText) -> CmdRetval {
     unsafe {
-        let c = cmdq_get_client(item);
-
+        // The guards borrow the client themselves.
         cmdq_guard(item, "begin", true);
-        control_write!(&mut *c, "parse error: {}", error);
+        if let Some(c) = cmdq_client_id(item) {
+            with_client_mut(c, |c| control_write!(c, "parse error: {}", error));
+        }
         cmdq_guard(item, "error", true);
     }
     CmdRetval::Normal
@@ -554,38 +555,46 @@ unsafe fn control_error(item: *mut CmdqItem, error: &ByteText) -> CmdRetval {
 unsafe fn control_read_fire(cid: ClientId) {
 
     unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        let fd = (*c).fd;
-        let Some(cs) = control_state(&mut *c) else {
-            return;
-        };
-
-        let n = cs.read_input.read_from_fd(fd, 4096);
-        if n <= 0 {
-            if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock {
-                return;
+        // Whether anything was read.
+        let read = with_client_mut(cid, |c| {
+            let fd = c.fd;
+            let cs = control_state(c)?;
+            let n = cs.read_input.read_from_fd(fd, 4096);
+            if n <= 0 {
+                if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock {
+                    return None;
+                }
+                // EOF or error.
+                c.flags |= ClientFlag::EXIT;
+                return None;
             }
-            // EOF or error.
-            (*c).flags |= ClientFlag::EXIT;
+            Some(())
+        });
+        if read.flatten().is_none() {
             return;
         }
 
-        // The state is borrowed again for each line: appending a
+        // The client is borrowed again for each line: appending a
         // command reaches the client too.
-        while let Some(line) = control_state(&mut *c).and_then(|cs| cs.read_input.readline()) {
-            log_debug!("{}: {}: {}", function_name!(), (*c).name, String::from_utf8_lossy(&line));
-            if line.is_empty() {
-                (*c).flags |= ClientFlag::EXIT;
-                break;
-            }
+        loop {
+            let line = with_client_mut(cid, |c| {
+                let line = control_state(c).and_then(|cs| cs.read_input.readline())?;
+                log_debug!("{}: {}: {}", function_name!(), c.name, String::from_utf8_lossy(&line));
+                if line.is_empty() {
+                    c.flags |= ClientFlag::EXIT;
+                    return None;
+                }
+                Some(line)
+            });
+            let Some(line) = line.flatten() else { break };
 
             let state =
                 cmdq_new_state(null_mut(), None, CmdqStateFlags::CMDQ_STATE_CONTROL);
             // A control client may send bytes that are not UTF-8.
-            if let Err(error) = cmd_parse_and_append(&line, None, client_to_id(c), Some(&state)) {
+            if let Err(error) = cmd_parse_and_append(&line, None, Some(cid), Some(&state)) {
                 let error = ByteText::from(error.into_bytes());
                 // The queue passes the running item.
-                cmdq_append(client_to_id(c), cmdq_get_closure("control_error", move |item| control_error(item, &error)));
+                cmdq_append(Some(cid), cmdq_get_closure("control_error", move |item| control_error(item, &error)));
             }
             drop(state);
         }
@@ -985,36 +994,38 @@ unsafe fn control_sub_change(
 /// The client registry must hold valid clients.
 unsafe fn control_check_subs_timer_fire(cid: ClientId) {
     unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        let Some(cs) = control_state(&mut *c) else {
+        let armed = with_client_mut(cid, |c| {
+            let cs = control_state(c)?;
+
+            log_debug!("{}: timer fired", "control_check_subs_timer");
+            cs.subs_timer = timer_add(
+                Duration::from_secs(1),
+                Box::new(move || control_check_subs_timer_fire(cid)),
+            );
+            let items = crate::monitor::monitor_items(&cs.subs);
+
+            // No session, no check. The client may have lost its session
+            // before it exits.
+            let s = client_get_session(c);
+            (!s.is_null()).then_some((s, items))
+        });
+        let Some((s, items)) = armed.flatten() else {
             return;
         };
 
-        log_debug!("{}: timer fired", "control_check_subs_timer");
-        cs.subs_timer = timer_add(
-            Duration::from_secs(1),
-            Box::new(move || control_check_subs_timer_fire(cid)),
-        );
-
-        // No session, no check. The client may have lost its session
-        // before it exits.
-        let s = client_get_session(&*c);
-        if s.is_null() {
-            return;
-        }
-
-        // The state is borrowed again after observing, which reaches
-        // the client too.
-        let Some(items) = control_state(&mut *c).map(|cs| crate::monitor::monitor_items(&cs.subs)) else {
+        // The client is lent to observe, which expands formats, and
+        // borrowed again to report what changed.
+        let Some(observed) = with_client(cid, |c| crate::monitor::monitor_observe(&items, Some(c), s)) else {
             return;
         };
-        let observed = crate::monitor::monitor_observe(&items, c.as_ref(), s);
-        let Some(changes) = control_state(&mut *c).map(|cs| cs.subs.check(observed, crate::timestamp::Timestamp::now().sec)) else {
-            return;
-        };
-        for change in &changes {
-            control_sub_change(&mut *c, s, change);
-        }
+        with_client_mut(cid, |c| {
+            let Some(changes) = control_state(c).map(|cs| cs.subs.check(observed, crate::timestamp::Timestamp::now().sec)) else {
+                return;
+            };
+            for change in &changes {
+                control_sub_change(c, s, change);
+            }
+        });
     }
 }
 

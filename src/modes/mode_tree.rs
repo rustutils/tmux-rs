@@ -20,7 +20,7 @@ use crate::arguments::{Args, args_count, args_get, args_has, args_string};
 use crate::cmd::find::CmdFindState;
 use crate::cmd::parse::cmd_parse_and_append;
 use crate::cmd::queue::{
-    CmdqStateFlags, cmdq_append, cmdq_get_client, cmdq_get_closure, cmdq_new_state,
+    CmdqStateFlags, cmdq_append, cmdq_client_id, cmdq_get_closure, cmdq_new_state,
 };
 use crate::cmd::{CmdRetval, cmd_mouse_at, cmd_template_replace};
 use crate::format::{FormatTree, format_add_bytes, format_create_defaults};
@@ -39,7 +39,7 @@ use crate::prompt::history::{PromptType, prompt_history_add};
 use crate::prompt::{CallbackResult, Fire, KeyResult, PromptFlags};
 use crate::screen::write::{BoxLines, PenWriter, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::{ClientId, client_get_session, client_to_id};
+use crate::server::client::{ClientId, client_get_session};
 use crate::server::state::with_client;
 use crate::server::fns::{server_redraw_window, server_unzoom_window};
 use crate::sort::{SortCriteria, SortOrder};
@@ -837,7 +837,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
             // The item's client is null or live while it runs, and the
             // item holds the mode.
             let accept = cmdq_get_closure("mode_tree_prompt_accept", move |item| {
-                let c = client_to_id(cmdq_get_client(item));
+                let c = cmdq_client_id(item);
                 let mut key = b'y' as KeyCode;
                 if mode.prompt.borrow().is_some() && c.is_some() {
                     mode_tree_key(&mode, c, &mut key, None);

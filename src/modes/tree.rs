@@ -20,7 +20,7 @@ use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use crate::arguments::args_has;
 use crate::cmd::CmdRetval;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
-use crate::cmd::queue::{CmdqItem, NewItems, cmdq_append, cmdq_get_client, cmdq_get_closure};
+use crate::cmd::queue::{CmdqItem, NewItems, cmdq_append, cmdq_client_id, cmdq_get_closure};
 use crate::ffi::{cstring_concat, opt_as_ptr};
 use crate::format::draw::format_draw;
 use crate::format::env::format_engine_expand;
@@ -40,7 +40,7 @@ use crate::prompt::history::PromptType;
 use crate::prompt::{CallbackResult, PromptFlags, answered_yes};
 use crate::screen::Screen;
 use crate::screen::write::{BoxLines, PenWriter};
-use crate::server::client::{ClientId, client_to_id};
+use crate::server::client::{ClientId};
 use crate::server::fns::{
     server_destroy_session, server_kill_pane, server_kill_window, server_redraw_session_group,
     server_renumber_all,
@@ -970,7 +970,7 @@ unsafe fn window_tree_kill_current_done(mode: &TreeMode, item: *mut CmdqItem) ->
     unsafe {
         if !mode.is_dead() {
             let current = mode_tree_get_current(mode);
-            window_tree_kill_each(mode, &current, client_to_id(cmdq_get_client(item)), KEYC_NONE);
+            window_tree_kill_each(mode, &current, cmdq_client_id(item), KEYC_NONE);
             server_renumber_all();
         }
         window_tree_command_done(mode)
@@ -985,7 +985,7 @@ unsafe fn window_tree_kill_current_done(mode: &TreeMode, item: *mut CmdqItem) ->
 unsafe fn window_tree_kill_tagged_done(mode: &TreeMode, item: *mut CmdqItem) -> CmdRetval {
     unsafe {
         if !mode.is_dead() {
-            mode_tree_each_tagged(mode, window_tree_kill_each, client_to_id(cmdq_get_client(item)), KEYC_NONE, 1);
+            mode_tree_each_tagged(mode, window_tree_kill_each, cmdq_client_id(item), KEYC_NONE, 1);
             server_renumber_all();
         }
         window_tree_command_done(mode)

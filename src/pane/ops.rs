@@ -27,7 +27,7 @@ use crate::cmd::pane_op::{
     SelectPane, SpawnRequest, SplitKind, SplitWindow, SwapWith, percentage_and_expand,
 };
 use crate::cmd::queue::{
-    CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_get_event, cmdq_insert_hook, cmdq_print_bytes,
+    CmdqItem, cmdq_client_id, cmdq_get_current, cmdq_get_event, cmdq_insert_hook, cmdq_print_bytes,
 };
 use crate::cmd::{MousePane, cmd_mouse_pane, cmd_mouse_window};
 use crate::colour::colour_palette_from_option;
@@ -719,19 +719,19 @@ pub(crate) unsafe fn resize_pane_mouse_update(c: ClientId, m: &MouseEvent) {
 unsafe fn start_mouse_drag(item: *mut CmdqItem, resize: bool) {
     unsafe {
         let event = cmdq_get_event(item);
-        let c = cmdq_get_client(item);
         if !event.m.valid {
             return;
         }
         let Some(MousePane { wp, s, wl }) = cmd_mouse_pane(&event.m) else {
             return;
         };
-        if c.is_null() || client_get_session(&*c) != s.as_ptr() {
-            return;
-        }
         // The drag updates redraw the window, so the client is borrowed
         // only to take the drag.
-        let c = (*c).id;
+        let Some(c) = cmdq_client_id(item)
+            .filter(|&c| with_client(c, |c| client_get_session(c)) == Some(s.as_ptr()))
+        else {
+            return;
+        };
         let take = |drag| {
             with_client_mut(c, |c| c.mouse.take_drag(drag, None));
         };
@@ -1298,7 +1298,7 @@ pub(crate) unsafe fn filter_true(
         return true;
     };
     unsafe {
-        let mut ft = format_create(cmdq_get_client(item).as_ref(), item, FORMAT_NONE, FormatFlags::empty());
+        let mut ft = with_client_opt(cmdq_client_id(item), |c| format_create(c, item, FORMAT_NONE, FormatFlags::empty()));
         format_defaults(&mut ft, None, NonNull::new(s), wl, NonNull::new(wp));
         let expanded = format_expand(&ft, filter.to_bytes());
         format_true(expanded.as_slice())
@@ -1550,8 +1550,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         }
         // -W: the pane's exit lets the item go on.
         if split.wait {
-            let client = cmdq_get_client(item);
-            (*new_wp).wait_item = Some(((*item).id, (!client.is_null()).then(|| (*client).id)));
+            (*new_wp).wait_item = Some(((*item).id, cmdq_client_id(item)));
             return Ok(Applied::Wait);
         }
         Ok(Applied::Done)

@@ -37,7 +37,7 @@ use crate::screen::write::WriteTarget;
 use crate::screen::writer::{TtyCmd, TtyPos};
 use crate::screen::{ModeFlag, ProgressBar, Screen, ScreenCursorStyle};
 use crate::server::client::{
-    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
+    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_get_session,
     clients_generation, server_client_get_pane, server_client_lost,
 };
 use crate::server::fns::server_redraw_client;
@@ -514,13 +514,7 @@ fn tty_start_timer_fire(cid: ClientId) {
     // Answers update the features when they arrive. Without any the
     // features are settled now.
     if none_answered {
-        // SAFETY: the timer fires from the event loop, outside any other
-        // use of the client, which is looked up by its ID in this turn.
-        unsafe {
-            if let Some(c) = client_from_id(cid) {
-                tty_update_features(&mut *c);
-            }
-        }
+        with_client_mut(cid, tty_update_features);
     }
     try_with_tty(cid, |tty| {
         tty.queries.answer_all();

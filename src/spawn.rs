@@ -22,7 +22,7 @@ use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_log::log_close;
 
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
-use crate::cmd::queue::{CmdqItem, cmdq_get_client, cmdq_get_name, cmdq_get_target};
+use crate::cmd::queue::{CmdqItem, cmdq_client_id, cmdq_get_name, cmdq_get_target};
 use crate::cmd::{cmd_log_argv, cmd_stringify_argv};
 use crate::compat::closefrom;
 use crate::compat::fdforkpty::fdforkpty;
@@ -58,9 +58,9 @@ use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{
-    ClientId, client_from_id, client_get_session, server_client_get_cwd,
+    ClientId, client_get_session, server_client_get_cwd,
 };
-use crate::server::state::with_client;
+use crate::server::state::{client_exists, with_client, with_client_opt};
 use crate::session::{
     SessionId, session_from_id, session_group_synchronize_from, session_select,
     session_set_curw_only,
@@ -253,12 +253,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
             let Some(idx) = winlink_free_index((*s).sid(), idx) else {
                 return Err(format!("couldn't add window {idx}"));
             };
-            let size = default_window_size(
-                sc.tc.and_then(|id| client_from_id(id)).and_then(|c| c.as_ref()),
-                s,
-                null_mut(),
-                None,
-            );
+            let size = with_client_opt(sc.tc, |c| default_window_size(c, s, null_mut(), None));
             w = window_create(size.sx, size.sy, size.xpixel, size.ypixel);
             if w.is_null() {
                 return Err(format!("couldn't create window {idx}"));
@@ -356,10 +351,10 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         // Without an item (the editor) the target session is the spawn's
         // and the client its own.
         let (target_s, c) = if item.is_null() {
-            (s, sc.tc.and_then(|id| client_from_id(id)).unwrap_or(null_mut()))
+            (s, sc.tc.filter(|&id| client_exists(id)))
         } else {
             let target = cmdq_get_target(item);
-            ((*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), cmdq_get_client(item))
+            ((*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), cmdq_client_id(item))
         };
         let w = winlink_window(winlink_of(sc.wl));
         let new_wp: *mut WindowPane;
@@ -385,7 +380,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             let dir = if item.is_null() {
                 sc_cwd.to_bytes().to_vec()
             } else {
-                format_single(item, sc_cwd.to_bytes(), c.as_ref(), target_s, None, null_mut())
+                with_client_opt(c, |c| format_single(item, sc_cwd.to_bytes(), c, target_s, None, null_mut()))
             };
             cwd = Some(if dir.starts_with(b"/") {
                 dir
@@ -482,12 +477,15 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         // Then the PATH environment variable. The session one is replaced from
         // the client if there is one because otherwise running "tmux new
         // myprogram" wouldn't work if myprogram isn't in the session's path.
-        if !c.is_null() && client_get_session(&*c).is_null() {
+        with_client_opt(c, |c| {
             // only unattached clients
-            if let Some(value) = (*c).environ.value(b"PATH") {
+            if let Some(c) = c
+                && client_get_session(c).is_null()
+                && let Some(value) = c.environ.value(b"PATH")
+            {
                 child.set(b"PATH", value, EnvironFlags::empty());
             }
-        }
+        });
         if child.find(b"PATH").is_none() {
             child.set(
                 b"PATH",

@@ -20,7 +20,7 @@ use std::ptr::null_mut;
 
 use crate::cmd::context::QuietError;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
-use crate::cmd::queue::{CmdqItem, cmdq_get_client, cmdq_get_current, cmdq_insert_hook};
+use crate::cmd::queue::{CmdqItem, cmdq_client_id, cmdq_get_current, cmdq_insert_hook};
 use crate::cmd::window_op::{
     Fit, LayoutChoice, LinkWindow, NewWindow, ResizeWindow, Step, WindowOp,
 };
@@ -56,6 +56,7 @@ use crate::window::{
     winlink_count, winlink_find_by_index, winlink_of, winlink_shuffle_up, winlink_swap_windows,
     winlink_window,
 };
+use crate::server::state::with_client;
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a
@@ -222,7 +223,7 @@ unsafe fn select_window(
         let Some(s) = session_from_id(session) else {
             return Ok(());
         };
-        let c = cmdq_get_client(item);
+        let c = cmdq_client_id(item);
         let current = cmdq_get_current(item);
 
         if let Some(step) = step {
@@ -248,8 +249,8 @@ unsafe fn select_window(
             }
             cmdq_insert_hook!(s, item, current, "after-select-window");
         }
-        if !c.is_null() && !client_get_session(&*c).is_null() {
-            (*winlink_window((*s).curw_id())).latest = client_to_id(c);
+        if c.is_some_and(|c| with_client(c, |c| !client_get_session(c).is_null()) == Some(true)) {
+            (*winlink_window((*s).curw_id())).latest = c;
         }
         recalculate_sizes();
         Ok(())

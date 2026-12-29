@@ -38,7 +38,7 @@ use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::parse::cmd_parse_from_arguments;
 use crate::cmd::queue::{
     CmdqItem, cmdq_append, cmdq_client_free, cmdq_client_is_empty, cmdq_client_new, cmdq_error,
-    cmdq_get_client, cmdq_get_closure, cmdq_get_command, cmdq_get_error, cmdq_get_key,
+    cmdq_client_id, cmdq_get_closure, cmdq_get_command, cmdq_get_error, cmdq_get_key,
     cmdq_insert_after, cmdq_next,
 };
 use crate::cmd::run::PromptWait;
@@ -1227,12 +1227,14 @@ fn server_client_can_free(c: &Client) -> bool {
 /// command appended to its queue) stays.
 unsafe fn server_client_free_deferred(cid: ClientId) {
     unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        if !server_client_can_free(&*c) {
-            log_debug!("not freeing client {:p}, it has work", c);
-            return;
+        match with_client(cid, server_client_can_free) {
+            None => return,
+            Some(false) => {
+                log_debug!("not freeing client {}, it has work", cid.0);
+                return;
+            }
+            Some(true) => log_debug!("free client {}", cid.0),
         }
-        log_debug!("free client {:p}", c);
 
         // Remove from the server, which drops the client.
         let removed = (*server_state()).clients.remove(&cid);
@@ -1539,7 +1541,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         // dead client (unattached) did.
         let cid = match (*event).client {
             Some(id) => id,
-            None => match client_to_id(cmdq_get_client(item)) {
+            None => match cmdq_client_id(item) {
                 Some(id) => id,
                 None => return CmdRetval::Normal,
             },
@@ -2928,9 +2930,10 @@ pub unsafe fn server_client_read_only(item: *mut CmdqItem) -> CmdRetval {
 /// client is read-only and a command in it is not allowed for that.
 unsafe fn server_client_default_command(item: *mut CmdqItem) -> CmdRetval {
     unsafe {
-        let c = cmdq_get_client(item);
+        let read_only = cmdq_client_id(item)
+            .and_then(|id| with_client(id, |c| c.flags.intersects(ClientFlag::READONLY)));
         let cmdlist = options_get_command(GLOBAL_OPTIONS, "default-client-command");
-        let new_item = if (*c).flags.intersects(ClientFlag::READONLY)
+        let new_item = if read_only == Some(true)
             && !cmdlist.all_have(CmdFlag::CMD_READONLY)
         {
             cmdq_get_closure("server_client_read_only", |item| server_client_read_only(item))
@@ -2945,15 +2948,17 @@ unsafe fn server_client_default_command(item: *mut CmdqItem) -> CmdRetval {
 /// Callback when command is done.
 pub unsafe fn server_client_command_done(item: *mut CmdqItem) -> CmdRetval {
     unsafe {
-        let c = cmdq_get_client(item);
-
-        if !(*c).flags.intersects(ClientFlag::ATTACHED) {
-            (*c).flags |= ClientFlag::EXIT;
-        } else if !(*c).flags.intersects(ClientFlag::EXIT) {
-            if (*c).flags.intersects(ClientFlag::CONTROL) {
-                control_ready(&mut *c);
-            }
-            (*c).with_tty(tty_send_requests);
+        if let Some(id) = cmdq_client_id(item) {
+            with_client_mut(id, |c| {
+                if !c.flags.intersects(ClientFlag::ATTACHED) {
+                    c.flags |= ClientFlag::EXIT;
+                } else if !c.flags.intersects(ClientFlag::EXIT) {
+                    if c.flags.intersects(ClientFlag::CONTROL) {
+                        control_ready(c);
+                    }
+                    c.with_tty(tty_send_requests);
+                }
+            });
         }
         CmdRetval::Normal
     }
@@ -3217,30 +3222,38 @@ pub unsafe fn server_client_dispatch_shell(c: &Client) {
 }
 
 /// Get client working directory.
-pub unsafe fn server_client_get_cwd(c: *const Client, s: *const Session) -> PathBuf {
+///
+/// The clients are read for this call, so none may be borrowed to change.
+///
+/// # Safety
+/// `s` must be null or a valid session.
+pub unsafe fn server_client_get_cwd(c: Option<ClientId>, s: *const Session) -> PathBuf {
     unsafe {
         let from_session_ptr = |sp: *const Session| -> Option<PathBuf> {
             if !sp.is_null() { (*sp).cwd.clone() } else { None }
         };
         if !CFG_FINISHED.load(atomic::Ordering::Acquire)
-            && let Some(cfg) = CFG_CLIENT.and_then(|id| client_from_id(id))
-            && let Some(p) = (*cfg).cwd.clone()
+            && let Some(p) = CFG_CLIENT.and_then(|id| with_client(id, |cfg| cfg.cwd.clone())).flatten()
         {
             return p;
         }
-        if !c.is_null() && client_get_session(&*c).is_null()
-            && let Some(p) = (*c).cwd.clone()
-        {
+        // The client's own directory before it has a session, and the
+        // session it has.
+        let (own, session) = with_client_opt(c, |c| match c {
+            Some(c) => {
+                let session = client_get_session(c);
+                (if session.is_null() { c.cwd.clone() } else { None }, session)
+            }
+            None => (None, null_mut()),
+        });
+        if let Some(p) = own {
             return p;
         }
         if let Some(p) = from_session_ptr(s) {
             return p;
         }
-        if !c.is_null() {
-            let session = client_get_session(&*c);
-            if let Some(p) = from_session_ptr(session) {
-                return p;
-            }
+        if let Some(p) = from_session_ptr(session) {
+            return p;
         }
         if let Some(home) = find_home() {
             return PathBuf::from(home.to_string_lossy().into_owned());

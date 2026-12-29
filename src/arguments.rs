@@ -38,7 +38,7 @@ use tmux_log::fatalx;
 use crate::cmd::context::CmdArgs;
 use crate::cmd::find::{CmdFindState, cmd_find_copy_state};
 use crate::cmd::parse::{CmdParseInput, cmd_parse_from_string};
-use crate::cmd::queue::{CmdqItem, cmdq_get_target, cmdq_get_target_client};
+use crate::cmd::queue::{CmdqItem, cmdq_get_target, cmdq_target_client_id};
 use crate::cmd::{
     Cmd, cmd_get_args, cmd_get_source, cmd_list_copy, cmd_list_print, cmd_log_argv,
     template_replace, template_replace_cstring,
@@ -47,7 +47,7 @@ use crate::compat::VisFlags;
 use crate::ffi::function_name;
 use crate::format::format_single_from_target;
 use crate::options::CmdList;
-use crate::server::client::{ClientId, client_to_id};
+use crate::server::client::{ClientId};
 use crate::utf8::utf8_stravis;
 
 /// Argument value (tagged union as Rust enum).
@@ -605,7 +605,7 @@ pub unsafe fn args_make_commands_prepare(
     unsafe {
         let args = cmd_get_args(self_);
         let target = cmdq_get_target(item);
-        let tc = cmdq_get_target_client(item);
+        let tc = cmdq_target_client_id(item);
 
         let mut state = CommandsState {
             cmdlist: None,
@@ -638,7 +638,7 @@ pub unsafe fn args_make_commands_prepare(
         let (file, line) = cmd_get_source(self_);
         state.file = file.map(Box::from);
         state.line = line;
-        state.c = client_to_id(tc);
+        state.c = tc;
         cmd_find_copy_state(&mut state.fs, &*target);
 
         state

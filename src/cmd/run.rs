@@ -56,9 +56,9 @@ use crate::cmd::options_access::OptionAccess;
 use crate::cmd::overlay_op::OverlayState;
 use crate::cmd::parse::{CmdParseInputFlags, cmd_parse_from_arguments, cmd_parse_from_string};
 use crate::cmd::queue::{
-    CmdqItem, ItemId, cmdq_append, cmdq_continue, cmdq_error, cmdq_get_client, cmdq_get_command,
+    CmdqItem, ItemId, cmdq_append, cmdq_continue, cmdq_error, cmdq_client_id, cmdq_get_command,
     cmdq_get_error, cmdq_get_event, cmdq_get_source, cmdq_get_state, cmdq_get_target,
-    cmdq_get_target_client, cmdq_insert_after, cmdq_print_bytes, cmdq_running, waiter_item,
+    cmdq_target_client_id, cmdq_insert_after, cmdq_print_bytes, cmdq_running, waiter_item,
 };
 use crate::cmd::refresh_client::pan_offset;
 use crate::cmd::wait::{
@@ -117,8 +117,8 @@ use crate::screen::ModeFlag;
 use crate::server::acl::{
     server_acl_allow, server_acl_allow_write, server_acl_deny, server_acl_deny_write,
 };
-use crate::server::client::{client_to_id, 
-    Client, ClientFlag, ClientId, client_from_id, client_get_session,
+use crate::server::client::{
+    ClientFlag, ClientId, client_get_session,
     server_client_add_client_window, server_client_check_nested, server_client_detach,
     server_client_exec, server_client_get_client_window, server_client_get_cwd,
     server_client_handle_key, server_client_handle_key_after, server_client_print,
@@ -135,8 +135,8 @@ use crate::sort::get::{
     sort_get_clients, sort_get_key_bindings, sort_get_key_bindings_table, sort_get_panes_window,
     sort_get_sessions, sort_get_winlinks, sort_get_winlinks_session,
 };
-use crate::server::state::{client_exists, each_client, find_client, with_client};
-use crate::status::{status_message_set, status_prompt_set, status_prompt_update};
+use crate::server::state::{client_exists, each_client, find_client, with_client, with_client_mut, with_client_opt};
+use crate::status::{status_message_set_for, status_prompt_set, status_prompt_update};
 use crate::text_bytes::ByteText;
 use crate::timestamp::Timestamp;
 use crate::tmux::GLOBAL_S_OPTIONS;
@@ -259,9 +259,9 @@ unsafe fn cmd_with_ctx<R>(
             cmd_ctx_parts(item)
         };
         let client = if item.is_null() {
-            place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut())
+            place.client.filter(|&id| client_exists(id))
         } else {
-            cmdq_get_client(item)
+            cmdq_client_id(item)
         };
         // The arguments are borrowed only while the command runs. It is
         // safe code that reaches nothing but the context, and what its
@@ -289,12 +289,14 @@ unsafe fn cmd_with_ctx<R>(
 /// `item` must be a valid queue item, and the global options must exist.
 unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
     unsafe {
-        let client_info = |c: *mut Client| {
-            (!c.is_null()).then(|| ClientInfo {
-                id: (*c).id,
-                attached: !client_get_session(&*c).is_null(),
-                control: (*c).flags.intersects(ClientFlag::CONTROL),
-                read_only: (*c).flags.intersects(ClientFlag::READONLY),
+        let client_info = |c: Option<ClientId>| {
+            c.and_then(|id| {
+                with_client(id, |c| ClientInfo {
+                    id,
+                    attached: !client_get_session(c).is_null(),
+                    control: c.flags.intersects(ClientFlag::CONTROL),
+                    read_only: c.flags.intersects(ClientFlag::READONLY),
+                })
             })
         };
         let pane_info = |id: PaneId| {
@@ -316,8 +318,8 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
         let target = cmdq_get_target(item);
         let source = cmdq_get_source(item);
         CmdCtxParts {
-            client: client_info(cmdq_get_client(item)),
-            target_client: client_info(cmdq_get_target_client(item)),
+            client: client_info(cmdq_client_id(item)),
+            target_client: client_info(cmdq_target_client_id(item)),
             target_pane: (*target).wp.and_then(pane_info),
             target_winlink: (*target).wl,
             // The winlink may have gone while the item waited.
@@ -351,11 +353,13 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
 /// The global options must exist.
 unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
     unsafe {
-        let info = client.and_then(|id| client_from_id(id)).map(|c| ClientInfo {
-            id: (*c).id,
-            attached: !client_get_session(&*c).is_null(),
-            control: (*c).flags.intersects(ClientFlag::CONTROL),
-            read_only: (*c).flags.intersects(ClientFlag::READONLY),
+        let info = client.and_then(|id| {
+            with_client(id, |c| ClientInfo {
+                id,
+                attached: !client_get_session(c).is_null(),
+                control: c.flags.intersects(ClientFlag::CONTROL),
+                read_only: c.flags.intersects(ClientFlag::READONLY),
+            })
         });
         CmdCtxParts {
             client: info,
@@ -384,7 +388,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
 /// and it is dropped before that returns.
 struct ItemHost {
     item: *mut CmdqItem,
-    client: *mut Client,
+    client: Option<ClientId>,
     /// The queue cursor (`Place::after`): where a configuration file's
     /// commands go, and the item they are parsed for, as C's after
     /// pointer.
@@ -401,11 +405,10 @@ impl ItemHost {
     /// `self.item` must be valid or null, the entities valid or gone.
     unsafe fn entities_tree(&self, e: &FormatEntities, flags: FormatFlags) -> FormatTree {
         unsafe {
-            let mut ft = format_create(self.client.as_ref(), self.item, FORMAT_NONE, flags);
-            let c = e.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+            let mut ft = with_client_opt(self.client, |c| format_create(c, self.item, FORMAT_NONE, flags));
             let s = e.session.and_then(|id| session_from_id(id)).and_then(NonNull::new);
             let wp = e.pane.and_then(|id| pane_from_id(id)).and_then(NonNull::new);
-            format_defaults(&mut ft, c.as_ref(), s, e.winlink, wp);
+            with_client_opt(e.client, |c| format_defaults(&mut ft, c, s, e.winlink, wp));
             ft
         }
     }
@@ -418,22 +421,21 @@ impl ItemHost {
     unsafe fn tree(&self, scope: &FormatScope, values: &[(&str, FormatValue)]) -> FormatTree {
         unsafe {
             let item = self.item;
-            let client = self.client;
-            let mut ft = match scope {
+            let mut ft = with_client_opt(self.client, |client| match scope {
                 FormatScope::Entities(e) => self.entities_tree(e, FormatFlags::empty()),
                 FormatScope::Target if !item.is_null() => format_create_from_target(item),
                 FormatScope::Target => {
-                    let mut ft = format_create(client.as_ref(), item, FORMAT_NONE, FormatFlags::empty());
-                    format_defaults(&mut ft, client.as_ref(), None, None, None);
+                    let mut ft = format_create(client, item, FORMAT_NONE, FormatFlags::empty());
+                    format_defaults(&mut ft, client, None, None, None);
                     ft
                 }
-                FormatScope::Plain => format_create(client.as_ref(), item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS),
+                FormatScope::Plain => format_create(client, item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS),
                 FormatScope::PasteBuffer(pb) => {
-                    let mut ft = format_create(client.as_ref(), item, FORMAT_NONE, FormatFlags::empty());
+                    let mut ft = format_create(client, item, FORMAT_NONE, FormatFlags::empty());
                     format_defaults_paste_buffer(&mut ft, pb.clone());
                     ft
                 }
-            };
+            });
             for (name, value) in values {
                 match value {
                     FormatValue::Bytes(bytes) => format_add_bytes(&mut ft, name.as_bytes(), bytes),
@@ -566,13 +568,11 @@ impl CmdHost for ItemHost {
 
     fn client_overlay(&mut self, client: ClientId) -> OverlayState {
         use crate::cmd::overlay_op::OverlayState;
-        // SAFETY: the registry holds valid clients while a command runs.
-        unsafe {
-            match client_from_id(client).and_then(|c| (*c).overlay.as_ref()) {
-                None => OverlayState::None,
-                Some(ClientOverlay::Popup(_)) => OverlayState::Popup,
-            }
-        }
+        with_client(client, |c| match c.overlay.as_ref() {
+            None => OverlayState::None,
+            Some(ClientOverlay::Popup(_)) => OverlayState::Popup,
+        })
+        .unwrap_or(OverlayState::None)
     }
 
     fn place_view(&mut self) -> Option<PlaceView> {
@@ -584,11 +584,8 @@ impl CmdHost for ItemHost {
         // its target pane exists (the commands that ask have a pane
         // target that cannot fail).
         unsafe {
-            let tc = cmdq_get_target_client(self.item);
-            if tc.is_null() || client_get_session(&*tc).is_null() {
-                return None;
-            }
-            Some(place_view(&*tc, self.item))
+            let tc = cmdq_target_client_id(self.item)?;
+            with_client(tc, |tc| (!client_get_session(tc).is_null()).then(|| place_view(tc, self.item))).flatten()
         }
     }
 
@@ -637,7 +634,7 @@ impl CmdHost for ItemHost {
 
     fn can_print(&mut self, client: ClientId) -> bool {
         // SAFETY: the registry holds valid clients while a command runs.
-        unsafe { client_from_id(client).is_some_and(|c| file_can_print(c.as_ref())) }
+        with_client(client, |c| file_can_print(Some(c))) == Some(true)
     }
 
     fn find_target(&mut self, target: Option<&[u8]>, kind: CmdFindType, flags: CmdFindFlags) -> Option<FoundTarget> {
@@ -783,7 +780,7 @@ impl CmdHost for ItemHost {
 
     fn client_name(&mut self, client: ClientId) -> Option<Vec<u8>> {
         // SAFETY: the registry holds valid clients while a command runs.
-        unsafe { client_from_id(client).map(|c| (*c).name.as_bytes().to_vec()) }
+        with_client(client, |c| c.name.as_bytes().to_vec())
     }
 
     fn client_by_name(&mut self, name: &[u8]) -> Option<ClientId> {
@@ -823,7 +820,7 @@ impl CmdHost for ItemHost {
 
     fn nested(&mut self, client: ClientId) -> bool {
         // SAFETY: the registry holds valid clients while a command runs.
-        unsafe { client_from_id(client).is_some_and(|c| server_client_check_nested(&*c)) }
+        unsafe { with_client(client, |c| server_client_check_nested(c)) == Some(true) }
     }
 
     fn glob(&mut self, pattern: &[u8]) -> Result<Vec<Vec<u8>>, GlobFailed> {
@@ -900,7 +897,7 @@ impl CmdHost for ItemHost {
         // and the cursor is a live item or gone.
         unsafe {
             let after = if self.item.is_null() { null_mut() } else { waiter_item(self.after) };
-            let list = cfg_parse_buffer(data, path, client_to_id(self.client), after, flags)?;
+            let list = cfg_parse_buffer(data, path, self.client, after, flags)?;
             Ok(list.map(ParsedCommands::from_list))
         }
     }
@@ -909,9 +906,8 @@ impl CmdHost for ItemHost {
         // SAFETY: the registries hold valid clients and sessions while a
         // command runs.
         unsafe {
-            let c = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
             let s = session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-            server_client_get_cwd(c, s).as_os_str().as_bytes().to_vec()
+            server_client_get_cwd(client, s).as_os_str().as_bytes().to_vec()
         }
     }
 }
@@ -946,9 +942,9 @@ unsafe fn cmd_apply_effects(
                     }
                 }
                 CmdEffect::StatusMessage { client, text, look } => {
-                    if let Some(c) = client_from_id(client) {
-                        status_message_set!(
-                            c.as_mut(),
+                    if client_exists(client) {
+                        status_message_set_for!(
+                            Some(client),
                             look.delay,
                             i32::from(look.ignore_styles),
                             look.ignore_keys,
@@ -974,12 +970,11 @@ unsafe fn cmd_apply_effects(
                     AclChange::DenyWrite(id) => server_acl_deny_write(id),
                 },
                 CmdEffect::SetSelection { client, data } => {
-                    if let Some(c) = client_from_id(client)
-                        && !(*c).flags.intersects(ClientFlag::DEAD)
-                        && !client_get_session(&*c).is_null()
-                    {
-                        (*c).with_tty(|tty| tty_set_selection(tty, b"", &data));
-                    }
+                    with_client(client, |c| {
+                        if !c.flags.intersects(ClientFlag::DEAD) && !client_get_session(c).is_null() {
+                            c.with_tty(|tty| tty_set_selection(tty, b"", &data));
+                        }
+                    });
                 }
                 CmdEffect::WritePane { pane, data } => {
                     if let Some(wp) = pane_from_id(pane) {
@@ -1012,7 +1007,7 @@ unsafe fn cmd_apply_effects(
                         let target = cmdq_get_target(item);
                         let mut payload = Payload::new();
                         payload.set_target(crate::events::payload_target(target));
-                        crate::events::payload_add_find_state(&mut payload, cmdq_get_client(item).as_ref(), target);
+                        with_client_opt(cmdq_client_id(item), |c| crate::events::payload_add_find_state(&mut payload, c, target));
                         crate::events::events_fire(&name, payload, null_mut());
                     }
                 }
@@ -1051,8 +1046,7 @@ unsafe fn cmd_apply_effects(
                     };
                     let after = waiter_item(place.after);
                     if item.is_null() || after.is_null() {
-                        let c = place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                        cmdq_append(client_to_id(c), cmdq_get_command(list, None));
+                        cmdq_append(place.client.filter(|&id| client_exists(id)), cmdq_get_command(list, None));
                     } else {
                         let new = cmdq_get_command(list, Some(&cmdq_get_state(item)));
                         let last = cmdq_insert_after(after, new);
@@ -1060,15 +1054,17 @@ unsafe fn cmd_apply_effects(
                     }
                 }
                 CmdEffect::QueueError { client, text } => {
-                    let c = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                    cmdq_append(client_to_id(c), cmdq_get_error(&text));
+                    cmdq_append(client.filter(|&id| client_exists(id)), cmdq_get_error(&text));
                 }
                 CmdEffect::ClientRetval(retval) => {
-                    if !item.is_null() {
-                        let c = cmdq_get_client(item);
-                        if !c.is_null() && client_get_session(&*c).is_null() {
-                            (*c).retval = retval;
-                        }
+                    if !item.is_null()
+                        && let Some(c) = cmdq_client_id(item)
+                    {
+                        with_client_mut(c, |c| {
+                            if client_get_session(c).is_null() {
+                                c.retval = retval;
+                            }
+                        });
                     }
                 }
                 CmdEffect::ShowInPane { pane, text } => cmd_show_in_pane(item, place.client, pane, &text),
@@ -1101,15 +1097,11 @@ unsafe fn cmd_apply_effects(
                 }
                 CmdEffect::RemoveSink(sink) => events_remove_sink(sink),
                 CmdEffect::DetachClient { client, kill } => {
-                    if let Some(c) = client_from_id(client) {
-                        let msgtype = if kill { MsgType::DetachKill } else { MsgType::Detach };
-                        server_client_detach(&mut *c, msgtype);
-                    }
+                    let msgtype = if kill { MsgType::DetachKill } else { MsgType::Detach };
+                    with_client_mut(client, |c| server_client_detach(c, msgtype));
                 }
                 CmdEffect::ExecClient { client, command } => {
-                    if let Some(c) = client_from_id(client) {
-                        server_client_exec(&*c, &command);
-                    }
+                    with_client(client, |c| server_client_exec(c, &command));
                 }
                 CmdEffect::Lock(target) => {
                     match target {
@@ -1120,9 +1112,7 @@ unsafe fn cmd_apply_effects(
                             }
                         }
                         LockTarget::Client(id) => {
-                            if let Some(c) = client_from_id(id) {
-                                server_lock_client(&mut *c);
-                            }
+                            with_client_mut(id, |c| server_lock_client(c));
                         }
                     }
                     recalculate_sizes();
@@ -1135,7 +1125,7 @@ unsafe fn cmd_apply_effects(
                     repeat,
                     after_item,
                 } => {
-                    let tc = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+                    let tc = client.filter(|&id| client_exists(id));
                     cmd_send_keys(item, pane, tc, through_client, &keys, repeat, after_item);
                 }
                 CmdEffect::SetModePrefix { pane, prefix } => {
@@ -1201,13 +1191,17 @@ unsafe fn cmd_apply_effects(
                 CmdEffect::Mode(op) => mode_op_apply(item, op),
                 CmdEffect::Overlay(op) => overlay_op_apply(item, op),
                 CmdEffect::ClientOutput { client, data } => {
-                    if let Some(c) = client_from_id(client) {
-                        if (*c).flags.intersects(ClientFlag::CONTROL) {
-                            control_write!(&mut *c, "{}", String::from_utf8_lossy(&data));
-                        } else {
-                            file_print_buffer(c.as_ref(), &data);
-                            file_print!(c.as_ref(), "\n");
+                    match with_client(client, |c| c.flags.intersects(ClientFlag::CONTROL)) {
+                        Some(true) => {
+                            with_client_mut(client, |c| control_write!(c, "{}", String::from_utf8_lossy(&data)));
                         }
+                        Some(false) => {
+                            with_client(client, |c| {
+                                file_print_buffer(Some(c), &data);
+                                file_print!(Some(c), "\n");
+                            });
+                        }
+                        None => {}
                     }
                 }
                 CmdEffect::Session(op) => {
@@ -1217,18 +1211,14 @@ unsafe fn cmd_apply_effects(
                     }
                 }
                 CmdEffect::Refresh { client, change } => {
-                    if let Some(tc) = client_from_id(client) {
-                        cmd_refresh_client_apply(tc, change);
-                    }
+                    cmd_refresh_client_apply(client, change);
                 }
                 CmdEffect::KillServer => {
                     // As C: the server's own SIGTERM handler shuts it down.
                     libc::kill(std::process::id() as libc::pid_t, libc::SIGTERM);
                 }
                 CmdEffect::SuspendClient(client) => {
-                    if let Some(c) = client_from_id(client) {
-                        server_client_suspend(&mut *c);
-                    }
+                    with_client_mut(client, |c| server_client_suspend(c));
                 }
             }
         }
@@ -1250,9 +1240,9 @@ unsafe fn cmd_show_in_pane(item: *mut CmdqItem, client: Option<ClientId>, pane: 
                 cmdq_print_bytes(item, text);
                 return;
             }
-            let c = client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-            if !c.is_null() && !client_get_session(&*c).is_null() {
-                wp = window_active_pane(winlink_window((*client_get_session(&*c)).curw_id()));
+            let s = client.and_then(|id| with_client(id, |c| client_get_session(c))).unwrap_or(null_mut());
+            if !s.is_null() {
+                wp = window_active_pane(winlink_window((*s).curw_id()));
             }
             if wp.is_null()
                 && let Some(fs) = CmdFindState::from_nothing(CmdFindFlags::empty())
@@ -1312,12 +1302,11 @@ unsafe fn cmd_report_error(place: Place, error: &dyn std::fmt::Display) {
             cmdq_error!(item, "{error}");
             return;
         }
-        let c = place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
         let mut text = ByteText::format(format_args!("{error}"));
         if let Some(first) = text.0.first_mut() {
             *first = first.to_ascii_uppercase();
         }
-        status_message_set!(c.as_mut(), -1, 1, false, false, "{}", text);
+        status_message_set_for!(place.client.filter(|&id| client_exists(id)), -1, 1, false, false, "{}", text);
     }
 }
 
@@ -1358,7 +1347,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
             Ok(CmdFlow::ReadFile { path, then }) => {
                 debug_assert!(!item.is_null(), "a detached context reads no file");
                 let path = file_path(path);
-                file_read(cmdq_get_client(item).as_ref(), &path, Some(cmd_file_wait(place, then)));
+                with_client_opt(cmdq_client_id(item), |c| file_read(c, &path, Some(cmd_file_wait(place, then))));
                 CmdRetval::Wait
             }
             Ok(CmdFlow::WriteFile {
@@ -1370,7 +1359,9 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
                 debug_assert!(!item.is_null(), "a detached context writes no file");
                 let path = file_path(path);
                 let flags = if append { O_APPEND } else { O_TRUNC };
-                file_write(cmdq_get_client(item).as_ref(), &path, flags, &data, Some(cmd_file_wait(place, then)));
+                with_client_opt(cmdq_client_id(item), |c| {
+                    file_write(c, &path, flags, &data, Some(cmd_file_wait(place, then)));
+                });
                 CmdRetval::Wait
             }
             Ok(CmdFlow::Wait { on, background }) => {
@@ -1381,8 +1372,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
                 let at = if waits {
                     place
                 } else if !item.is_null() {
-                    let tc = cmdq_get_target_client(item);
-                    Place::detached((!tc.is_null()).then(|| (*tc).id))
+                    Place::detached(cmdq_target_client_id(item))
                 } else {
                     place
                 };
@@ -1391,8 +1381,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
                     Err(error) => {
                         if item.is_null() {
                             // As run-shell's timer: the message as it is.
-                            let c = place.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-                            status_message_set!(c.as_mut(), -1, 1, false, false, "{}", error);
+                            status_message_set_for!(place.client.filter(|&id| client_exists(id)), -1, 1, false, false, "{}", error);
                         } else {
                             cmdq_error!(item, "{error}");
                         }
@@ -1403,14 +1392,14 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
                 }
             }
             Ok(CmdFlow::Channel { name, lock }) => {
-                let c = if item.is_null() { null_mut() } else { cmdq_get_client(item) };
-                debug_assert!(!c.is_null(), "wait-for checks for a client");
-                if c.is_null() {
+                let c = if item.is_null() { None } else { cmdq_client_id(item) };
+                debug_assert!(c.is_some(), "wait-for checks for a client");
+                let Some(c) = c else {
                     return CmdRetval::Error;
-                }
+                };
                 let waiter = Waiter {
                     item: (*item).id,
-                    client: (*c).id,
+                    client: c,
                 };
                 match wait_channel_start(waiter, &name, lock) {
                     WaitOutcome::Done => CmdRetval::Normal,
@@ -1422,12 +1411,12 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
                 filter,
                 verbose,
             }) => {
-                let c = if item.is_null() { null_mut() } else { cmdq_get_client(item) };
-                debug_assert!(!c.is_null(), "wait-for checks for a client");
-                if c.is_null() {
+                let c = if item.is_null() { None } else { cmdq_client_id(item) };
+                debug_assert!(c.is_some(), "wait-for checks for a client");
+                let Some(c) = c else {
                     return CmdRetval::Error;
-                }
-                wait_event_start((*item).id, (*c).id, &name, filter, verbose);
+                };
+                wait_event_start((*item).id, c, &name, filter, verbose);
                 CmdRetval::Wait
             }
         }
@@ -1740,11 +1729,11 @@ pub unsafe fn cmd_prompt_answer(
 /// `after_item`, else at the end of the queue.
 ///
 /// # Safety
-/// `item` must be a valid queue item, `tc` null or a valid client.
+/// `item` must be a valid queue item.
 unsafe fn cmd_send_keys(
     item: *mut CmdqItem,
     pane: PaneId,
-    tc: *mut Client,
+    tc: Option<ClientId>,
     through_client: bool,
     keys: &[SentKey],
     repeat: u32,
@@ -1783,26 +1772,25 @@ unsafe fn cmd_send_keys(
 /// when the pane refused the key.
 ///
 /// # Safety
-/// `item` must be a valid queue item, `after` null or valid, `tc` null
-/// or a valid client.
+/// `item` must be a valid queue item, `after` null or valid.
 unsafe fn cmd_send_keys_inject_key(
     item: *mut CmdqItem,
     mut after: *mut CmdqItem,
     pane: PaneId,
-    tc: *mut Client,
+    tc: Option<ClientId>,
     through_client: bool,
     key: KeyCode,
 ) -> *mut CmdqItem {
     unsafe {
         let target = cmdq_get_target(item);
         if through_client {
-            if tc.is_null() {
+            let Some(tc) = tc else {
                 return item;
-            }
+            };
             let event = KeyEvent::new(key | KEYC_SENT);
             if after.is_null() {
-                server_client_handle_key((*tc).id, event, KeyBytes::default());
-            } else if let Some(new_after) = server_client_handle_key_after((*tc).id, event, after) {
+                server_client_handle_key(tc, event, KeyBytes::default());
+            } else if let Some(new_after) = server_client_handle_key_after(tc, event, after) {
                 return new_after;
             }
             return item;
@@ -1813,61 +1801,65 @@ unsafe fn cmd_send_keys_inject_key(
         let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl = (*target).wl;
         let Some(name) = window_pane_mode_run(wp, |mode, ctx| mode.key_table(ctx)).flatten() else {
-            if window_pane_key(wp, client_to_id(tc), s, wl, key, None) != 0 {
+            if window_pane_key(wp, tc, s, wl, key, None) != 0 {
                 return null_mut();
             }
             return item;
         };
         let table = KeyTableRef::get_or_create(name.as_bytes());
         if let Some(bd) = key_bindings_get(&table, key) {
-            after = key_bindings_dispatch(&bd, after, client_to_id(tc), None, target);
+            after = key_bindings_dispatch(&bd, after, tc, None, target);
         }
         after
     }
 }
 
-/// refresh-client's effect: makes `change` to `tc`.
+/// refresh-client's effect: makes `change` to client `id`, which does
+/// nothing when it is gone.
 ///
 /// # Safety
-/// `tc` must be a valid client.
-unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
+/// The registries must hold valid panes and windows.
+unsafe fn cmd_refresh_client_apply(id: ClientId, change: ClientRefresh) {
     unsafe {
         let pane = |id: PaneId| window_pane_find_by_id(id.0);
+        // Whether the sizes are worked out again, which reads every
+        // client and so waits until this one is let go.
+        let resized = with_client_mut(id, |tc| {
         match change {
             ClientRefresh::PanClear => {
-                (*tc).pan_window = None;
-                tty_update_client_offset(&mut *tc);
-                server_redraw_client(&mut *tc);
+                tc.pan_window = None;
+                tty_update_client_offset(tc);
+                server_redraw_client(tc);
             }
             ClientRefresh::Pan(direction, adjust) => {
-                let s = client_get_session(&*tc);
+                let s = client_get_session(tc);
                 if !s.is_null() {
-                    let view = (*tc).view;
+                    let view = tc.view;
                     let w = winlink_window((*s).curw_id());
-                    if (*tc).pan_window != Some(WindowId((*w).id)) {
-                        (*tc).pan_window = Some(WindowId((*w).id));
-                        (*tc).pan_ox = view.ox;
-                        (*tc).pan_oy = view.oy;
+                    if tc.pan_window != Some(WindowId((*w).id)) {
+                        tc.pan_window = Some(WindowId((*w).id));
+                        tc.pan_ox = view.ox;
+                        tc.pan_oy = view.oy;
                     }
-                    ((*tc).pan_ox, (*tc).pan_oy) = pan_offset(
+                    (tc.pan_ox, tc.pan_oy) = pan_offset(
                         direction,
                         adjust,
-                        ((*tc).pan_ox, (*tc).pan_oy),
+                        (tc.pan_ox, tc.pan_oy),
                         ((*w).state.sx, (*w).state.sy),
                         (view.sx, view.sy),
                     );
                 }
-                tty_update_client_offset(&mut *tc);
-                server_redraw_client(&mut *tc);
+                tty_update_client_offset(tc);
+                server_redraw_client(tc);
             }
-            ClientRefresh::QueryClipboard => (*tc).with_tty(tty_clipboard_query),
+            ClientRefresh::QueryClipboard => tc.with_tty(tty_clipboard_query),
             ClientRefresh::SetFlags(flags) => {
-                server_client_set_flags(&mut *tc, &flags);
+                server_client_set_flags(tc, &flags);
             }
             ClientRefresh::PaneColour { pane: id, fg, colour } => {
                 let wp = pane(id);
                 if wp.is_null() {
-                    return;
+                    return false;
                 }
                 if fg {
                     (*wp).control_fg = colour;
@@ -1882,47 +1874,52 @@ unsafe fn cmd_refresh_client_apply(tc: *mut Client, change: ClientRefresh) {
             ClientRefresh::PaneOutput { pane: id, state } => {
                 let wp = pane(id);
                 if wp.is_null() {
-                    return;
+                    return false;
                 }
                 match state {
-                    PaneOutputState::On => control_set_pane_on(&mut *tc, wp),
-                    PaneOutputState::Off => control_set_pane_off(&mut *tc, wp),
-                    PaneOutputState::Continue => control_continue_pane(&mut *tc, wp),
-                    PaneOutputState::Pause => control_pause_pane(&mut *tc, wp),
+                    PaneOutputState::On => control_set_pane_on(tc, wp),
+                    PaneOutputState::Off => control_set_pane_off(tc, wp),
+                    PaneOutputState::Continue => control_continue_pane(tc, wp),
+                    PaneOutputState::Pause => control_pause_pane(tc, wp),
                 }
             }
-            ClientRefresh::Subscribe { name, target, format } => control_add_sub(&mut *tc, &name, target, &format),
-            ClientRefresh::Unsubscribe(name) => control_remove_sub(&mut *tc, &name),
+            ClientRefresh::Subscribe { name, target, format } => control_add_sub(tc, &name, target, &format),
+            ClientRefresh::Unsubscribe(name) => control_remove_sub(tc, &name),
             ClientRefresh::WindowSize { window, size: Some((x, y)) } => {
-                log_debug!("refresh-client: client {} window @{}: size {}x{}", (*tc).name, window, x, y);
-                let cw = server_client_add_client_window(&mut *tc, window).as_ptr();
+                log_debug!("refresh-client: client {} window @{}: size {}x{}", tc.name, window, x, y);
+                let cw = server_client_add_client_window(tc, window).as_ptr();
                 (*cw).sx = x;
                 (*cw).sy = y;
-                (*tc).flags |= ClientFlag::WINDOWSIZECHANGED;
-                recalculate_sizes_now(1);
+                tc.flags |= ClientFlag::WINDOWSIZECHANGED;
+                return true;
             }
             ClientRefresh::WindowSize { window, size: None } => {
-                let cw = server_client_get_client_window(&mut *tc, window);
+                let cw = server_client_get_client_window(tc, window);
                 if !cw.is_null() {
-                    log_debug!("refresh-client: client {} window @{}: no size", (*tc).name, window);
+                    log_debug!("refresh-client: client {} window @{}: no size", tc.name, window);
                     (*cw).sx = 0;
                     (*cw).sy = 0;
-                    recalculate_sizes_now(1);
+                    return true;
                 }
             }
             ClientRefresh::Size(x, y) => {
-                (*tc).with_tty(|tty| tty_set_size(tty, x, y, 0, 0));
-                (*tc).flags |= ClientFlag::SIZECHANGED;
-                recalculate_sizes_now(1);
+                tc.with_tty(|tty| tty_set_size(tty, x, y, 0, 0));
+                tc.flags |= ClientFlag::SIZECHANGED;
+                return true;
             }
             ClientRefresh::Redraw { status_only } => {
-                (*tc).flags |= ClientFlag::STATUSFORCE;
+                tc.flags |= ClientFlag::STATUSFORCE;
                 if status_only {
-                    server_status_client(&mut *tc);
+                    server_status_client(tc);
                 } else {
-                    server_redraw_client(&mut *tc);
+                    server_redraw_client(tc);
                 }
             }
+        }
+        false
+        });
+        if resized == Some(true) {
+            recalculate_sizes_now(1);
         }
     }
 }

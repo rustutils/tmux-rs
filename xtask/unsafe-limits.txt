@@ -27,7 +27,7 @@
 58 src/cmd/find.rs
 103 src/cmd/parse.rs
 62 src/cmd/queue.rs
-85 src/cmd/run.rs
+82 src/cmd/run.rs
 16 src/cmd.rs
 3 src/colour.rs
 7 src/control/notify.rs
@@ -35,9 +35,9 @@
 8 src/environ.rs
 34 src/events.rs
 5 src/ffi.rs
-55 src/file.rs
+53 src/file.rs
 1 src/format/draw.rs
-43 src/format/env.rs
+39 src/format/env.rs
 68 src/format.rs
 16 src/hooks/monitor.rs
 12 src/hooks.rs
@@ -93,7 +93,7 @@
 13 src/tmux.rs
 5 src/tty/keys.rs
 2 src/tty/term.rs
-39 src/tty.rs
+38 src/tty.rs
 5 src/utempter.rs
 2 src/wait_channel.rs
 12 src/window/border.rs
@@ -101,5 +101,5 @@
 6 src/window/names.rs
 16 src/window/ops.rs
 16 src/window/resize.rs
-180 src/window.rs
+179 src/window.rs
 51 utf8/src/lib.rs

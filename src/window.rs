@@ -27,11 +27,11 @@ use tmux_regsub::Regex;
 use tmux_style::StyleRange;
 use tmux_types::Colour;
 
-use crate::server::state::{any_client, each_client, each_client_mut, find_client, server_state};
+use crate::server::state::{any_client, each_client, each_client_mut, find_client, server_state, with_client, with_client_mut, with_client_opt};
 use crate::alerts::alerts_queue;
 use crate::arguments::{Args, args_has};
 use crate::cmd::find::CmdFindState;
-use crate::cmd::queue::{CmdqItem, ItemId, cmdq_continue, cmdq_get_client};
+use crate::cmd::queue::{CmdqItem, ItemId, cmdq_continue, cmdq_client_id};
 use crate::colour::{
     colour_palette_free, colour_palette_from_option, colour_palette_get, colour_palette_init,
 };
@@ -65,7 +65,7 @@ use crate::screen::redraw::redraw_invalidate_scene;
 use crate::screen::write::screen_write_stop_sync;
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
+    CLIENT_UNATTACHEDFLAGS, ClientFlag, ClientId, client_get_session,
     server_client_remove_pane,
 };
 use crate::server::fns::{
@@ -1668,13 +1668,12 @@ pub fn window_pane_wait_finish(wp: &mut WindowPane) {
             retval = libc::WTERMSIG(wp.status) + 128;
         }
     }
-    // SAFETY: a client the registry finds is live.
-    unsafe {
-        if let Some(c) = client.and_then(|id| client_from_id(id))
-            && (*c).session.is_none()
-        {
-            (*c).retval = retval;
-        }
+    if let Some(id) = client {
+        with_client_mut(id, |c| {
+            if c.session.is_none() {
+                c.retval = retval;
+            }
+        });
     }
     cmdq_continue(item);
 }
@@ -2485,20 +2484,24 @@ unsafe fn window_pane_input_callback(
     unsafe {
         let c = ev.client;
         let wp = window_pane_find_by_id(wp);
-        // A client that is gone (null) counts as dead.
-        let dead = c.is_null() || (*c).flags.intersects(ClientFlag::DEAD);
+        // A client that is gone counts as dead.
+        let dead = c.and_then(|c| with_client(c, |c| c.flags.intersects(ClientFlag::DEAD))).unwrap_or(true);
         if let Some(file) = file
             && (wp.is_null() || dead)
         {
-            if wp.is_null() && !c.is_null() {
-                (*c).retval = 1;
-                (*c).flags |= ClientFlag::EXIT;
+            if wp.is_null()
+                && let Some(c) = c
+            {
+                with_client_mut(c, |c| {
+                    c.retval = 1;
+                    c.flags |= ClientFlag::EXIT;
+                });
             }
             file_cancel(file);
         } else if file.is_none() || ev.closed || ev.error != 0 {
             // The item is in the client's queue, which goes with the
             // client.
-            if !c.is_null() {
+            if c.is_some() {
                 cmdq_continue(item);
             }
         } else {
@@ -2514,18 +2517,18 @@ pub unsafe fn window_pane_start_input(
     item: *mut CmdqItem,
 ) -> Result<i32, String> {
     unsafe {
-        let c: *mut Client = cmdq_get_client(item);
+        let c = cmdq_client_id(item);
 
         if !(*wp).flags.intersects(WindowPaneFlags::PANE_EMPTY) {
             return Err("pane is not empty".to_string());
         }
-        if (*c)
-            .flags
-            .intersects(ClientFlag::DEAD | ClientFlag::EXITED)
-        {
-            return Ok(1);
-        }
-        if !client_get_session(&*c).is_null() {
+        // A client that is going, or one with a session, has no input.
+        let reads = c.and_then(|c| {
+            with_client(c, |c| {
+                !c.flags.intersects(ClientFlag::DEAD | ClientFlag::EXITED) && client_get_session(c).is_null()
+            })
+        });
+        if reads != Some(true) {
             return Ok(1);
         }
 
@@ -2535,7 +2538,7 @@ pub unsafe fn window_pane_start_input(
         let (item, wp) = ((*item).id, (*wp).id);
         let key = file.clone();
         let cb: FileCb = Box::new(move |ev| window_pane_input_callback(ev, item, wp, key.get()));
-        file.set(file_read(c.as_ref(), Path::new("-"), Some(cb)));
+        file.set(with_client_opt(c, |c| file_read(c, Path::new("-"), Some(cb))));
 
         Ok(0)
     }

@@ -20,13 +20,10 @@ use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
-use crate::server::state::{each_client, live_session_count, next_session_id};
+use crate::server::state::{each_client, live_session_count, next_session_id, with_client, with_client_opt};
 use crate::cfg::CFG_FILES;
 use crate::cmd::find::CmdFindState;
-use crate::cmd::queue::{
-    CmdqItem, ItemId, cmdq_get_client, cmdq_get_event, cmdq_get_target, cmdq_get_target_client,
-    cmdq_merge_formats, item_from_id,
-};
+use crate::cmd::queue::{CmdqItem, ItemId, cmdq_client_id, cmdq_get_event, cmdq_get_target, cmdq_merge_formats, cmdq_target_client_id, item_from_id};
 use crate::cmd::{cmd_mouse_pane, cmd_stringify_argv};
 use crate::ffi::{function_name, opt_as_ptr};
 use crate::format::env::{format_engine_expand, format_until_nul};
@@ -41,7 +38,7 @@ use crate::paste::{PasteBuffer, paste_get_top};
 use crate::proc::proc_get_peer_uid;
 use crate::screen::Screen;
 use crate::server::client::{
-    Client, ClientFlag, ClientId, client_from_id, client_get_last_session, client_get_session,
+    Client, ClientFlag, ClientId, client_get_last_session, client_get_session,
     client_to_id, server_client_is_default_key_table,
 };
 use crate::server::{MARKED_PANE, server_check_marked};
@@ -160,9 +157,9 @@ pub unsafe fn format_create_add_item(ft: &mut FormatTree, item: *mut CmdqItem) {
     unsafe {
         let event = cmdq_get_event(item);
         let m = &event.m;
-        let c = cmdq_get_client(item);
-
-        if !c.is_null() && (*c).flags.intersects(ClientFlag::READONLY) {
+        let read_only = cmdq_client_id(item)
+            .and_then(|id| with_client(id, |c| c.flags.intersects(ClientFlag::READONLY)));
+        if read_only == Some(true) {
             ft.flags |= FormatFlags::FORMAT_NOJOBS;
         }
         cmdq_merge_formats(item, ft);
@@ -232,23 +229,28 @@ pub unsafe fn format_log_debug(ft: &FormatTree, prefix: &str) {
 /// The registries must hold valid entities, and nothing may change
 /// them while the variable runs.
 pub unsafe fn format_var_value(ft: &FormatTree, get: vars::VarFn) -> format_table_type {
-    // SAFETY: the entities live in their registries for this call, and
-    // no variable changes them.
-    let vars = unsafe {
-        vars::Vars {
-            kind: ft.type_,
-            session: ft.s.and_then(|id| session_from_id(id)).map(|s| &*s),
-            winlink: ft.wl,
-            window: ft.w.and_then(|id| window_from_id(id)).map(|w| &*w),
-            pane: ft.wp.and_then(|id| pane_from_id(id)).map(|wp| &*wp),
-            client: ft.c.and_then(|id| client_from_id(id)).map(|c| &*c),
-            creator: ft.client.and_then(|id| client_from_id(id)).map(|c| &*c),
-            buffer: ft.pb.as_ref(),
-            mouse: &ft.m,
-            host: &ServerVars,
-        }
-    };
-    get(&vars)
+    // The clients are lent for the call.
+    with_client_opt(ft.c, |client| {
+        with_client_opt(ft.client, |creator| {
+            // SAFETY: the entities live in their registries for this
+            // call, and no variable changes them.
+            let vars = unsafe {
+                vars::Vars {
+                    kind: ft.type_,
+                    session: ft.s.and_then(|id| session_from_id(id)).map(|s| &*s),
+                    winlink: ft.wl,
+                    window: ft.w.and_then(|id| window_from_id(id)).map(|w| &*w),
+                    pane: ft.wp.and_then(|id| pane_from_id(id)).map(|wp| &*wp),
+                    client,
+                    creator,
+                    buffer: ft.pb.as_ref(),
+                    mouse: &ft.m,
+                    host: &ServerVars,
+                }
+            };
+            get(&vars)
+        })
+    })
 }
 
 /// The cells window-active-style and window-style make for pane `wp`
@@ -697,16 +699,17 @@ pub unsafe fn format_single_from_state(
 /// Expand a single string using target.
 pub unsafe fn format_single_from_target(item: *mut CmdqItem, fmt: &[u8]) -> Vec<u8> {
     unsafe {
-        let tc = cmdq_get_target_client(item);
         let fs = cmdq_get_target(item);
-        format_single(
-            item,
-            fmt,
-            tc.as_ref(),
-            (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()),
-            (*fs).wl,
-            (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()),
-        )
+        with_client_opt(cmdq_target_client_id(item), |tc| {
+            format_single(
+                item,
+                fmt,
+                tc,
+                (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()),
+                (*fs).wl,
+                (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()),
+            )
+        })
     }
 }
 
@@ -720,12 +723,9 @@ pub unsafe fn format_create_defaults(
 ) -> FormatTree {
     unsafe {
         let mut ft = if !item.is_null() {
-            format_create(
-                cmdq_get_client(item).as_ref(),
-                item,
-                FORMAT_NONE,
-                FormatFlags::empty(),
-            )
+            with_client_opt(cmdq_client_id(item), |creator| {
+                format_create(creator, item, FORMAT_NONE, FormatFlags::empty())
+            })
         } else {
             format_create(None, item, FORMAT_NONE, FormatFlags::empty())
         };
@@ -746,9 +746,9 @@ pub unsafe fn format_create_from_state(
 /// Create and add defaults using target.
 pub unsafe fn format_create_from_target(item: *mut CmdqItem) -> FormatTree {
     unsafe {
-        let tc = cmdq_get_target_client(item);
-
-        format_create_from_state(item, tc.as_ref(), cmdq_get_target(item))
+        with_client_opt(cmdq_target_client_id(item), |tc| {
+            format_create_from_state(item, tc, cmdq_get_target(item))
+        })
     }
 }
 

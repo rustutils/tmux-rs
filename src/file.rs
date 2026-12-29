@@ -28,7 +28,7 @@ use tmux_protocol::{
     MsgWriteDone, MsgWriteOpen, MsgWriteReady,
 };
 
-use crate::server::state::with_client;
+use crate::server::state::{client_exists, with_client};
 use crate::compat::imsg::{IMSG_HEADER_SIZE, MAX_IMSGSIZE, Message};
 use crate::libc::{
     E2BIG, EBADF, EINTR, EINVAL, EIO, O_APPEND, O_CREAT, O_NONBLOCK, O_RDONLY,
@@ -36,7 +36,7 @@ use crate::libc::{
 };
 use crate::proc::{PeerId, proc_send};
 use crate::server::client::{
-    Client, ClientFlag, ClientId, client_from_id, server_client_free_when_done,
+    Client, ClientFlag, ClientId, server_client_free_when_done,
     server_client_get_cwd,
 };
 
@@ -54,7 +54,7 @@ pub struct FileKey {
 /// (`closed`) that the file is done.
 pub struct FileEvent<'a> {
     /// The file's client: null when it has none or it is gone.
-    pub client: *mut Client,
+    pub client: Option<ClientId>,
     pub path: &'a Path,
     pub error: i32,
     pub closed: bool,
@@ -161,12 +161,16 @@ fn file_create_with_client(c: Option<&Client>, stream: i32, notify: FileNotify) 
     file_create(FileKey { client: c.map(|c| c.id), stream }, peer, notify)
 }
 
-/// The file's client, or null when it has none or the client is gone.
-///
-/// # Safety
-/// `cf` must be a valid file.
-unsafe fn file_client(cf: *const ClientFile) -> *mut Client {
-    unsafe { (*cf).key.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut()) }
+/// The client of a file with `key`, None when it has none or the client
+/// is gone.
+fn file_client(key: FileKey) -> Option<ClientId> {
+    key.client.filter(|&id| client_exists(id))
+}
+
+/// Whether the client of a file with `key` reports the end of a write
+/// itself.
+fn file_client_acks(key: FileKey) -> bool {
+    key.client.and_then(|id| with_client(id, |c| c.flags.intersects(ClientFlag::WRITE_ACK))) == Some(true)
 }
 
 /// Whether the file belongs to a client that is dead or gone.
@@ -190,11 +194,11 @@ fn file_free(key: FileKey) {
     // SAFETY: the file is valid until dropped here; its client is looked
     // up by ID, so it is valid or null.
     unsafe {
-        let c = file_client(&*cf);
+        let c = file_client(cf.key);
         drop(cf);
         // A lost client may have waited for its last file.
-        if !c.is_null() {
-            server_client_free_when_done(&*c);
+        if let Some(c) = c {
+            with_client(c, |c| server_client_free_when_done(c));
         }
     }
 }
@@ -211,7 +215,7 @@ unsafe fn file_fire(key: FileKey, closed: bool) {
         let mut buffer = std::mem::take(&mut (*cf).buffer);
         let path = (*cf).path.clone();
         cb(FileEvent {
-            client: file_client(cf),
+            client: file_client(key),
             path: &path,
             error: (*cf).error,
             closed,
@@ -252,7 +256,7 @@ pub unsafe fn file_get_path(c: Option<&Client>, file: &Path) -> PathBuf {
         } else {
             // Joined with a / even after a directory that ends in one, as
             // 3.8 joins them.
-            let mut path = OsStringExt::into_vec(server_client_get_cwd(c.map_or(std::ptr::null(), std::ptr::from_ref), null_mut()).into_os_string());
+            let mut path = OsStringExt::into_vec(server_client_get_cwd(c.map(|c| c.id), null_mut()).into_os_string());
             path.push(b'/');
             path.extend_from_slice(file.as_os_str().as_bytes());
             PathBuf::from(OsString::from_vec(path))
@@ -527,8 +531,7 @@ pub unsafe fn file_push(key: FileKey) {
             );
             // A client with WRITE_ACK reports completion (and any write
             // error) with MSG_WRITE_DONE, see file_write_done.
-            let c = file_client(cf);
-            if c.is_null() || !(*c).flags.intersects(ClientFlag::WRITE_ACK) {
+            if !file_client_acks(key) {
                 file_fire_done(key);
             }
         }
@@ -913,8 +916,7 @@ pub unsafe fn file_write_done(id: ClientId, msg: &Message<'_>) -> i32 {
         let Some(cf) = file_ptr(key) else {
             return 0;
         };
-        let c = file_client(cf);
-        if c.is_null() || !(*c).flags.intersects(ClientFlag::WRITE_ACK) {
+        if !file_client_acks(key) {
             return 0;
         }
 

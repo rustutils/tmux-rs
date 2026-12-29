@@ -181,7 +181,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
                 let expanded = format_single(item, template, c.as_ref(), null_mut(), None, null_mut());
                 path_from_bytes(expanded.as_slice())
             }
-            None => server_client_get_cwd(c, null_mut()),
+            None => server_client_get_cwd(client_to_id(c), null_mut()),
         };
 
         // If this is a new client, check for nesting and save the

@@ -71,11 +71,11 @@ use crate::screen::write::{
     ScreenPen, WriteTarget, screen_write_start_sync, screen_write_stop_sync,
 };
 use crate::server::client::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, client_from_id,
+    CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, 
     client_get_session,
 };
 use crate::server::fns::{server_redraw_window_borders, server_status_window};
-use crate::server::state::{each_client, each_client_mut, with_client_mut};
+use crate::server::state::{each_client, each_client_mut, with_client, with_client_mut};
 use crate::session::{session_from_id, session_has};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::tty::term::TtyCodeCode;
@@ -445,10 +445,12 @@ unsafe fn input_effect(
                 let clip = CString::new(clip).unwrap_or_default();
                 if wp.is_null() {
                     // A popup: the clipboard of the client that shows it.
-                    let Some(c) = target.client.and_then(|id| client_from_id(id)) else {
+                    let set = target.client.and_then(|id| {
+                        with_client(id, |c| c.with_tty(|tty| tty_set_selection(tty, clip.as_bytes(), &data)))
+                    });
+                    if set.is_none() {
                         return;
-                    };
-                    (*c).with_tty(|tty| tty_set_selection(tty, clip.as_bytes(), &data));
+                    }
                     paste_add(None, data);
                     return;
                 }

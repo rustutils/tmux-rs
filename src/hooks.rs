@@ -40,7 +40,7 @@ use crate::cmd::find::{
 };
 use crate::cmd::parse::{CmdParseResult, cmd_parse_from_string};
 use crate::cmd::queue::{
-    CmdqItem, CmdqStateFlags, SharedCmdqState, cmdq_add_formats, cmdq_append, cmdq_get_client,
+    CmdqItem, CmdqStateFlags, SharedCmdqState, cmdq_add_formats, cmdq_append, cmdq_client_id,
     cmdq_get_command, cmdq_get_event, cmdq_get_flags, cmdq_get_target, cmdq_insert_after,
     cmdq_new_state, cmdq_running,
 };
@@ -57,10 +57,11 @@ use crate::options::{
     OptionTableEntry, Options, options_get_mut, options_get_string, options_search,
 };
 use crate::server::CURRENT_TIME;
-use crate::server::client::{ClientId, client_from_id, client_to_id};
+use crate::server::client::{ClientId};
 use crate::session::session_from_id;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::window::{pane_from_id, winlink_window};
+use crate::server::state::{client_exists, with_client_opt};
 
 pub mod monitor;
 
@@ -91,10 +92,11 @@ unsafe fn hooks_parse(hd: &HookData, fs: &CmdFindState, value: &str) -> CmdParse
         }
         let s = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let c = hd.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let mut ft = format_create_defaults(null_mut(), c.as_ref(), s, fs.wl, wp);
-        format_merge(&mut ft, &hd.formats);
-        let expanded = format_expand(&ft, value.as_bytes());
+        let expanded = with_client_opt(hd.client, |c| {
+            let mut ft = format_create_defaults(null_mut(), c, s, fs.wl, wp);
+            format_merge(&mut ft, &hd.formats);
+            format_expand(&ft, value.as_bytes())
+        });
         cmd_parse_from_string(expanded.as_slice(), None)
     }
 }
@@ -221,11 +223,8 @@ pub(crate) unsafe fn hooks_insert_event(
             return;
         }
 
-        let c = payload
-            .get_client("client")
-            .and_then(|id| client_from_id(id))
-            .unwrap_or(null_mut());
-        let mut ft = format_create(c.as_ref(), item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
+        let c = payload.get_client("client").filter(|&id| client_exists(id));
+        let mut ft = with_client_opt(c, |c| format_create(c, item, FORMAT_NONE, FormatFlags::FORMAT_NOJOBS));
         for (key, value) in payload.formats("hook_") {
             format_add!(&mut ft, &key, "{}", value);
         }
@@ -237,7 +236,7 @@ pub(crate) unsafe fn hooks_insert_event(
             fs: CmdFindState::cleared(CmdFindFlags::empty()),
             formats: ft,
             oo,
-            client: client_to_id(c),
+            client: c,
             expand,
         };
         payload_get_target(payload, &mut hd.fs);
@@ -314,7 +313,7 @@ pub unsafe fn hooks_run(item: *mut CmdqItem, name: &str) {
             fs: CmdFindState::default(),
             formats: format_create(None, null_mut(), 0, FormatFlags::FORMAT_NOJOBS),
             oo: null_mut(),
-            client: client_to_id(cmdq_get_client(item)),
+            client: cmdq_client_id(item),
             expand: false,
         };
         cmd_find_copy_state(&mut hd.fs, &*cmdq_get_target(item));
