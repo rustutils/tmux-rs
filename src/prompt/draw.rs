@@ -201,7 +201,7 @@ unsafe fn prompt_state_format_tree(fs: *mut CmdFindState) -> FormatTree {
         if !fs.is_null() && cmd_find_valid_state(&*fs) {
             format_create_from_state(null_mut(), None, fs)
         } else {
-            format_create_defaults(null_mut(), None, None, None, null_mut())
+            format_create_defaults(null_mut(), None, None, None, None)
         }
     }
 }

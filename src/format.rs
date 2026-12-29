@@ -14,18 +14,18 @@
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
-use std::ptr::{NonNull, null_mut};
+use std::ptr::{null_mut};
 
 use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
-use crate::server::state::{each_client, live_session_count, next_session_id, session_exists, session_is_alive, window_exists, with_client, with_client_opt, with_session, with_session_opt, with_window, with_window_opt};
+use crate::server::state::{each_client, live_session_count, next_session_id, pane_exists, session_exists, session_is_alive, window_exists, with_client, with_client_opt, with_pane, with_pane_opt, with_session, with_session_opt, with_window, with_window_opt};
 use crate::cfg::CFG_FILES;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::queue::{CmdqItem, ItemId, cmdq_client_id, cmdq_get_event, cmdq_get_target, cmdq_merge_formats, cmdq_target_client_id, item_from_id};
 use crate::cmd::{cmd_mouse_pane, cmd_stringify_argv};
-use crate::ffi::{function_name, opt_as_ptr};
+use crate::ffi::{function_name};
 use crate::format::env::{format_engine_expand, format_until_nul};
 use crate::global::with_links;
 use crate::keys::mouse::MouseEvent;
@@ -46,8 +46,7 @@ use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_S_OPTIONS, START_TIME, getversion, socket_path, user_name};
 use crate::window::names::parse_window_name;
 use crate::window::state::WindowState;
-use crate::window::mode::window_pane_mode_run;
-use crate::window::{PaneId, Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, pane_from_id, window_active_pane, window_linked_anywhere, window_linked_sessions, winlink_get};
+use crate::window::{PaneId, Window, WindowId, WindowMode, WindowPane, WindowPaneFlags, pane_options, pane_window, window_active, window_linked_anywhere, window_linked_sessions, winlink_get};
 
 pub mod draw;
 pub mod env;
@@ -223,23 +222,21 @@ pub unsafe fn format_var_value(ft: &FormatTree, get: vars::VarFn) -> format_tabl
     // The clients, the session and the window are lent for the call.
     with_client_opt(ft.c, |client| {
         with_client_opt(ft.client, |creator| with_session_opt(ft.s, |session| with_window_opt(ft.w, |window| {
-            // SAFETY: the pane lives in its registry for this call, and
-            // no variable changes it.
-            let vars = unsafe {
-                vars::Vars {
+            with_pane_opt(ft.wp, |pane| {
+                let vars = vars::Vars {
                     kind: ft.type_,
                     session,
                     winlink: ft.wl,
                     window,
-                    pane: ft.wp.and_then(|id| pane_from_id(id)).map(|wp| &*wp),
+                    pane,
                     client,
                     creator,
                     buffer: ft.pb.as_ref(),
                     mouse: &ft.m,
                     host: &ServerVars,
-                }
-            };
-            get(&vars)
+                };
+                get(&vars)
+            })
         })))
     })
 }
@@ -249,18 +246,17 @@ pub unsafe fn format_var_value(ft: &FormatTree, get: vars::VarFn) -> format_tabl
 /// its style's `dim=`.
 ///
 /// # Safety
-/// `wp` must be a valid pane of a valid window. Nothing in it is
-/// changed.
-pub unsafe fn format_pane_styles(wp: *mut WindowPane) -> ((GridCell, u32), (GridCell, u32)) {
+/// `wp` must be a pane of a valid window. Nothing in it is changed.
+pub unsafe fn format_pane_styles(wp: PaneId) -> ((GridCell, u32), (GridCell, u32)) {
     unsafe {
-        let oo = (*wp).options;
+        let oo = pane_options(wp);
         let mut ft = format_create(
             None,
             null_mut(),
-            (FORMAT_PANE | (*wp).id) as i32,
+            (FORMAT_PANE | wp.0) as i32,
             FormatFlags::FORMAT_NOJOBS,
         );
-        format_defaults(&mut ft, None, None, None, NonNull::new(wp));
+        format_defaults(&mut ft, None, None, None, Some(wp));
         let mut active = crate::tty::tty_window_default_style(wp);
         let active_dim = style_add(&mut active, oo, "window-active-style", Some(&ft)).dim;
         let mut normal = crate::tty::tty_window_default_style(wp);
@@ -459,7 +455,7 @@ impl vars::VarsHost for ServerVars {
         WORKING.set(true);
         // SAFETY: the pane is live, and working the styles out changes
         // nothing in it.
-        let ((active, _), (normal, _)) = unsafe { format_pane_styles((&raw const *wp).cast_mut()) };
+        let ((active, _), (normal, _)) = unsafe { format_pane_styles(PaneId(wp.id)) };
         WORKING.set(false);
         (active, normal)
     }
@@ -506,10 +502,11 @@ impl vars::VarsHost for ServerVars {
         Timestamp::now()
     }
 
-    fn mouse_pane(&self, m: &MouseEvent) -> Option<&WindowPane> {
-        // SAFETY: the pane is in its registry for the lookup this host
-        // answers, and nothing changes it meanwhile.
-        unsafe { cmd_mouse_pane(m).map(|mp| &*mp.wp.as_ptr()) }
+    fn with_mouse_pane(&self, m: &MouseEvent, f: &mut dyn FnMut(&WindowPane)) {
+        // SAFETY: finding the pane of a mouse event follows IDs only.
+        if let Some(mp) = unsafe { cmd_mouse_pane(m) } {
+            with_pane(mp.wp, |wp| f(wp));
+        }
     }
 
     fn copy_mode<'a>(&self, wp: &'a WindowPane) -> Option<&'a copy::CopyMode> {
@@ -648,7 +645,7 @@ pub unsafe fn format_single(
     c: Option<&Client>,
     s: Option<SessionId>,
     wl: Option<WinlinkId>,
-    wp: *mut WindowPane,
+    wp: Option<PaneId>,
 ) -> Vec<u8> {
     unsafe {
         let ft = format_create_defaults(item, c, s, wl, wp);
@@ -673,7 +670,7 @@ pub unsafe fn format_single_from_state(
             c,
             (*fs).s,
             (*fs).wl,
-            (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()),
+            (*fs).wp,
         )
     }
 }
@@ -689,7 +686,7 @@ pub unsafe fn format_single_from_target(item: *mut CmdqItem, fmt: &[u8]) -> Vec<
                 tc,
                 (*fs).s,
                 (*fs).wl,
-                (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()),
+                (*fs).wp,
             )
         })
     }
@@ -701,7 +698,7 @@ pub unsafe fn format_create_defaults(
     c: Option<&Client>,
     s: Option<SessionId>,
     wl: Option<WinlinkId>,
-    wp: *mut WindowPane,
+    wp: Option<PaneId>,
 ) -> FormatTree {
     unsafe {
         let mut ft = if !item.is_null() {
@@ -711,7 +708,7 @@ pub unsafe fn format_create_defaults(
         } else {
             format_create(None, item, FORMAT_NONE, FormatFlags::empty())
         };
-        format_defaults(&mut ft, c, s, wl, NonNull::new(wp));
+        format_defaults(&mut ft, c, s, wl, wp);
         ft
     }
 }
@@ -722,7 +719,7 @@ pub unsafe fn format_create_from_state(
     c: Option<&Client>,
     fs: *mut CmdFindState,
 ) -> FormatTree {
-    unsafe { format_create_defaults(item, c, (*fs).s, (*fs).wl, (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())) }
+    unsafe { format_create_defaults(item, c, (*fs).s, (*fs).wl, (*fs).wp) }
 }
 
 /// Create and add defaults using target.
@@ -740,84 +737,82 @@ pub unsafe fn format_defaults(
     c: Option<&Client>,
     s: Option<SessionId>,
     wl: Option<WinlinkId>,
-    wp: Option<NonNull<WindowPane>>,
+    wp: Option<PaneId>,
 ) {
-    unsafe {
-        // A session that has been freed counts as none.
-        let mut s = s.filter(|&id| session_exists(id));
-        let mut wl = wl.and_then(winlink_get);
-        let mut wp = opt_as_ptr(wp);
+    // A session that has been freed counts as none.
+    let mut s = s.filter(|&id| session_exists(id));
+    let mut wl = wl.and_then(winlink_get);
+    let mut wp = wp.filter(|&id| pane_exists(id));
 
-        if let Some(c) = c
-            && !c.name.is_empty()
-        {
-            log_debug!("{}: c={}", function_name!(), c.name);
-        } else {
-            log_debug!("{}: c=none", function_name!());
-        }
-        if let Some(s) = s {
-            log_debug!("{}: s=${}", function_name!(), s.0);
-        } else {
-            log_debug!("{}: s=none", function_name!());
-        }
-        if let Some(wl) = wl {
-            log_debug!("{}: wl={}", function_name!(), wl.idx);
-        } else {
-            log_debug!("{}: wl=none", function_name!());
-        }
-        if !wp.is_null() {
-            log_debug!("{}: wp=%%{}", function_name!(), (*wp).id);
-        } else {
-            log_debug!("{}: wp=none", function_name!());
-        }
+    if let Some(c) = c
+        && !c.name.is_empty()
+    {
+        log_debug!("{}: c={}", function_name!(), c.name);
+    } else {
+        log_debug!("{}: c=none", function_name!());
+    }
+    if let Some(s) = s {
+        log_debug!("{}: s=${}", function_name!(), s.0);
+    } else {
+        log_debug!("{}: s=none", function_name!());
+    }
+    if let Some(wl) = wl {
+        log_debug!("{}: wl={}", function_name!(), wl.idx);
+    } else {
+        log_debug!("{}: wl=none", function_name!());
+    }
+    if let Some(wp) = wp {
+        log_debug!("{}: wp=%%{}", function_name!(), wp.0);
+    } else {
+        log_debug!("{}: wp=none", function_name!());
+    }
 
-        if let Some(c) = c
-            && s.is_some()
-            && client_session(c) != s
-        {
-            log_debug!("{}: session does not match", function_name!());
-        }
+    if let Some(c) = c
+        && s.is_some()
+        && client_session(c) != s
+    {
+        log_debug!("{}: session does not match", function_name!());
+    }
 
-        ft.type_ = if !wp.is_null() {
-            FormatType::Pane
-        } else if wl.is_some() {
-            FormatType::Window
-        } else if s.is_some() {
-            FormatType::Session
-        } else {
-            FormatType::Unknown
-        };
+    ft.type_ = if wp.is_some() {
+        FormatType::Pane
+    } else if wl.is_some() {
+        FormatType::Window
+    } else if s.is_some() {
+        FormatType::Session
+    } else {
+        FormatType::Unknown
+    };
 
-        if s.is_none()
-            && let Some(c) = c
-        {
-            s = client_session(c);
-        }
-        if wl.is_none() {
-            wl = session_curw_id(s).and_then(winlink_get);
-        }
-        if wp.is_null()
-            && let Some(wl) = wl
-        {
-            wp = window_active_pane(wl.window);
-        }
+    if s.is_none()
+        && let Some(c) = c
+    {
+        s = client_session(c);
+    }
+    if wl.is_none() {
+        wl = session_curw_id(s).and_then(winlink_get);
+    }
+    if wp.is_none()
+        && let Some(wl) = wl
+    {
+        wp = window_active(wl.window);
+    }
 
-        if let Some(c) = c {
-            format_defaults_client(ft, c);
-        }
-        if s.is_some() {
-            ft.s = s;
-        }
-        if let Some(wl) = wl {
-            format_defaults_winlink(ft, wl);
-        }
-        if !wp.is_null() {
-            format_defaults_pane(ft, wp);
-        }
+    if let Some(c) = c {
+        format_defaults_client(ft, c);
+    }
+    if s.is_some() {
+        ft.s = s;
+    }
+    if let Some(wl) = wl {
+        format_defaults_winlink(ft, wl);
+    }
+    if let Some(wp) = wp {
+        format_defaults_pane(ft, wp);
+    }
 
-        if let Some(pb) = paste_get_top() {
-            format_defaults_paste_buffer(ft, pb);
-        }
+    if let Some(pb) = paste_get_top() {
+        format_defaults_paste_buffer(ft, pb);
     }
 }
 
@@ -843,21 +838,27 @@ pub fn format_defaults_winlink(ft: &mut FormatTree, wl: Winlink) {
 }
 
 /// Set default format keys for a window pane.
-pub unsafe fn format_defaults_pane(ft: &mut FormatTree, wp: *mut WindowPane) {
-    unsafe {
-        if ft.w.is_none() {
-            format_defaults_window(ft, if wp.is_null() { None } else { (*wp).window });
-        }
-        ft.wp = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
+pub fn format_defaults_pane(ft: &mut FormatTree, wp: PaneId) {
+    if ft.w.is_none() {
+        format_defaults_window(ft, pane_window(wp));
+    }
+    ft.wp = Some(wp);
 
-        if !ft.flags.intersects(FormatFlags::FORMAT_NOMODE)
-            && window_pane_mode_run(wp, |mode, ctx| mode.formats(ctx, ft)).is_none()
-        {
+    if ft.flags.intersects(FormatFlags::FORMAT_NOMODE) {
+        return;
+    }
+    // The mode is read where it is, so this also works while a variable
+    // of the pane is worked out (the styles of pane_fg and pane_bg).
+    with_pane(wp, |wp| {
+        let Some(wme) = wp.mode() else { return };
+        match wme.imp.as_deref() {
+            // SAFETY: the mode is in its entry, so nothing else runs it.
+            Some(imp) => unsafe { imp.formats(&wme.ctx(), ft) },
             // A copy mode lent out while it runs a command still gives
             // its formats, as in 3.8.
-            copy::window_copy_lent_formats(wp, ft);
+            None => copy::window_copy_lent_formats(wme.id, ft),
         }
-    }
+    });
 }
 
 /// Set default format keys for paste buffer.

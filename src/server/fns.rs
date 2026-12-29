@@ -27,14 +27,14 @@ use crate::proc::proc_send;
 use crate::screen::ModeFlag;
 use crate::screen::write::ScreenPen;
 use crate::server::client::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, client_session, clients_moved, server_client_set_session};
-use crate::server::state::{live_client_ids, live_session_ids, with_client_mut, with_session};
+use crate::server::state::{live_client_ids, live_session_ids, with_client_mut, with_pane, with_pane_mut, with_session};
 use crate::session::{SessionId, session_attach, session_curw_id, session_destroy, session_detach, session_group_contains, session_group_count, session_group_sessions, session_has, session_next_session, session_options, session_previous_session, session_renumber_windows, session_select};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::timestamp::Timestamp;
 use crate::tty::term::{TtyCodeCode, tty_term_string};
 use crate::tty::{tty_raw, tty_stop_tty};
 use crate::window::resize::recalculate_sizes;
-use crate::window::{WindowId, WindowPane, WindowPaneFlags, pane_window_id, window_add_ref, window_pane_ids, window_pop_zoom, window_push_zoom, window_remove_pane, window_remove_ref, window_unzoom, winlink_find_by_index, winlink_find_by_window, winlink_get, winlink_of, winlink_remove, winlink_remove_flags, winlink_window_id};
+use crate::window::{PaneId, WindowId, WindowPaneFlags, pane_has_flags, pane_options, pane_screen, pane_set_flags, pane_window_id, window_add_ref, window_pane_ids, window_pop_zoom, window_push_zoom, window_remove_pane, window_remove_ref, window_unzoom, winlink_find_by_index, winlink_find_by_window, winlink_get, winlink_of, winlink_remove, winlink_remove_flags, winlink_window_id};
 use crate::tmux::GLOBAL_S_OPTIONS;
 
 pub fn server_redraw_client(c: &mut Client) {
@@ -187,7 +187,7 @@ pub unsafe fn server_lock_client(c: &mut Client) {
     }
 }
 
-pub unsafe fn server_kill_pane(wp: *mut WindowPane) {
+pub unsafe fn server_kill_pane(wp: PaneId) {
     unsafe {
         let w = pane_window_id(wp);
 
@@ -196,7 +196,7 @@ pub unsafe fn server_kill_pane(wp: *mut WindowPane) {
             recalculate_sizes();
         } else {
             // A pane floating over the zoom goes and leaves it zoomed.
-            let over = (*wp).flags.intersects(WindowPaneFlags::PANE_FLOATOVERZOOM);
+            let over = pane_has_flags(wp, WindowPaneFlags::PANE_FLOATOVERZOOM);
             window_push_zoom(w, false, over);
             window_remove_pane(w, wp);
             window_pop_zoom(w);
@@ -330,9 +330,9 @@ pub unsafe fn server_unlink_window(s: SessionId, wl: WinlinkId) {
 ///
 /// # Safety
 /// `wp` must be a valid pane in a valid window.
-unsafe fn server_fire_pane_exit(name: &str, wp: *mut WindowPane) {
+unsafe fn server_fire_pane_exit(name: &str, wp: PaneId) {
     unsafe {
-        let status = (*wp).status;
+        let status = with_pane(wp, |wp| wp.status).unwrap_or(0);
         let mut payload = crate::events::payload_for_pane(wp);
         if WIFEXITED(status) {
             payload.set_int("exit_status", WEXITSTATUS(status));
@@ -346,65 +346,72 @@ unsafe fn server_fire_pane_exit(name: &str, wp: *mut WindowPane) {
     }
 }
 
-pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
+pub unsafe fn server_destroy_pane(wp: PaneId, notify: i32) {
     unsafe {
         let w = pane_window_id(wp);
-        let sx = (*wp).term.base.size_x();
-        let sy = (*wp).term.base.size_y();
+        let Some(base) = pane_screen(wp) else { return };
+        let (sx, sy) = (base.borrow().size_x(), base.borrow().size_y());
 
-        if (*wp).fd != -1 {
-            #[cfg(feature = "utempter")]
-            {
-                utempter_remove_record((*wp).fd);
+        let status = with_pane_mut(wp, |wp| {
+            if wp.fd != -1 {
+                #[cfg(feature = "utempter")]
+                {
+                    utempter_remove_record(wp.fd);
+                }
+                wp.event_read = None;
+                wp.event_write = None;
+                close(wp.fd);
+                wp.fd = -1;
             }
-            (*wp).event_read = None;
-            (*wp).event_write = None;
-            close((*wp).fd);
-            (*wp).fd = -1;
-        }
+            wp.status
+        })
+        .unwrap_or(0);
 
-        let remain_on_exit = options_get_number((*wp).options, "remain-on-exit");
-        if remain_on_exit != 0 && !(*wp).flags.intersects(WindowPaneFlags::PANE_STATUSREADY) {
+        let remain_on_exit = options_get_number(pane_options(wp), "remain-on-exit");
+        if remain_on_exit != 0 && !pane_has_flags(wp, WindowPaneFlags::PANE_STATUSREADY) {
             return;
         }
 
         // on and key always stay, failed and failed-key after a failure.
         // key and failed-key close at a key (server_client_handle_dead_key).
         if (1..=4).contains(&remain_on_exit)
-            && !((remain_on_exit == 2 || remain_on_exit == 4)
-                && WIFEXITED((*wp).status)
-                && WEXITSTATUS((*wp).status) == 0)
+            && !((remain_on_exit == 2 || remain_on_exit == 4) && WIFEXITED(status) && WEXITSTATUS(status) == 0)
         {
-            if (*wp).flags.intersects(WindowPaneFlags::PANE_STATUSDRAWN) {
+            if pane_has_flags(wp, WindowPaneFlags::PANE_STATUSDRAWN) {
                 return;
             }
-            (*wp).flags |= WindowPaneFlags::PANE_STATUSDRAWN;
-
-            (*wp).dead_time = Timestamp::now();
+            with_pane_mut(wp, |wp| {
+                wp.flags |= WindowPaneFlags::PANE_STATUSDRAWN;
+                wp.dead_time = Timestamp::now();
+            });
             if notify != 0 {
                 server_fire_pane_exit("pane-died", wp);
             }
 
-            let s = options_get_string((*wp).options, "remain-on-exit-format");
+            let s = options_get_string(pane_options(wp), "remain-on-exit-format");
             if !s.is_empty() {
                 let mut pen = ScreenPen::pane(wp);
-                let mut w = pen.writer(&mut (*wp).term.base);
-                w.scroll_region(0, sy.wrapping_sub(1));
-                w.cursor_move(Some(0), sy.checked_sub(1), false);
-                w.linefeed(true, 8);
+                {
+                    let mut base = base.borrow_mut();
+                    let mut w = pen.writer(&mut base);
+                    w.scroll_region(0, sy.wrapping_sub(1));
+                    w.cursor_move(Some(0), sy.checked_sub(1), false);
+                    w.linefeed(true, 8);
+                }
 
                 // The option may hold bytes that are not UTF-8, which
                 // are expanded and drawn as they are. The expansion
                 // reads the pane, so no writer is held over it.
-                let expanded = format_single(null_mut(), s.to_bytes(), None, None, None, wp);
-                let mut w = pen.writer(&mut (*wp).term.base);
+                let expanded = format_single(null_mut(), s.to_bytes(), None, None, None, Some(wp));
+                let mut base = base.borrow_mut();
+                let mut w = pen.writer(&mut base);
                 format_draw(&mut w, &GRID_DEFAULT_CELL, sx, expanded.as_slice(), None, false);
 
                 w.finish();
             }
-            (*wp).term.base.mode &= !ModeFlag::MODE_CURSOR;
+            base.borrow_mut().mode &= !ModeFlag::MODE_CURSOR;
 
-            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
             return;
         }
 
@@ -412,7 +419,7 @@ pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
             server_fire_pane_exit("pane-exited", wp);
         }
 
-        let over = (*wp).flags.intersects(WindowPaneFlags::PANE_FLOATOVERZOOM);
+        let over = pane_has_flags(wp, WindowPaneFlags::PANE_FLOATOVERZOOM);
         window_push_zoom(w, false, over);
         window_remove_pane(w, wp);
 

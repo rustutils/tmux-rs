@@ -23,13 +23,13 @@ use crate::keys::codes::KEYC_MASK_MODIFIERS;
 use crate::links::Winlink;
 use crate::paste::PasteBuffer;
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, ClientFlag, ClientId};
-use crate::server::state::{each_client, live_session_ids, with_session, with_window};
+use crate::server::state::{each_client, live_session_ids, with_pane, with_session, with_window};
 use crate::session::{Session, SessionId, session_windows};
 use crate::sort::{
     BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria, WinlinkKey, sort_by,
     would_window_tree_swap,
 };
-use crate::window::{PaneId, WindowId, WindowPane, window_panes};
+use crate::window::{PaneId, WindowId, window_panes};
 
 /// Paste buffers, given newest first, sorted by `criteria`.
 pub fn sort_buffers(buffers: Vec<PasteBuffer>, criteria: &SortCriteria) -> Vec<PasteBuffer> {
@@ -93,27 +93,28 @@ pub fn sort_get_sessions(criteria: &SortCriteria) -> Vec<SessionId> {
 ///
 /// # Safety
 /// `w` must be a valid window whose panes are valid.
-pub unsafe fn sort_get_panes_window(w: WindowId, criteria: &SortCriteria) -> Vec<*mut WindowPane> {
-    unsafe {
-        let mut l: Vec<(PaneKey, *mut WindowPane)> = window_panes(w)
-            .zip(0u32..)
-            .map(|(wp, index)| {
-                let key = PaneKey {
-                    id: (*wp).id,
-                    active_point: (*wp).active_point,
-                    size: u64::from((*wp).sx) * u64::from((*wp).sy),
-                    index,
-                    // Floating panes by their place in the stack, tiled
-                    // ones under all of them (`window_pane_zindex`).
-                    z: with_window(w, |w| w.state.zindex(PaneId((*wp).id))).flatten().unwrap_or(0),
-                    title: (*(*wp).active_screen()).title.to_string_lossy().into_owned(),
-                };
-                (key, wp)
-            })
-            .collect();
-        sort_by(&mut l, criteria, |(key, _)| key);
-        l.into_iter().map(|(_, wp)| wp).collect()
-    }
+pub unsafe fn sort_get_panes_window(w: WindowId, criteria: &SortCriteria) -> Vec<PaneId> {
+    let mut l: Vec<(PaneKey, PaneId)> = window_panes(w)
+        .zip(0u32..)
+        .filter_map(|(id, index)| {
+            // Floating panes by their place in the stack, tiled ones
+            // under all of them (`window_pane_zindex`).
+            let z = with_window(w, |w| w.state.zindex(id)).flatten().unwrap_or(0);
+            let key = with_pane(id, |wp| PaneKey {
+                id: wp.id,
+                active_point: wp.active_point,
+                size: u64::from(wp.sx) * u64::from(wp.sy),
+                index,
+                z,
+                // SAFETY: the screen a pane shows is valid while the
+                // pane is borrowed.
+                title: unsafe { (*wp.active_screen()).title.to_string_lossy().into_owned() },
+            })?;
+            Some((key, id))
+        })
+        .collect();
+    sort_by(&mut l, criteria, |(key, _)| key);
+    l.into_iter().map(|(_, wp)| wp).collect()
 }
 
 /// The sort key of a winlink. None if its window is gone.

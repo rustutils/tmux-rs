@@ -51,7 +51,7 @@ use crate::options::{Options, OptionsEntry};
 use crate::session::{SessionId, session_options};
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
-use crate::window::{WindowPane, pane_from_id, pane_window_id, window_options, window_pane_find_by_id, winlink_find_by_index, winlink_window_id};
+use crate::window::{PaneId, pane_options, pane_window, window_options, window_pane_find_by_id, winlink_find_by_index, winlink_window_id};
 use crate::server::state::{live_session_ids, session_is_alive, window_exists};
 
 /// The tree a hook option is in, by IDs.
@@ -69,7 +69,7 @@ pub unsafe fn option_tree_ptr(tree: HookTree) -> *mut Options {
             HookTree::GlobalWindow => GLOBAL_W_OPTIONS,
             HookTree::Session(id) => session_options(Some(id)).unwrap_or(null_mut()),
             HookTree::Window(id) => if window_exists(id) { window_options(id) } else { null_mut() },
-            HookTree::Pane(id) => pane_from_id(id).map_or(null_mut(), |wp| (*wp).options),
+            HookTree::Pane(id) => pane_options(id),
         }
     }
 }
@@ -155,22 +155,22 @@ unsafe fn hooks_monitor_tick(id: u32) {
 /// `hooks_monitor_cb`.
 unsafe fn hooks_monitor_report(id: u32, s: SessionId, change: &MonitorChange) {
     unsafe {
-        let (wl, wp): (Option<Winlink>, *mut WindowPane) = match change.key {
-            MonitorKey::Session => (None, null_mut()),
+        let (wl, wp): (Option<Winlink>, Option<PaneId>) = match change.key {
+            MonitorKey::Session => (None, None),
             MonitorKey::Pane { pane, index } => {
                 (winlink_find_by_index(s, index), window_pane_find_by_id(pane))
             }
-            MonitorKey::Window { index, .. } => (winlink_find_by_index(s, index), null_mut()),
+            MonitorKey::Window { index, .. } => (winlink_find_by_index(s, index), None),
         };
 
         let fs = if let Some(wl) = wl
-            && !wp.is_null()
-            && winlink_window_id(wl) == pane_window_id(wp)
+            && let Some(wp) = wp
+            && Some(winlink_window_id(wl)) == pane_window(wp)
         {
             CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty())
         } else if let Some(wl) = wl {
             CmdFindState::from_winlink(wl, CmdFindFlags::empty())
-        } else if !wp.is_null() {
+        } else if let Some(wp) = wp {
             CmdFindState::from_pane(wp, CmdFindFlags::empty())
                 .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
         } else {
@@ -187,10 +187,12 @@ unsafe fn hooks_monitor_report(id: u32, s: SessionId, change: &MonitorChange) {
             payload.set("window", payload_window(winlink_window_id(wl)));
             payload.set_int("window_index", wl.idx);
         }
-        if !wp.is_null() {
+        if let Some(wp) = wp {
             payload.set("pane", payload_pane(wp));
-            if wl.is_none() {
-                payload.set("window", payload_window(pane_window_id(wp)));
+            if wl.is_none()
+                && let Some(w) = pane_window(wp)
+            {
+                payload.set("window", payload_window(w));
             }
         }
         events_fire(&change.name, payload, null_mut());

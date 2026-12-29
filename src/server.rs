@@ -23,7 +23,7 @@ use std::time::Duration;
 use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
-use crate::server::state::{any_client, live_client_ids, live_session_count, live_session_ids, live_window_ids, session_exists, with_client, with_client_mut};
+use crate::server::state::{any_client, live_client_ids, live_session_count, live_session_ids, live_window_ids, pane_exists, session_exists, with_client, with_client_mut, with_pane, with_pane_mut};
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::systemd::systemd_create_socket;
@@ -56,7 +56,7 @@ use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, START_TIME, get_timer, socket_addr, socket_path};
 use crate::tty::tty_create_log;
 use crate::window::{
-    PaneId, WindowPane, WindowPaneFlags, pane_from_id,
+    PaneId, WindowPaneFlags, 
     window_pane_destroy_ready, window_pane_wait_finish, window_panes, winlink_get,
 };
 use crate::{libc, spawn};
@@ -81,13 +81,13 @@ pub static mut SERVER_EV_TIDY: Option<TimerHandle> = None;
 pub static mut MARKED_PANE: CmdFindState = CmdFindState::EMPTY;
 pub static mut CURRENT_TIME: time_t = 0;
 
-pub unsafe fn server_set_marked(s: Option<SessionId>, wl: Option<WinlinkId>, wp: *mut WindowPane) {
+pub unsafe fn server_set_marked(s: Option<SessionId>, wl: Option<WinlinkId>, wp: Option<PaneId>) {
     unsafe {
         MARKED_PANE = CmdFindState::cleared(CmdFindFlags::empty());
         MARKED_PANE.s = s;
         MARKED_PANE.wl = wl;
         MARKED_PANE.w = wl.and_then(winlink_get).map(|wl| wl.window);
-        MARKED_PANE.wp = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
+        MARKED_PANE.wp = wp;
     }
 }
 
@@ -97,8 +97,8 @@ pub unsafe fn server_clear_marked() {
     }
 }
 
-pub unsafe fn server_is_marked(s: Option<SessionId>, wl: Option<WinlinkId>, wp: *mut WindowPane) -> bool {
-    if s.is_none() || wl.is_none() || wp.is_null() {
+pub unsafe fn server_is_marked(s: Option<SessionId>, wl: Option<WinlinkId>, wp: Option<PaneId>) -> bool {
+    if s.is_none() || wl.is_none() || wp.is_none() {
         return false;
     }
 
@@ -106,8 +106,7 @@ pub unsafe fn server_is_marked(s: Option<SessionId>, wl: Option<WinlinkId>, wp: 
         if MARKED_PANE.s.filter(|&id| session_exists(id)) != s || MARKED_PANE.wl != wl {
             return false;
         }
-        let mp_wp = MARKED_PANE.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        if mp_wp != wp {
+        if MARKED_PANE.wp.filter(|&id| pane_exists(id)) != wp {
             return false;
         }
         server_check_marked()
@@ -559,17 +558,20 @@ unsafe fn server_child_exited(pid: pid_t, status: i32) {
     unsafe {
         'outer: for w in live_window_ids() {
             for wp in window_panes(w) {
-                if (*wp).pid == pid {
-                    (*wp).status = status;
-                    (*wp).flags |= WindowPaneFlags::PANE_STATUSREADY;
+                let found = with_pane_mut(wp, |wp| {
+                    if wp.pid != pid {
+                        return false;
+                    }
+                    wp.status = status;
+                    log_debug!("%%{} exited", wp.id);
+                    wp.flags |= WindowPaneFlags::PANE_STATUSREADY | WindowPaneFlags::PANE_EXITED;
+                    window_pane_wait_finish(wp);
+                    true
+                });
+                if found == Some(true) {
+                    spawn::spawn_editor_finish(wp);
 
-                    log_debug!("%%{} exited", (*wp).id);
-                    (*wp).flags |= WindowPaneFlags::PANE_EXITED;
-
-                    window_pane_wait_finish(&mut *wp);
-                    spawn::spawn_editor_finish(&mut *wp);
-
-                    if window_pane_destroy_ready(&*wp) {
+                    if with_pane(wp, window_pane_destroy_ready) == Some(true) {
                         server_destroy_pane(wp, 1);
                     }
                     break 'outer;
@@ -588,7 +590,7 @@ unsafe fn server_child_stopped(pid: pid_t, status: i32) {
 
         for w in live_window_ids() {
             for wp in window_panes(w) {
-                if (*wp).pid == pid && killpg(pid, SIGCONT) != 0 {
+                if with_pane(wp, |wp| wp.pid) == Some(pid) && killpg(pid, SIGCONT) != 0 {
                     kill(pid, SIGCONT);
                 }
             }

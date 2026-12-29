@@ -89,14 +89,6 @@ pub fn colour_palette_clear(p: Option<&mut ColourPalette>) {
     }
 }
 
-/// Free a palette
-pub fn colour_palette_free(p: Option<&mut ColourPalette>) {
-    if let Some(p) = p {
-        p.palette.take();
-        p.default_palette.take();
-    }
-}
-
 /// The colour the palette `p` has for `c` (`colour_palette_get`): for
 /// an ANSI, bright or 256 colour, the pane's entry or else the
 /// pane-colours option's. None when neither has one.
@@ -388,17 +380,6 @@ mod tests {
         assert_eq!(p.fg, Colour::DEFAULT);
         assert_eq!(p.bg, Colour::DEFAULT);
         assert!(p.palette.is_none());
-    }
-
-    #[test]
-    fn test_colour_palette_free() {
-        let mut p = colour_palette_init();
-        colour_palette_set(Some(&mut p), 5, Colour::from_raw(42));
-        p.default_palette = Some(vec![Colour::NONE; 256].into_boxed_slice());
-
-        colour_palette_free(Some(&mut p));
-        assert!(p.palette.is_none());
-        assert!(p.default_palette.is_none());
     }
 
     #[test]

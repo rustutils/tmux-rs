@@ -42,7 +42,7 @@ use crate::timestamp::Timestamp;
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::tty::tty_update_window_offset;
 use crate::window::resize::recalculate_sizes;
-use crate::window::{WINDOW_ALERTFLAGS, WindowId, WindowPaneFlags, window_add_ref, window_panes, window_remove_ref, window_update_activity, window_update_focus, winlink_add, winlink_find_by_index, winlink_get, winlink_remove, winlink_window_id};
+use crate::window::{WINDOW_ALERTFLAGS, WindowId, WindowPaneFlags, pane_screen, pane_set_flags, window_add_ref, window_panes, window_remove_ref, window_update_activity, window_update_focus, winlink_add, winlink_find_by_index, winlink_get, winlink_remove, winlink_window_id};
 use crate::status::status_cache;
 
 pub mod ops;
@@ -443,11 +443,9 @@ pub fn session_has(s: Option<SessionId>, w: WindowId) -> bool {
 /// # Safety
 /// The windows of the session must be valid.
 pub unsafe fn session_theme_changed(s: Option<SessionId>) {
-    unsafe {
-        for wl in session_windows(s) {
-            for wp in window_panes(winlink_window_id(wl.id)) {
-                (*wp).flags |= WindowPaneFlags::PANE_THEMECHANGED;
-            }
+    for wl in session_windows(s) {
+        for wp in window_panes(winlink_window_id(wl.id)) {
+            pane_set_flags(wp, WindowPaneFlags::PANE_THEMECHANGED);
         }
     }
 }
@@ -676,12 +674,13 @@ pub unsafe fn session_update_history(sid: SessionId) {
         for wl in session_windows(Some(sid)) {
             let w = winlink_window_id(wl);
             for wp in window_panes(w) {
-                let gd = &mut (*wp).term.base.grid;
+                let Some(base) = pane_screen(wp) else { continue };
+                let gd = &mut base.borrow_mut().grid;
                 let osize = gd.hsize;
                 gd.hlimit = limit;
                 gd.collect_history_all();
                 if gd.hsize != osize {
-                    log_debug!("session_update_history: %{} {} -> {}", (*wp).id, osize, gd.hsize);
+                    log_debug!("session_update_history: %{} {} -> {}", wp.0, osize, gd.hsize);
                 }
             }
         }

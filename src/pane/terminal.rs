@@ -1,32 +1,34 @@
-//! The pane split of proof D: a pane's terminal state apart from its
-//! geometry, flags and the rest of `window_pane`, so a writer can borrow
-//! the terminal mutably while the code that draws reads the geometry
-//! and sets the flags.
+//! A pane's terminal state apart from its geometry, flags and the rest
+//! of `window_pane`.
 //!
 //! [`PaneTerminal`] is the state the pane's program changes through the
 //! parser and the writer: the base screen, the palette (OSC 4, 10, 11)
-//! and the parser ([`InputParser`]), which it owns. [`PaneView`] is the
-//! split borrow of one
-//! pane: the terminal mutably, the geometry as a value, the flags
-//! mutably. It is built from `&mut WindowPane` by destructuring, so the
-//! compiler checks that the parts do not overlap.
+//! and the parser ([`InputParser`]). The screen and the parser each
+//! have a cell of their own. A writer borrows the screen, and the
+//! parser is borrowed while it parses, for longer than a pane may be
+//! borrowed: the code that draws what they change looks the pane up to
+//! read its geometry and set its flags. So the pane hands out a handle
+//! on each, and the borrow of the pane ends before they are used.
 
 #![forbid(unsafe_code)]
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::colour::ColourPalette;
 use crate::input::parser::InputParser;
 use crate::screen::{ModeFlag, Screen};
-use crate::window::{WindowPane, WindowPaneFlags};
 
 /// What the pane's program changes.
 pub struct PaneTerminal {
     /// The pane's own screen (modes draw on other screens).
-    pub base: Screen,
-    /// The colours the program set.
-    pub palette: ColourPalette,
+    pub base: Rc<RefCell<Screen>>,
+    /// The colours the program set. Shared with a command that is
+    /// being drawn, and copied when it changes meanwhile.
+    pub palette: Rc<ColourPalette>,
     /// The parser of the program's output. A new one when a program
     /// starts (`input_init_pane`).
-    pub parser: InputParser,
+    pub parser: Rc<RefCell<InputParser>>,
     /// The lines changed while synchronized output (`MODE_SYNC`) held
     /// drawing back.
     pub sync_dirty: SyncDirty,
@@ -35,18 +37,20 @@ pub struct PaneTerminal {
 impl PaneTerminal {
     /// Turns synchronized output on (DECSET 2026): the pane's changes
     /// are held back and its changed lines kept.
+    #[expect(clippy::needless_pass_by_ref_mut, reason = "it changes the pane's terminal, through the screen's cell")]
     pub fn start_sync(&mut self) {
-        self.base.mode |= ModeFlag::MODE_SYNC;
+        self.base.borrow_mut().mode |= ModeFlag::MODE_SYNC;
     }
 
     /// Turns synchronized output off and returns the rows to draw, in
     /// order. None when the mode was not on or nothing changed.
     pub fn stop_sync(&mut self) -> Option<Vec<u32>> {
-        if !self.base.mode.intersects(ModeFlag::MODE_SYNC) {
+        let mut base = self.base.borrow_mut();
+        if !base.mode.intersects(ModeFlag::MODE_SYNC) {
             return None;
         }
-        self.base.mode.remove(ModeFlag::MODE_SYNC);
-        self.sync_dirty.take(self.base.grid.sy)
+        base.mode.remove(ModeFlag::MODE_SYNC);
+        self.sync_dirty.take(base.grid.sy)
     }
 }
 
@@ -108,42 +112,6 @@ pub struct PaneGeometry {
     pub sx: u32,
     /// Height.
     pub sy: u32,
-}
-
-/// One pane split for the output path: its terminal state to change,
-/// its geometry to read and its flags to set, borrowed at once.
-pub struct PaneView<'a> {
-    /// The terminal state.
-    pub term: &'a mut PaneTerminal,
-    /// The geometry.
-    pub geo: PaneGeometry,
-    /// The pane's flags (redraw, changed, activity).
-    pub flags: &'a mut WindowPaneFlags,
-}
-
-impl<'a> PaneView<'a> {
-    /// The view of `wp`.
-    pub fn of(wp: &'a mut WindowPane) -> Self {
-        let WindowPane {
-            term,
-            flags,
-            xoff,
-            yoff,
-            sx,
-            sy,
-            ..
-        } = wp;
-        Self {
-            term,
-            geo: PaneGeometry {
-                xoff: *xoff,
-                yoff: *yoff,
-                sx: *sx,
-                sy: *sy,
-            },
-            flags,
-        }
-    }
 }
 
 #[cfg(test)]

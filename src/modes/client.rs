@@ -39,7 +39,7 @@ use crate::status::{status_at_line, status_line_size};
 use crate::style::style_apply;
 use crate::tty::term::TermFlags;
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
-use crate::window::{PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_options, window_pane_ptr, window_pane_reset_mode, winlink_window_id};
+use crate::window::{WindowMode, WindowModeFlags, WindowPaneFlags, pane_screen, pane_set_flags, window_active, window_options, window_pane_reset_mode, winlink_window_id};
 use crate::session::session_curw_id;
 
 mod state;
@@ -116,14 +116,14 @@ pub unsafe fn window_client_build(
                 };
 
                 if let Some(filter) = filter {
-                    let cp = format_single(null_mut(), filter, Some(c), None, None, null_mut());
+                    let cp = format_single(null_mut(), filter, Some(c), None, None, None);
                     if !format_true(cp.as_slice()) {
                         return None;
                     }
                 }
 
                 let text =
-                    format_single(null_mut(), data.format.to_bytes(), Some(c), None, None, null_mut());
+                    format_single(null_mut(), data.format.to_bytes(), Some(c), None, None, None);
                 Some((item, c.name.clone(), text))
             });
             let Some(Some((item, name, text))) = line else {
@@ -148,7 +148,7 @@ unsafe fn window_client_draw_info(c: &Client, w: &mut PenWriter<'_>, sx: u32, sy
         let (cx, cy) = (w.screen().cx, w.screen().cy);
         let win = winlink_window_id(session_curw_id(client_session(c)));
 
-        let mut ft = format_create_defaults(null_mut(), Some(c), None, None, null_mut());
+        let mut ft = format_create_defaults(null_mut(), Some(c), None, None, None);
         let invalid = c.with_tty_term(|t| t.flags.contains(TermFlags::TERM_INVALIDMS));
         format_add!(&mut ft, "clipboard_invalid", "{}", invalid as i32);
 
@@ -188,16 +188,16 @@ pub unsafe fn window_client_draw(mode: &ClientMode, item: &Line, w: &mut PenWrit
             return;
         }
         let win = winlink_window_id(session_curw_id(client_session(c)));
-        let mut wp = window_active_pane(win);
-        if mode.data().hides(PaneId((*wp).id)) {
-            wp = window_pane_ptr(with_window(win, |w| w.state.panes.last_active()).flatten());
+        let mut wp = window_active(win);
+        if wp.is_some_and(|wp| mode.data().hides(wp)) {
+            wp = with_window(win, |w| w.state.panes.last_active()).flatten();
         }
 
         let layout = Layout::new(sy, status_line_size(c), status_at_line(c) == 0);
 
         w.cursor_to(cx, cy + layout.pane_at);
-        if !wp.is_null() {
-            w.preview(&(*wp).term.base, sx, layout.pane_rows);
+        if let Some(base) = wp.and_then(pane_screen) {
+            w.preview(&base.borrow(), sx, layout.pane_rows);
         }
 
         w.cursor_to(cx, cy + layout.rule_at);
@@ -234,11 +234,11 @@ pub unsafe fn window_client_get_key(
 unsafe fn window_client_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dyn WindowModeImpl>> {
     unsafe {
         let args = start.args;
-        let wp: *mut WindowPane = ctx.pane();
+        let wp = ctx.wp;
 
         let preview_is_info = args.is_some_and(|a| args_has(a, 'i'));
         let data = Clients {
-            pane: pane_id_from_ptr(wp),
+            pane: Some(wp),
             format: mode_tree_arg(args, 'F', WINDOW_CLIENT_DEFAULT_FORMAT),
             key_format: mode_tree_arg(args, 'K', WINDOW_CLIENT_DEFAULT_KEY_FORMAT),
             command: mode_tree_template(args, WINDOW_CLIENT_DEFAULT_COMMAND),
@@ -278,7 +278,9 @@ unsafe fn window_client_update(mode: &ChooseMode<Clients, Line>) {
 
         mode_tree_build(mode);
         mode_tree_draw(mode);
-        (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
+        if let Some(wp) = mode.pane() {
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+        }
     }
 }
 
@@ -309,7 +311,7 @@ unsafe fn window_client_key(
     m: Option<&MouseEvent>,
 ) {
     unsafe {
-        let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
+        let wp = mode.pane();
 
         let (mut finished, _) = mode_tree_key(&mode, c, &mut key, m);
         let current = mode_tree_current_line(&mode).map(|(line, _)| line);
@@ -338,10 +340,14 @@ unsafe fn window_client_key(
         }
 
         if finished || server_client_how_many() == 0 {
-            window_pane_reset_mode(wp);
+            if let Some(wp) = wp {
+                window_pane_reset_mode(wp);
+            }
         } else {
             mode_tree_draw(&mode);
-            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+            if let Some(wp) = wp {
+                pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+            }
         }
     }
 }

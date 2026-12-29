@@ -244,8 +244,9 @@ pub trait VarsHost {
     /// The time now.
     fn now(&self) -> Timestamp;
 
-    /// The pane a mouse event is for (`cmd_mouse_pane`).
-    fn mouse_pane(&self, m: &MouseEvent) -> Option<&WindowPane>;
+    /// Lends the pane a mouse event is for (`cmd_mouse_pane`), when
+    /// there is one.
+    fn with_mouse_pane(&self, m: &MouseEvent, f: &mut dyn FnMut(&WindowPane));
     /// The copy or view mode a pane is in, None in any other mode or
     /// none.
     fn copy_mode<'a>(&self, wp: &'a WindowPane) -> Option<&'a CopyMode>;

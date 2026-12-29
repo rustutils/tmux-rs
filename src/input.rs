@@ -64,7 +64,7 @@ use crate::input::parser::{
     ShellMark, ThemeRequest, osc_colour_reply,
 };
 use crate::options::{options_get_number, options_remove_or_default};
-use crate::pane::terminal::PaneView;
+use crate::pane::terminal::PaneGeometry;
 use crate::paste::{paste_add, paste_get_top};
 use crate::screen::Screen;
 use crate::screen::write::{
@@ -72,13 +72,15 @@ use crate::screen::write::{
 };
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, client_session};
 use crate::server::fns::{server_redraw_window_borders, server_status_window};
-use crate::server::state::{each_client, each_client_mut, session_exists, with_client, with_client_mut, with_window};
+use crate::server::state::{each_client, each_client_mut, session_exists, with_client, with_client_mut, with_pane, with_pane_mut, with_pane_opt, with_window};
 use crate::session::{session_has};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::tty::term::TtyCodeCode;
 use crate::tty::{TtyFlags, tty_default_colours, tty_putcode_ss, tty_puts, tty_set_selection};
-use crate::window::{PaneId, WindowFlag, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id, pane_window_id, window_options, window_pane_arm_write, window_pane_get_bg, window_pane_get_fg, window_pane_get_fg_control_client, window_pane_get_theme, window_set_name, window_update_activity, winlink_get};
+use crate::window::{PaneId, WindowFlag, WindowPane, WindowPaneFlags, pane_options, pane_set_flags, pane_window, pane_window_id, window_options, window_pane_arm_write, window_pane_get_bg, window_pane_get_fg, window_pane_get_fg_control_client, window_pane_get_theme, window_pane_write_to_pty, window_set_name, window_update_activity, winlink_get};
 use crate::{colour, libc};
+use std::rc::Rc;
+use std::cell::RefCell;
 
 pub mod keys;
 pub mod parser;
@@ -96,14 +98,81 @@ pub struct InputCtx {
 /// one only where answers go.
 #[derive(Copy, Clone)]
 struct Target {
-    /// The pane, or null.
-    wp: *mut WindowPane,
-    /// Where answers go, or null.
+    /// The pane, if the screen is one's.
+    wp: Option<PaneId>,
+    /// Where answers go without a pane, or null.
     event: *mut Evbuffer,
-    /// The palette, or null.
+    /// The palette without a pane, or null.
     palette: *mut ColourPalette,
     /// The client of a popup.
     client: Option<ClientId>,
+}
+
+impl Target {
+    /// Lends where answers to the program go: the pane's output, or
+    /// the answers of a screen without a pane. None when there is
+    /// nowhere.
+    ///
+    /// # Safety
+    /// `event` must be valid or null, and not borrowed elsewhere.
+    unsafe fn with_event<R>(&self, f: impl FnOnce(&mut Evbuffer) -> R) -> Option<R> {
+        match self.wp {
+            Some(wp) => with_pane_mut(wp, |wp| f(&mut wp.event_output)),
+            // SAFETY: as the caller promises.
+            None => unsafe { self.event.as_mut() }.map(f),
+        }
+    }
+
+    /// Lends the palette to read it, none when there is none.
+    ///
+    /// # Safety
+    /// `palette` must be valid or null, and not borrowed elsewhere.
+    unsafe fn with_palette<R>(&self, f: impl FnOnce(Option<&ColourPalette>) -> R) -> R {
+        match self.wp {
+            Some(wp) => with_pane_opt(Some(wp), |wp| f(wp.map(|wp| &*wp.term.palette))),
+            // SAFETY: as the caller promises.
+            None => f(unsafe { self.palette.as_ref() }),
+        }
+    }
+
+    /// Lends the palette to change it, none when there is none.
+    ///
+    /// # Safety
+    /// As [`Target::with_palette`].
+    unsafe fn with_palette_mut<R>(&self, f: impl FnOnce(Option<&mut ColourPalette>) -> R) -> R {
+        match self.wp {
+            Some(wp) => {
+                // The palette is copied first if a command that is
+                // being drawn shares it.
+                let mut f = Some(f);
+                let done = with_pane_mut(wp, |wp| (f.take().expect("first call"))(Some(Rc::make_mut(&mut wp.term.palette))));
+                done.unwrap_or_else(|| (f.take().expect("the pane is gone"))(None))
+            }
+            // SAFETY: as the caller promises.
+            None => f(unsafe { self.palette.as_mut() }),
+        }
+    }
+}
+
+/// Something that lends a value for the length of a call: an exclusive
+/// borrow (a popup's screen and parser), or a pane's cell, which is
+/// borrowed only inside the call. So a pane's screen and parser are
+/// free while the parser's effects run.
+trait Lend<T> {
+    /// Lends the value to `f`.
+    fn lend<R>(&mut self, f: impl FnOnce(&mut T) -> R) -> R;
+}
+
+impl<T> Lend<T> for &mut T {
+    fn lend<R>(&mut self, f: impl FnOnce(&mut T) -> R) -> R {
+        f(self)
+    }
+}
+
+impl<T> Lend<T> for Rc<RefCell<T>> {
+    fn lend<R>(&mut self, f: impl FnOnce(&mut T) -> R) -> R {
+        f(&mut self.borrow_mut())
+    }
 }
 
 /// What the parser asks while it parses: options, the time, the palette
@@ -117,9 +186,8 @@ impl PaletteHost {
     ///
     /// # Safety
     ///
-    /// The target's pane and palette must be valid or null while the
-    /// host is used, and the palette not borrowed elsewhere during its
-    /// calls.
+    /// The target's answers and palette must be valid or null while
+    /// the host is used, and not borrowed elsewhere during its calls.
     unsafe fn new(target: Target) -> Self {
         Self { target }
     }
@@ -127,16 +195,11 @@ impl PaletteHost {
 
 impl InputHost for PaletteHost {
     fn option(&mut self, option: InputOption) -> i64 {
-        let wp = self.target.wp;
-        // SAFETY: the pane is valid or null, as `new` asks, and the
-        // option trees exist while the server runs.
+        // SAFETY: the option trees exist while the server runs, and a
+        // pane's while the pane does.
         unsafe {
             // A pane's options, or those of new windows without a pane.
-            let pane = if wp.is_null() {
-                GLOBAL_W_OPTIONS
-            } else {
-                (*wp).options
-            };
+            let pane = self.target.wp.map(pane_options).filter(|oo| !oo.is_null()).unwrap_or(GLOBAL_W_OPTIONS);
             match option {
                 InputOption::ExtendedKeys => options_get_number(GLOBAL_OPTIONS, "extended-keys"),
                 InputOption::SetClipboard => options_get_number(GLOBAL_OPTIONS, "set-clipboard"),
@@ -158,40 +221,40 @@ impl InputHost for PaletteHost {
 
     fn palette_get(&mut self, n: i32) -> i32 {
         // SAFETY: the palette is valid or null, as `new` asks.
-        colour_palette_get(unsafe { self.target.palette.as_ref() }, Colour::from_raw(n)).map_or(-1, Colour::raw)
+        unsafe { self.target.with_palette(|p| colour_palette_get(p, Colour::from_raw(n))) }.map_or(-1, Colour::raw)
     }
 
     fn palette_set(&mut self, n: i32, c: i32) -> bool {
         // SAFETY: the palette is valid or null, as `new` asks.
-        colour_palette_set(unsafe { self.target.palette.as_mut() }, n, Colour::from_raw(c)) != 0
+        unsafe { self.target.with_palette_mut(|p| colour_palette_set(p, n, Colour::from_raw(c))) != 0 }
     }
 
     fn palette_clear(&mut self) {
         // SAFETY: the palette is valid or null, as `new` asks.
-        colour_palette_clear(unsafe { self.target.palette.as_mut() });
+        unsafe { self.target.with_palette_mut(colour_palette_clear) };
     }
 
     fn set_default_colour(&mut self, fg: bool, c: i32) -> bool {
-        // SAFETY: the palette and pane are valid or null, as `new` asks.
-        // The pane's flags are not part of the screen the writer holds.
-        unsafe {
-            let Some(palette) = self.target.palette.as_mut() else {
-                return false;
-            };
-            if fg {
-                palette.fg = Colour::from_raw(c);
-            } else {
-                palette.bg = Colour::from_raw(c);
-            }
-            if !self.target.wp.is_null() {
-                (*self.target.wp).flags |= WindowPaneFlags::PANE_STYLECHANGED;
-                // A new background may be a new theme.
-                if !fg {
-                    (*self.target.wp).flags |= WindowPaneFlags::PANE_THEMECHANGED;
+        // SAFETY: the palette is valid or null, as `new` asks.
+        let set = unsafe {
+            self.target.with_palette_mut(|palette| {
+                let Some(palette) = palette else {
+                    return false;
+                };
+                if fg {
+                    palette.fg = Colour::from_raw(c);
+                } else {
+                    palette.bg = Colour::from_raw(c);
                 }
-            }
-            true
+                true
+            })
+        };
+        if set && let Some(wp) = self.target.wp {
+            // A new background may be a new theme.
+            let theme = if fg { WindowPaneFlags::empty() } else { WindowPaneFlags::PANE_THEMECHANGED };
+            pane_set_flags(wp, WindowPaneFlags::PANE_STYLECHANGED | theme);
         }
+        set
     }
 
     fn parse_colour(&mut self, s: &[u8]) -> i32 {
@@ -202,42 +265,35 @@ impl InputHost for PaletteHost {
     }
 }
 
+/// A handle on the parser of pane `wp`, none for a pane that is gone.
+fn pane_parser(wp: PaneId) -> Option<Rc<RefCell<InputParser>>> {
+    with_pane(wp, |wp| Rc::clone(&wp.term.parser))
+}
+
 /// Input timer callback: waited too long for a terminator, reset to
 /// ground.
-unsafe fn input_timer_fire(pane_id: PaneId) {
-    unsafe {
-        let wp = pane_ptr_from_id(Some(pane_id));
-        if wp.is_null() {
-            return;
-        }
-        log_debug!(
-            "input_timer_callback: {} expired",
-            (*wp).term.parser.state_name()
-        );
-        (*wp).term.parser.reset();
-        input_apply_timer(wp);
-    }
+fn input_timer_fire(wp: PaneId) {
+    let Some(parser) = pane_parser(wp) else {
+        return;
+    };
+    log_debug!("input_timer_callback: {} expired", parser.borrow().state_name());
+    parser.borrow_mut().reset();
+    input_apply_timer(wp);
 }
 
 /// Starts or stops the pane's timer as its parser asked. The timer gives
 /// up on a string (OSC, DCS, APC, rename) that has not ended after five
 /// seconds.
-unsafe fn input_apply_timer(wp: *mut WindowPane) {
-    unsafe {
-        match (*wp).term.parser.take_timer() {
-            Some(true) => {
-                (*wp).input_timer = None;
-                if let Some(id) = pane_id_from_ptr(wp) {
-                    (*wp).input_timer = timer_add(
-                        Duration::from_secs(5),
-                        Box::new(move || input_timer_fire(id)),
-                    );
-                }
-            }
-            Some(false) => (*wp).input_timer = None,
-            None => (),
+fn input_apply_timer(wp: PaneId) {
+    let Some(timer) = pane_parser(wp).and_then(|parser| parser.borrow_mut().take_timer()) else {
+        return;
+    };
+    with_pane_mut(wp, |pane| {
+        pane.input_timer = None;
+        if timer {
+            pane.input_timer = timer_add(Duration::from_secs(5), Box::new(move || input_timer_fire(wp)));
         }
-    }
+    });
 }
 
 impl InputCtx {
@@ -267,7 +323,7 @@ impl InputCtx {
         }
         let mut pen = ScreenPen::new(write_target);
         let target = Target {
-            wp: null_mut(),
+            wp: None,
             event: answers.map_or(null_mut(), std::ptr::from_mut),
             palette: palette.map_or(null_mut(), std::ptr::from_mut),
             client: self.client,
@@ -275,7 +331,7 @@ impl InputCtx {
         // SAFETY: the pen writes to `s`, and the target's answers and
         // palette are borrowed for this call.
         unsafe {
-            input_run(&raw mut self.parser, &mut pen, s, target, buf);
+            input_run(&mut &mut self.parser, &mut pen, &mut &mut *s, target, buf);
         }
         pen.writer(s).finish();
         // A screen without a pane has no timer: a string that never
@@ -285,52 +341,50 @@ impl InputCtx {
 }
 
 /// Gives a pane a new parser, when its program starts.
-pub unsafe fn input_init_pane(wp: *mut WindowPane) {
-    unsafe {
-        input_forget_requests(wp);
-        (*wp).term.parser = InputParser::new();
-        (*wp).input_timer = None;
-    }
+pub fn input_init_pane(wp: PaneId) {
+    input_forget_requests(wp);
+    with_pane_mut(wp, |wp| {
+        wp.term.parser = Rc::new(RefCell::new(InputParser::new()));
+        wp.input_timer = None;
+    });
 }
 
 /// Ends a pane's parsing, when its program is replaced or the pane
 /// goes: its requests are forgotten, synchronized output ends and the
 /// timers stop.
-pub unsafe fn input_free_pane(wp: *mut WindowPane) {
-    unsafe {
-        input_forget_requests(wp);
-        screen_write_stop_sync(wp);
-        (*wp).input_timer = None;
-    }
+pub fn input_free_pane(wp: PaneId) {
+    input_forget_requests(wp);
+    screen_write_stop_sync(wp);
+    with_pane_mut(wp, |wp| wp.input_timer = None);
 }
 
 /// Forgets every request of a pane's parser, also at the clients whose
 /// terminals were asked.
-unsafe fn input_forget_requests(wp: *mut WindowPane) {
-    unsafe {
-        let Some(id) = pane_id_from_ptr(wp) else {
-            return;
-        };
-        (*wp).term.parser.clear_requests();
-        (*wp).request_timer = None;
-        each_client_mut(|c| c.input_requests.retain(|r| r.pane != id));
-    }
+fn input_forget_requests(wp: PaneId) {
+    let Some(parser) = pane_parser(wp) else {
+        return;
+    };
+    parser.borrow_mut().clear_requests();
+    with_pane_mut(wp, |wp| wp.request_timer = None);
+    each_client_mut(|c| c.input_requests.retain(|r| r.pane != wp));
 }
 
 /// Resets a pane's parser, and with `clear` its screen too.
-pub unsafe fn input_reset_pane(wp: *mut WindowPane, clear: bool) {
+pub unsafe fn input_reset_pane(wp: PaneId, clear: bool) {
     unsafe {
-        (*wp).term.parser.reset();
+        let Some((parser, base, in_mode)) =
+            with_pane(wp, |wp| (Rc::clone(&wp.term.parser), Rc::clone(&wp.term.base), !wp.modes.is_empty()))
+        else {
+            return;
+        };
+        parser.borrow_mut().reset();
         input_apply_timer(wp);
 
         if clear {
-            let mut pen = if (*wp).modes.is_empty() {
-                ScreenPen::pane(wp)
-            } else {
-                ScreenPen::new(WriteTarget::None)
-            };
+            let mut pen = if in_mode { ScreenPen::new(WriteTarget::None) } else { ScreenPen::pane(wp) };
             let extended_keys = options_get_number(GLOBAL_OPTIONS, "extended-keys") == 2;
-            let mut w = pen.writer(&mut (*wp).term.base);
+            let mut base = base.borrow_mut();
+            let mut w = pen.writer(&mut base);
             w.reset(extended_keys);
             w.finish();
         }
@@ -338,22 +392,21 @@ pub unsafe fn input_reset_pane(wp: *mut WindowPane, clear: bool) {
 }
 
 /// The bytes a pane received since its parser was last in the ground
-/// state: the start of a sequence that has not ended.
-pub unsafe fn input_pending(wp: *const WindowPane) -> Vec<u8> {
-    unsafe { (*wp).term.parser.pending().to_vec() }
+/// state: the start of a sequence that has not ended. Nothing while
+/// the parser is parsing.
+pub fn input_pending(wp: &WindowPane) -> Vec<u8> {
+    wp.term.parser.try_borrow().map(|parser| parser.pending().to_vec()).unwrap_or_default()
 }
 
-/// What the parser knows without asking, for a pane or (null) for a
-/// screen without one.
-unsafe fn input_config(wp: *mut WindowPane) -> InputConfig {
-    unsafe {
-        if wp.is_null() {
-            return InputConfig::default();
-        }
-        InputConfig {
-            has_pane: true,
-            pixels: (*wp).window.and_then(|w| with_window(w, |w| (w.state.xpixel, w.state.ypixel))),
-        }
+/// What the parser knows without asking, for a pane or for a screen
+/// without one.
+fn input_config(wp: Option<PaneId>) -> InputConfig {
+    let Some(wp) = wp else {
+        return InputConfig::default();
+    };
+    InputConfig {
+        has_pane: true,
+        pixels: pane_window(wp).and_then(|w| with_window(w, |w| (w.state.xpixel, w.state.ypixel))),
     }
 }
 
@@ -362,12 +415,11 @@ unsafe fn input_config(wp: *mut WindowPane) -> InputConfig {
 ///
 /// # Safety
 ///
-/// `parser` must be valid and not otherwise used during the call, `s`
-/// valid, and the target's pointers valid or null.
+/// The target's pointers must be valid or null.
 unsafe fn input_run(
-    parser: *mut InputParser,
+    parser: &mut impl Lend<InputParser>,
     pen: &mut ScreenPen,
-    s: *mut Screen,
+    s: &mut impl Lend<Screen>,
     target: Target,
     bytes: &[u8],
 ) {
@@ -380,8 +432,8 @@ unsafe fn input_run(
             // The parser and the screen are borrowed only inside this
             // call. It returns early when a handler left effects, which
             // run with nothing borrowed.
-            off += (*parser).parse(&cfg, &bytes[off..], &mut pen.writer(&mut *s), &mut host);
-            for effect in (*parser).take_effects() {
+            off += parser.lend(|parser| s.lend(|s| parser.parse(&cfg, &bytes[off..], &mut pen.writer(s), &mut host)));
+            for effect in parser.lend(InputParser::take_effects) {
                 input_effect(parser, pen, s, target, effect);
             }
         }
@@ -391,9 +443,9 @@ unsafe fn input_run(
 /// Carries out one effect of the parser.
 #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 unsafe fn input_effect(
-    parser: *mut InputParser,
+    parser: &mut impl Lend<InputParser>,
     #[cfg_attr(not(feature = "sixel"), expect(unused_variables))] pen: &mut ScreenPen,
-    s: *mut Screen,
+    s: &mut impl Lend<Screen>,
     target: Target,
     effect: InputEffect,
 ) {
@@ -401,12 +453,10 @@ unsafe fn input_effect(
         let wp = target.wp;
         match effect {
             InputEffect::Reply(reply) => {
-                if !target.event.is_null() {
-                    (*target.event).add(&reply);
-                }
+                target.with_event(|event| event.add(&reply));
             }
             InputEffect::Bell => {
-                if !wp.is_null() {
+                if let Some(wp) = wp {
                     events_fire_pane("pane-bell", wp);
                     alerts_queue(
                         pane_window_id(wp),
@@ -415,26 +465,26 @@ unsafe fn input_effect(
                 }
             }
             InputEffect::TitleChanged(title) => {
-                if !wp.is_null() {
+                if let Some(wp) = wp {
                     input_fire_pane_title_changed(wp, &String::from_utf8_lossy(&title));
                     server_redraw_window_borders(pane_window_id(wp));
                     server_status_window(pane_window_id(wp));
                 }
             }
             InputEffect::Redraw => {
-                if !wp.is_null() {
+                if let Some(wp) = wp {
                     server_redraw_window_borders(pane_window_id(wp));
                     server_status_window(pane_window_id(wp));
                 }
             }
             InputEffect::Rename(name) => {
-                if !wp.is_null() {
+                if let Some(wp) = wp {
                     input_rename(wp, &name);
                 }
             }
             InputEffect::SetClipboard { clip, data } => {
                 let clip = CString::new(clip).unwrap_or_default();
-                if wp.is_null() {
+                let Some(wp) = wp else {
                     // A popup: the clipboard of the client that shows it.
                     let set = target.client.and_then(|id| {
                         with_client(id, |c| c.with_tty(|tty| tty_set_selection(tty, clip.as_bytes(), &data)))
@@ -444,32 +494,44 @@ unsafe fn input_effect(
                     }
                     paste_add(None, data);
                     return;
-                }
+                };
+                // On the screen the pane shows: its own, which `s` lends,
+                // or its mode's.
+                let Some((active, own)) =
+                    with_pane_mut(wp, |wp| (wp.active_screen_mut(), wp.term.base.as_ptr()))
+                else {
+                    return;
+                };
                 let mut pen = ScreenPen::pane(wp);
-                let mut w = pen.writer(&mut *(*wp).active_screen_mut());
-                w.set_selection(&clip, &data);
-                w.finish();
+                if std::ptr::eq(active, own) {
+                    s.lend(|s| {
+                        let mut w = pen.writer(s);
+                        w.set_selection(&clip, &data);
+                        w.finish();
+                    });
+                } else {
+                    let mut w = pen.writer(&mut *active);
+                    w.set_selection(&clip, &data);
+                    w.finish();
+                }
                 events_fire_pane("pane-set-clipboard", wp);
 
                 paste_add(None, data);
             }
             InputEffect::ClipboardQuery { end, clip } => {
-                if target.event.is_null() {
-                    return;
-                }
                 // The newest paste buffer, nothing without one.
                 let Some(pb) = paste_get_top() else {
                     return;
                 };
-                input_reply_clipboard(&mut *target.event, pb.data(), end, clip);
+                target.with_event(|event| input_reply_clipboard(event, pb.data(), end, clip));
             }
             InputEffect::Request { id, kind, idx } => {
                 input_add_request(wp, parser, id, kind, idx);
             }
             InputEffect::DefaultColourQuery { fg, end } => {
-                if wp.is_null() || target.event.is_null() {
+                let Some(wp) = wp else {
                     return;
-                }
+                };
                 let c = if fg {
                     input_default_fg(wp)
                 } else {
@@ -477,76 +539,85 @@ unsafe fn input_effect(
                 };
                 // Behind the requests that are waiting, as every answer.
                 if let Some(reply) = osc_colour_reply(if fg { 10 } else { 11 }, 0, c, end)
-                    && let Some(reply) = (*parser).hold_reply(reply, get_timer())
+                    && let Some(reply) = parser.lend(|parser| parser.hold_reply(reply, get_timer()))
                 {
                     log_debug!("input_reply: {}", String::from_utf8_lossy(&reply));
-                    (*target.event).add(&reply);
+                    target.with_event(|event| event.add(&reply));
                 }
             }
             InputEffect::Hyperlink { uri, id } => {
-                let link = (*s)
-                    .hyperlinks()
-                    .map_or(0, |hl| hl.put(&uri, id.as_deref()));
+                let link = s.lend(|s| s.hyperlinks().map_or(0, |hl| hl.put(&uri, id.as_deref())));
                 let text = String::from_utf8_lossy(&uri);
                 match &id {
                     None => log_debug!("hyperlink (anonymous) {text} = {link}"),
                     Some(id) => log_debug!("hyperlink (id={}) {text} = {link}", String::from_utf8_lossy(id)),
                 }
-                (*parser).set_link(link);
+                parser.lend(|parser| parser.set_link(link));
             }
             InputEffect::Sixel { data, p2, bg } => {
                 #[cfg(feature = "sixel")]
-                if !wp.is_null() {
+                if let Some(wp) = wp {
                     let (xpixel, ypixel) =
                         with_window(pane_window_id(wp), |w| (w.state.xpixel, w.state.ypixel)).expect("window is gone");
                     if let Some(si) = SixelImage::parse(&data, p2, xpixel, ypixel) {
-                        pen.sixel_image(&mut *s, si, bg);
+                        s.lend(|s| pen.sixel_image(s, si, bg));
                     }
                 }
                 #[cfg(not(feature = "sixel"))]
                 let _ = (data, p2, bg);
             }
-            InputEffect::SyncStart => screen_write_start_sync(wp),
-            InputEffect::Shell(mark) => {
-                if wp.is_null() {
-                    return;
+            InputEffect::SyncStart => {
+                if let Some(wp) = wp {
+                    screen_write_start_sync(wp);
                 }
+            }
+            InputEffect::Shell(mark) => {
+                let Some(wp) = wp else {
+                    return;
+                };
                 let now = libc::time(null_mut());
                 match mark {
                     ShellMark::Prompt => {
-                        (*wp).last_prompt_time = now;
+                        with_pane_mut(wp, |wp| wp.last_prompt_time = now);
                         events_fire_pane("pane-shell-prompt", wp);
                     }
                     ShellMark::CommandStarted => {
-                        (*wp).cmd_start_time = now;
-                        (*wp).cmd_end_time = 0;
-                        (*wp).flags |= WindowPaneFlags::PANE_CMDRUNNING;
-                        (*wp).cmd_status = -1;
+                        with_pane_mut(wp, |wp| {
+                            wp.cmd_start_time = now;
+                            wp.cmd_end_time = 0;
+                            wp.flags |= WindowPaneFlags::PANE_CMDRUNNING;
+                            wp.cmd_status = -1;
+                        });
                         input_fire_command_event(wp, "pane-command-started");
                     }
                     ShellMark::CommandFinished(status) => {
-                        (*wp).cmd_end_time = now;
-                        (*wp).flags &= !WindowPaneFlags::PANE_CMDRUNNING;
-                        (*wp).cmd_status = status;
+                        with_pane_mut(wp, |wp| {
+                            wp.cmd_end_time = now;
+                            wp.flags &= !WindowPaneFlags::PANE_CMDRUNNING;
+                            wp.cmd_status = status;
+                        });
                         input_fire_command_event(wp, "pane-command-finished");
                     }
                 }
             }
             InputEffect::Theme(request) => {
-                if wp.is_null() {
+                let Some(wp) = wp else {
                     return;
-                }
-                if request != ThemeRequest::NoUpdates {
-                    (*wp).last_theme = window_pane_get_theme(wp);
-                }
-                (*wp).flags &= !WindowPaneFlags::PANE_THEMECHANGED;
-                if request == ThemeRequest::Report && !target.event.is_null() {
-                    match (*wp).last_theme {
-                        colour::ClientTheme::Dark => (*target.event).add(b"\x1b[?997;1n"),
-                        colour::ClientTheme::Light => (*target.event).add(b"\x1b[?997;2n"),
-                        colour::ClientTheme::Unknown => (),
+                };
+                let theme = (request != ThemeRequest::NoUpdates).then(|| window_pane_get_theme(wp));
+                with_pane_mut(wp, |wp| {
+                    if let Some(theme) = theme {
+                        wp.last_theme = theme;
                     }
-                }
+                    wp.flags &= !WindowPaneFlags::PANE_THEMECHANGED;
+                    if request == ThemeRequest::Report {
+                        match wp.last_theme {
+                            colour::ClientTheme::Dark => wp.event_output.add(b"\x1b[?997;1n"),
+                            colour::ClientTheme::Light => wp.event_output.add(b"\x1b[?997;2n"),
+                            colour::ClientTheme::Unknown => (),
+                        }
+                    }
+                });
             }
         }
     }
@@ -554,9 +625,13 @@ unsafe fn input_effect(
 
 /// Fires an event for a command of the pane's shell (OSC 133), with the
 /// command's status, times and duration as far as they are known.
-unsafe fn input_fire_command_event(wp: *mut WindowPane, name: &str) {
+unsafe fn input_fire_command_event(wp: PaneId, name: &str) {
     unsafe {
-        let (tstart, tend) = ((*wp).cmd_start_time, (*wp).cmd_end_time);
+        let Some((tstart, tend, status, running)) = with_pane(wp, |wp| {
+            (wp.cmd_start_time, wp.cmd_end_time, wp.cmd_status, wp.flags.intersects(WindowPaneFlags::PANE_CMDRUNNING))
+        }) else {
+            return;
+        };
 
         let fs = CmdFindState::from_pane(wp, CmdFindFlags::empty())
             .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()));
@@ -568,8 +643,8 @@ unsafe fn input_fire_command_event(wp: *mut WindowPane, name: &str) {
             payload.set_int("window_index", wl.idx);
         }
 
-        if (*wp).cmd_status != -1 {
-            payload.set_int("command_status", (*wp).cmd_status);
+        if status != -1 {
+            payload.set_int("command_status", status);
         }
         if tstart != 0 {
             payload.set_time("command_start_time", tstart);
@@ -578,11 +653,7 @@ unsafe fn input_fire_command_event(wp: *mut WindowPane, name: &str) {
             payload.set_time("command_end_time", tend);
         }
         if tstart != 0 {
-            let end = if (*wp).flags.intersects(WindowPaneFlags::PANE_CMDRUNNING) {
-                libc::time(null_mut())
-            } else {
-                tend
-            };
+            let end = if running { libc::time(null_mut()) } else { tend };
             payload.set_uint("command_duration", (end.max(tstart) - tstart) as u32);
         }
 
@@ -592,7 +663,7 @@ unsafe fn input_fire_command_event(wp: *mut WindowPane, name: &str) {
 
 /// The rename sequence: names the pane's window and turns its automatic
 /// name off, or with an empty name gives it back to automatic-rename.
-unsafe fn input_rename(wp: *mut WindowPane, name: &[u8]) {
+unsafe fn input_rename(wp: PaneId, name: &[u8]) {
     unsafe {
         let w = pane_window_id(wp);
 
@@ -614,70 +685,58 @@ unsafe fn input_rename(wp: *mut WindowPane, name: &[u8]) {
 }
 
 /// Parse input from pane.
-pub unsafe fn input_parse_pane(wp: *mut WindowPane) {
+pub unsafe fn input_parse_pane(wp: PaneId) {
     unsafe {
-        let new_data = (*wp).new_data((*wp).offset);
-        let (data, new_size) = (new_data.as_ptr().cast_mut(), new_data.len());
-        if new_size != 0 {
-            (*wp).last_output_time = libc::time(null_mut());
-        }
-        input_parse_buffer(wp, data, new_size);
-        (*wp).offset = (*wp).used_data((*wp).offset, new_size);
+        // The new output is copied: parsing it reaches the pane.
+        let Some(data) = with_pane_mut(wp, |wp| {
+            let data = wp.new_data(wp.offset).to_vec();
+            if !data.is_empty() {
+                wp.last_output_time = libc::time(null_mut());
+            }
+            data
+        }) else {
+            return;
+        };
+        input_parse_buffer(wp, &data);
+        with_pane_mut(wp, |wp| wp.offset = wp.used_data(wp.offset, data.len()));
     }
 }
 
 /// Parse given input.
-pub unsafe fn input_parse_buffer(wp: *mut WindowPane, buf: *mut u8, len: usize) {
+pub unsafe fn input_parse_buffer(wp: PaneId, buf: &[u8]) {
     unsafe {
-        if len == 0 {
+        if buf.is_empty() {
             return;
         }
-        (*wp).output_generation = (*wp).output_generation.wrapping_add(1);
-        window_update_activity(pane_window_id(wp));
-        let in_mode = !(*wp).modes.is_empty();
-
-        // The pane is reached through views (pane/terminal.rs), each used
-        // only until the next call into code that may reach the pane.
-        let first_activity = {
-            let view = PaneView::of(&mut *wp);
-            let first = !view.flags.intersects(WindowPaneFlags::PANE_ACTIVITY);
-            *view.flags |= WindowPaneFlags::PANE_ACTIVITY;
-            first
+        let Some((first_activity, in_mode, geo, mut parser, mut base)) = with_pane_mut(wp, |wp| {
+            wp.output_generation = wp.output_generation.wrapping_add(1);
+            let first_activity = !wp.flags.intersects(WindowPaneFlags::PANE_ACTIVITY);
+            let in_mode = !wp.modes.is_empty();
+            wp.flags |= WindowPaneFlags::PANE_ACTIVITY | WindowPaneFlags::PANE_CHANGED;
+            // Flag new input while in a mode.
+            if in_mode {
+                wp.flags |= WindowPaneFlags::PANE_UNSEENCHANGES;
+            }
+            let geo = PaneGeometry { xoff: wp.xoff, yoff: wp.yoff, sx: wp.sx, sy: wp.sy };
+            (first_activity, in_mode, geo, Rc::clone(&wp.term.parser), Rc::clone(&wp.term.base))
+        }) else {
+            return;
         };
+        window_update_activity(pane_window_id(wp));
         if first_activity {
             events_fire_pane("pane-activity", wp);
         }
-        let (s, geo) = {
-            let view = PaneView::of(&mut *wp);
-            *view.flags |= WindowPaneFlags::PANE_CHANGED;
-            // Flag new input while in a mode.
-            if in_mode {
-                *view.flags |= WindowPaneFlags::PANE_UNSEENCHANGES;
-            }
-            (&raw mut view.term.base, view.geo)
-        };
 
         // No pane if there is a mode set as don't want to update the tty.
         let mut pen = if in_mode {
             ScreenPen::new(WriteTarget::None)
         } else {
-            ScreenPen::with_geometry(WriteTarget::Pane(PaneId((*wp).id)), Some(geo))
+            ScreenPen::with_geometry(WriteTarget::Pane(wp), Some(geo))
         };
 
-        let target = Target {
-            wp,
-            event: &raw mut (*wp).event_output,
-            palette: &raw mut (*wp).term.palette,
-            client: None,
-        };
-        input_run(
-            &raw mut (*wp).term.parser,
-            &mut pen,
-            s,
-            target,
-            std::slice::from_raw_parts(buf, len),
-        );
-        pen.writer(&mut *s).finish();
+        let target = Target { wp: Some(wp), event: null_mut(), palette: null_mut(), client: None };
+        input_run(&mut parser, &mut pen, &mut base, target, buf);
+        pen.writer(&mut base.borrow_mut()).finish();
         input_apply_timer(wp);
         input_start_request_timer(wp);
     }
@@ -687,7 +746,7 @@ pub unsafe fn input_parse_buffer(wp: *mut WindowPane, buf: *mut u8, len: usize) 
 ///
 /// # Safety
 /// `wp` must be a valid pane in a valid window.
-pub unsafe fn input_fire_pane_title_changed(wp: *mut WindowPane, title: &str) {
+pub unsafe fn input_fire_pane_title_changed(wp: PaneId, title: &str) {
     unsafe {
         let mut payload = crate::events::payload_for_pane(wp);
         payload.set_string("new_title", title);
@@ -698,7 +757,7 @@ pub unsafe fn input_fire_pane_title_changed(wp: *mut WindowPane, title: &str) {
 /// The foreground colour a pane's program is told when it asks (OSC
 /// 10): what a control client gave, the pane's style, or the terminal's
 /// own colour of an attached client. -1 when none is known.
-unsafe fn input_default_fg(wp: *mut WindowPane) -> i32 {
+unsafe fn input_default_fg(wp: PaneId) -> i32 {
     unsafe {
         let mut c = window_pane_get_fg_control_client(wp);
         if c == -1 {
@@ -753,71 +812,65 @@ pub enum InputRequestData<'a> {
 /// that showed the pane's window and was used last. When there is no
 /// such client the request is taken back.
 unsafe fn input_add_request(
-    wp: *mut WindowPane,
-    parser: *mut InputParser,
+    wp: Option<PaneId>,
+    parser: &mut impl Lend<InputParser>,
     id: u64,
     kind: RequestKind,
     idx: i32,
 ) {
-    unsafe {
-        // The client used last, with when: the first of them on a tie.
-        let mut best: Option<(ClientId, crate::timestamp::Timestamp)> = None;
-        if !wp.is_null() {
-            let w = pane_window_id(wp);
-            each_client(|c| {
-                if c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
-                    return;
-                }
-                let s = client_session(c);
-                if s.is_none() || !session_has(s, w) {
-                    return;
-                }
-                if !c.tty_flags().intersects(TtyFlags::TTY_STARTED) {
-                    return;
-                }
-                if best.is_none_or(|(_, latest)| c.activity_time > latest) {
-                    best = Some((c.id, c.activity_time));
-                }
-            });
-        }
-        let Some((pane, (c, _))) = pane_id_from_ptr(wp).zip(best) else {
-            // Nobody to ask. What waited only for this is sent.
-            for reply in (*parser).cancel_request(id) {
-                input_write_reply(wp, &reply);
+    // The client used last, with when: the first of them on a tie.
+    let mut best: Option<(ClientId, crate::timestamp::Timestamp)> = None;
+    if let Some(wp) = wp {
+        let w = pane_window_id(wp);
+        each_client(|c| {
+            if c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+                return;
             }
-            return;
-        };
-
-        with_client_mut(c, |c| {
-            c.input_requests.push(ClientInputRequest {
-                pane,
-                id,
-                kind,
-                idx,
-            });
-            match kind {
-                RequestKind::Palette => {
-                    let query = format!("\x1b]4;{idx};?\x1b\\");
-                    c.with_tty(|tty| tty_puts(tty, query.as_bytes()));
-                }
-                RequestKind::Clipboard => {
-                    c.with_tty(|tty| tty_putcode_ss(tty, TtyCodeCode::Ms, b"", b"?"));
-                }
+            let s = client_session(c);
+            if s.is_none() || !session_has(s, w) {
+                return;
+            }
+            if !c.tty_flags().intersects(TtyFlags::TTY_STARTED) {
+                return;
+            }
+            if best.is_none_or(|(_, latest)| c.activity_time > latest) {
+                best = Some((c.id, c.activity_time));
             }
         });
     }
+    let Some((pane, (c, _))) = wp.zip(best) else {
+        // Nobody to ask. What waited only for this is sent.
+        for reply in parser.lend(|parser| parser.cancel_request(id)) {
+            if let Some(wp) = wp {
+                input_write_reply(wp, &reply);
+            }
+        }
+        return;
+    };
+
+    with_client_mut(c, |c| {
+        c.input_requests.push(ClientInputRequest {
+            pane,
+            id,
+            kind,
+            idx,
+        });
+        match kind {
+            RequestKind::Palette => {
+                let query = format!("\x1b]4;{idx};?\x1b\\");
+                c.with_tty(|tty| tty_puts(tty, query.as_bytes()));
+            }
+            RequestKind::Clipboard => {
+                c.with_tty(|tty| tty_putcode_ss(tty, TtyCodeCode::Ms, b"", b"?"));
+            }
+        }
+    });
 }
 
 /// Writes an answer to a pane's program, outside a parse.
-unsafe fn input_write_reply(wp: *mut WindowPane, reply: &[u8]) {
-    unsafe {
-        if wp.is_null() {
-            return;
-        }
-        log_debug!("input_send_reply: {}", String::from_utf8_lossy(reply));
-        (*wp).event_output.add(reply);
-        window_pane_arm_write(wp);
-    }
+fn input_write_reply(wp: PaneId, reply: &[u8]) {
+    log_debug!("input_send_reply: {}", String::from_utf8_lossy(reply));
+    window_pane_write_to_pty(wp, reply);
 }
 
 /// Carries out what left a pane's request queue: held answers are
@@ -825,14 +878,12 @@ unsafe fn input_write_reply(wp: *mut WindowPane, reply: &[u8]) {
 /// clients. `answer` is what the terminal said to the request that was
 /// answered.
 unsafe fn input_release(
-    wp: *mut WindowPane,
+    wp: PaneId,
     released: Vec<Released>,
     answer: Option<&InputRequestData>,
 ) {
     unsafe {
-        let Some(pane) = pane_id_from_ptr(wp) else {
-            return;
-        };
+        let pane = wp;
         for item in released {
             match item {
                 Released::Reply(reply) => input_write_reply(wp, &reply),
@@ -853,7 +904,7 @@ unsafe fn input_release(
                         if state == 3 {
                             paste_add(None, buf.to_vec());
                         }
-                        input_reply_clipboard(&mut (*wp).event_output, buf, end, *clip);
+                        with_pane_mut(wp, |wp| input_reply_clipboard(&mut wp.event_output, buf, end, *clip));
                         window_pane_arm_write(wp);
                     }
                     None => (),
@@ -893,64 +944,59 @@ pub fn input_request_reply(c: ClientId, data: &InputRequestData) {
         };
         // Not what was asked first: those requests are over.
         for r in over {
-            let wp = pane_ptr_from_id(Some(r.pane));
-            if !wp.is_null() {
-                (*wp).term.parser.remove_request(r.id);
+            if let Some(parser) = pane_parser(r.pane) {
+                parser.borrow_mut().remove_request(r.id);
             }
         }
         let Some(found) = found else {
             return;
         };
 
-        let wp = pane_ptr_from_id(Some(found.pane));
-        if wp.is_null() {
+        let Some(parser) = pane_parser(found.pane) else {
             return;
-        }
-        let released = (*wp).term.parser.answer_request(found.id);
-        input_release(wp, released, Some(data));
+        };
+        let released = parser.borrow_mut().answer_request(found.id);
+        input_release(found.pane, released, Some(data));
     }
 }
 
 /// Forgets the requests a client's terminal has not answered, when the
 /// client goes.
-pub unsafe fn input_cancel_requests(c: &mut Client) {
-    unsafe {
-        for r in std::mem::take(&mut c.input_requests) {
-            let wp = pane_ptr_from_id(Some(r.pane));
-            if !wp.is_null() {
-                (*wp).term.parser.remove_request(r.id);
-            }
+pub fn input_cancel_requests(c: &mut Client) {
+    for r in std::mem::take(&mut c.input_requests) {
+        if let Some(parser) = pane_parser(r.pane) {
+            parser.borrow_mut().remove_request(r.id);
         }
     }
 }
 
 /// Starts the pane's request timer when its parser has requests and the
 /// timer is not running.
-unsafe fn input_start_request_timer(wp: *mut WindowPane) {
-    unsafe {
-        if (*wp).request_timer.is_some() || !(*wp).term.parser.has_requests() {
-            return;
-        }
-        let Some(id) = pane_id_from_ptr(wp) else {
-            return;
-        };
-        (*wp).request_timer = timer_add(
-            Duration::from_millis(100),
-            Box::new(move || input_request_timer_fire(id)),
-        );
+fn input_start_request_timer(wp: PaneId) {
+    if pane_parser(wp).is_none_or(|parser| !parser.borrow().has_requests()) {
+        return;
     }
+    with_pane_mut(wp, |pane| {
+        if pane.request_timer.is_none() {
+            pane.request_timer = timer_add(
+                Duration::from_millis(100),
+                // SAFETY: the timer runs from the event loop, with
+                // nothing borrowed.
+                Box::new(move || unsafe { input_request_timer_fire(wp) }),
+            );
+        }
+    });
 }
 
 /// Request timer: gives up the requests that are too old and sends what
 /// waited behind them.
-unsafe fn input_request_timer_fire(pane_id: PaneId) {
+unsafe fn input_request_timer_fire(wp: PaneId) {
     unsafe {
-        let wp = pane_ptr_from_id(Some(pane_id));
-        if wp.is_null() {
+        let Some(parser) = pane_parser(wp) else {
             return;
-        }
-        (*wp).request_timer = None;
-        let released = (*wp).term.parser.expire_requests(get_timer());
+        };
+        with_pane_mut(wp, |wp| wp.request_timer = None);
+        let released = parser.borrow_mut().expire_requests(get_timer());
         input_release(wp, released, None);
         input_start_request_timer(wp);
     }

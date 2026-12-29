@@ -29,7 +29,7 @@ use crate::options::{
     Options, OptionsEntry, OptionsTableEntry, options_from_string, options_get,
     options_remove_or_default, options_search,
 };
-use crate::window::pane_from_id;
+use crate::window::pane_window;
 
 /// The option trees of the server, reached through their holders'
 /// registries.
@@ -114,7 +114,7 @@ impl OptionAccess for ServerOptions {
             OptionTree::Session(_) => Some(OptionTree::GlobalSession),
             OptionTree::Window(_) => Some(OptionTree::GlobalWindow),
             // SAFETY: see above.
-            OptionTree::Pane(id) => unsafe { pane_from_id(id).and_then(|wp| (*wp).window).map(OptionTree::Window) },
+            OptionTree::Pane(id) => pane_window(id).map(OptionTree::Window),
         }
     }
 

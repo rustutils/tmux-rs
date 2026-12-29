@@ -29,7 +29,7 @@ use crate::format::{FORMAT_NONE, FormatFlags, format_create, format_defaults, fo
 use crate::server::client::{Client, ClientFlag, ClientId, client_session};
 use crate::server::state::{each_client, session_exists, window_exists, with_client, with_client_mut, with_window};
 use crate::session::{session_curw_id, session_name};
-use crate::window::{WindowId, window_active_pane, window_name, window_winlinks, winlink_find_by_window, winlink_find_by_window_id, winlink_window_id};
+use crate::window::{WindowId, window_active, window_name, window_winlinks, winlink_find_by_window, winlink_find_by_window_id, winlink_window_id};
 
 /// The events control clients are told about.
 const CONTROL_EVENTS: [&str; 14] = [
@@ -104,11 +104,8 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
             }
             "window-pane-changed" => {
                 let Some(w) = window() else { return };
-                let active = window_active_pane(w);
-                if active.is_null() {
-                    return;
-                }
-                let line = format!("%window-pane-changed @{} %{}", w.0, (*active).id);
+                let Some(active) = window_active(w) else { return };
+                let line = format!("%window-pane-changed @{} %{}", w.0, active.0);
                 control_notify_all(&line, false);
             }
             "window-unlinked" | "window-linked" | "window-renamed" => {

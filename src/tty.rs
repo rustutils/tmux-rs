@@ -20,7 +20,7 @@ use tmux_event::{EV_READ, EV_WRITE, Evbuffer, IoHandle, TimerHandle, io_register
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 use tmux_types::{Colour, ThemeColours};
 
-use crate::server::state::{each_client, each_client_mut, live_client_ids, window_exists, with_client, with_client_mut};
+use crate::server::state::{each_client, each_client_mut, live_client_ids, window_exists, with_client, with_client_mut, with_pane, with_pane_mut};
 use crate::colour::ColourPalette;
 use crate::ffi::ptr_to_ref;
 use crate::global::{with_links, with_ttys};
@@ -52,7 +52,7 @@ use crate::tty::term::{
     tty_term_string_i, tty_term_string_ii,
 };
 use crate::window::visible::VisibleRanges;
-use crate::window::{WindowId, WindowPane, WindowPaneFlags, pane_ptr_from_id, pane_window_id, window_active_pane, window_size, winlink_get, winlink_window_id};
+use crate::window::{PaneId, WindowId, WindowPane, WindowPaneFlags, pane_clear_flags, pane_geometry, pane_has_flags, pane_set_flags, pane_window, pane_window_id, window_active, window_size, winlink_get, winlink_window_id};
 
 pub mod acs;
 pub mod cmd;
@@ -961,22 +961,37 @@ enum Shown {
     Stop,
 }
 
+/// The palette of a target, kept while a command is drawn.
+enum TargetPalette {
+    /// A pane's, shared with the pane.
+    Pane(Rc<ColourPalette>),
+    /// A popup's, which its client holds.
+    Popup(*const ColourPalette),
+}
+
+impl TargetPalette {
+    /// The palette as a pointer, valid while `self` is.
+    fn as_ptr(&self) -> *const ColourPalette {
+        match self {
+            Self::Pane(palette) => Rc::as_ptr(palette),
+            Self::Popup(palette) => *palette,
+        }
+    }
+}
+
 /// The defaults, the palette and the dim that a target's cells are drawn
 /// with, None for a target that no terminal shows.
 ///
 /// # Safety
 /// The panes and clients in the registries must be valid.
-unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const ColourPalette, u32)> {
+unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, TargetPalette, u32)> {
     unsafe {
         match target {
             WriteTarget::None => None,
             WriteTarget::Pane(id) => {
-                let wp = pane_ptr_from_id(Some(id));
-                if wp.is_null() {
-                    return None;
-                }
-                let (defaults, dim) = tty_default_colours(wp);
-                Some((defaults, &raw const (*wp).term.palette, dim))
+                let palette = with_pane(id, |wp| Rc::clone(&wp.term.palette))?;
+                let (defaults, dim) = tty_default_colours(id);
+                Some((defaults, TargetPalette::Pane(palette), dim))
             }
             WriteTarget::Popup(cid) => {
                 let pd = crate::overlay::client_popup(cid)?;
@@ -987,7 +1002,7 @@ unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, *const Colo
                 if defaults.bg == Colour::DEFAULT {
                     defaults.bg = pd.palette.bg;
                 }
-                Some((defaults, &raw const pd.palette, 0))
+                Some((defaults, TargetPalette::Popup(&raw const pd.palette), 0))
             }
         }
     }
@@ -1002,12 +1017,7 @@ pub(crate) unsafe fn tty_target_redraw(target: WriteTarget) {
     unsafe {
         match target {
             WriteTarget::None => {}
-            WriteTarget::Pane(id) => {
-                let wp = pane_ptr_from_id(Some(id));
-                if !wp.is_null() {
-                    (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
-                }
-            }
+            WriteTarget::Pane(id) => pane_set_flags(id, WindowPaneFlags::PANE_REDRAW),
             WriteTarget::Popup(cid) => {
                 if let Some(pd) = crate::overlay::client_popup(cid) {
                     pd.redraw();
@@ -1038,42 +1048,35 @@ unsafe fn tty_target_shown(
         let mut ctx = TtyCtx { pos: *pos, ..TtyCtx::default() };
         match target {
             WriteTarget::None => Shown::Stop,
-            WriteTarget::Pane(id) => {
-                let wp = pane_ptr_from_id(Some(id));
-                if wp.is_null() {
+            WriteTarget::Pane(wp) => {
+                let Some((xoff, yoff, flags, w)) = with_pane(wp, |wp| (wp.xoff, wp.yoff, wp.flags, wp.window)) else {
                     return Shown::Stop;
-                }
+                };
+                let w = w.expect("pane is in no window");
                 // The pane's offset: from the view the writer was
                 // started with, or from the pane.
-                let (rxoff, ryoff) = geo.map_or(((*wp).xoff, (*wp).yoff), |geo| (geo.xoff, geo.yoff));
-                debug_assert_eq!((rxoff, ryoff), ((*wp).xoff, (*wp).yoff));
+                let (rxoff, ryoff) = geo.map_or((xoff, yoff), |geo| (geo.xoff, geo.yoff));
+                debug_assert_eq!((rxoff, ryoff), (xoff, yoff));
                 (ctx.place.rxoff, ctx.place.ryoff) = (rxoff, ryoff);
 
                 if invisible {
-                    return if session_has(client_session(c), pane_window_id(wp)) {
-                        Shown::Draw(ctx)
-                    } else {
-                        Shown::Skip
-                    };
+                    return if session_has(client_session(c), w) { Shown::Draw(ctx) } else { Shown::Skip };
                 }
 
-                if winlink_window_id(session_curw_id(client_session(c))) != pane_window_id(wp) {
+                if winlink_window_id(session_curw_id(client_session(c))) != w {
                     return Shown::Skip;
                 }
                 if pane_layout_cell(wp).is_none() {
                     return Shown::Skip;
                 }
 
-                if (*wp)
-                    .flags
-                    .intersects(WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_DROP)
-                {
+                if flags.intersects(WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_DROP) {
                     return Shown::Stop;
                 }
                 if c.flags.intersects(ClientFlag::REDRAWWINDOW) {
                     // Redraw is already deferred to redraw the window,
                     // which will redraw this pane too.
-                    (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+                    pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
                     return Shown::Stop;
                 }
 
@@ -1211,11 +1214,9 @@ unsafe fn tty_each_shown(
             // A string passed through goes to every client whose
             // session has the window, shown or not.
             WriteTarget::Pane(id) if !invisible => {
-                let wp = pane_ptr_from_id(Some(id));
-                if wp.is_null() {
+                let Some(w) = pane_window(id) else {
                     return;
-                }
-                let w = pane_window_id(wp);
+                };
                 for &cid in tty_shown_clients(w).iter() {
                     if with_client(cid, &mut each) == Some(false) {
                         break;
@@ -1259,7 +1260,7 @@ pub(crate) unsafe fn tty_write(
         );
         let style = OutStyle {
             dim,
-            ..tty_out_style(&raw const defaults, palette, s.hyperlinks())
+            ..tty_out_style(&raw const defaults, palette.as_ptr(), s.hyperlinks())
         };
         // The target is marked for redraw after the clients are let go:
         // a popup's redraw changes its client.
@@ -1326,14 +1327,23 @@ pub(crate) unsafe fn tty_write_image(target: WriteTarget, geo: Option<PaneGeomet
     }
 }
 
-/// Draws the images of screen `s` of pane `wp` on client `c`, after a
-/// redraw of the pane.
+/// Draws the images of the screen pane `wp` shows on client `c`, after
+/// a redraw of the pane.
 ///
 /// # Safety
-/// `c`, `wp` and `s` must be valid.
+/// `c` must be a valid client with a session.
 #[cfg(feature = "sixel")]
-pub unsafe fn tty_draw_images(c: &Client, wp: *mut WindowPane, s: &mut Screen) {
+pub unsafe fn tty_draw_images(c: &Client, wp: PaneId) {
     unsafe {
+        let Some((xoff, yoff, sx, sy)) = pane_geometry(wp) else {
+            return;
+        };
+        let Some(shown) = with_pane_mut(wp, WindowPane::active_screen_mut) else {
+            return;
+        };
+        // The screen the pane shows, which nothing else holds while a
+        // client is drawn.
+        let s = &mut *shown;
         if winlink_window_id(session_curw_id(client_session(c))) != pane_window_id(wp) {
             return;
         }
@@ -1342,9 +1352,8 @@ pub unsafe fn tty_draw_images(c: &Client, wp: *mut WindowPane, s: &mut Screen) {
         }
         let (rlower, rupper) = (s.rlower, s.rupper);
         for im in crate::image::image_list(s) {
-            let (xoff, yoff) = ((*wp).xoff, (*wp).yoff);
             let mut ctx = TtyCtx {
-                pos: TtyPos { ocx: im.px, ocy: im.py, orupper: rupper, orlower: rlower, sx: (*wp).sx, sy: (*wp).sy },
+                pos: TtyPos { ocx: im.px, ocy: im.py, orupper: rupper, orlower: rlower, sx, sy },
                 place: DrawPlace { xoff, yoff, rxoff: xoff, ryoff: yoff },
                 view: c.view,
             };
@@ -1518,10 +1527,16 @@ pub unsafe fn tty_window_offset1(c: &mut Client) -> ClientView {
         }
 
         let (mut ox, mut oy) = (0, 0);
-        if (*(*wp).active_screen()).mode.intersects(ModeFlag::MODE_CURSOR) {
-            // Unsigned as in C.
-            let cx = ((*wp).xoff as u32).wrapping_add((*(*wp).active_screen()).cx);
-            let cy = ((*wp).yoff as u32).wrapping_add((*(*wp).active_screen()).cy);
+        let cursor = wp.and_then(|wp| {
+            with_pane(wp, |wp| {
+                let s = &*wp.active_screen();
+                // Unsigned as in C.
+                s.mode
+                    .intersects(ModeFlag::MODE_CURSOR)
+                    .then(|| ((wp.xoff as u32).wrapping_add(s.cx), (wp.yoff as u32).wrapping_add(s.cy)))
+            })
+        });
+        if let Some((cx, cy)) = cursor.flatten() {
 
             if cx < sx {
                 ox = 0;
@@ -1680,56 +1695,46 @@ pub(crate) unsafe fn tty_out_style<'a>(
 
 /// The default cell with the colours of pane `wp`'s palette
 /// (`tty_window_default_style`).
-pub unsafe fn tty_window_default_style(wp: *mut WindowPane) -> GridCell {
-    unsafe {
-        let mut gc = GRID_DEFAULT_CELL;
-        gc.fg = (*wp).term.palette.fg;
-        gc.bg = (*wp).term.palette.bg;
-        gc
+pub fn tty_window_default_style(wp: PaneId) -> GridCell {
+    let mut gc = GRID_DEFAULT_CELL;
+    if let Some((fg, bg)) = with_pane(wp, |wp| (wp.term.palette.fg, wp.term.palette.bg)) {
+        gc.fg = fg;
+        gc.bg = bg;
     }
+    gc
 }
 
 /// The default colours of pane `wp` (`tty_default_colours`): its active
 /// or other window style over its palette, and the style's `dim=`.
 ///
 /// # Safety
-/// `wp` must be a valid pane of a valid window.
-pub unsafe fn tty_default_colours(wp: *mut WindowPane) -> (GridCell, u32) {
+/// `wp` must be a pane of a valid window.
+pub unsafe fn tty_default_colours(wp: PaneId) -> (GridCell, u32) {
     unsafe {
         let mut gc = GRID_DEFAULT_CELL;
 
-        if (*wp).flags.intersects(WindowPaneFlags::PANE_STYLECHANGED) {
-            // log_debug("%%%u: style changed", (*wp).id);
-            (*wp).flags &= !WindowPaneFlags::PANE_STYLECHANGED;
+        if pane_has_flags(wp, WindowPaneFlags::PANE_STYLECHANGED) {
+            // log_debug("%%%u: style changed", wp.0);
+            pane_clear_flags(wp, WindowPaneFlags::PANE_STYLECHANGED);
             let ((active, active_dim), (normal, dim)) = crate::format::format_pane_styles(wp);
-            (*wp).cached_active_gc = active;
-            (*wp).cached_active_dim = active_dim;
-            (*wp).cached_gc = normal;
-            (*wp).cached_dim = dim;
+            with_pane_mut(wp, |wp| {
+                wp.cached_active_gc = active;
+                wp.cached_active_dim = active_dim;
+                wp.cached_gc = normal;
+                wp.cached_dim = dim;
+            });
         }
 
-        if gc.fg == Colour::DEFAULT {
-            if wp == window_active_pane(pane_window_id(wp)) && (*wp).cached_active_gc.fg != Colour::DEFAULT {
-                gc.fg = (*wp).cached_active_gc.fg;
-            } else {
-                gc.fg = (*wp).cached_gc.fg;
-            }
-        }
-
-        if gc.bg == Colour::DEFAULT {
-            if wp == window_active_pane(pane_window_id(wp)) && (*wp).cached_active_gc.bg != Colour::DEFAULT {
-                gc.bg = (*wp).cached_active_gc.bg;
-            } else {
-                gc.bg = (*wp).cached_gc.bg;
-            }
-        }
-
-        let dim = if wp == window_active_pane(pane_window_id(wp)) {
-            (*wp).cached_active_dim
-        } else {
-            (*wp).cached_dim
-        };
-        (gc, dim)
+        let is_active = pane_window(wp).and_then(window_active) == Some(wp);
+        with_pane(wp, |wp| {
+            let pick = |active: Colour, normal: Colour| {
+                if is_active && active != Colour::DEFAULT { active } else { normal }
+            };
+            gc.fg = pick(wp.cached_active_gc.fg, wp.cached_gc.fg);
+            gc.bg = pick(wp.cached_active_gc.bg, wp.cached_gc.bg);
+            (gc, if is_active { wp.cached_active_dim } else { wp.cached_dim })
+        })
+        .unwrap_or((gc, 0))
     }
 }
 

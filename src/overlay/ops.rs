@@ -17,7 +17,6 @@
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
-use std::ptr::null_mut;
 
 use tmux_style::RangeType;
 
@@ -34,7 +33,7 @@ use crate::session::{session_options};
 use crate::status::{status_at_line, status_line_size};
 use crate::tmux::{GLOBAL_S_OPTIONS, shell_or_default};
 use crate::tty::ClientView;
-use crate::window::{pane_from_id, winlink_of};
+use crate::window::{pane_geometry, winlink_of};
 use crate::server::state::{client_exists, session_exists, window_exists, with_client_mut, with_window_opt};
 
 /// Carries out `op` for the command of `item`, whose target and event
@@ -180,7 +179,7 @@ pub unsafe fn place_view(tc: &Client, item: *mut CmdqItem) -> PlaceView {
         let event = cmdq_get_event(item);
         let s = client_session(tc);
         let window = (*target).w.filter(|&id| window_exists(id));
-        let wp = (*target).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+        let pane = (*target).wp.and_then(pane_geometry).unwrap_or((0, 0, 0, 0));
 
         let at_line = status_at_line(tc);
         let status = (at_line != -1).then(|| {
@@ -211,7 +210,7 @@ pub unsafe fn place_view(tc: &Client, item: *mut CmdqItem) -> PlaceView {
             status,
             view: (ox, oy, sx, sy),
             window: window_size,
-            pane: ((*wp).xoff, (*wp).yoff, (*wp).sx, (*wp).sy),
+            pane,
             mouse: m.valid.then_some(MousePlace {
                 x: m.report.x,
                 y: m.report.y,

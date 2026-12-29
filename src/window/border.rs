@@ -5,9 +5,9 @@
 
 pub mod cell;
 
-use std::ptr::{NonNull, null_mut};
+use std::ptr::{null_mut};
 
-use tmux_grid::{GRID_DEFAULT_CELL, Grid, GridAttr, GridCell};
+use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 
 use crate::format::draw::format_draw;
 use crate::format::{
@@ -19,9 +19,9 @@ use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{Client, client_session};
 use crate::style::style_apply;
-use crate::window::{Window, WindowId, WindowPane, pane_ptr_from_id, pane_window_id, window_active, window_active_pane, window_options, window_pane_get_pane_lines, window_pane_index, winlink_window_id};
+use crate::window::{PaneId, Window, WindowId, pane_options, pane_window_id, window_active, window_options, window_pane_get_pane_lines, window_pane_index, winlink_window_id};
 use crate::session::session_curw_id;
-use crate::server::state::{with_window, with_window_mut};
+use crate::server::state::{with_pane, with_pane_mut, with_window, with_window_mut};
 
 /// Cell positions.
 #[repr(i32)]
@@ -106,7 +106,7 @@ unsafe fn window_set_fill_cell(w: WindowId, inside: bool) -> GridCell {
             (FORMAT_WINDOW | w.0) as i32,
             FormatFlags::FORMAT_NOJOBS,
         );
-        format_defaults(&mut ft, None, None, None, NonNull::new(pane_ptr_from_id(window_active(w))));
+        format_defaults(&mut ft, None, None, None, window_active(w));
         format_add!(&mut ft, "is_inside", "{}", i32::from(inside));
         format_add!(&mut ft, "is_outside", "{}", i32::from(!inside));
 
@@ -160,18 +160,18 @@ pub fn window_get_fill_cell(w: &Window, inside: bool, gc: &mut GridCell) {
 }
 
 /// Sets in `gc` the character of a border cell of type `cell_type`
-/// drawn with `lines`. `wp` is the pane the border belongs to, or null.
+/// drawn with `lines`. `wp` is the pane the border belongs to, if any.
 ///
 /// # Safety
-/// `wp` must be null or a valid pane.
+/// The window of `wp` must have valid options.
 pub unsafe fn window_get_border_cell(
-    wp: *mut WindowPane,
+    wp: Option<PaneId>,
     lines: PaneLines,
     cell_type: CellType,
     gc: &mut GridCell,
 ) {
-    // SAFETY: the pane is valid when it is not null.
-    let index = if wp.is_null() { None } else { unsafe { window_pane_index(wp) } };
+    // SAFETY: as the caller promises.
+    let index = wp.and_then(|wp| unsafe { window_pane_index(wp) });
     cell::border_cell(lines, cell_type, index, gc);
 }
 
@@ -181,10 +181,12 @@ pub unsafe fn window_get_border_cell(
 ///
 /// # Safety
 /// `wp` must be a valid pane.
-pub unsafe fn window_pane_get_border_cell(wp: *mut WindowPane, cell_type: CellType, gc: &mut GridCell) {
+pub unsafe fn window_pane_get_border_cell(wp: PaneId, cell_type: CellType, gc: &mut GridCell) {
     unsafe {
-        let lines = with_window(pane_window_id(wp), |w| window_pane_get_pane_lines(w, &*wp)).unwrap_or_default();
-        window_get_border_cell(wp, lines, cell_type, gc);
+        let lines = with_window(pane_window_id(wp), |w| with_pane(wp, |wp| window_pane_get_pane_lines(w, wp)))
+            .flatten()
+            .unwrap_or_default();
+        window_get_border_cell(Some(wp), lines, cell_type, gc);
     }
 }
 
@@ -196,25 +198,29 @@ pub unsafe fn window_pane_get_border_cell(wp: *mut WindowPane, cell_type: CellTy
 ///
 /// # Safety
 /// `wp` must be a valid pane and `c` a valid client with a session.
-pub unsafe fn window_pane_get_border_style(wp: *mut WindowPane, c: &Client) -> GridCell {
+pub unsafe fn window_pane_get_border_style(wp: PaneId, c: &Client) -> GridCell {
     unsafe {
         let s = client_session(c);
-        let active = window_active_pane(winlink_window_id(session_curw_id(s)));
-        let (flag, saved, option) = if wp == active {
-            (
-                &raw mut (*wp).active_border_gc_set,
-                &raw mut (*wp).active_border_gc,
-                "pane-active-border-style",
-            )
-        } else {
-            (&raw mut (*wp).border_gc_set, &raw mut (*wp).border_gc, "pane-border-style")
+        let active = window_active(winlink_window_id(session_curw_id(s))) == Some(wp);
+        let option = if active { "pane-active-border-style" } else { "pane-border-style" };
+        let saved = with_pane(wp, |wp| {
+            if active { (wp.active_border_gc_set != 0, wp.active_border_gc) } else { (wp.border_gc_set != 0, wp.border_gc) }
+        });
+        let Some((set, mut gc)) = saved else {
+            return GridCell::ZERO;
         };
-        if *flag == 0 {
-            let ft = format_create_defaults(null_mut(), Some(c), s, session_curw_id(s), wp);
-            style_apply(&mut *saved, (*wp).options, option, Some(&ft));
-            *flag = 1;
+        if !set {
+            let ft = format_create_defaults(null_mut(), Some(c), s, session_curw_id(s), Some(wp));
+            style_apply(&mut gc, pane_options(wp), option, Some(&ft));
+            with_pane_mut(wp, |wp| {
+                if active {
+                    (wp.active_border_gc_set, wp.active_border_gc) = (1, gc);
+                } else {
+                    (wp.border_gc_set, wp.border_gc) = (1, gc);
+                }
+            });
         }
-        *saved
+        gc
     }
 }
 
@@ -227,7 +233,7 @@ pub unsafe fn window_pane_get_border_style(wp: *mut WindowPane, c: &Client) -> G
 /// # Safety
 /// `wp` must be a valid pane and `c` a valid client with a session.
 pub unsafe fn window_make_pane_status(
-    wp: *mut WindowPane,
+    wp: PaneId,
     c: &Client,
     width: u32,
     cell_type_at: impl Fn(u32) -> CellType,
@@ -240,22 +246,20 @@ pub unsafe fn window_make_pane_status(
         let mut ft = format_create(
             Some(c),
             null_mut(),
-            (FORMAT_PANE | (*wp).id) as i32,
+            (FORMAT_PANE | wp.0) as i32,
             FormatFlags::FORMAT_STATUS,
         );
-        format_defaults(&mut ft, Some(c), s, session_curw_id(s), NonNull::new(wp));
+        format_defaults(&mut ft, Some(c), s, session_curw_id(s), Some(wp));
 
-        let fmt = options_get_string((*wp).options, "pane-border-format");
+        let fmt = options_get_string(pane_options(wp), "pane-border-format");
         let expanded = format_expand_time(&ft, fmt.to_bytes());
 
-        (*wp).status_size = width as usize;
-        let old_grid: Box<Grid> = std::mem::replace(&mut (*wp).status_screen.grid, Box::new(Grid::new(0, 0, 0)));
-        // The assignment drops the screen that was there.
-        (*wp).status_screen = Screen::new(width, 1, 0);
-        (*wp).status_screen.mode = ModeFlag::empty();
+        // The line is drawn on a new screen, which the pane takes when
+        // it is done: working out the cells reads the pane.
+        let mut screen = Screen::new(width, 1, 0);
+        screen.mode = ModeFlag::empty();
+        let mut ranges = Vec::new();
 
-        // The cells are worked out first: that reads the pane, which
-        // holds the screen the writer changes.
         let mut gc = window_pane_get_border_style(wp, c);
         let cells: Vec<GridCell> = (0..width)
             .map(|i| {
@@ -264,10 +268,9 @@ pub unsafe fn window_make_pane_status(
             })
             .collect();
         gc.attr &= !GridAttr::GRID_ATTR_CHARSET;
-        (*wp).status_ranges.clear();
 
         let mut pen = ScreenPen::new(WriteTarget::None);
-        let mut w = pen.writer(&mut (*wp).status_screen);
+        let mut w = pen.writer(&mut screen);
         for cell in &cells {
             w.cell(cell);
         }
@@ -279,11 +282,18 @@ pub unsafe fn window_make_pane_status(
             width,
             // The format may hold bytes that are not UTF-8.
             String::from_utf8_lossy(&expanded).as_bytes(),
-            Some(&mut (*wp).status_ranges),
+            Some(&mut ranges),
             false,
         );
         w.finish();
 
-        !(*wp).status_screen.grid.visible_eq(&old_grid)
+        with_pane_mut(wp, |wp| {
+            let changed = !screen.grid.visible_eq(&wp.status_screen.grid);
+            wp.status_size = width as usize;
+            wp.status_screen = screen;
+            wp.status_ranges = ranges;
+            changed
+        })
+        .unwrap_or(false)
     }
 }

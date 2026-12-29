@@ -40,7 +40,7 @@ use crate::prompt::{CallbackResult, Fire, KeyResult, PromptFlags};
 use crate::screen::write::{BoxLines, PenWriter, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{ClientId, client_session};
-use crate::server::state::with_client;
+use crate::server::state::{pane_exists, with_client};
 use crate::server::fns::{server_redraw_window, server_unzoom_window};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::status::status_message_set_for;
@@ -49,7 +49,7 @@ use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::links::WinlinkId;
 use crate::window::mode::{ModeCtx, WindowModeImpl, window_pane_mode_as};
-use crate::window::{PaneId, WindowPane, WindowPaneFlags, pane_from_id, pane_id_from_ptr, pane_ptr_from_id, pane_window_id, window_options, window_zoom, window_zoomed};
+use crate::window::{PaneId, WindowPaneFlags, pane_geometry, pane_screen, pane_set_flags, pane_window_id, window_options, window_zoom, window_zoomed};
 
 mod draw;
 mod tree;
@@ -275,7 +275,7 @@ impl<D: 'static, I: 'static> Drop for ChooseEntry<D, I> {
 /// # Safety
 /// `wp` must be a valid pane.
 pub unsafe fn mode_tree_current<D: 'static, I: Clone + 'static>(
-    wp: *mut WindowPane,
+    wp: PaneId,
 ) -> Option<Rc<ChooseMode<D, I>>> {
     unsafe { window_pane_mode_as(wp, |entry: &mut ChooseEntry<D, I>, _| Rc::clone(&entry.mode)) }
 }
@@ -291,7 +291,7 @@ pub unsafe fn mode_tree_key_if_shown<D: 'static, I: Clone + 'static>(
     key: KeyCode,
 ) {
     unsafe {
-        let Some(wp) = mode.wp.and_then(|id| pane_from_id(id)) else { return };
+        let Some(wp) = mode.wp.filter(|&id| pane_exists(id)) else { return };
         window_pane_mode_as(wp, |entry: &mut ChooseEntry<D, I>, _| {
             if std::ptr::eq(Rc::as_ptr(&entry.mode), mode) {
                 (entry.kind.key)(Rc::clone(&entry.mode), c, key, None);
@@ -487,53 +487,51 @@ pub fn mode_tree_template(args: Option<&Args>, default: &str) -> CString {
 /// # Safety
 /// `wp` must be a valid pane and `args` valid arguments.
 pub unsafe fn mode_tree_start<D, I: Clone>(
-    wp: *mut WindowPane,
+    wp: PaneId,
     args: Option<&Args>,
     cbs: ModeTreeCallbacks<D, I>,
     data: D,
     menu: &'static [ModeMenuItem],
     order_seq: &'static [SortOrder],
 ) -> Rc<ChooseMode<D, I>> {
-    unsafe {
-        let empty = Args::new();
-        let args = args.unwrap_or(&empty);
-        // An unknown -O was refused by the command, as 3.8's
-        // sort_order_from_string gives SORT_END for it.
-        let sort_crit = SortCriteria {
-            order: args_get(args, b'O').and_then(|o| o.to_str().ok()).and_then(SortOrder::from_name),
-            reversed: args_has(args, 'r'),
-            order_seq,
-        };
-        let filter = if args_has(args, 'f') {
-            args_get(args, b'f').map(|f| f.to_bytes().to_vec())
-        } else {
-            None
-        };
-        let mut screen = Screen::new(
-            (*wp).term.base.size_x(),
-            (*wp).term.base.size_y(),
-            0,
-        );
-        screen.mode &= !ModeFlag::MODE_CURSOR;
-        Rc::new(ChooseMode {
-            dead: Cell::new(false),
-            zoomed: Cell::new(0),
-            wp: pane_id_from_ptr(wp),
-            menu,
-            cbs,
-            tree: RefCell::new(ModeTree::new(
-                Preview::from_flag_count(args.tree.get(&b'N').map_or(0, |e| e.count)),
-                filter,
-                sort_crit,
-            )),
-            screen: UnsafeCell::new(screen),
-            prompt: RefCell::new(None),
-            prompt_cx: Cell::new(0),
-            prompt_top: Cell::new(false),
-            view_name: Cell::new(None),
-            data: RefCell::new(data),
-        })
-    }
+    let empty = Args::new();
+    let args = args.unwrap_or(&empty);
+    // An unknown -O was refused by the command, as 3.8's
+    // sort_order_from_string gives SORT_END for it.
+    let sort_crit = SortCriteria {
+        order: args_get(args, b'O').and_then(|o| o.to_str().ok()).and_then(SortOrder::from_name),
+        reversed: args_has(args, 'r'),
+        order_seq,
+    };
+    let filter = if args_has(args, 'f') {
+        args_get(args, b'f').map(|f| f.to_bytes().to_vec())
+    } else {
+        None
+    };
+    let (sx, sy) = pane_screen(wp).map_or((0, 0), |base| {
+        let base = base.borrow();
+        (base.size_x(), base.size_y())
+    });
+    let mut screen = Screen::new(sx, sy, 0);
+    screen.mode &= !ModeFlag::MODE_CURSOR;
+    Rc::new(ChooseMode {
+        dead: Cell::new(false),
+        zoomed: Cell::new(0),
+        wp: Some(wp),
+        menu,
+        cbs,
+        tree: RefCell::new(ModeTree::new(
+            Preview::from_flag_count(args.tree.get(&b'N').map_or(0, |e| e.count)),
+            filter,
+            sort_crit,
+        )),
+        screen: UnsafeCell::new(screen),
+        prompt: RefCell::new(None),
+        prompt_cx: Cell::new(0),
+        prompt_top: Cell::new(false),
+        view_name: Cell::new(None),
+        data: RefCell::new(data),
+    })
 }
 
 /// Zooms the pane for -Z, remembering whether it was zoomed before.
@@ -542,7 +540,7 @@ pub unsafe fn mode_tree_start<D, I: Clone>(
 /// The mode's pane must be live, `args` valid.
 pub unsafe fn mode_tree_zoom<D, I>(mode: &ChooseMode<D, I>, args: Option<&Args>) {
     unsafe {
-        let wp: *mut WindowPane = pane_ptr_from_id(mode.wp);
+        let Some(wp) = mode.wp else { return };
 
         if args.is_some_and(|a| args_has(a, 'Z')) {
             let zoomed = i32::from(window_zoomed(pane_window_id(wp)));
@@ -621,7 +619,7 @@ pub unsafe fn mode_tree_build<D, I: Clone>(mode: &ChooseMode<D, I>) {
 unsafe fn mode_tree_free<D, I>(mode: &ChooseMode<D, I>) {
     unsafe {
         if mode.zoomed.get() == 0
-            && let Some(wp) = mode.wp.and_then(|id| pane_from_id(id))
+            && let Some(wp) = mode.wp.filter(|&id| pane_exists(id))
         {
             server_unzoom_window(pane_window_id(wp));
         }
@@ -647,7 +645,9 @@ pub unsafe fn mode_tree_resize<D, I: Clone>(mode: &ChooseMode<D, I>, sx: u32, sy
         mode_tree_build(mode);
         mode_tree_draw(mode);
 
-        (*pane_ptr_from_id(mode.wp)).flags |= WindowPaneFlags::PANE_REDRAW;
+        if let Some(wp) = mode.wp {
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+        }
     }
 }
 
@@ -682,10 +682,10 @@ impl DrawFormats {
     ///
     /// # Safety
     /// `wp` must be a live pane.
-    unsafe fn new(wp: *mut WindowPane, s: &Screen) -> Self {
+    unsafe fn new(wp: PaneId, s: &Screen) -> Self {
         unsafe {
             Self {
-                ft: format_create_defaults(null_mut(), None, None, None, wp),
+                ft: format_create_defaults(null_mut(), None, None, None, Some(wp)),
                 hyperlinks: s.hyperlinks().cloned(),
             }
         }
@@ -714,7 +714,7 @@ impl TreeHost for DrawFormats {
 /// The mode's pane must be live and its callbacks able to run.
 pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
     unsafe {
-        let wp = pane_ptr_from_id(mode.wp);
+        let Some(wp) = mode.wp.filter(|&id| pane_exists(id)) else { return };
         let s = mode.screen();
         let oo = window_options(pane_window_id(wp));
 
@@ -824,7 +824,9 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
         *mode.prompt.borrow_mut() = Some(Box::new(OwnedPrompt::new(setup, c, null_mut(), callback)));
 
         mode_tree_draw(mode);
-        (*pane_ptr_from_id(mode.wp)).flags |= WindowPaneFlags::PANE_REDRAW;
+        if let Some(wp) = mode.wp {
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+        }
 
         // A single key prompt with PROMPT_ACCEPT (the modes' -y) is
         // answered y from the queue, after what queued it (3.8). The item
@@ -895,7 +897,7 @@ unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
         };
 
         let out = if KEYC_IS_MOUSE(key) {
-            let wp = pane_ptr_from_id(mode.wp);
+            let wp = mode.wp;
             let s = mode.screen();
             let sx = (*s).size_x();
             let py = if mode.prompt_top.get() { 0 } else { (*s).size_y().saturating_sub(1) };
@@ -905,7 +907,7 @@ unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
                         && !MOUSE_DRAG(m.report.b)
                         && !MOUSE_RELEASE(m.report.b)
                 })
-                .and_then(|m| cmd_mouse_at(wp, m, false));
+                .and_then(|m| cmd_mouse_at(wp?, m, false));
             match at {
                 Some((x, y)) if y == py => {
                     let mut prompt = mode.prompt.borrow_mut();
@@ -953,9 +955,8 @@ unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
         }
         if !mode.dead.get() && (out.redraw || !same || mode.prompt.borrow().is_none()) {
             mode_tree_draw(mode);
-            let wp = pane_ptr_from_id(mode.wp);
-            if !wp.is_null() {
-                (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+            if let Some(wp) = mode.wp {
+                pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
             }
         }
         result
@@ -988,7 +989,9 @@ pub unsafe fn mode_tree_search_set<D, I: Clone>(mode: &ChooseMode<D, I>) {
         mode_tree_build(mode);
         mode_tree_set_current(mode, tag);
         mode_tree_draw(mode);
-        (*pane_ptr_from_id(mode.wp)).flags |= WindowPaneFlags::PANE_REDRAW;
+        if let Some(wp) = mode.wp {
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+        }
     }
 }
 
@@ -1034,7 +1037,9 @@ unsafe fn mode_tree_filter_answer<D, I: Clone>(mode: &ChooseMode<D, I>, text: Op
 
         mode_tree_build(mode);
         mode_tree_draw(mode);
-        (*pane_ptr_from_id(mode.wp)).flags |= WindowPaneFlags::PANE_REDRAW;
+        if let Some(wp) = mode.wp {
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+        }
 
         CallbackResult::Close
     }
@@ -1124,7 +1129,7 @@ pub unsafe fn mode_tree_display_menu<D: 'static, I: Clone + 'static>(
             x = 0;
         }
         // The menu is placed in the window, the click was in the pane.
-        let (xoff, yoff) = mode.wp.and_then(|id| pane_from_id(id)).map_or((0, 0), |wp| ((*wp).xoff, (*wp).yoff));
+        let (xoff, yoff) = mode.wp.and_then(pane_geometry).map_or((0, 0), |(xoff, yoff, _, _)| (xoff, yoff));
         // A menu that does not open never tells its owner, and its
         // handle goes with the owner returned (upstream bec6ce54).
         let _ = menu_display(
@@ -1192,7 +1197,7 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
         if KEYC_IS_MOUSE(*key)
             && let Some(m) = m
         {
-            let Some((x, y)) = cmd_mouse_at(pane_ptr_from_id(mode.wp), m, false) else {
+            let Some((x, y)) = mode.wp.and_then(|wp| cmd_mouse_at(wp, m, false)) else {
                 *key = KEYC_NONE;
                 return (false, None);
             };
@@ -1267,7 +1272,9 @@ pub unsafe fn mode_tree_key<D: 'static, I: Clone + 'static>(
                 mode_tree_clear_prompt(mode);
                 mode_tree_build(mode);
                 mode_tree_draw(mode);
-                (*pane_ptr_from_id(mode.wp)).flags |= WindowPaneFlags::PANE_REDRAW;
+                if let Some(wp) = mode.wp {
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+        }
             }
             TreeKey::Preview => {
                 mode_tree_build(mode);

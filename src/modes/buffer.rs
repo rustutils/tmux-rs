@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::rc::Rc;
 use std::ffi::CStr;
-use std::ptr::{NonNull, null_mut};
+use std::ptr::{null_mut};
 
 use tmux_grid::GRID_DEFAULT_CELL;
 
@@ -36,10 +36,8 @@ use crate::sort::{SortCriteria, SortOrder};
 use crate::spawn;
 use crate::utf8::utf8_stravis;
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
-use crate::window::{
-    WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id,
-    pane_ptr_from_id, window_pane_find_by_id, window_pane_reset_mode,
-};
+use crate::window::{WindowMode, WindowModeFlags, WindowPaneFlags, pane_set_flags, window_pane_find_by_id, window_pane_reset_mode};
+use crate::server::state::pane_exists;
 
 mod state;
 use self::state::{Buffers, Edit, KeyAction, Line};
@@ -115,7 +113,7 @@ unsafe fn window_buffer_build(
         if cmd_find_valid_state(&fs) {
             s = fs.s;
             wl = fs.wl;
-            wp = NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()));
+            wp = fs.wp.filter(|&id| pane_exists(id));
         }
 
         for pb in sort_buffers(paste_list(), sort_crit) {
@@ -202,7 +200,7 @@ unsafe fn window_buffer_get_key(
         if cmd_find_valid_state(&fs) {
             s = fs.s;
             wl = fs.wl;
-            wp = NonNull::new(fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()));
+            wp = fs.wp.filter(|&id| pane_exists(id));
         }
         let Some(pb) = paste_get_name(&item.name) else {
             return KEYC_NONE;
@@ -222,7 +220,7 @@ unsafe fn window_buffer_get_key(
 unsafe fn window_buffer_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dyn WindowModeImpl>> {
     unsafe {
         let (fs, args) = (start.fs, start.args);
-        let wp = ctx.pane();
+        let wp = ctx.wp;
         let mut target = CmdFindState::default();
         cmd_find_copy_state(&mut target, &*fs);
         let data = Buffers {
@@ -262,10 +260,8 @@ unsafe fn window_buffer_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<
 /// Cancels an editor the mode still waits for: it no longer tells the
 /// mode.
 unsafe fn window_buffer_leave(mode: &ChooseMode<Buffers, Line>) {
-    unsafe {
-        if let Some(editor) = mode.data_mut().editor.take() {
-            spawn::spawn_cancel_editor(window_pane_find_by_id(editor.pane.0).as_mut());
-        }
+    if let Some(editor) = mode.data_mut().editor.take() {
+        spawn::spawn_cancel_editor(editor.pane);
     }
 }
 
@@ -275,7 +271,9 @@ unsafe fn window_buffer_update(mode: &ChooseMode<Buffers, Line>) {
         mode_tree_build(mode);
         mode_tree_draw(mode);
         window_buffer_draw_waiting(mode);
-        (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
+        if let Some(wp) = mode.pane() {
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+        }
     }
 }
 
@@ -326,7 +324,7 @@ unsafe fn window_buffer_edited(ed: Edit, new: Option<Vec<u8>>) {
         // The buffer mode in the pane, if it is in it. A mode that was
         // left cancelled its editor, so this is the mode's own.
         let wp = window_pane_find_by_id(ed.pane.0);
-        let mode = NonNull::new(wp).and_then(|wp| mode_tree_current::<Buffers, Line>(wp.as_ptr()));
+        let mode = wp.and_then(|wp| mode_tree_current::<Buffers, Line>(wp));
         if let Some(mode) = &mode {
             mode.data_mut().editor = None;
         }
@@ -339,13 +337,13 @@ unsafe fn window_buffer_edited(ed: Edit, new: Option<Vec<u8>>) {
         if let Some(new) = state::edited(pb.data(), &new) {
             paste_replace(&ed.name, new);
         }
-        if !wp.is_null() {
+        if let Some(wp) = wp {
             if let Some(mode) = &mode {
                 mode_tree_build(mode);
                 mode_tree_draw(mode);
                 window_buffer_draw_waiting(mode);
             }
-            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
         }
     }
 }
@@ -385,7 +383,7 @@ unsafe fn window_buffer_key(
     m: Option<&MouseEvent>,
 ) {
     unsafe {
-        let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
+        let wp = mode.pane();
         let finished = if paste_is_empty() {
             true
         } else if mode.data().editor.is_some() {
@@ -420,11 +418,15 @@ unsafe fn window_buffer_key(
             finished
         };
         if finished || paste_is_empty() {
-            window_pane_reset_mode(wp);
+            if let Some(wp) = wp {
+                window_pane_reset_mode(wp);
+            }
         } else {
             mode_tree_draw(&mode);
             window_buffer_draw_waiting(&mode);
-            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+            if let Some(wp) = wp {
+                pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+            }
         }
     }
 }

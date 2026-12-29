@@ -25,14 +25,22 @@ fn position(m: &MouseEvent, wp: &WindowPane) -> Option<(u32, u32)> {
     Some((x.wrapping_sub(wp.xoff as u32), y.wrapping_sub(wp.yoff as u32)))
 }
 
-/// The pane under a valid event and the position in it.
-fn in_pane<'a>(v: &'a Vars<'_>) -> Option<(&'a WindowPane, u32, u32)> {
+/// A value of the pane under a valid event and the position in it.
+/// None when the event is not in a pane.
+fn in_pane(v: &Vars<'_>, f: impl FnOnce(&WindowPane, u32, u32) -> VarValue) -> Option<VarValue> {
     if !v.mouse.valid {
         return None;
     }
-    let wp = v.host.mouse_pane(v.mouse)?;
-    let (x, y) = position(v.mouse, wp)?;
-    Some((wp, x, y))
+    let mut f = Some(f);
+    let mut value = None;
+    v.host.with_mouse_pane(v.mouse, &mut |wp| {
+        if let Some((x, y)) = position(v.mouse, wp)
+            && let Some(f) = f.take()
+        {
+            value = Some(f(wp, x, y));
+        }
+    });
+    value
 }
 
 /// The row of the status line the event is on, when it is on one and
@@ -55,13 +63,15 @@ pub fn pane(v: &Vars<'_>) -> VarValue {
     if !v.mouse.valid {
         return VarValue::None;
     }
-    v.host.mouse_pane(v.mouse).map_or(VarValue::None, |wp| format!("%{}", wp.id).into())
+    let mut value = VarValue::None;
+    v.host.with_mouse_pane(v.mouse, &mut |wp| value = format!("%{}", wp.id).into());
+    value
 }
 
 /// `mouse_x`: the column in the pane, or on the status line.
 pub fn x(v: &Vars<'_>) -> VarValue {
-    if let Some((_, x, _)) = in_pane(v) {
-        return VarValue::number(x);
+    if let Some(x) = in_pane(v, |_, x, _| VarValue::number(x)) {
+        return x;
     }
     if v.mouse.valid && status_row(v.mouse, v.client).is_some() {
         return VarValue::number(v.mouse.report.x);
@@ -71,8 +81,8 @@ pub fn x(v: &Vars<'_>) -> VarValue {
 
 /// `mouse_y`: the row in the pane, or of the status line.
 pub fn y(v: &Vars<'_>) -> VarValue {
-    if let Some((_, _, y)) = in_pane(v) {
-        return VarValue::number(y);
+    if let Some(y) = in_pane(v, |_, _, y| VarValue::number(y)) {
+        return y;
     }
     if !v.mouse.valid {
         return VarValue::None;
@@ -83,45 +93,45 @@ pub fn y(v: &Vars<'_>) -> VarValue {
 /// `mouse_word`: the word under the mouse, from copy mode's screen
 /// while the pane is in a copy mode.
 pub fn word(v: &Vars<'_>) -> VarValue {
-    let Some((wp, x, y)) = in_pane(v) else {
-        return VarValue::None;
-    };
-    if !wp.modes.is_empty() {
-        return v
-            .host
-            .copy_mode(wp)
-            .map_or(VarValue::None, |m| m.word_at(x, y, &v.host.word_separators()).into());
-    }
-    let gd = &wp.term.base.grid;
-    gd.word_at(x, gd.hsize + y, &v.host.word_separators()).into()
+    in_pane(v, |wp, x, y| {
+        if !wp.modes.is_empty() {
+            return v
+                .host
+                .copy_mode(wp)
+                .map_or(VarValue::None, |m| m.word_at(x, y, &v.host.word_separators()).into());
+        }
+        let gd = &wp.base_screen().grid;
+        gd.word_at(x, gd.hsize + y, &v.host.word_separators()).into()
+    })
+    .unwrap_or(VarValue::None)
 }
 
 /// `mouse_line`: the line under the mouse.
 pub fn line(v: &Vars<'_>) -> VarValue {
-    let Some((wp, _, y)) = in_pane(v) else {
-        return VarValue::None;
-    };
-    if !wp.modes.is_empty() {
-        return v.host.copy_mode(wp).map_or(VarValue::None, |m| m.line_at(y).into());
-    }
-    let gd = &wp.term.base.grid;
-    gd.line_text(gd.hsize + y).into()
+    in_pane(v, |wp, _, y| {
+        if !wp.modes.is_empty() {
+            return v.host.copy_mode(wp).map_or(VarValue::None, |m| m.line_at(y).into());
+        }
+        let gd = &wp.base_screen().grid;
+        gd.line_text(gd.hsize + y).into()
+    })
+    .unwrap_or(VarValue::None)
 }
 
 /// `mouse_hyperlink`: the link of the cell under the mouse.
 pub fn hyperlink(v: &Vars<'_>) -> VarValue {
-    let Some((wp, x, y)) = in_pane(v) else {
-        return VarValue::None;
-    };
-    let gd = &wp.term.base.grid;
-    let gc = gd.get_cell(x, gd.hsize + y);
-    if gc.flags.intersects(GridFlag::PADDING) || gc.link == 0 {
-        return VarValue::None;
-    }
-    v.host
-        .pane_screen(wp)
-        .and_then(|s| v.host.hyperlink(s, gc.link))
-        .map_or(VarValue::None, Into::into)
+    in_pane(v, |wp, x, y| {
+        let gd = &wp.base_screen().grid;
+        let gc = gd.get_cell(x, gd.hsize + y);
+        if gc.flags.intersects(GridFlag::PADDING) || gc.link == 0 {
+            return VarValue::None;
+        }
+        v.host
+            .pane_screen(wp)
+            .and_then(|s| v.host.hyperlink(s, gc.link))
+            .map_or(VarValue::None, Into::into)
+    })
+    .unwrap_or(VarValue::None)
 }
 
 /// `mouse_status_line`: the row of the status line the event is on.

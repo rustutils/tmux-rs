@@ -60,8 +60,8 @@ use crate::server::CURRENT_TIME;
 use crate::server::client::{ClientId};
 use crate::session::{session_options};
 use crate::tmux::GLOBAL_S_OPTIONS;
-use crate::window::{pane_from_id, window_options, winlink_window_id};
-use crate::server::state::{client_exists, session_exists, with_client_opt};
+use crate::window::{pane_options, window_options, winlink_window_id};
+use crate::server::state::{client_exists, pane_exists, session_exists, with_client_opt};
 
 pub mod monitor;
 
@@ -91,7 +91,7 @@ unsafe fn hooks_parse(hd: &HookData, fs: &CmdFindState, value: &str) -> CmdParse
             return cmd_parse_from_string(value, None);
         }
         let s = fs.s.filter(|&id| session_exists(id));
-        let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+        let wp = fs.wp.filter(|&id| pane_exists(id));
         let expanded = with_client_opt(hd.client, |c| {
             let mut ft = format_create_defaults(null_mut(), c, s, fs.wl, wp);
             format_merge(&mut ft, &hd.formats);
@@ -153,9 +153,9 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
             oo = session_options(fs.s).unwrap_or(GLOBAL_S_OPTIONS);
             o = options_get_mut(&mut *oo, hd.name);
             if o.is_none()
-                && let Some(wp) = fs.wp.and_then(|id| pane_from_id(id))
+                && let Some(wp) = fs.wp.filter(|&id| pane_exists(id))
             {
-                oo = (*wp).options;
+                oo = pane_options(wp);
                 o = options_get_mut(&mut *oo, hd.name);
             }
             if o.is_none() && fs.wl.is_some() {

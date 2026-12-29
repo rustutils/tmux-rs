@@ -24,7 +24,7 @@
 
 use std::cell::OnceCell;
 use std::ffi::CString;
-use std::ptr::{NonNull, null_mut};
+use std::ptr::{null_mut};
 
 use tmux_event::timer_add;
 use tmux_format::{
@@ -49,7 +49,7 @@ use crate::job::{JobFlag, JobId, job_free, job_run, job_with_input};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{ArrayKey, Options, OptionsEntry, options_parse_get};
-use crate::server::state::{client_exists, each_client, find_client, live_session_ids, session_exists, window_exists, with_client, with_client_mut, with_client_opt, with_session, with_window};
+use crate::server::state::{client_exists, each_client, find_client, live_session_ids, pane_exists, session_exists, window_exists, with_client, with_client_mut, with_client_opt, with_session, with_window};
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_session, server_client_get_cwd};
 use crate::server::fns::server_status_client;
 use crate::session::{SessionId, session_curw_id, session_options, session_windows};
@@ -61,7 +61,7 @@ use crate::style::style_parse;
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::tty::TtyFlags;
 use crate::tty::term::{TermFlags, tty_feature_present, tty_term_has_name};
-use crate::window::{PaneId, pane_from_id, window_active_pane, window_options, window_pane_search, winlink_get};
+use crate::window::{PaneId, pane_options, window_active, window_options, window_pane_search, winlink_get};
 
 /// The queue item with ID `id`, null for none or an item that is gone.
 /// For one call only.
@@ -381,11 +381,11 @@ fn criteria(sort: LoopSort) -> SortCriteria {
 unsafe fn format_lookup(ft: &FormatTree, key: &[u8], for_time: bool) -> Option<Value> {
     unsafe {
         if let Ok(name) = std::str::from_utf8(key) {
-            let wp = ft.wp.and_then(|id| pane_from_id(id));
+            let wp = ft.wp.filter(|&id| pane_exists(id));
             let w = ft.w.filter(|&id| window_exists(id));
             let s = session_options(ft.s);
             let found = options_parse_get(&*GLOBAL_OPTIONS, name, false)
-                .or_else(|| wp.and_then(|wp| options_parse_get(&*(*wp).options, name, false)))
+                .or_else(|| wp.and_then(|wp| options_parse_get(&*pane_options(wp), name, false)))
                 .or_else(|| w.and_then(|w| options_parse_get(&*window_options(w), name, false)))
                 .or_else(|| options_parse_get(&*GLOBAL_W_OPTIONS, name, false))
                 .or_else(|| s.and_then(|oo| options_parse_get(&*oo, name, false)))
@@ -493,7 +493,7 @@ impl TreeEnv<'_> {
                 }
                 SortedLoop::Panes => {
                     let w = ft.w.filter(|&id| window_exists(id))?;
-                    let l: Vec<PaneId> = sort_get_panes_window(w, &crit).into_iter().map(|wp| PaneId((*wp).id)).collect();
+                    let l: Vec<PaneId> = sort_get_panes_window(w, &crit);
                     with_loop_lists(|lists| loop_list_store(&mut lists.panes, &l));
                     l.len()
                 }
@@ -537,8 +537,7 @@ impl TreeEnv<'_> {
         // registries and sort_get only hand out live entities.
         unsafe {
             let ft = self.ft();
-            let wp = ft.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-            with_client_opt(ft.c, |c| format_defaults(nft, c, ft.s, ft.wl.map(|wl| wl.id), NonNull::new(wp)));
+            with_client_opt(ft.c, |c| format_defaults(nft, c, ft.s, ft.wl.map(|wl| wl.id), ft.wp));
         }
     }
 
@@ -571,7 +570,7 @@ impl TreeEnv<'_> {
                     if global {
                         null_mut()
                     } else {
-                        ft.wp.and_then(|id| pane_from_id(id)).map_or(null_mut(), |wp| (*wp).options)
+                        ft.wp.filter(|&id| pane_exists(id)).map_or(null_mut(), pane_options)
                     }
                 } else if global {
                     GLOBAL_S_OPTIONS
@@ -720,7 +719,7 @@ impl FormatEnv for TreeEnv<'_> {
         let term = CString::new(text).ok()?;
         // SAFETY: the registry hands out live panes.
         unsafe {
-            let wp = self.ft().wp.and_then(|id| pane_from_id(id))?;
+            let wp = self.ft().wp.filter(|&id| pane_exists(id))?;
             Some(window_pane_search(wp, &term, i32::from(regex), i32::from(icase)))
         }
     }
@@ -886,9 +885,9 @@ impl LoopItem<'_> {
                     (nft, active, message)
                 }
                 SortedLoop::Panes => {
-                    let wp = with_loop_lists(|l| l.panes.get(i).copied()).and_then(|id| pane_from_id(id));
+                    let wp = with_loop_lists(|l| l.panes.get(i).copied()).filter(|&id| pane_exists(id));
                     let w = ft.w.filter(|&id| window_exists(id));
-                    let tag = wp.map_or(FORMAT_NONE, |wp| FORMAT_PANE as i32 | (*wp).id as i32);
+                    let tag = wp.map_or(FORMAT_NONE, |wp| FORMAT_PANE as i32 | wp.0 as i32);
                     let mut nft = with_client_opt(ft.client, |c| format_create(c, item_of(ft.item), tag, ft.flags));
                     format_add!(&mut nft, "loop_index", "{i}");
                     format_add!(&mut nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
@@ -898,16 +897,16 @@ impl LoopItem<'_> {
                             c,
                             ft.s,
                             ft.wl.map(|wl| wl.id),
-                            wp.and_then(NonNull::new),
+                            wp,
                         );
                     });
-                    let active = matches!((wp, w), (Some(wp), Some(w)) if wp == window_active_pane(w));
-                    let message = wp.map_or(String::new(), |wp| format!("pane loop: %{}", (*wp).id));
+                    let active = matches!((wp, w), (Some(wp), Some(w)) if Some(wp) == window_active(w));
+                    let message = wp.map_or(String::new(), |wp| format!("pane loop: %{}", wp.0));
                     (nft, active, message)
                 }
                 SortedLoop::Clients => {
                     let id = with_loop_lists(|l| l.clients.get(i).copied());
-                    let wp = ft.wp.and_then(|id| pane_from_id(id));
+                    let wp = ft.wp;
                     // A client that is gone since the list was made
                     // gives a tree without one.
                     let (nft, message) = with_client_opt(id, |c| {
@@ -919,7 +918,7 @@ impl LoopItem<'_> {
                             c,
                             ft.s,
                             ft.wl.map(|wl| wl.id),
-                            wp.and_then(NonNull::new),
+                            wp,
                         );
                         (nft, c.map_or(String::new(), |c| format!("client loop: {}", c.name)))
                     });

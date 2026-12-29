@@ -37,10 +37,10 @@ use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{Client, ClientId, client_session};
 use crate::server::fns::server_redraw_window;
-use crate::server::state::{session_exists, window_exists, window_handle, with_client, with_window, with_window_mut};
+use crate::server::state::{pane_exists, session_exists, window_exists, window_handle, with_client, with_window, with_window_mut};
 use crate::session::{session_curw_id};
 use crate::style::{style_apply, style_take_colours};
-use crate::window::{Window, WindowId, pane_from_id, window_options, window_update_focus, winlink_get};
+use crate::window::{Window, WindowId, window_options, window_update_focus, winlink_get};
 
 pub mod state;
 #[cfg(test)]
@@ -142,7 +142,7 @@ pub unsafe fn menu_add_item(
         let name = if !fs.is_null() {
             format_single_from_state(qitem, item.name.as_bytes(), Some(c), fs)
         } else {
-            format_single(qitem, item.name.as_bytes(), Some(c), None, None, null_mut())
+            format_single(qitem, item.name.as_bytes(), Some(c), None, None, None)
         };
         if name.is_empty() {
             return;
@@ -226,7 +226,7 @@ impl MenuData {
             let o = window_options(self.w);
             let fs = &self.fs;
             let s = fs.s.filter(|&id| session_exists(id));
-            let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+            let wp = fs.wp.filter(|&id| pane_exists(id));
             let ft = format_create_defaults(null_mut(), None, s, fs.wl, wp);
 
             menu_apply_style(&mut self.style_gc, o, "menu-style", &ft, self.style.as_deref());

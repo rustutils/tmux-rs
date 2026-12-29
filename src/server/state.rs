@@ -53,7 +53,7 @@ use std::rc::Rc;
 
 use crate::server::client::{Client, ClientFlag, ClientId};
 use crate::session::{Session, SessionId, Sessions};
-use crate::window::{PaneId, Window, WindowId, WindowPane, WindowPaneTree};
+use crate::window::{PaneId, Window, WindowId, WindowPane};
 
 /// The clients, sessions, windows and panes of a server.
 ///
@@ -92,9 +92,7 @@ pub struct Server {
     pub next_window_id: u32,
 
     /// Every pane, owned.
-    pub panes: BTreeMap<PaneId, Box<WindowPane>>,
-    /// The panes that have not been destroyed, by id.
-    pub live_panes: WindowPaneTree,
+    pub panes: BTreeMap<PaneId, Rc<RefCell<WindowPane>>>,
     /// The id the next pane gets.
     pub next_pane_id: u32,
 }
@@ -111,7 +109,6 @@ impl Server {
             live_windows: BTreeSet::new(),
             next_window_id: 0,
             panes: BTreeMap::new(),
-            live_panes: BTreeMap::new(),
             next_pane_id: 0,
         }
     }
@@ -412,6 +409,72 @@ pub fn with_window_opt<R>(id: Option<WindowId>, f: impl FnOnce(Option<&Window>) 
 /// its last reference is dropped).
 pub fn window_exists(id: WindowId) -> bool {
     window_handle(id).is_some()
+}
+
+/// A handle on the pane `id` of this thread's server, if there is one.
+/// A pane leaves the server when it is destroyed.
+pub(crate) fn pane_handle(id: PaneId) -> Option<Rc<RefCell<WindowPane>>> {
+    with_server(|server| server.panes.get(&id).cloned())
+}
+
+/// Runs `f` on the pane `id` of this thread's server to read it, or
+/// returns `None` if there is no such pane.
+///
+/// # Panics
+/// If the pane is being changed: `f` must not be reached from inside
+/// [`with_pane_mut`] for the same pane (see the module rules).
+pub fn with_pane<R>(id: PaneId, f: impl FnOnce(&WindowPane) -> R) -> Option<R> {
+    let pane = pane_handle(id)?;
+    let pane = pane.borrow();
+    Some(f(&pane))
+}
+
+/// Runs `f` on the pane `id` of this thread's server to change it, or
+/// returns `None` if there is no such pane.
+///
+/// # Panics
+/// If the pane is already borrowed: `f` must not reach the same pane
+/// again (see the module rules).
+pub fn with_pane_mut<R>(id: PaneId, f: impl FnOnce(&mut WindowPane) -> R) -> Option<R> {
+    let pane = pane_handle(id)?;
+    let mut pane = pane.borrow_mut();
+    Some(f(&mut pane))
+}
+
+/// Runs `f` on the pane `id`, or on none when `id` is none or the pane
+/// is gone, to read it.
+///
+/// # Panics
+/// As [`with_pane`].
+pub fn with_pane_opt<R>(id: Option<PaneId>, f: impl FnOnce(Option<&WindowPane>) -> R) -> R {
+    match id.and_then(pane_handle) {
+        Some(pane) => f(Some(&pane.borrow())),
+        None => f(None),
+    }
+}
+
+/// Whether the pane `id` is there: it has been made and not destroyed.
+pub fn pane_exists(id: PaneId) -> bool {
+    with_server(|server| server.panes.contains_key(&id))
+}
+
+/// The ids of the panes, in order. They are collected first, so the
+/// caller may make or destroy panes while it goes over them.
+pub fn live_pane_ids() -> Vec<PaneId> {
+    with_server(|server| server.panes.keys().copied().collect())
+}
+
+/// Puts a new pane in the server and returns its handle.
+pub(crate) fn pane_insert(id: PaneId, pane: WindowPane) -> Rc<RefCell<WindowPane>> {
+    let pane = Rc::new(RefCell::new(pane));
+    with_server(|server| server.panes.insert(id, Rc::clone(&pane)));
+    pane
+}
+
+/// Takes the pane `id` out of the server, which is what destroys it for
+/// every lookup. The pane itself is dropped with its last handle.
+pub(crate) fn pane_remove(id: PaneId) -> Option<Rc<RefCell<WindowPane>>> {
+    with_server(|server| server.panes.remove(&id))
 }
 
 /// Lends the index of the windows that have not been destroyed. `f`

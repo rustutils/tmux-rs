@@ -20,9 +20,8 @@
 //! (pane scrollbars, codepoint-widths and
 //! input-buffer-size). They are added with those features.
 
-use std::ptr::null_mut;
 
-use crate::server::state::{each_client, each_client_mut, live_session_ids, live_window_ids, server_state};
+use crate::server::state::{each_client, each_client_mut, live_pane_ids, live_session_ids, live_window_ids, with_pane_mut};
 use crate::alerts::alerts_reset_all;
 use crate::colour::colour_palette_from_option;
 use crate::layout::layout_fix_panes;
@@ -36,7 +35,8 @@ use crate::tty::keys::tty_keys_build;
 use crate::tty::{TtyFlags, tty_invalidate};
 use crate::window::border::window_set_fill_cells;
 use crate::window::resize::recalculate_sizes;
-use crate::window::{WindowPane, WindowPaneFlags, window_active_pane, window_options, window_pane_default_cursor};
+use crate::window::{PaneId, WindowPaneFlags, pane_set_flags, window_active, window_options, window_pane_default_cursor};
+use std::rc::Rc;
 
 /// Applies a change to option `name`: rebuilds what depends on it, then
 /// updates the status line caches, recalculates sizes and redraws every
@@ -59,12 +59,9 @@ pub unsafe fn options_push_changes(name: &str) {
 
         if name == "automatic-rename" {
             for w in live_window_ids() {
-                let active = window_active_pane(w);
-                if active.is_null() {
-                    continue;
-                }
+                let Some(active) = window_active(w) else { continue };
                 if options_get_number(window_options(w), name) != 0 {
-                    (*active).flags |= WindowPaneFlags::PANE_CHANGED;
+                    pane_set_flags(active, WindowPaneFlags::PANE_CHANGED);
                 }
             }
         }
@@ -111,8 +108,7 @@ pub unsafe fn options_push_changes(name: &str) {
 
         if name == "window-style" || name == "window-active-style" {
             for wp in all_panes() {
-                (*wp).flags |=
-                    WindowPaneFlags::PANE_STYLECHANGED | WindowPaneFlags::PANE_THEMECHANGED;
+                pane_set_flags(wp, WindowPaneFlags::PANE_STYLECHANGED | WindowPaneFlags::PANE_THEMECHANGED);
             }
         }
 
@@ -120,19 +116,21 @@ pub unsafe fn options_push_changes(name: &str) {
         // changes.
         if name.starts_with('@') {
             for wp in all_panes() {
-                (*wp).flags |= WindowPaneFlags::PANE_STYLECHANGED;
+                pane_set_flags(wp, WindowPaneFlags::PANE_STYLECHANGED);
             }
         }
 
         if name == "pane-colours" {
             for wp in all_panes() {
-                colour_palette_from_option(Some(&mut (*wp).term.palette), (*wp).options);
+                with_pane_mut(wp, |wp| {
+                    colour_palette_from_option(Some(Rc::make_mut(&mut wp.term.palette)), wp.options);
+                });
             }
         }
 
         if name == "pane-border-status" {
             for w in live_window_ids() {
-                layout_fix_panes(w, null_mut());
+                layout_fix_panes(w, None);
             }
         }
 
@@ -157,6 +155,6 @@ pub unsafe fn options_push_changes(name: &str) {
 }
 
 /// Every pane, collected first so the loops above can change panes.
-unsafe fn all_panes() -> Vec<*mut WindowPane> {
-    unsafe { (*server_state()).live_panes.values().copied().collect() }
+fn all_panes() -> Vec<PaneId> {
+    live_pane_ids()
 }

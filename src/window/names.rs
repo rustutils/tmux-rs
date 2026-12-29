@@ -41,8 +41,8 @@ use crate::libc::basename_bytes;
 use crate::options::{options_get_number, options_get_string};
 use crate::server::fns::{server_redraw_window_borders, server_status_window};
 use crate::timestamp::Timestamp;
-use crate::window::{WindowId, WindowPaneFlags, pane_ptr_from_id, window_active, window_name, window_options, window_set_name};
-use crate::server::state::{with_window, with_window_mut};
+use crate::window::{WindowId, WindowPaneFlags, pane_clear_flags, pane_has_flags, window_active, window_name, window_options, window_set_name};
+use crate::server::state::{with_pane_opt, with_window, with_window_mut};
 
 /// Automatic name refresh interval. Must be less than a second.
 pub const NAME_INTERVAL: Duration = Duration::from_micros(500000);
@@ -67,19 +67,13 @@ fn name_time_left(name_time: Timestamp, now: Timestamp) -> Duration {
 /// Rate-limited by `NAME_INTERVAL` to avoid excessive renames.
 pub unsafe fn check_window_name(w: WindowId) {
     unsafe {
-        let active = pane_ptr_from_id(window_active(w));
-        if active.is_null() {
-            return;
-        }
+        let Some(active) = window_active(w) else { return };
 
         if options_get_number(window_options(w), "automatic-rename") == 0 {
             return;
         }
 
-        if !(*active)
-            .flags
-            .intersects(WindowPaneFlags::PANE_CHANGED)
-        {
+        if !pane_has_flags(active, WindowPaneFlags::PANE_CHANGED) {
             // log_debug!("@{} pane not changed", w.0);
             return;
         }
@@ -105,7 +99,7 @@ pub unsafe fn check_window_name(w: WindowId) {
             w.name_event = None;
         });
 
-        (*active).flags &= !WindowPaneFlags::PANE_CHANGED;
+        pane_clear_flags(active, WindowPaneFlags::PANE_CHANGED);
 
         let name = format_window_name(w);
         let name_str = String::from_utf8_lossy(&name);
@@ -124,22 +118,18 @@ pub unsafe fn check_window_name(w: WindowId) {
 
 /// Returns the default name for a window based on the active pane's command.
 pub unsafe fn default_window_name(w: WindowId) -> String {
-    unsafe {
-        let active = pane_ptr_from_id(window_active(w));
-        if active.is_null() {
-            return String::new();
-        }
-
-        let cmd = cmd_stringify_argv(&(*active).argv);
+    with_pane_opt(window_active(w), |active| {
+        let Some(active) = active else { return String::new() };
+        let cmd = cmd_stringify_argv(&active.argv);
         if !cmd.is_empty() {
             parse_window_name(cmd.as_bytes())
         } else {
-            match (*active).shell.as_deref() {
+            match active.shell.as_deref() {
                 Some(shell) => parse_window_name(shell.as_os_str().as_bytes()),
                 None => String::new(),
             }
         }
-    }
+    })
 }
 
 unsafe fn format_window_name(w: WindowId) -> Vec<u8> {
@@ -151,7 +141,9 @@ unsafe fn format_window_name(w: WindowId) -> Vec<u8> {
             FormatFlags::empty(),
         );
         format_defaults_window(&mut ft, Some(w));
-        format_defaults_pane(&mut ft, pane_ptr_from_id(window_active(w)));
+        if let Some(active) = window_active(w) {
+            format_defaults_pane(&mut ft, active);
+        }
 
         let fmt = options_get_string(window_options(w), "automatic-rename-format");
         format_expand(&ft, fmt.to_bytes())

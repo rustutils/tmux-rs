@@ -31,7 +31,7 @@ use crate::window::size::{
     Size, SizeClient, WindowSizeOption, calculate_size, default_size, ignores_size,
 };
 use crate::window::state::SizeChange;
-use crate::window::{WINDOW_MAXIMUM, WINDOW_MINIMUM, WindowId, window_options, window_pane_ptr, window_resize, window_size, window_unzoom, window_zoom, winlink_get};
+use crate::window::{WINDOW_MAXIMUM, WINDOW_MINIMUM, WindowId, window_options, window_resize, window_size, window_unzoom, window_zoom, winlink_get};
 
 pub unsafe fn resize_window(w: WindowId, mut sx: u32, mut sy: u32, xpixel: i32, ypixel: i32) {
     unsafe {
@@ -75,7 +75,7 @@ pub unsafe fn resize_window(w: WindowId, mut sx: u32, mut sy: u32, xpixel: i32, 
         if let Some(zwp) = zoomed
             && with_window(w, |w| w.state.panes.contains(zwp)) == Some(true)
         {
-            window_zoom(window_pane_ptr(Some(zwp)));
+            window_zoom(zwp);
         }
 
         tty_update_window_offset(w);

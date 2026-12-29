@@ -30,7 +30,7 @@ use tmux_protocol::{MsgCommand, MsgType};
 use tmux_style::{RangeType, StyleRange};
 use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
 
-use crate::server::state::{client_log_name, each_client, each_client_mut, live_client_ids, live_window_ids, server_state, session_exists, with_client, with_client_mut, with_client_opt, with_session, with_session_mut, with_window, with_window_mut};
+use crate::server::state::{client_log_name, each_client, each_client_mut, live_client_ids, live_pane_ids, live_window_ids, pane_exists, server_state, session_exists, with_client, with_client_mut, with_client_opt, with_pane, with_pane_mut, with_session, with_session_mut, with_window, with_window_mut};
 use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
@@ -131,7 +131,7 @@ use crate::window::names::check_window_name;
 use crate::window::resize::{recalculate_size, recalculate_sizes, resize_window};
 use crate::window::size::WindowSizeOption;
 use crate::window::mode::window_pane_mode_run;
-use crate::window::{PaneId, WindowId, WindowPane, WindowPaneFlags, pane_from_id, pane_ptr_from_id, pane_window_id, window_active, window_active_pane, window_get_pane_status, window_options, window_pane_arm_read, window_pane_find_by_id, window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_is_floating, window_pane_key, window_pane_paste, window_pane_ptr, window_pane_send_resize, window_pane_send_theme_update, window_pane_visible, window_panes, window_redraw_active_switch, window_set_active_pane, window_update_focus, window_winlinks, winlink_find_by_index, winlink_remove_flags, winlink_window_id};
+use crate::window::{PaneId, WindowId, WindowPane, WindowPaneFlags, pane_clear_flags, pane_fd, pane_flags, pane_geometry, pane_has_flags, pane_options, pane_screen, pane_window_id, window_active, window_get_pane_status, window_options, window_pane_arm_read, window_pane_find_by_id, window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_ids, window_pane_is_floating, window_pane_key, window_pane_paste, window_pane_send_resize, window_pane_send_theme_update, window_pane_visible, window_panes, window_redraw_active_switch, window_set_active_pane, window_update_focus, window_winlinks, winlink_find_by_index, winlink_remove_flags, winlink_window_id};
 use crate::{colour, libc, tty};
 
 pub mod keys;
@@ -447,22 +447,20 @@ pub unsafe fn server_client_clear_overlay(id: ClientId) {
 
 /// Check if this client is inside this server.
 pub unsafe fn server_client_check_nested(c: &Client) -> bool {
-    unsafe {
-        match c.environ.value(b"TMUX") {
-            None => return false,
-            Some(v) if v.is_empty() || v[0] == b'\0' => return false,
-            _ => {}
-        }
-
-        for wp in (*server_state()).live_panes.values().map(|wp| NonNull::new(*wp).unwrap()) {
-            if let Some(tn) = c.ttyname.as_deref()
-                && (*wp.as_ptr()).tty_name() == tn.as_bytes()
-            {
-                return true;
-            }
-        }
-        false
+    match c.environ.value(b"TMUX") {
+        None => return false,
+        Some(v) if v.is_empty() || v[0] == b'\0' => return false,
+        _ => {}
     }
+
+    for id in live_pane_ids() {
+        if let Some(tn) = c.ttyname.as_deref()
+            && with_pane(id, |wp| wp.tty_name() == tn.as_bytes()) == Some(true)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Puts the client in the key table called `name`, or its default table
@@ -1285,11 +1283,10 @@ pub unsafe fn server_client_check_mouse(id: ClientId, event: &mut KeyEvent) -> K
         if outcome.released == Some(MouseDrag::CopySelection) {
             window_copy_drag_release(m);
         }
-        if let Some(modal) = outcome.close_modal {
-            let wp = window_pane_find_by_id(modal.0);
-            if !wp.is_null() {
-                server_kill_pane(wp);
-            }
+        if let Some(modal) = outcome.close_modal
+            && let Some(wp) = window_pane_find_by_id(modal.0)
+        {
+            server_kill_pane(wp);
         }
 
         // focus-follows-mouse: moving into a pane selects it.
@@ -1297,8 +1294,9 @@ pub unsafe fn server_client_check_mouse(id: ClientId, event: &mut KeyEvent) -> K
             && options_get_number(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "focus-follows-mouse") != 0
         {
             let w = winlink_window_id(session_curw_id(s));
-            let wp = window_pane_find_by_id(pane.0);
-            if !wp.is_null() && window_active(w) != Some(PaneId((*wp).id)) {
+            if let Some(wp) = window_pane_find_by_id(pane.0)
+                && window_active(w) != Some(wp)
+            {
                 window_redraw_active_switch(w, wp);
                 window_set_active_pane(w, wp, 1);
                 server_redraw_window_borders(w);
@@ -1326,7 +1324,7 @@ unsafe fn server_client_mouse_view(c: &Client, s: SessionId) -> MouseView {
             RangeType::Left => StatusHit::Left,
             RangeType::Right => StatusHit::Right,
             RangeType::Pane => {
-                StatusHit::Pane((!window_pane_find_by_id(sr.argument).is_null()).then_some(PaneId(sr.argument)))
+                StatusHit::Pane(window_pane_find_by_id(sr.argument))
             }
             RangeType::Window => StatusHit::Window(
                 winlink_find_by_index(s, sr.argument as i32).map(|wl| wl.window),
@@ -1355,40 +1353,42 @@ unsafe fn server_client_mouse_view(c: &Client, s: SessionId) -> MouseView {
                     .collect()
             })
             .collect();
-        let pane_box = |wp: *mut WindowPane| {
-            let pw = pane_window_id(wp);
-            let (floating, no_border) = with_window(pw, |w| {
-                let floating = window_pane_is_floating(w, PaneId((*wp).id));
-                (floating, floating && window_pane_get_pane_lines(w, &*wp) == PaneLines::None)
+        let pane_box = |id: PaneId| {
+            let pw = pane_window_id(id);
+            let visible = window_pane_visible(id);
+            let status = window_pane_get_pane_status(id);
+            with_pane(id, |wp| {
+                let (floating, no_border) = with_window(pw, |w| {
+                    let floating = window_pane_is_floating(w, id);
+                    (floating, floating && window_pane_get_pane_lines(w, wp) == PaneLines::None)
+                })
+                .unwrap_or((false, false));
+                PaneBox {
+                    id,
+                    window: pw,
+                    xoff: wp.xoff,
+                    yoff: wp.yoff,
+                    sx: wp.sx,
+                    sy: wp.sy,
+                    visible,
+                    floating,
+                    no_border,
+                    status,
+                    ranges: wp
+                        .status_ranges
+                        .iter()
+                        .map(|sr| PaneRange { start: sr.start, end: sr.end, argument: sr.argument })
+                        .collect(),
+                }
             })
-            .unwrap_or((false, false));
-            PaneBox {
-            id: PaneId((*wp).id),
-            window: pw,
-            xoff: (*wp).xoff,
-            yoff: (*wp).yoff,
-            sx: (*wp).sx,
-            sy: (*wp).sy,
-            visible: window_pane_visible(wp),
-            floating,
-            no_border,
-            status: window_pane_get_pane_status(wp),
-            ranges: (*wp)
-                .status_ranges
-                .iter()
-                .map(|sr| PaneRange { start: sr.start, end: sr.end, argument: sr.argument })
-                .collect(),
-            }
+            .expect("pane of a window is gone")
         };
         // Top first, as 3.8 walks them.
         let (z_ids, pane_status, modal) =
             with_window(w, |w| (w.state.panes.z_ids().to_vec(), window_get_pane_status(w), w.state.modal))
                 .expect("window is gone");
-        let panes = z_ids.iter().map(|&id| pane_box(window_pane_ptr(Some(id)))).collect();
-        let last_pane = c.mouse.last_pane.and_then(|id| {
-            let wp = window_pane_find_by_id(id.0);
-            (!wp.is_null()).then(|| pane_box(wp))
-        });
+        let panes = z_ids.iter().map(|&id| pane_box(id)).collect();
+        let last_pane = c.mouse.last_pane.and_then(|id| window_pane_find_by_id(id.0)).map(pane_box);
         MouseView {
             session: s,
             status_at: status_at_line(c),
@@ -1403,10 +1403,7 @@ unsafe fn server_client_mouse_view(c: &Client, s: SessionId) -> MouseView {
             panes,
             last_pane,
             modal,
-            modal_close_on_click: modal.is_some_and(|m| {
-                let wp = window_pane_ptr(Some(m));
-                !wp.is_null() && (*wp).flags.intersects(WindowPaneFlags::PANE_CLOSEONCLICK)
-            }),
+            modal_close_on_click: modal.is_some_and(|m| pane_has_flags(m, WindowPaneFlags::PANE_CLOSEONCLICK)),
         }
     }
 }
@@ -1584,7 +1581,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
             with_client_opt(Some(cid), |c| CmdFindState::from_client(c, CmdFindFlags::empty()))
                 .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
         };
-        let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
+        let wp = fs.wp.filter(|&id| pane_exists(id));
 
         // Send the key to the pane, pasted text as it was read.
         let forward = move |paste: bool| {
@@ -1597,12 +1594,14 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
                 return finish(key);
             }
             if paste {
-                if !bytes.is_empty() && !wp.is_null() {
+                if !bytes.is_empty()
+                    && let Some(wp) = wp
+                {
                     window_pane_paste(wp, key, bytes.as_slice());
                 }
                 return finish(KEYC_NONE);
             }
-            if !wp.is_null() {
+            if let Some(wp) = wp {
                 // Every key from a client comes with its event, a mouse
                 // one or not, as in C (a tree mode's t moves down then).
                 window_pane_key(wp, Some(cid), s, wl, key, Some(&*m));
@@ -1630,11 +1629,11 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         }
 
         // A pane that captures all keys gets them unbound.
-        if !wp.is_null()
-            && (*wp).flags.intersects(WindowPaneFlags::PANE_CAPTUREALLKEYS)
-            && !(*wp).flags.intersects(WindowPaneFlags::PANE_EXITED)
+        if let Some(wp) = wp
+            && pane_has_flags(wp, WindowPaneFlags::PANE_CAPTUREALLKEYS)
+            && !pane_has_flags(wp, WindowPaneFlags::PANE_EXITED)
             && !KEYC_IS_MOUSE(key)
-            && (*wp).modes.is_empty()
+            && with_pane(wp, |wp| wp.modes.is_empty()) == Some(true)
         {
             return forward(false);
         }
@@ -1648,7 +1647,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
         // The key tables. A pane in a mode with a key table uses
         // that table while the client is in its default table.
         let mode_table = if with_client(cid, |c| server_client_is_default_key_table(c, &c.keys.table)) == Some(true)
-            && !wp.is_null()
+            && let Some(wp) = wp
             && let Some(name) = window_pane_mode_run(wp, |mode, ctx| mode.key_table(ctx)).flatten()
         {
             Some(KeyTableRef::get_or_create(name.as_bytes()))
@@ -1702,21 +1701,23 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
 /// the pane was closed and the key is used up.
 ///
 /// # Safety
-/// `wp` must be null or a valid pane.
-unsafe fn server_client_handle_dead_key(wp: *mut WindowPane, key: KeyCode) -> bool {
+/// The pane's window must be valid.
+unsafe fn server_client_handle_dead_key(wp: Option<PaneId>, key: KeyCode) -> bool {
     unsafe {
-        if wp.is_null()
-            || !(*wp).flags.intersects(WindowPaneFlags::PANE_EXITED)
+        let Some(wp) = wp else {
+            return false;
+        };
+        if !pane_has_flags(wp, WindowPaneFlags::PANE_EXITED)
             || KEYC_IS_MOUSE(key)
             || KEYC_IS_PASTE(key)
         {
             return false;
         }
-        let remain_on_exit = options_get_number_id((*wp).options, option_id!("remain-on-exit"));
+        let remain_on_exit = options_get_number_id(pane_options(wp), option_id!("remain-on-exit"));
         if remain_on_exit != 3 && remain_on_exit != 4 {
             return false;
         }
-        (*(*wp).options).set_number("remain-on-exit", 0);
+        (*pane_options(wp)).set_number("remain-on-exit", 0);
         server_destroy_pane(wp, 0);
         true
     }
@@ -1866,10 +1867,9 @@ unsafe fn server_client_handle_key0(
             // captures all keys gets them before the menu, the prompt and
             // the key bindings.
             let wl = session_curw_id(s);
-            let wp = window_active_pane(winlink_window_id(wl));
-            if !wp.is_null() {
-                let flags = (*wp).flags;
-                let modal = with_window(winlink_window_id(wl), |w| w.state.modal).flatten() == Some(PaneId((*wp).id));
+            if let Some(wp) = window_active(winlink_window_id(wl)) {
+                let flags = pane_flags(wp);
+                let modal = with_window(winlink_window_id(wl), |w| w.state.modal).flatten() == Some(wp);
                 if modal
                     && flags.intersects(WindowPaneFlags::PANE_CLOSEONCANCEL)
                     && (event.key == 0o33 || event.key == b'c' as KeyCode | KEYC_CTRL)
@@ -1878,7 +1878,7 @@ unsafe fn server_client_handle_key0(
                     return None;
                 }
                 if flags.intersects(WindowPaneFlags::PANE_CAPTUREALLKEYS)
-                    && (*wp).modes.is_empty()
+                    && with_pane(wp, |wp| wp.modes.is_empty()) == Some(true)
                     && !KEYC_IS_MOUSE(event.key)
                     && !flags.intersects(WindowPaneFlags::PANE_EXITED)
                 {
@@ -1904,13 +1904,11 @@ unsafe fn server_client_handle_key0(
             // pane with one. A pane prompt keeps cursor keys, and mouse
             // keys it does not use go nowhere.
             let w = winlink_window_id(session_curw_id(s));
-            let mut wp = window_active_pane(w);
-            if wp.is_null() || !prompt::window_pane_has_prompt(wp) {
-                wp = window_panes(w)
-                    .find(|&p| prompt::window_pane_has_prompt(p) && window_pane_visible(p))
-                    .unwrap_or(null_mut());
-            }
-            if !wp.is_null() && prompt::window_pane_has_prompt(wp) && window_pane_visible(wp) {
+            let prompted = |p: PaneId| prompt::window_pane_has_prompt(p) && window_pane_visible(p);
+            let wp = window_active(w)
+                .filter(|&wp| prompt::window_pane_has_prompt(wp))
+                .or_else(|| window_pane_ids(w).into_iter().find(|&p| prompted(p)));
+            if let Some(wp) = wp.filter(|&wp| prompted(wp)) {
                 match prompt::window_pane_prompt_key(wp, id, event.key, Some(&event.m)) {
                     KeyResult::Handled | KeyResult::Close | KeyResult::Move => return None,
                     KeyResult::NotHandled if KEYC_IS_MOUSE(event.key) => return None,
@@ -1939,7 +1937,7 @@ pub unsafe fn server_client_loop() {
         // Notify modes that pane styles may have changed.
         for w in live_window_ids() {
             for wp in window_panes(w) {
-                if (*wp).flags.intersects(WindowPaneFlags::PANE_STYLECHANGED) {
+                if pane_has_flags(wp, WindowPaneFlags::PANE_STYLECHANGED) {
                     window_pane_mode_run(wp, |mode, ctx| mode.style_changed(ctx));
                 }
             }
@@ -1961,11 +1959,11 @@ pub unsafe fn server_client_loop() {
         // Any windows will have been redrawn as part of clients, so clear their flags now.
         for w in live_window_ids() {
             for wp in window_panes(w) {
-                if (*wp).fd != -1 {
+                if pane_fd(wp) != -1 {
                     server_client_check_pane_resize(wp);
                     server_client_check_pane_buffer(wp);
                 }
-                (*wp).flags &= !(WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_ACTIVITY);
+                pane_clear_flags(wp, WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_ACTIVITY);
             }
             check_window_name(w);
         }
@@ -2011,41 +2009,34 @@ pub unsafe fn server_client_check_window_resize(w: WindowId) {
 }
 
 /// Resize timer callback: logs expiry and allows the next resize check.
-unsafe fn server_client_resize_timer_fire(pid: PaneId) {
-    unsafe {
-        let wp = pane_ptr_from_id(Some(pid));
-        if wp.is_null() {
-            return;
-        }
+fn server_client_resize_timer_fire(wp: PaneId) {
+    if with_pane_mut(wp, |wp| wp.resize_timer = None).is_some() {
         log_debug!(
             "{}: %%{} resize timer expired",
             "server_client_resize_timer",
-            (*wp).id
+            wp.0
         );
-        (*wp).resize_timer = None;
     }
 }
 
 /// Check if pane should be resized.
-pub unsafe fn server_client_check_pane_resize(wp: *mut WindowPane) {
+pub unsafe fn server_client_check_pane_resize(wp: PaneId) {
     unsafe {
         let mut timeout_usec: i64 = 250000;
 
-        let queue = &mut (*wp).resize_queue;
-        if queue.is_empty() {
+        let Some(queue) = with_pane(wp, |wp| {
+            (!wp.resize_queue.is_empty() && wp.resize_timer.is_none()).then(|| wp.resize_queue.clone())
+        })
+        .flatten() else {
             return;
-        }
-
-        if (*wp).resize_timer.is_some() {
-            return;
-        }
+        };
 
         log_debug!(
             "{}: %%{} needs to be resized",
             "server_client_check_pane_resize",
-            (*wp).id
+            wp.0
         );
-        for r in queue.iter() {
+        for r in &queue {
             log_debug!(
                 "queued resize: {}x{} -> {}x{}",
                 r.osx,
@@ -2069,14 +2060,13 @@ pub unsafe fn server_client_check_pane_resize(wp: *mut WindowPane) {
         let len = queue.len();
         let first = queue[0];
         let last = queue[len - 1];
+        let mut kept = None;
         if len == 1 {
             // Only one resize.
             window_pane_send_resize(wp, first.sx, first.sy);
-            queue.clear();
         } else if last.sx != first.osx || last.sy != first.osy {
             // Multiple resizes ending up with a different size.
             window_pane_send_resize(wp, last.sx, last.sy);
-            queue.clear();
         } else {
             // Multiple resizes ending up with the same size. There will
             // not be more than one to the same size in succession so we
@@ -2086,21 +2076,22 @@ pub unsafe fn server_client_check_pane_resize(wp: *mut WindowPane) {
             let second_last = queue[len - 2];
             window_pane_send_resize(wp, second_last.sx, second_last.sy);
             // Keep only the last entry
-            let kept = last;
-            queue.clear();
-            queue.push(kept);
+            kept = Some(last);
             timeout_usec = 10000;
         }
-        let pid = PaneId((*wp).id);
-        (*wp).resize_timer = timer_add(
-            Duration::from_micros(timeout_usec as u64),
-            Box::new(move || server_client_resize_timer_fire(pid)),
-        );
+        with_pane_mut(wp, |pane| {
+            pane.resize_queue.clear();
+            pane.resize_queue.extend(kept);
+            pane.resize_timer = timer_add(
+                Duration::from_micros(timeout_usec as u64),
+                Box::new(move || server_client_resize_timer_fire(wp)),
+            );
+        });
     }
 }
 
 /// Check pane buffer size.
-pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
+pub unsafe fn server_client_check_pane_buffer(wp: PaneId) {
     unsafe {
         let mut minimum: usize;
         let mut off = 1;
@@ -2108,10 +2099,13 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
 
         // Work out the minimum used size. This is the most that can be removed
         // from the buffer.
-        minimum = (*wp).offset.used;
-        if (*wp).pipe_fd != -1 && (*wp).pipe_offset.used < minimum {
-            minimum = (*wp).pipe_offset.used;
-        }
+        let Some((used, base_offset)) = with_pane(wp, |wp| {
+            let piped = (wp.pipe_fd != -1).then_some(wp.pipe_offset.used);
+            (piped.map_or(wp.offset.used, |piped| piped.min(wp.offset.used)), wp.base_offset)
+        }) else {
+            return;
+        };
+        minimum = used;
         each_client(|c| {
             if client_session(c).is_none() {
                 return;
@@ -2138,35 +2132,39 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
         if attached_clients == 0 {
             off = 0;
         }
-        minimum -= (*wp).base_offset;
+        minimum -= base_offset;
         if minimum != 0 {
-            // Drain the buffer.
-            log_debug!(
-                "{}: %%{} has {} minimum (of {}) bytes used",
-                "server_client_check_pane_buffer",
-                (*wp).id,
-                minimum,
-                (*wp).event_input.len()
-            );
-            (*wp).event_input.drain(minimum);
+            // Drain the buffer. If the base offset would roll over, all
+            // the offsets into the buffer are adjusted.
+            let wrapped = with_pane_mut(wp, |pane| {
+                log_debug!(
+                    "{}: %%{} has {} minimum (of {}) bytes used",
+                    "server_client_check_pane_buffer",
+                    wp.0,
+                    minimum,
+                    pane.event_input.len()
+                );
+                pane.event_input.drain(minimum);
 
-            // Adjust the base offset. If it would roll over, all the offsets into
-            // the buffer need to be adjusted.
-            if (*wp).base_offset > (usize::MAX - minimum) {
-                // log_debug("%s: %%%u base offset has wrapped", function_name!(), (*wp).id);
-                (*wp).offset.used -= (*wp).base_offset;
-                if (*wp).pipe_fd != -1 {
-                    (*wp).pipe_offset.used -= (*wp).base_offset;
+                let base = pane.base_offset;
+                if base > (usize::MAX - minimum) {
+                    pane.offset.used -= base;
+                    if pane.pipe_fd != -1 {
+                        pane.pipe_offset.used -= base;
+                    }
+                    pane.base_offset = minimum;
+                    Some(base)
+                } else {
+                    pane.base_offset += minimum;
+                    None
                 }
-                let base = (*wp).base_offset;
+            });
+            if let Some(base) = wrapped.flatten() {
                 each_client_mut(|c| {
                     if client_session(c).is_some() && c.flags.intersects(ClientFlag::CONTROL) {
                         control_rebase_pane_offset(c, wp, base);
                     }
                 });
-                (*wp).base_offset = minimum;
-            } else {
-                (*wp).base_offset += minimum;
             }
         }
 
@@ -2174,9 +2172,9 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
         // it, do not read any more. This is true when there are attached
         // clients, all of which are control clients which are not able to
         // accept any more data.
-        // log_debug("%s: pane %%%u is %s", function_name!(), (*wp).id, off ? "off" : "on");
+        // log_debug("%s: pane %%%u is %s", function_name!(), wp.0, off ? "off" : "on");
         if off != 0 {
-            (*wp).event_read = None;
+            with_pane_mut(wp, |wp| wp.event_read = None);
         } else {
             window_pane_arm_read(wp);
         }
@@ -2222,7 +2220,9 @@ pub unsafe fn server_client_reset_state(c: &Client) {
             (cx, cy) = md.state.cursor();
             s = &raw mut md.s;
         } else if c.prompt.is_none() {
-            s = (*wp).active_screen();
+            // The screen the pane shows: the pane keeps it while the
+            // client is drawn.
+            s = wp.and_then(|wp| with_pane(wp, WindowPane::active_screen)).unwrap_or(null());
         } else {
             // The prompt's screen, whose cursor style the prompt set.
             s = c.status.active();
@@ -2252,7 +2252,7 @@ pub unsafe fn server_client_reset_state(c: &Client) {
                 }
             }
         } else if c.overlay.is_none()
-            && let Some((px, py, shown)) = prompt::server_client_prompt_cursor(c, wp)
+            && let Some((px, py, shown)) = wp.and_then(|wp| prompt::server_client_prompt_cursor(c, wp))
         {
             // The cursor of a pane prompt, in its style.
             cx = px;
@@ -2266,8 +2266,9 @@ pub unsafe fn server_client_reset_state(c: &Client) {
             pane_mode = (*s).mode;
             let ClientView { ox, oy, sx, sy, .. } = c.view;
             // Signed as in C.
-            let x = (*wp).xoff.wrapping_add((*s).cx as i32);
-            let y = (*wp).yoff.wrapping_add((*s).cy as i32);
+            let (xoff, yoff, ..) = wp.and_then(pane_geometry).unwrap_or_default();
+            let x = xoff.wrapping_add((*s).cx as i32);
+            let y = yoff.wrapping_add((*s).cy as i32);
             if x >= ox as i32 && x <= ox as i32 + sx as i32 && y >= oy as i32 && y <= oy as i32 + sy as i32 {
                 cursor = 1;
 
@@ -2295,10 +2296,7 @@ pub unsafe fn server_client_reset_state(c: &Client) {
             if c.overlay.is_none() && menu.is_none() {
                 mode &= !ALL_MOUSE_MODES;
                 for loop_ in window_panes(w) {
-                    if (*(*loop_).active_screen())
-                        .mode
-                        .intersects(ModeFlag::MODE_MOUSE_ALL)
-                    {
+                    if with_pane(loop_, |wp| (*wp.active_screen()).mode.intersects(ModeFlag::MODE_MOUSE_ALL)) == Some(true) {
                         mode |= ModeFlag::MODE_MOUSE_ALL;
                     }
                 }
@@ -2562,7 +2560,7 @@ pub unsafe fn server_client_check_redraw(id: ClientId) {
         // even when the client has other redraw flags: a deferred redraw
         // must remember them, because their flags are cleared after this
         // loop (3.8 keeps them in `redraw_panes` whatever else is set).
-        let panes = window_panes(w).any(|wp| (*wp).flags.intersects(WindowPaneFlags::PANE_REDRAW));
+        let panes = window_panes(w).any(|wp| pane_has_flags(wp, WindowPaneFlags::PANE_REDRAW));
         if panes {
             client_flags |= ClientFlag::REDRAWWINDOW;
         }
@@ -2608,7 +2606,7 @@ pub unsafe fn server_client_check_redraw(id: ClientId) {
         // If not redrawing the entire window, redraw each pane that needs it.
         if !flags.intersects(ClientFlag::REDRAWWINDOW) {
             for wp in window_panes(w) {
-                if (*wp).flags.intersects(WindowPaneFlags::PANE_REDRAW) {
+                if pane_has_flags(wp, WindowPaneFlags::PANE_REDRAW) {
                     redraw_pane(id, wp);
                 }
             }
@@ -2678,19 +2676,19 @@ pub unsafe fn server_client_set_title(id: ClientId) {
 
 /// Set client path.
 pub unsafe fn server_client_set_path(c: &mut Client) {
-    unsafe {
-        let s = client_session(c);
+    let s = client_session(c);
 
-        if session_curw_id(s).is_none() {
-            return;
-        }
-        let active = window_active_pane(winlink_window_id(session_curw_id(s)));
-        let path = (*active).term.base.path.as_deref().unwrap_or(c"");
-        let new_path = path.to_string_lossy().into_owned();
-        if c.path.as_deref() != Some(new_path.as_str()) {
-            c.with_tty(|tty| tty_set_path(tty, path.to_bytes()));
-            c.path = Some(new_path);
-        }
+    if session_curw_id(s).is_none() {
+        return;
+    }
+    let Some(base) = window_active(winlink_window_id(session_curw_id(s))).and_then(pane_screen) else {
+        return;
+    };
+    let path = base.borrow().path.clone().unwrap_or_default();
+    let new_path = path.to_string_lossy().into_owned();
+    if c.path.as_deref() != Some(new_path.as_str()) {
+        c.with_tty(|tty| tty_set_path(tty, path.to_bytes()));
+        c.path = Some(new_path);
     }
 }
 
@@ -2701,22 +2699,19 @@ pub unsafe fn server_client_set_path(c: &mut Client) {
 /// # Safety
 /// `c` must be a valid client with a session and an open tty.
 pub unsafe fn server_client_set_progress_bar(c: &mut Client) {
-    unsafe {
-        let s = client_session(c);
-        if session_curw_id(s).is_none() {
-            return;
-        }
-        let active = window_active_pane(winlink_window_id(session_curw_id(s)));
-        if active.is_null() {
-            return;
-        }
-        let bar = (*active).term.base.progress_bar;
-        if bar == c.progress_bar {
-            return;
-        }
-        c.progress_bar = bar;
-        c.with_tty(|tty| tty_set_progress_bar(tty, bar));
+    let s = client_session(c);
+    if session_curw_id(s).is_none() {
+        return;
     }
+    let Some(base) = window_active(winlink_window_id(session_curw_id(s))).and_then(pane_screen) else {
+        return;
+    };
+    let bar = base.borrow().progress_bar;
+    if bar == c.progress_bar {
+        return;
+    }
+    c.progress_bar = bar;
+    c.with_tty(|tty| tty_set_progress_bar(tty, bar));
 }
 
 /// Dispatch message from client. A malformed message drops that client
@@ -3336,17 +3331,13 @@ pub fn server_client_add_client_window(c: &mut Client, id: u32) -> NonNull<Clien
 }
 
 /// Get the pane a client is looking at: the active pane of its session's
-/// current window, or null without a session. tmux 3.5a could give each
+/// current window, or none without a session. tmux 3.5a could give each
 /// client its own active pane (the active-pane client flag), 3.8 removed
 /// that again.
-pub unsafe fn server_client_get_pane(c: &Client) -> *mut WindowPane {
-    unsafe {
-        let s = client_session(c);
-        if s.is_none() {
-            return null_mut();
-        }
-        window_active_pane(winlink_window_id(session_curw_id(s)))
-    }
+pub fn server_client_get_pane(c: &Client) -> Option<PaneId> {
+    let s = client_session(c);
+    s?;
+    window_active(winlink_window_id(session_curw_id(s)))
 }
 
 /// Prints to client `c`: to its control stream or its stdout when it is
@@ -3396,7 +3387,7 @@ pub unsafe fn server_client_print(c: Option<ClientId>, parse: i32, evb: &mut Evb
             return;
         }
 
-        let Some(wp) = window_copy_view_mode(pane) else { return };
+        let Some(wp) = pane.and_then(|pane| window_copy_view_mode(pane)) else { return };
         if parse != 0 {
             while let Some(line) = evb.readline() {
                 window_copy_add(wp, true, &line);

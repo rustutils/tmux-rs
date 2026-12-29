@@ -30,8 +30,9 @@ use crate::screen::{ModeFlag, Screen};
 use crate::server::client::ClientId;
 use crate::style::style_apply;
 use crate::window::mode::{ModeCtx, ModeId, ModeStart, WindowModeImpl, window_mode_as};
-use crate::window::{PaneId, WindowMode, WindowModeFlags, WindowPaneFlags, pane_from_id, pane_window_id, window_options, window_pane_reset_mode};
+use crate::window::{PaneId, WindowMode, WindowModeFlags, WindowPaneFlags, pane_screen, pane_set_flags, pane_window_id, window_options, window_pane_reset_mode};
 use crate::session::SessionId;
+use crate::server::state::{pane_exists, with_pane};
 
 pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
     name: "clock-mode",
@@ -174,8 +175,8 @@ fn window_clock_arm_timer(clock: &mut ClockMode, ctx: &ModeCtx) {
 /// only the timer is armed again, as in 3.8.
 unsafe fn window_clock_timer_fire(pane: PaneId, id: ModeId) {
     unsafe {
-        let Some(wp) = pane_from_id(pane) else { return };
-        let shown = (*wp).mode().is_some_and(|wme| wme.id == id);
+        let Some(wp) = Some(pane).filter(|&id| pane_exists(id)) else { return };
+        let shown = with_pane(wp, |wp| wp.mode().is_some_and(|wme| wme.id == id)) == Some(true);
         window_mode_as(wp, id, |clock: &mut ClockMode, ctx| {
             window_clock_arm_timer(clock, ctx);
             if !shown {
@@ -191,7 +192,7 @@ unsafe fn window_clock_timer_fire(pane: PaneId, id: ModeId) {
             clock.tim = t;
 
             clock.draw(ctx);
-            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
         });
     }
 }
@@ -199,8 +200,13 @@ unsafe fn window_clock_timer_fire(pane: PaneId, id: ModeId) {
 /// Starts clock mode in the pane (`window_clock_init`).
 unsafe fn window_clock_init(ctx: &ModeCtx, _start: ModeStart<'_>) -> Option<Box<dyn WindowModeImpl>> {
     unsafe {
-        let wp = ctx.pane();
-        let mut screen = Screen::new((*wp).term.base.size_x(), (*wp).term.base.size_y(), 0);
+        let wp = ctx.wp;
+        let (sx, sy) = {
+            let base = pane_screen(wp)?;
+            let base = base.borrow();
+            (base.size_x(), base.size_y())
+        };
+        let mut screen = Screen::new(sx, sy, 0);
         screen.mode &= !ModeFlag::MODE_CURSOR;
         let mut clock = Box::new(ClockMode { timer: None, screen, tim: libc::time(null_mut()) });
         window_clock_arm_timer(&mut clock, ctx);
@@ -230,7 +236,7 @@ impl WindowModeImpl for ClockMode {
         _m: Option<&MouseEvent>,
     ) -> bool {
         unsafe {
-            if let Some(wp) = pane_from_id(ctx.wp) {
+            if let Some(wp) = Some(ctx.wp).filter(|&id| pane_exists(id)) {
                 window_pane_reset_mode(wp);
             }
         }
@@ -245,10 +251,10 @@ impl ClockMode {
     /// The mode's pane must be valid.
     unsafe fn draw(&mut self, ctx: &ModeCtx) {
         unsafe {
-            let wp = ctx.pane();
+            let wp = ctx.wp;
 
             // A format for the pane, expanded to a colour.
-            let ft = format_create_defaults(null_mut(), None, None, None, wp);
+            let ft = format_create_defaults(null_mut(), None, None, None, Some(wp));
             let mut gc = GRID_DEFAULT_CELL;
             style_apply(&mut gc, window_options(pane_window_id(wp)), "clock-mode-colour", Some(&ft));
             let colour = gc.fg;

@@ -10,7 +10,6 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::arguments::Args;
@@ -22,8 +21,9 @@ use crate::links::WinlinkId;
 use crate::screen::Screen;
 use crate::server::client::ClientId;
 use crate::server::fns::server_kill_pane;
-use crate::window::{PaneId, WindowPane, pane_from_id};
+use crate::window::PaneId;
 use crate::session::SessionId;
+use crate::server::state::{pane_exists, with_pane, with_pane_mut};
 
 bitflags::bitflags! {
     /// What a mode asks of the pane and window it is in (3.8's
@@ -90,27 +90,6 @@ pub struct ModeCtx {
     pub wp: PaneId,
     /// The pane the mode shows, for copy mode started with -s.
     pub swp: Option<PaneId>,
-}
-
-impl ModeCtx {
-    /// The mode's pane, null when it is gone.
-    ///
-    /// # Safety
-    /// Raw pane pointers follow the registry's rules.
-    pub unsafe fn pane(&self) -> *mut WindowPane {
-        unsafe { pane_from_id(self.wp).unwrap_or(null_mut()) }
-    }
-
-    /// The mode's entry, null when it or its pane is gone.
-    ///
-    /// # Safety
-    /// As [`ModeCtx::pane`].
-    pub unsafe fn entry(&self) -> *mut WindowModeEntry {
-        unsafe {
-            let wp = self.pane();
-            if wp.is_null() { null_mut() } else { (*wp).mode_ptr_by_id(self.id) }
-        }
-    }
 }
 
 /// A mode as [`Any`], to reach the mode's own type.
@@ -244,27 +223,49 @@ impl WindowModeEntry {
     }
 }
 
-/// Starts the mode of entry `wme`, which the pane has first: makes it
-/// and sets the entry's screen. False when the mode did not start.
+/// Puts a mode back in its entry after it ran, with the screen it shows
+/// when it has just started. Gives the mode back when its entry is gone
+/// or holds a mode again, so the caller drops it with nothing borrowed.
+fn window_mode_put_back(
+    ctx: &ModeCtx,
+    imp: Box<dyn WindowModeImpl>,
+    screen: Option<*mut Screen>,
+) -> Option<Box<dyn WindowModeImpl>> {
+    let mut imp = Some(imp);
+    with_pane_mut(ctx.wp, |wp| {
+        if let Some(wme) = wp.mode_by_id(ctx.id)
+            && wme.imp.is_none()
+        {
+            if let Some(screen) = screen {
+                wme.screen = screen;
+            }
+            wme.imp = imp.take();
+        }
+    });
+    imp
+}
+
+/// Starts the mode of entry `id` of pane `wp`, which the pane has
+/// first: makes it and sets the entry's screen. False when the mode did
+/// not start.
 ///
 /// # Safety
-/// `wme` must be an entry of a valid pane, without a mode.
+/// `fs` must be valid or null.
 pub unsafe fn window_mode_start(
-    wme: *mut WindowModeEntry,
+    wp: PaneId,
+    id: ModeId,
     fs: *mut CmdFindState,
     args: Option<&Args>,
 ) -> bool {
     unsafe {
-        let ctx = (*wme).ctx();
-        let start = ModeStart { fs, args, start: (*wme).start.take() };
-        let Some(mut imp) = ((*wme).mode.init)(&ctx, start) else { return false };
+        let entry = with_pane_mut(wp, |wp| wp.mode_by_id(id).map(|wme| (wme.ctx(), wme.mode, wme.start.take())));
+        let Some((ctx, mode, start)) = entry.flatten() else { return false };
+        let Some(mut imp) = (mode.init)(&ctx, ModeStart { fs, args, start }) else { return false };
         // Starting may have changed the pane's modes.
-        let wme = ctx.entry();
-        if wme.is_null() {
+        let screen = imp.screen();
+        if window_mode_put_back(&ctx, imp, Some(screen)).is_some() {
             return false;
         }
-        (*wme).screen = imp.screen();
-        (*wme).imp = Some(imp);
         // A zoom in the init resized the pane before the mode was in its
         // entry.
         window_mode_resize_pending(ctx);
@@ -287,34 +288,31 @@ pub fn window_mode_kill_after(id: ModeId) {
 
 /// Resizes the mode of `ctx` to its pane when the pane changed size
 /// while the mode was busy or starting (a zoom in its init).
-///
-/// # Safety
-/// The mode's pane must be valid or gone.
 unsafe fn window_mode_resize_pending(ctx: ModeCtx) {
     unsafe {
-        let wme = ctx.entry();
-        if wme.is_null() || !(*wme).resize_pending {
-            return;
+        let size = with_pane_mut(ctx.wp, |wp| {
+            let size = (wp.sx, wp.sy);
+            let wme = wp.mode_by_id(ctx.id)?;
+            std::mem::take(&mut wme.resize_pending).then_some(size)
+        });
+        if let Some((sx, sy)) = size.flatten() {
+            window_mode_run(ctx.wp, ctx.id, |mode, ctx| mode.resize(ctx, sx, sy));
         }
-        (*wme).resize_pending = false;
-        let wp = ctx.pane();
-        let (sx, sy) = ((*wp).sx, (*wp).sy);
-        window_mode_run(wp, ctx.id, |mode, ctx| mode.resize(ctx, sx, sy));
     }
 }
 
 /// Resizes the mode the pane shows to `sx` by `sy`, or when it is busy
 /// or starting, once it is back in its entry.
-///
-/// # Safety
-/// `wp` must be a valid pane.
-pub unsafe fn window_pane_mode_resize(wp: *mut WindowPane, sx: u32, sy: u32) {
+pub unsafe fn window_pane_mode_resize(wp: PaneId, sx: u32, sy: u32) {
     unsafe {
-        if (*wp).mode().is_some()
+        if with_pane(wp, |wp| wp.mode().is_some()) == Some(true)
             && window_pane_mode_run(wp, |mode, ctx| mode.resize(ctx, sx, sy)).is_none()
-            && let Some(wme) = (*wp).modes.first_mut()
         {
-            wme.resize_pending = true;
+            with_pane_mut(wp, |wp| {
+                if let Some(wme) = wp.modes.first_mut() {
+                    wme.resize_pending = true;
+                }
+            });
         }
     }
 }
@@ -322,36 +320,32 @@ pub unsafe fn window_pane_mode_resize(wp: *mut WindowPane, sx: u32, sy: u32) {
 /// Runs `f` on the mode of the pane's entry `id`, taken out of its
 /// entry; see the module. None when there is no such entry or its mode
 /// is busy.
-///
-/// # Safety
-/// `wp` must be a valid pane.
 pub unsafe fn window_mode_run<R>(
-    wp: *mut WindowPane,
+    wp: PaneId,
     id: ModeId,
     f: impl FnOnce(&mut dyn WindowModeImpl, &ModeCtx) -> R,
 ) -> Option<R> {
     unsafe {
-        let wme = (*wp).mode_ptr_by_id(id);
-        if wme.is_null() {
-            return None;
-        }
-        let ctx = (*wme).ctx();
-        let mut imp = (*wme).imp.take()?;
+        let taken = with_pane_mut(wp, |wp| {
+            let wme = wp.mode_by_id(id)?;
+            let imp = wme.imp.take()?;
+            Some((wme.ctx(), imp))
+        });
+        let (ctx, mut imp) = taken.flatten()?;
         let result = f(&mut *imp, &ctx);
         // The mode may have ended, and its pane gone, while it ran: then
         // the mode is dropped here.
-        let wme = ctx.entry();
-        if !wme.is_null() && (*wme).imp.is_none() {
-            (*wme).imp = Some(imp);
-            window_mode_resize_pending(ctx);
-        } else {
-            drop(imp);
-            let kill = KILL_AFTER.with_borrow_mut(|ids| {
-                let at = ids.iter().position(|&id| id == ctx.id);
-                at.map(|at| ids.swap_remove(at)).is_some()
-            });
-            if kill && let Some(wp) = pane_from_id(ctx.wp) {
-                server_kill_pane(wp);
+        match window_mode_put_back(&ctx, imp, None) {
+            None => window_mode_resize_pending(ctx),
+            Some(imp) => {
+                drop(imp);
+                let kill = KILL_AFTER.with_borrow_mut(|ids| {
+                    let at = ids.iter().position(|&id| id == ctx.id);
+                    at.map(|at| ids.swap_remove(at)).is_some()
+                });
+                if kill && pane_exists(ctx.wp) {
+                    server_kill_pane(ctx.wp);
+                }
             }
         }
         Some(result)
@@ -359,26 +353,20 @@ pub unsafe fn window_mode_run<R>(
 }
 
 /// Runs `f` on the mode the pane shows; as [`window_mode_run`].
-///
-/// # Safety
-/// As [`window_mode_run`].
 pub unsafe fn window_pane_mode_run<R>(
-    wp: *mut WindowPane,
+    wp: PaneId,
     f: impl FnOnce(&mut dyn WindowModeImpl, &ModeCtx) -> R,
 ) -> Option<R> {
     unsafe {
-        let id = (*wp).mode()?.id;
+        let id = with_pane(wp, |wp| wp.mode().map(|wme| wme.id)).flatten()?;
         window_mode_run(wp, id, f)
     }
 }
 
 /// Runs `f` on the mode of the pane's entry `id` when it is a `T`; as
 /// [`window_mode_run`].
-///
-/// # Safety
-/// As [`window_mode_run`].
 pub unsafe fn window_mode_as<T: WindowModeImpl, R>(
-    wp: *mut WindowPane,
+    wp: PaneId,
     id: ModeId,
     f: impl FnOnce(&mut T, &ModeCtx) -> R,
 ) -> Option<R> {
@@ -390,15 +378,12 @@ pub unsafe fn window_mode_as<T: WindowModeImpl, R>(
 
 /// Runs `f` on the mode the pane shows when it is a `T`; as
 /// [`window_mode_run`].
-///
-/// # Safety
-/// As [`window_mode_run`].
 pub unsafe fn window_pane_mode_as<T: WindowModeImpl, R>(
-    wp: *mut WindowPane,
+    wp: PaneId,
     f: impl FnOnce(&mut T, &ModeCtx) -> R,
 ) -> Option<R> {
     unsafe {
-        let id = (*wp).mode()?.id;
+        let id = with_pane(wp, |wp| wp.mode().map(|wme| wme.id)).flatten()?;
         window_mode_as(wp, id, f)
     }
 }

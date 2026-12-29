@@ -54,8 +54,8 @@ use crate::session::{SessionId, session_curw_id};
 use crate::style::style_apply;
 use crate::window::border::{CELL_BORDERS, PaneStatus};
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
-use crate::window::{PaneId, WindowId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id, pane_ptr_from_id, pane_window_id, window_active, window_options, window_pane_at_index, window_pane_index, window_pane_reset_mode, window_pane_status_of, window_pane_visible, window_panes, window_unzoom, window_zoom, window_zoomed, winlink_find_by_window};
-use crate::server::state::{session_exists, window_exists, with_window};
+use crate::window::{PaneId, WindowId, WindowMode, WindowModeFlags, WindowPaneFlags, pane_screen, pane_set_flags, pane_window_id, window_active, window_options, window_pane_at_index, window_pane_index, window_pane_reset_mode, window_pane_status_of, window_pane_visible, window_panes, window_unzoom, window_zoom, window_zoomed, winlink_find_by_window};
+use crate::server::state::{pane_exists, session_exists, window_exists, with_window};
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
     name: "panes-mode",
@@ -133,7 +133,7 @@ unsafe fn map_panes(w: WindowId, root: LayoutCellId, status: PaneStatus) -> Vec<
                 with_window(w, |w| {
                     let layout = &w.state.layout;
                     MapPane {
-                        id: PaneId((*wp).id),
+                        id: wp,
                         index,
                         visible,
                         cell: lc.and_then(|lc| layout.cell(lc)).map(|c| (c.xoff as u32, c.yoff as u32, c.sx, c.sy)),
@@ -147,8 +147,9 @@ unsafe fn map_panes(w: WindowId, root: LayoutCellId, status: PaneStatus) -> Vec<
 
 /// Copies the pane's screen before the zoom changes it
 /// (`window_panes_set_preview`).
-fn panes_set_preview(data: &mut PanesData, wp: &WindowPane) {
-    let src = &wp.term.base;
+fn panes_set_preview(data: &mut PanesData, wp: PaneId) {
+    let Some(src) = pane_screen(wp) else { return };
+    let src = &*src.borrow();
     let (sx, sy) = (src.grid.sx, src.grid.sy);
     let mut dst = Box::new(Screen::new(sx, sy, 0));
     let mut pen = ScreenPen::new(WriteTarget::None);
@@ -165,13 +166,13 @@ fn panes_set_preview(data: &mut PanesData, wp: &WindowPane) {
 /// screen: the mode's pane and what [`panes_source`] found.
 #[derive(Clone, Copy)]
 struct PanesDraw {
-    mode_wp: *mut WindowPane,
+    mode_wp: PaneId,
     source: (Option<SessionId>, Option<WinlinkId>),
 }
 
 /// display-panes-format expanded for pane `wp`, drawn at `x`, `y` in
 /// `sx` columns (`window_panes_draw_format`).
-unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut WindowPane, area: Area, gc: &GridCell) {
+unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: PaneId, area: Area, gc: &GridCell) {
     unsafe {
         if area.sx == 0 {
             return;
@@ -184,7 +185,7 @@ unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
         if s.is_none() {
             return;
         }
-        let expanded = format_single(null_mut(), format.to_bytes(), None, s, wl, wp);
+        let expanded = format_single(null_mut(), format.to_bytes(), None, s, wl, Some(wp));
         let bytes = expanded.as_slice();
         if !bytes.is_empty() {
             w.cursor_to(area.x, area.y);
@@ -194,7 +195,7 @@ unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
 }
 
 /// Draws pane `wp`'s number `pane` in `area` (`window_panes_draw_number`).
-unsafe fn panes_draw_number(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut WindowPane, pane: u32, area: Area) {
+unsafe fn panes_draw_number(d: PanesDraw, w: &mut PenWriter<'_>, wp: PaneId, pane: u32, area: Area) {
     unsafe {
         let oo = window_options(pane_window_id(d.mode_wp));
         let has_format = !options_get_string(oo, "display-panes-format").is_empty();
@@ -210,12 +211,12 @@ unsafe fn panes_draw_number(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
             source => source,
         };
         let win = pane_window_id(wp);
-        let name = if window_active(win) == Some(PaneId((*wp).id)) {
+        let name = if window_active(win) == Some(wp) {
             "display-panes-active-colour"
         } else {
             "display-panes-colour"
         };
-        let ft = format_create_defaults(null_mut(), None, s, wl, wp);
+        let ft = format_create_defaults(null_mut(), None, s, wl, Some(wp));
         let mut fgc = GRID_DEFAULT_CELL;
         style_apply(&mut fgc, oo, name, Some(&ft));
         let mut bgc = GRID_DEFAULT_CELL;
@@ -267,11 +268,13 @@ unsafe fn panes_draw_pane(
             return;
         }
         let Some(area) = map::pane_area(cell, pane.status_border, status, scale) else { return };
-        let Some(wp) = pane_from_id(pane.id) else { return };
+        let wp = pane.id;
+        let Some(base) = pane_screen(wp) else { return };
         areas.push(pane.id, area);
 
         w.cursor_to(area.x, area.y);
-        let mut s = &(*wp).term.base;
+        let base = base.borrow();
+        let mut s = &*base;
         if let Some(preview) = preview
             && pane.id == mode_pane
             && area.sx <= preview.grid.sx
@@ -284,6 +287,8 @@ unsafe fn panes_draw_pane(
         } else {
             w.preview(s, area.sx, area.sy);
         }
+        // The colours are formats, which may read the pane's screen.
+        drop(base);
         panes_draw_number(d, w, wp, index, area);
     }
 }
@@ -315,7 +320,7 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
         };
         let panes = map_panes(w, root, pane_status);
 
-        let mode_wp = pane_ptr_from_id(Some(data.wp));
+        let mode_wp = data.wp;
         let d = PanesDraw {
             mode_wp,
             source: (source_s, source_wl),
@@ -334,7 +339,7 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
         // The border style is the mode pane's window's, expanded for
         // the target's session.
         let curw = if s.is_none() { None } else { session_curw_id(s) };
-        let ft = format_create_defaults(null_mut(), None, s, curw, mode_wp);
+        let ft = format_create_defaults(null_mut(), None, s, curw, Some(mode_wp));
         let mut border_gc = GRID_DEFAULT_CELL;
         style_apply(&mut border_gc, window_options(pane_window_id(mode_wp)), "display-panes-border-style", Some(&ft));
         for (x, y, kind) in BorderMap::build(&cells, &panes, status, scale).cells() {
@@ -346,7 +351,7 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
         }
         wr.finish();
 
-        (*mode_wp).flags |= WindowPaneFlags::PANE_REDRAW;
+        pane_set_flags(mode_wp, WindowPaneFlags::PANE_REDRAW);
     }
 }
 
@@ -359,9 +364,13 @@ unsafe fn window_panes_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<d
             debug_assert!(false, "panes-mode started without a PanesStart");
             return None;
         };
-        let wp = ctx.pane();
+        let wp = ctx.wp;
         let w = pane_window_id(wp);
-        let (sx, sy) = ((*wp).term.base.size_x(), (*wp).term.base.size_y());
+        let (sx, sy) = {
+            let base = pane_screen(wp)?;
+            let base = base.borrow();
+            (base.size_x(), base.size_y())
+        };
 
         let mut data = Box::new(PanesData {
             wp: ctx.wp,
@@ -382,7 +391,7 @@ unsafe fn window_panes_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<d
         if start.zoom {
             data.zoomed = i32::from(window_zoomed(w));
             if data.zoomed == 0 {
-                panes_set_preview(&mut data, &*wp);
+                panes_set_preview(&mut data, wp);
                 if window_zoom(wp) == 0 {
                     server_redraw_window(w);
                 }
@@ -396,7 +405,7 @@ unsafe fn window_panes_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<d
                 Box::new(move || {
                     // The callback resets the pane's mode, which drops
                     // this timer: the event loop allows it.
-                    if let Some(wp) = pane_from_id(pane) {
+                    if let Some(wp) = Some(pane).filter(|&id| pane_exists(id)) {
                         window_pane_reset_mode(wp);
                     }
                 }),
@@ -416,7 +425,7 @@ impl Drop for PanesData {
         // SAFETY: a mode is dropped outside the calls into it, and its
         // pane is found by its id.
         unsafe {
-            let Some(wp) = pane_from_id(self.wp) else { return };
+            let Some(wp) = Some(self.wp).filter(|&id| pane_exists(id)) else { return };
             let w = pane_window_id(wp);
             if self.zoomed == 0 {
                 server_unzoom_window(w);
@@ -430,9 +439,9 @@ impl Drop for PanesData {
 
 /// Runs the template for pane `target` in client `c`'s queue
 /// (`window_panes_run_command`).
-unsafe fn panes_run_command(data: &PanesData, c: Option<ClientId>, target: *mut WindowPane) {
+unsafe fn panes_run_command(data: &PanesData, c: Option<ClientId>, target: PaneId) {
     unsafe {
-        let pane = format!("%{}", (*target).id).into_bytes();
+        let pane = format!("%{}", target.0).into_bytes();
         match data.template.make(&[pane]) {
             Ok(parsed) => {
                 if let Some(list) = parsed.list() {
@@ -448,28 +457,22 @@ unsafe fn panes_run_command(data: &PanesData, c: Option<ClientId>, target: *mut 
 
 /// The pane a key or a click picks, None with -N
 /// (`window_panes_get_target`).
-unsafe fn panes_target(data: &PanesData, key: KeyCode, m: Option<&MouseEvent>) -> *mut WindowPane {
+unsafe fn panes_target(data: &PanesData, key: KeyCode, m: Option<&MouseEvent>) -> Option<PaneId> {
     unsafe {
         if data.ignore_keys {
-            return null_mut();
+            return None;
         }
         if KEYC_IS_MOUSE(key) {
-            let wp = pane_ptr_from_id(Some(data.wp));
+            let wp = data.wp;
             if key != KEYC_MOUSEDOWN1_PANE {
-                return null_mut();
+                return None;
             }
-            let Some((x, y)) = m.and_then(|m| cmd_mouse_at(wp, m, false)) else {
-                return null_mut();
-            };
-            return data
-                .areas
-                .find(x, y)
-                .and_then(|id| pane_from_id(id))
-                .unwrap_or(null_mut());
+            let (x, y) = m.and_then(|m| cmd_mouse_at(wp, m, false))?;
+            return data.areas.find(x, y).filter(|&id| pane_exists(id));
         }
-        let Some(index) = map::key_index(key) else { return null_mut() };
-        let Some((_, _, w)) = panes_source(data) else { return null_mut() };
-        with_window(w, |w| window_pane_at_index(w, index)).unwrap_or(null_mut())
+        let index = map::key_index(key)?;
+        let (_, _, w) = panes_source(data)?;
+        with_window(w, |w| window_pane_at_index(w, index)).flatten()
     }
 }
 
@@ -498,19 +501,18 @@ impl WindowModeImpl for PanesData {
         m: Option<&MouseEvent>,
     ) -> bool {
         unsafe {
-            let wp = ctx.pane();
+            let wp = ctx.wp;
             if key == KeyCode::from(b'\x1b') || key == KeyCode::from(b'q') {
                 window_pane_reset_mode(wp);
                 return true;
             }
 
-            let target = panes_target(self, key, m);
-            if target.is_null() {
+            let Some(target) = panes_target(self, key, m) else {
                 if !self.ignore_keys && !KEYC_IS_MOUSE(key) {
                     window_pane_reset_mode(wp);
                 }
                 return true;
-            }
+            };
 
             let w = pane_window_id(wp);
             if window_zoomed(w) {

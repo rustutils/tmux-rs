@@ -22,7 +22,7 @@
 //! status line prompt. Opening and closing fire pane-prompt-opened and
 //! pane-prompt-closed, except when the pane is destroyed.
 
-use std::ptr::{null, null_mut};
+use std::ptr::{null_mut};
 
 use crate::cmd::cmd_mouse_at;
 use crate::cmd::find::CmdFindState;
@@ -38,11 +38,13 @@ use crate::prompt::{CallbackResult, KeyResult, PromptFlags};
 use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{Screen, redraw};
 use crate::server::client::{Client, ClientId, client_session};
-use crate::server::state::{with_client, with_client_opt};
+use crate::server::state::{pane_exists, with_client, with_client_opt, with_pane, with_pane_mut};
 use crate::status::{status_at_line, status_line_size};
 use crate::tty::ClientView;
 use crate::tty::draw::{TtyLine, tty_draw_line_visible, tty_style_plain};
-use crate::window::{PaneId, WindowPane, WindowPaneFlags, pane_from_id};
+use crate::window::{PaneId, WindowPaneFlags, pane_geometry, pane_set_flags, pane_size};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// The callback of a pane's prompt: gets the ID of the client that
 /// answered (none after the key), the answer (`None` when the prompt was
@@ -53,11 +55,17 @@ pub type PanePromptCallback = dyn FnMut(Option<ClientId>, Option<&[u8]>, KeyResu
 /// A prompt held by a pane.
 pub type PanePrompt = OwnedPrompt<PanePromptCallback>;
 
+/// A handle on the prompt of pane `wp`, none without one. The prompt
+/// has a cell of its own: its keys and its drawing reach the pane.
+fn pane_prompt(wp: PaneId) -> Option<Rc<RefCell<PanePrompt>>> {
+    with_pane(wp, |wp| wp.prompt.clone()).flatten()
+}
+
 /// Fires pane-prompt-opened or pane-prompt-closed for `wp`.
 ///
 /// # Safety
 /// `wp` must be a valid pane in a valid window.
-unsafe fn window_fire_pane_prompt(name: &str, wp: *mut WindowPane, ty: PromptType) {
+unsafe fn window_fire_pane_prompt(name: &str, wp: PaneId, ty: PromptType) {
     unsafe {
         let mut payload = payload_for_pane(wp);
         payload.set_string("prompt_type", ty.name());
@@ -73,7 +81,7 @@ unsafe fn window_fire_pane_prompt(name: &str, wp: *mut WindowPane, ty: PromptTyp
 /// state.
 #[expect(clippy::too_many_arguments, reason = "3.8's window_pane_set_prompt")]
 pub unsafe fn window_pane_set_prompt(
-    wp: *mut WindowPane,
+    wp: PaneId,
     c: Option<ClientId>,
     fs: *mut CmdFindState,
     msg: &[u8],
@@ -87,15 +95,17 @@ pub unsafe fn window_pane_set_prompt(
         window_pane_clear_prompt(wp);
 
         let setup = prompt_setup(s, fs, msg, input, ty, flags);
-        (*wp).prompt = Some(Box::new(OwnedPrompt::new(setup, c, fs, callback)));
-        (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+        let pp = OwnedPrompt::new(setup, c, fs, callback);
+        let start = pp.prompt.incremental_start();
+        with_pane_mut(wp, |wp| {
+            wp.prompt = Some(Rc::new(RefCell::new(pp)));
+            wp.flags |= WindowPaneFlags::PANE_REDRAW;
+        });
 
-        let pane = PaneId((*wp).id);
-        let start = (*wp).prompt.as_ref().and_then(|pp| pp.prompt.incremental_start());
         if let Some(fire) = start {
-            window_pane_prompt_fire(pane, fire, KeyResult::Handled);
+            window_pane_prompt_fire(wp, fire, KeyResult::Handled);
         }
-        if let Some(wp) = pane_from_id(pane) {
+        if pane_exists(wp) {
             window_fire_pane_prompt("pane-prompt-opened", wp, ty);
         }
     }
@@ -106,7 +116,7 @@ pub unsafe fn window_pane_set_prompt(
 ///
 /// # Safety
 /// `wp` must be a valid pane in a valid window.
-pub unsafe fn window_pane_clear_prompt(wp: *mut WindowPane) {
+pub unsafe fn window_pane_clear_prompt(wp: PaneId) {
     unsafe { window_pane_remove_prompt(wp, true) }
 }
 
@@ -115,26 +125,23 @@ pub unsafe fn window_pane_clear_prompt(wp: *mut WindowPane) {
 ///
 /// # Safety
 /// `wp` must be a valid pane, in a valid window if `fire`.
-pub unsafe fn window_pane_remove_prompt(wp: *mut WindowPane, fire: bool) {
+pub unsafe fn window_pane_remove_prompt(wp: PaneId, fire: bool) {
     unsafe {
-        let Some(pp) = (*wp).prompt.take() else {
+        let Some(pp) = with_pane_mut(wp, |wp| wp.prompt.take()).flatten() else {
             return;
         };
-        (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
-        let ty = pp.ty;
+        pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+        let ty = pp.borrow().ty;
         drop(pp);
-        if fire && pane_from_id(PaneId((*wp).id)).is_some() {
+        if fire && pane_exists(wp) {
             window_fire_pane_prompt("pane-prompt-closed", wp, ty);
         }
     }
 }
 
 /// Whether `wp` has an open prompt.
-///
-/// # Safety
-/// `wp` must be a valid pane.
-pub unsafe fn window_pane_has_prompt(wp: *const WindowPane) -> bool {
-    unsafe { (*wp).prompt.is_some() }
+pub fn window_pane_has_prompt(wp: PaneId) -> bool {
+    with_pane(wp, |wp| wp.prompt.is_some()) == Some(true)
 }
 
 /// Replaces the message and input of the open prompt of `wp` (the next
@@ -142,17 +149,15 @@ pub unsafe fn window_pane_has_prompt(wp: *const WindowPane) -> bool {
 ///
 /// # Safety
 /// `wp` must be a valid pane.
-pub unsafe fn window_pane_update_prompt(wp: *mut WindowPane, msg: &[u8], input: &[u8]) {
+pub unsafe fn window_pane_update_prompt(wp: PaneId, msg: &[u8], input: &[u8]) {
     unsafe {
-        if (*wp).prompt.is_none() {
+        let Some(pp) = pane_prompt(wp) else {
             return;
-        }
-        let state = window_pane_prompt_state(wp);
-        let setup = prompt_setup(None, state, msg, input, PromptType::Command, PromptFlags::empty());
-        if let Some(pp) = (*wp).prompt.as_mut() {
-            pp.prompt.update(setup.message, &setup.input);
-        }
-        (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+        };
+        let mut pp = pp.borrow_mut();
+        let setup = prompt_setup(None, &raw mut pp.state, msg, input, PromptType::Command, PromptFlags::empty());
+        pp.prompt.update(setup.message, &setup.input);
+        pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
     }
 }
 
@@ -163,36 +168,27 @@ pub unsafe fn window_pane_update_prompt(wp: *mut WindowPane, msg: &[u8], input: 
 /// The callback is taken out while it runs and put back if the prompt is
 /// still the same one, otherwise it is dropped (3.8 frees the data with
 /// the prompt).
-///
-/// # Safety
-/// The pane registry must be usable.
-unsafe fn window_pane_prompt_fire(pane: PaneId, fire: prompt::Fire, result: KeyResult) -> KeyResult {
-    unsafe {
-        let Some(wp) = pane_from_id(pane) else {
-            return result;
-        };
-        let Some(pp) = (*wp).prompt.as_mut() else {
-            return result;
-        };
-        let (serial, client) = (pp.serial(), pp.client);
-        // Out only while it runs, and nothing in it fires this prompt.
-        let Some(mut callback) = pp.take_callback() else {
-            return result;
-        };
-        let said = callback(client, answer_text(&fire), fire.kind);
+fn window_pane_prompt_fire(pane: PaneId, fire: prompt::Fire, result: KeyResult) -> KeyResult {
+    let Some(pp) = pane_prompt(pane) else {
+        return result;
+    };
+    let (serial, client) = (pp.borrow().serial(), pp.borrow().client);
+    // Out only while it runs, and nothing in it fires this prompt.
+    let Some(mut callback) = pp.borrow_mut().take_callback() else {
+        return result;
+    };
+    let said = callback(client, answer_text(&fire), fire.kind);
 
-        let Some(wp) = pane_from_id(pane) else {
-            return result;
-        };
-        match (*wp).prompt.as_mut() {
-            Some(pp) if pp.serial() == serial => {
-                pp.restore_callback(callback);
-                let result = pp.prompt.fired(&fire, said, result);
-                (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
-                result
-            }
-            _ => result,
+    // The prompt may have been replaced or closed, or its pane gone.
+    match pane_prompt(pane) {
+        Some(now) if now.borrow().serial() == serial => {
+            let mut now = now.borrow_mut();
+            now.restore_callback(callback);
+            let result = now.prompt.fired(&fire, said, result);
+            pane_set_flags(pane, WindowPaneFlags::PANE_REDRAW);
+            result
         }
+        _ => result,
     }
 }
 
@@ -201,12 +197,12 @@ unsafe fn window_pane_prompt_fire(pane: PaneId, fire: prompt::Fire, result: KeyR
 ///
 /// # Safety
 /// `c` must be null or a valid client with a session.
-unsafe fn window_pane_prompt_line(wp: *const WindowPane, c: Option<&Client>) -> u32 {
+unsafe fn window_pane_prompt_line(wp: PaneId, c: Option<&Client>) -> u32 {
     unsafe {
         if c.is_some_and(|c| status_at_line(c) == 0) {
             0
         } else {
-            (*wp).sy.saturating_sub(1)
+            pane_size(wp).map_or(0, |(_, sy)| sy.saturating_sub(1))
         }
     }
 }
@@ -219,18 +215,17 @@ unsafe fn window_pane_prompt_line(wp: *const WindowPane, c: Option<&Client>) -> 
 /// `wp` must be a valid pane in a valid window, `m` null or the key's
 /// mouse event.
 pub unsafe fn window_pane_prompt_key(
-    wp: *mut WindowPane,
+    wp: PaneId,
     c: ClientId,
     key: KeyCode,
     m: Option<&MouseEvent>,
 ) -> KeyResult {
     unsafe {
-        let pane = PaneId((*wp).id);
-        let Some(pp) = (*wp).prompt.as_deref_mut() else {
+        let Some(pp) = pane_prompt(wp) else {
             return KeyResult::NotHandled;
         };
-        pp.client = Some(c);
-        let serial = pp.serial();
+        pp.borrow_mut().client = Some(c);
+        let serial = pp.borrow().serial();
 
         let out = if KEYC_IS_MOUSE(key) {
             let at = m
@@ -242,21 +237,21 @@ pub unsafe fn window_pane_prompt_key(
                 .and_then(|m| cmd_mouse_at(wp, m, false));
             match at {
                 Some((x, y)) if y == with_client_opt(Some(c), |c| window_pane_prompt_line(wp, c)) => {
+                    let sx = pane_size(wp).map_or(0, |(sx, _)| sx);
                     // The prompt is not changed while it is laid out.
-                    let pr = (*wp).prompt.as_ref().map_or(null(), |pp| &raw const pp.prompt);
-                    let pl = prompt_layout(pr, window_pane_prompt_state(wp), 0, (*wp).sx);
-                    (*wp).prompt.as_mut().map(|pp| pp.prompt.mouse(x, &pl))
+                    let mut held = pp.borrow_mut();
+                    let p = &mut *held;
+                    let pl = prompt_layout(&raw const p.prompt, &raw mut p.state, 0, sx);
+                    Some(p.prompt.mouse(x, &pl))
                 }
                 _ => None,
             }
         } else {
             let mut env = prompt_env(key);
-            (*wp).prompt.as_mut().map(|pp| pp.prompt.key(key, &mut env))
+            Some(pp.borrow_mut().prompt.key(key, &mut env))
         };
         let Some(out) = out else {
-            if let Some(pp) = (*wp).prompt.as_mut() {
-                pp.client = None;
-            }
+            pp.borrow_mut().client = None;
             return KeyResult::NotHandled;
         };
 
@@ -265,37 +260,27 @@ pub unsafe fn window_pane_prompt_key(
         }
         let mut result = out.result;
         for fire in out.fires {
-            result = window_pane_prompt_fire(pane, fire, result);
+            result = window_pane_prompt_fire(wp, fire, result);
         }
 
-        let Some(wp) = pane_from_id(pane) else {
+        if !pane_exists(wp) {
             return result;
-        };
-        let same = (*wp).prompt.as_ref().is_some_and(|pp| pp.serial() == serial);
-        if same && let Some(pp) = (*wp).prompt.as_mut() {
-            pp.client = None;
+        }
+        let now = pane_prompt(wp).filter(|now| now.borrow().serial() == serial);
+        let same = now.is_some();
+        if let Some(now) = &now {
+            now.borrow_mut().client = None;
         }
         // Only an explicit close or the prompt marking itself closed ends
         // it, cursor movement and editing keep it open.
-        if same
-            && (result == KeyResult::Close
-                || (*wp).prompt.as_ref().is_some_and(|pp| pp.prompt.closed()))
-        {
+        if now.is_some_and(|now| result == KeyResult::Close || now.borrow().prompt.closed()) {
             window_pane_clear_prompt(wp);
         }
         if out.redraw || !same {
-            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
         }
         result
     }
-}
-
-/// The find state of the prompt of `wp`, null without a prompt.
-///
-/// # Safety
-/// `wp` must be a valid pane. The pointer is valid while the prompt is.
-unsafe fn window_pane_prompt_state(wp: *mut WindowPane) -> *mut CmdFindState {
-    unsafe { (*wp).prompt.as_mut().map_or(null_mut(), |pp| &raw mut pp.state) }
 }
 
 /// Draws the prompt of `wp` over its line for client `c`, which shows
@@ -304,19 +289,22 @@ unsafe fn window_pane_prompt_state(wp: *mut WindowPane) -> *mut CmdFindState {
 ///
 /// # Safety
 /// `c` must be a valid client and `wp` a visible pane of its window.
-pub unsafe fn redraw_draw_pane_prompt(c: &Client, view: &redraw::RedrawView, wp: *mut WindowPane) {
+pub unsafe fn redraw_draw_pane_prompt(c: &Client, view: &redraw::RedrawView, wp: PaneId) {
     unsafe {
-        let Some(pr) = (*wp).prompt.as_ref().map(|pp| &raw const pp.prompt) else {
+        let Some(pp) = pane_prompt(wp) else {
             return;
         };
-        if (*wp).sx == 0 || (*wp).sy == 0 {
+        let Some((pxoff, pyoff, pane_sx, pane_sy)) = pane_geometry(wp) else {
+            return;
+        };
+        if pane_sx == 0 || pane_sy == 0 {
             return;
         }
         // Signed as in C: a floating pane may start outside the window.
         let (ox, oy, sx, sy) = (view.ox as i32, view.oy as i32, view.sx as i32, view.sy as i32);
-        let (xoff, psx) = ((*wp).xoff, (*wp).sx as i32);
+        let (xoff, psx) = (pxoff, pane_sx as i32);
 
-        let wy = (*wp).yoff + window_pane_prompt_line(wp, Some(c)) as i32;
+        let wy = pyoff + window_pane_prompt_line(wp, Some(c)) as i32;
         if wy < oy || wy >= oy + sy {
             return;
         }
@@ -329,11 +317,16 @@ pub unsafe fn redraw_draw_pane_prompt(c: &Client, view: &redraw::RedrawView, wp:
         let width = (psx - offset).min(sx - px);
         let (offset, px, width) = (offset as u32, px as u32, width as u32);
 
-        let mut screen = Screen::new((*wp).sx, 1, 0);
+        let mut screen = Screen::new(pane_sx, 1, 0);
         let mut pen = ScreenPen::new(WriteTarget::None);
         let mut w = pen.writer(&mut screen);
         // The prompt is not changed while it is drawn.
-        (*wp).prompt_cx = prompt_paint(prompt_plan(pr, window_pane_prompt_state(wp), 0, (*wp).sx), &mut w, 0);
+        let cx = {
+            let mut held = pp.borrow_mut();
+            let p = &mut *held;
+            prompt_paint(prompt_plan(&raw const p.prompt, &raw mut p.state, 0, pane_sx), &mut w, 0)
+        };
+        with_pane_mut(wp, |wp| wp.prompt_cx = cx);
         w.finish();
 
         let line = TtyLine { px: offset, py: 0, nx: width, atx: px, aty: cy };
@@ -348,15 +341,16 @@ pub unsafe fn redraw_draw_pane_prompt(c: &Client, view: &redraw::RedrawView, wp:
 /// # Safety
 /// `c` must be a valid client with a session and `wp` a valid pane of
 /// its window.
-pub unsafe fn server_client_prompt_cursor(c: &Client, wp: *mut WindowPane) -> Option<(u32, u32, bool)> {
+pub unsafe fn server_client_prompt_cursor(c: &Client, wp: PaneId) -> Option<(u32, u32, bool)> {
     unsafe {
         if !window_pane_has_prompt(wp) {
             return None;
         }
         let ClientView { ox, oy, sx, sy, .. } = c.view;
         // Signed as in C, the ends of the view as unsigned sums.
-        let py = (*wp).yoff + window_pane_prompt_line(wp, Some(c)) as i32;
-        let px = (*wp).xoff + (*wp).prompt_cx as i32;
+        let (xoff, yoff, cx) = with_pane(wp, |wp| (wp.xoff, wp.yoff, wp.prompt_cx))?;
+        let py = yoff + window_pane_prompt_line(wp, Some(c)) as i32;
+        let px = xoff + cx as i32;
         if px < ox as i32 || px > ox.wrapping_add(sx) as i32 || py < oy as i32 || py > oy.wrapping_add(sy) as i32 {
             return Some((0, 0, false));
         }

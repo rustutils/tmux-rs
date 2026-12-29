@@ -22,7 +22,7 @@ use std::sync::atomic;
 use tmux_log::fatal;
 use tmux_protocol::MsgType;
 
-use crate::server::state::{client_exists, client_flags, each_client_mut, live_session_ids, session_by_name, session_is_alive, session_name_insert, session_name_remove, with_client, with_client_mut, with_client_opt, with_session, with_session_mut, with_window, with_window_mut};
+use crate::server::state::{client_exists, client_flags, each_client_mut, live_session_ids, pane_exists, session_by_name, session_is_alive, session_name_insert, session_name_remove, with_client, with_client_mut, with_client_opt, with_session, with_session_mut, with_window, with_window_mut};
 use crate::cfg::{CFG_FINISHED, cfg_show_causes};
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::queue::{
@@ -54,7 +54,7 @@ use crate::spawn::{SpawnFlags, spawn_window};
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::tty::fd::TtyFd;
-use crate::window::{PaneId, WINDOW_ALERTFLAGS, pane_from_id, pane_window_id, window_active_pane, window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_set_active_pane, winlink_get, winlink_remove_flags, winlink_window_id};
+use crate::window::{WINDOW_ALERTFLAGS, pane_window, pane_window_id, window_active, window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_set_active_pane, winlink_get, winlink_remove_flags, winlink_window_id};
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a
@@ -82,7 +82,7 @@ pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(),
                 // Filters come from C strings and hold no NUL.
                 let filter = filter.map(|f| CString::new(f).expect("filter with a NUL"));
                 for s in live_session_ids() {
-                    if s != keep && session_is_alive(s) && filter_true(item, filter.as_ref(), Some(s), None, null_mut()) {
+                    if s != keep && session_is_alive(s) && filter_true(item, filter.as_ref(), Some(s), None, None) {
                         server_destroy_session(s);
                         session_destroy(s, 1, "cmd_kill_session_exec");
                     }
@@ -157,7 +157,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // Get the new session working directory.
         let cwd = match &op.spawn.cwd {
             Some(template) => {
-                let expanded = with_client_opt(c, |c| format_single(item, template, c, None, None, null_mut()));
+                let expanded = with_client_opt(c, |c| format_single(item, template, c, None, None, None));
                 path_from_bytes(expanded.as_slice())
             }
             None => server_client_get_cwd(c, None),
@@ -289,7 +289,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // Print if requested.
         if let Some(template) = &op.print {
             let template = template.as_deref().unwrap_or(NEW_SESSION_TEMPLATE);
-            print_created(item, Some(template), c, Some(s), session_curw_id(Some(s)), null_mut());
+            print_created(item, Some(template), c, Some(s), session_curw_id(Some(s)), None);
         }
 
         if !detached
@@ -325,27 +325,23 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
             return Ok(());
         }
         let wl = op.winlink;
-        let wp = match op.pane {
-            Some(id) => pane_from_id(id).unwrap_or(null_mut()),
-            None => null_mut(),
-        };
+        let wp = op.pane.filter(|&id| pane_exists(id));
 
-        let pane_is_active = (!wp.is_null()).then(|| wp == window_active_pane(pane_window_id(wp)));
+        let pane_is_active = wp.map(|wp| pane_window(wp).and_then(window_active) == Some(wp));
         if op.read_only && !read_only_may_go(session_curw_id(Some(s)), wl, pane_is_active) {
             return Err("client is read-only".to_string());
         }
 
         if let Some(wl) = wl.and_then(winlink_get) {
             let current = cmdq_get_current(item);
-            if !wp.is_null() {
+            if let Some(wp) = wp {
                 window_set_active_pane(pane_window_id(wp), wp, 1);
             }
             session_set_current(s, Some(wl.id));
-            if wp.is_null() {
-                *current = CmdFindState::from_winlink(wl, CmdFindFlags::empty());
-            } else {
-                *current = CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty());
-            }
+            *current = match wp {
+                None => CmdFindState::from_winlink(wl, CmdFindFlags::empty()),
+                Some(wp) => CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty()),
+            };
         }
 
         if let Some(template) = op.cwd
@@ -428,12 +424,9 @@ unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), Str
             return Ok(());
         }
         let wl = op.winlink;
-        let wp = match op.pane {
-            Some(id) => pane_from_id(id).unwrap_or(null_mut()),
-            None => null_mut(),
-        };
+        let wp = op.pane.filter(|&id| pane_exists(id));
 
-        let pane_is_active = (!wp.is_null()).then(|| wp == window_active_pane(pane_window_id(wp)));
+        let pane_is_active = wp.map(|wp| pane_window(wp).and_then(window_active) == Some(wp));
         if op.read_only && !read_only_may_go(session_curw_id(Some(s)), wl, pane_is_active) {
             return Err("client is read-only".to_string());
         }
@@ -483,10 +476,13 @@ unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), Str
                 if op.from.is_none() {
                     return Ok(());
                 }
-                if wl.is_some() && !wp.is_null() && wp != window_active_pane(winlink_window_id(wl)) {
+                if wl.is_some()
+                    && let Some(wp) = wp
+                    && Some(wp) != window_active(winlink_window_id(wl))
+                {
                     let w = winlink_window_id(wl);
                     // Only a pane the zoom hides unzooms it (3.8).
-                    let visible = with_window(w, |w| w.state.shown_for_select(PaneId((*wp).id))) == Some(true);
+                    let visible = with_window(w, |w| w.state.shown_for_select(wp)) == Some(true);
                     if !visible && window_push_zoom(w, false, op.zoom) {
                         server_redraw_window(w);
                     }

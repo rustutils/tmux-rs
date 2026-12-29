@@ -23,7 +23,7 @@
 //! [`LayoutEvent`]s it returns in order with [`layout_apply`]. Cells are
 //! named by [`LayoutCellId`], which find nothing once the cell is gone.
 
-use crate::server::state::{server_state, with_window, with_window_mut};
+use crate::server::state::{with_pane, with_pane_mut, with_window, with_window_mut};
 use crate::cmd::pane_op::{FloatingArgs, TiledSize, percentage_and_expand};
 use crate::cmd::queue::CmdqItem;
 use crate::events::events_fire_window;
@@ -39,7 +39,7 @@ use crate::spawn::{
 use crate::window::border::PaneLines;
 use crate::window::resize::recalculate_sizes;
 use crate::window::state::WindowState;
-use crate::window::{PaneId, Window, WindowId, WindowPane, pane_ptr_from_id, pane_window_id, window_active_pane_is_over_zoom, window_apply, window_get_pane_status, window_options, window_pane_get_pane_status, window_pane_has_border, window_pane_is_floating, window_pane_ptr, window_pane_resize, window_panes, window_push_zoom, window_resize};
+use crate::window::{PaneId, Window, WindowId, pane_size, pane_window, pane_window_id, window_active_pane_is_over_zoom, window_apply, window_get_pane_status, window_options, window_pane_get_pane_status, window_pane_has_border, window_pane_ids, window_pane_is_floating, window_pane_resize, window_push_zoom, window_resize};
 
 pub mod custom;
 pub mod set;
@@ -76,7 +76,7 @@ pub unsafe fn layout_apply(w: WindowId, events: Vec<LayoutEvent>) {
     unsafe {
         for event in events {
             match event {
-                LayoutEvent::FixPanes { skip } => layout_fix_panes(w, pane_ptr_from_id(skip)),
+                LayoutEvent::FixPanes { skip } => layout_fix_panes(w, skip),
                 LayoutEvent::WindowSize { sx, sy } => window_resize(w, sx, sy, -1, -1),
                 LayoutEvent::RecalculateSizes => recalculate_sizes(),
                 LayoutEvent::Changed => events_fire_window("window-layout-changed", w),
@@ -100,20 +100,16 @@ pub fn layout_print_cell(w: &Window, id: Option<LayoutCellId>, hdr: &str) {
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn pane_layout_cell(wp: *mut WindowPane) -> Option<LayoutCellId> {
-    unsafe {
-        with_window((*wp).window?, |w| w.state.layout.pane_cell(PaneId((*wp).id))).flatten()
-    }
+pub unsafe fn pane_layout_cell(wp: PaneId) -> Option<LayoutCellId> {
+    with_window(pane_window(wp)?, |w| w.state.layout.pane_cell(wp)).flatten()
 }
 
 /// The cell pane `wp` had before its window was zoomed.
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn pane_saved_layout_cell(wp: *mut WindowPane) -> Option<LayoutCellId> {
-    unsafe {
-        with_window((*wp).window?, |w| w.state.layout.saved_pane_cell(PaneId((*wp).id))).flatten()
-    }
+pub unsafe fn pane_saved_layout_cell(wp: PaneId) -> Option<LayoutCellId> {
+    with_window(pane_window(wp)?, |w| w.state.layout.saved_pane_cell(wp)).flatten()
 }
 
 /// Sets the offsets and sizes of `w`'s panes from their cells, all but
@@ -121,17 +117,15 @@ pub unsafe fn pane_saved_layout_cell(wp: *mut WindowPane) -> Option<LayoutCellId
 /// here.
 ///
 /// # Safety
-/// `w` must be a valid window, `skip` a pane or null.
-pub unsafe fn layout_fix_panes(w: WindowId, skip: *mut WindowPane) {
+/// The panes of window `w` must be valid.
+pub unsafe fn layout_fix_panes(w: WindowId, skip: Option<PaneId>) {
     unsafe {
         // Every pane in the list exists, is live and says it belongs to
         // this window, and the layout hangs together.
         if cfg!(debug_assertions) {
             with_window(w, |win| {
                 for &id in win.state.panes.ids() {
-                    let wp = window_pane_ptr(Some(id));
-                    debug_assert!((*server_state()).live_panes.contains_key(&id.0), "%{} is not live", id.0);
-                    debug_assert_eq!((*wp).window, Some(w), "%{} in @{}", id.0, w.0);
+                    debug_assert_eq!(pane_window(id), Some(w), "%{} in @{}", id.0, w.0);
                 }
                 if let Err(e) = win.state.layout.check() {
                     panic!("layout of @{}: {e}", w.0);
@@ -142,18 +136,20 @@ pub unsafe fn layout_fix_panes(w: WindowId, skip: *mut WindowPane) {
             });
         }
 
-        for wp in window_panes(w) {
-            if wp == skip {
+        for wp in window_pane_ids(w) {
+            if Some(wp) == skip {
                 continue;
             }
             // Per pane: a zoomed pane in panes-mode has no status line.
             let status = window_pane_get_pane_status(wp);
-            let place = with_window(w, |w| w.state.layout.pane_place(PaneId((*wp).id), status)).flatten();
+            let place = with_window(w, |w| w.state.layout.pane_place(wp, status)).flatten();
             let Some((xoff, yoff, sx, sy)) = place else {
                 continue;
             };
-            (*wp).xoff = xoff;
-            (*wp).yoff = yoff;
+            with_pane_mut(wp, |wp| {
+                wp.xoff = xoff;
+                wp.yoff = yoff;
+            });
             window_pane_resize(wp, sx, sy);
         }
         // 3.8 does this only when a pane moved or changed size. A scene
@@ -172,9 +168,9 @@ pub fn layout_fix_offsets(w: &mut Window) {
 ///
 /// # Safety
 /// `w` must be a valid window and `wp` one of its panes.
-pub unsafe fn layout_init(w: WindowId, wp: *mut WindowPane) {
+pub unsafe fn layout_init(w: WindowId, wp: PaneId) {
     unsafe {
-        let pane = PaneId((*wp).id);
+        let pane = wp;
         let events = with_window_mut(w, |w| w.state.layout.init(pane, w.state.sx, w.state.sy));
         layout_apply(w, events.unwrap_or_default());
     }
@@ -201,7 +197,7 @@ pub unsafe fn layout_resize(w: WindowId, sx: u32, sy: u32) {
                 .panes
                 .z_ids()
                 .iter()
-                .map(|&id| (id, u32::from(window_pane_has_border(w, &*window_pane_ptr(Some(id))))))
+                .map(|&id| (id, u32::from(with_pane(id, |wp| window_pane_has_border(w, wp)) == Some(true))))
                 .collect();
             w.state.layout.resize(sx, sy, status, &panes)
         });
@@ -214,9 +210,9 @@ pub unsafe fn layout_resize(w: WindowId, sx: u32, sy: u32) {
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn layout_resize_pane_to(wp: *mut WindowPane, type_: LayoutType, new_size: u32) {
+pub unsafe fn layout_resize_pane_to(wp: PaneId, type_: LayoutType, new_size: u32) {
     unsafe {
-        let (w, pane) = (pane_window_id(wp), PaneId((*wp).id));
+        let (w, pane) = (pane_window_id(wp), wp);
         let events = with_window_mut(w, |w| w.state.layout.resize_pane_to(pane, type_, new_size, window_get_pane_status(w)));
         layout_apply(w, events.unwrap_or_default());
     }
@@ -240,9 +236,9 @@ pub unsafe fn layout_resize_layout(w: WindowId, lc: LayoutCellId, type_: LayoutT
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn layout_resize_pane(wp: *mut WindowPane, type_: LayoutType, change: i32, opposite: bool) {
+pub unsafe fn layout_resize_pane(wp: PaneId, type_: LayoutType, change: i32, opposite: bool) {
     unsafe {
-        let (w, pane) = (pane_window_id(wp), PaneId((*wp).id));
+        let (w, pane) = (pane_window_id(wp), wp);
         let events =
             with_window_mut(w, |w| w.state.layout.resize_pane(pane, type_, change, opposite, window_get_pane_status(w)));
         layout_apply(w, events.unwrap_or_default());
@@ -254,9 +250,9 @@ pub unsafe fn layout_resize_pane(wp: *mut WindowPane, type_: LayoutType, change:
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn layout_assign_pane(lc: LayoutCellId, wp: *mut WindowPane, do_not_resize: bool) {
+pub unsafe fn layout_assign_pane(lc: LayoutCellId, wp: PaneId, do_not_resize: bool) {
     unsafe {
-        let (w, pane) = (pane_window_id(wp), PaneId((*wp).id));
+        let (w, pane) = (pane_window_id(wp), wp);
         let events = with_window_mut(w, |w| w.state.layout.assign_pane(lc, pane, do_not_resize));
         layout_apply(w, events.unwrap_or_default());
     }
@@ -278,22 +274,23 @@ pub unsafe fn layout_get_tiled_cell(
     item: *mut CmdqItem,
     size: Option<&TiledSize>,
     w: WindowId,
-    wp: *mut WindowPane,
+    wp: PaneId,
     type_: LayoutType,
     flags: SpawnFlags,
 ) -> Result<LayoutCellId, String> {
     unsafe {
         let Some((floating, wsx, wsy)) =
-            with_window(w, |w| (window_pane_is_floating(w, PaneId((*wp).id)), w.state.sx, w.state.sy))
+            with_window(w, |w| (window_pane_is_floating(w, wp), w.state.sx, w.state.sy))
         else {
             return Err("window is gone".to_string());
         };
         if floating {
             return Err("can't split a floating pane".to_string());
         }
+        let (sx, sy) = pane_size(wp).ok_or("pane is gone")?;
         let (pane, whole) = match type_ {
-            LayoutType::TopBottom => ((*wp).sy, wsy),
-            _ => ((*wp).sx, wsx),
+            LayoutType::TopBottom => (sy, wsy),
+            _ => (sx, wsx),
         };
         let curval = if flags.intersects(SPAWN_FULLSIZE) { whole } else { pane };
 
@@ -375,11 +372,11 @@ pub unsafe fn layout_get_floating_cell(
     geometry: &FloatingArgs,
     lines: PaneLines,
     w: WindowId,
-    wp: *mut WindowPane,
+    wp: PaneId,
     flags: SpawnFlags,
 ) -> Result<LayoutCellId, String> {
     unsafe {
-        let pane = PaneId((*wp).id);
+        let pane = wp;
         let fg = if flags.intersects(SPAWN_SPLIT) {
             with_window_mut(w, |w| {
                 let state = &mut w.state;
@@ -417,31 +414,29 @@ pub unsafe fn layout_get_floating_cell(
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn layout_split_pane(wp: *mut WindowPane, type_: LayoutType, size: i32, flags: SpawnFlags) -> Option<LayoutCellId> {
-    unsafe {
-        let pane = PaneId((*wp).id);
-        with_window_mut((*wp).window?, |w| {
-            let status = window_get_pane_status(w);
-            w.state.layout.split_pane(
-                pane,
-                type_,
-                size,
-                flags.intersects(SPAWN_BEFORE),
-                flags.intersects(SPAWN_FULLSIZE),
-                status,
-            )
-        })
-        .flatten()
-    }
+pub unsafe fn layout_split_pane(wp: PaneId, type_: LayoutType, size: i32, flags: SpawnFlags) -> Option<LayoutCellId> {
+    let pane = wp;
+    with_window_mut(pane_window(wp)?, |w| {
+        let status = window_get_pane_status(w);
+        w.state.layout.split_pane(
+            pane,
+            type_,
+            size,
+            flags.intersects(SPAWN_BEFORE),
+            flags.intersects(SPAWN_FULLSIZE),
+            status,
+        )
+    })
+    .flatten()
 }
 
 /// Spreads out the cells around pane `wp` (`layout_spread_out`).
 ///
 /// # Safety
 /// `wp` must be a valid pane of a valid window.
-pub unsafe fn layout_spread_out(wp: *mut WindowPane) {
+pub unsafe fn layout_spread_out(wp: PaneId) {
     unsafe {
-        let (w, pane) = (pane_window_id(wp), PaneId((*wp).id));
+        let (w, pane) = (pane_window_id(wp), wp);
         let events = with_window_mut(w, |w| w.state.layout.spread_out(pane, window_get_pane_status(w)));
         layout_apply(w, events.unwrap_or_default());
     }

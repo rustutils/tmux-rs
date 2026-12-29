@@ -34,7 +34,7 @@ use crate::options::CmdList;
 use crate::prompt::history::prompt_history_load;
 use crate::server::client::{ClientFlag, ClientId, client_session};
 use crate::session::{SessionId, session_curw_id};
-use crate::window::{window_active_pane, winlink_get};
+use crate::window::{window_active, winlink_get};
 
 /// The client that started the server, whose commands wait until the
 /// configuration is loaded. New sessions take its directory meanwhile.
@@ -383,7 +383,7 @@ pub unsafe fn cfg_show_causes(s: Option<SessionId>) {
         let Some(cfg_w) = winlink_get(curw).map(|wl| wl.window).filter(|&w| window_exists(w)) else {
             return;
         };
-        let wp = window_active_pane(cfg_w);
+        let Some(wp) = window_active(cfg_w) else { return };
 
         let Some(wp) = window_copy_view_mode(wp) else { return };
         for cause in CFG_CAUSES.lock().unwrap().drain(..) {

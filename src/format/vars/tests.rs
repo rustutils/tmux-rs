@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use tmux_grid::GRID_DEFAULT_CELL;
@@ -125,7 +126,7 @@ impl VarsHost for TestHost {
         }
     }
     fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a Screen> {
-        Some(&wp.term.base)
+        Some(wp.base_screen())
     }
     fn pane_mode(&self, _wp: &WindowPane) -> Option<&'static WindowMode> {
         self.pane_mode
@@ -154,9 +155,7 @@ impl VarsHost for TestHost {
     fn now(&self) -> Timestamp {
         self.now
     }
-    fn mouse_pane(&self, _m: &MouseEvent) -> Option<&WindowPane> {
-        None
-    }
+    fn with_mouse_pane(&self, _m: &MouseEvent, _f: &mut dyn FnMut(&WindowPane)) {}
     fn copy_mode<'a>(&self, _wp: &'a WindowPane) -> Option<&'a CopyMode> {
         None
     }
@@ -637,9 +636,9 @@ fn pane() -> WindowPane {
         pipe_write: None,
         pipe_offset: crate::window::WindowPaneOffset { used: 0 },
         term: PaneTerminal {
-            base,
-            palette: crate::colour::colour_palette_init(),
-            parser: InputParser::new(),
+            base: Rc::new(RefCell::new(base)),
+            palette: Rc::new(crate::colour::colour_palette_init()),
+            parser: Rc::new(RefCell::new(InputParser::new())),
             sync_dirty: SyncDirty::default(),
         },
         status_screen: Screen::new(1, 1, 0),
@@ -850,10 +849,10 @@ fn pane_colours_and_mode() {
 
 #[test]
 fn screen_variables() {
-    let mut wp = pane();
-    wp.term.base.cx = 3;
-    wp.term.base.cy = 2;
-    wp.term.base.mode |= crate::screen::ModeFlag::MODE_INSERT | crate::screen::ModeFlag::MODE_MOUSE_SGR;
+    let wp = pane();
+    wp.term.base.borrow_mut().cx = 3;
+    wp.term.base.borrow_mut().cy = 2;
+    wp.term.base.borrow_mut().mode |= crate::screen::ModeFlag::MODE_INSERT | crate::screen::ModeFlag::MODE_MOUSE_SGR;
     let host = TestHost {
         pane_window: Some(pane_window()),
         ..TestHost::default()
@@ -879,7 +878,7 @@ fn screen_variables() {
     for (name, want) in cases {
         assert_eq!(get_pane(name, &wp, &host).as_deref(), want, "{name}");
     }
-    assert_eq!(pane_vars::private_modes_of(wp.term.base.mode), "7,25,1006");
+    assert_eq!(pane_vars::private_modes_of(wp.base_screen().mode), "7,25,1006");
 }
 
 #[test]

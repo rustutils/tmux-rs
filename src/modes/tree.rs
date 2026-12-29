@@ -12,7 +12,7 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::{CStr, CString};
-use std::ptr::{NonNull, null_mut};
+use std::ptr::{null_mut};
 use std::rc::Rc;
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
@@ -21,7 +21,7 @@ use crate::arguments::args_has;
 use crate::cmd::CmdRetval;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::queue::{CmdqItem, NewItems, cmdq_append, cmdq_client_id, cmdq_get_closure};
-use crate::ffi::{cstring_concat, opt_as_ptr};
+use crate::ffi::{cstring_concat};
 use crate::format::draw::format_draw;
 use crate::format::env::format_engine_expand;
 use crate::format::{
@@ -55,8 +55,8 @@ use crate::sort::{SortCriteria, SortOrder};
 use crate::style::style_apply;
 use crate::window::resize::recalculate_sizes;
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
-use crate::window::{PaneId, WindowId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id, pane_window_id, window_active, window_active_pane, window_has_pane, window_name, window_options, window_pane_find_by_id, window_pane_ids, window_pane_index, window_pane_ptr, window_pane_reset_mode, window_panes, winlink_find_by_index, winlink_get, winlink_of, winlink_swap_windows, winlink_window_id};
-use crate::server::state::{session_exists, with_window};
+use crate::window::{PaneId, WindowId, WindowMode, WindowModeFlags, WindowPaneFlags, pane_options, pane_screen, pane_set_flags, pane_window, window_active, window_has_pane, window_name, window_options, window_pane_find_by_id, window_pane_ids, window_pane_index, window_pane_reset_mode, window_panes, winlink_find_by_index, winlink_get, winlink_of, winlink_swap_windows, winlink_window_id};
+use crate::server::state::{session_exists, with_pane, with_window};
 
 pub mod preview;
 mod state;
@@ -136,33 +136,31 @@ type TreeMode = ChooseMode<Tree, Line>;
 /// The session, winlink and pane of a line (`window_tree_pull_item`): all
 /// None if its session is gone, and the session and winlink None too if
 /// its winlink or pane is.
-unsafe fn window_tree_pull_item(item: Line) -> (Option<SessionId>, Option<Winlink>, Option<NonNull<WindowPane>>) {
-    unsafe {
-        let Some(s) = session_find_by_id(item.session as u32) else {
-            return (None, None, None);
-        };
+unsafe fn window_tree_pull_item(item: Line) -> (Option<SessionId>, Option<Winlink>, Option<PaneId>) {
+    let Some(s) = session_find_by_id(item.session as u32) else {
+        return (None, None, None);
+    };
 
-        if item.kind == Kind::Session {
-            let wl = session_curw_id(Some(s)).and_then(winlink_get);
-            let wp = NonNull::new(window_active_pane(winlink_window_id(wl.unwrap())));
-            return (Some(s), wl, wp);
+    if item.kind == Kind::Session {
+        let wl = session_curw_id(Some(s)).and_then(winlink_get);
+        let wp = wl.and_then(|wl| window_active(wl.window));
+        return (Some(s), wl, wp);
+    }
+
+    let Some(wl) = winlink_find_by_index(s, item.winlink) else {
+        return (None, None, None);
+    };
+
+    if item.kind == Kind::Window {
+        return (Some(s), Some(wl), window_active(winlink_window_id(wl)));
+    }
+
+    let wp = window_pane_find_by_id(item.pane as u32);
+    match wp {
+        Some(wp) if with_window(wl.window, |w| window_has_pane(w, Some(wp))) == Some(true) => {
+            (Some(s), Some(wl), Some(wp))
         }
-
-        let Some(wl) = winlink_find_by_index(s, item.winlink) else {
-            return (None, None, None);
-        };
-
-        if item.kind == Kind::Window {
-            return (Some(s), Some(wl), NonNull::new(window_active_pane(winlink_window_id(wl))));
-        }
-
-        let wp = NonNull::new(window_pane_find_by_id(item.pane as u32));
-        match wp {
-            Some(wp) if with_window(wl.window, |w| window_has_pane(w, Some(PaneId((*wp.as_ptr()).id)))) == Some(true) => {
-                (Some(s), Some(wl), Some(wp))
-            }
-            _ => (None, None, None),
-        }
+        _ => (None, None, None),
     }
 }
 
@@ -177,11 +175,11 @@ unsafe fn window_tree_expand(
     tag: i32,
     s: SessionId,
     wl: Option<WinlinkId>,
-    wp: *mut WindowPane,
+    wp: Option<PaneId>,
 ) -> Vec<u8> {
     unsafe {
         let mut ft = format_create(None, null_mut(), tag, FormatFlags::empty());
-        format_defaults(&mut ft, None, Some(s), wl, NonNull::new(wp));
+        format_defaults(&mut ft, None, Some(s), wl, wp);
         format_expand(&ft, format)
     }
 }
@@ -195,7 +193,7 @@ fn window_tree_active_tag(w: WindowId) -> i32 {
 unsafe fn window_tree_build_pane(
     s: SessionId,
     wl: Winlink,
-    wp: *mut WindowPane,
+    wp: PaneId,
     data: &Tree,
     tree: &mut ModeTree<Line>,
     parent: TreeItemId,
@@ -207,18 +205,18 @@ unsafe fn window_tree_build_pane(
             kind: Kind::Pane,
             session: s.0 as i32,
             winlink: wl.idx,
-            pane: (*wp).id as i32,
+            pane: wp.0 as i32,
         };
 
-        let tag = (FORMAT_PANE | (*wp).id) as i32;
-        let text = window_tree_expand(data.format.to_bytes(), tag, s, Some(wl.id), wp);
+        let tag = (FORMAT_PANE | wp.0) as i32;
+        let text = window_tree_expand(data.format.to_bytes(), tag, s, Some(wl.id), Some(wp));
         let name = idx.to_string();
 
         let mti = mode_tree_add(
             tree,
             Some(parent),
             item,
-            pane_tag(PaneId((*wp).id)),
+            pane_tag(wp),
             &name,
             &text,
             None,
@@ -230,7 +228,7 @@ unsafe fn window_tree_build_pane(
 unsafe fn window_tree_filter_pane(
     s: SessionId,
     wl: Winlink,
-    wp: *mut WindowPane,
+    wp: PaneId,
     filter: Option<&[u8]>,
 ) -> bool {
     unsafe {
@@ -238,7 +236,7 @@ unsafe fn window_tree_filter_pane(
             return true;
         };
 
-        let cp = format_single(null_mut(), filter, None, Some(s), Some(wl.id), wp);
+        let cp = format_single(null_mut(), filter, None, Some(s), Some(wl.id), Some(wp));
         format_true(cp.as_slice())
     }
 }
@@ -273,7 +271,7 @@ unsafe fn window_tree_build_window(
             window_tree_active_tag(wl.window),
             s,
             Some(wl.id),
-            null_mut(),
+            None,
         );
         let name = wl.idx.to_string();
 
@@ -296,7 +294,7 @@ unsafe fn window_tree_build_window(
                 continue;
             }
             found = true;
-            if data.hides(PaneId((*wp).id)) {
+            if data.hides(wp) {
                 continue;
             }
             window_tree_build_pane(s, wl, wp, data, tree, mti);
@@ -331,7 +329,7 @@ unsafe fn window_tree_build_session(
         };
 
         let tag = session_curw_id(Some(s)).map_or(FORMAT_NONE, |wl| window_tree_active_tag(winlink_of(Some(wl)).window));
-        let text = window_tree_expand(data.format.to_bytes(), tag, s, None, null_mut());
+        let text = window_tree_expand(data.format.to_bytes(), tag, s, None, None);
 
         let expanded = data.expanded(Kind::Session);
         let mti = mode_tree_add(
@@ -464,8 +462,8 @@ unsafe fn window_tree_draw_arrows(
 ) -> GridCell {
     unsafe {
         let (cx, cy) = (w.screen().cx, w.screen().cy);
-        let mode_window = pane_window_id(window_pane_ptr(data.pane));
-        let gc = window_tree_border_cell(window_options(mode_window), None);
+        let mode_options = data.pane.and_then(pane_window).map_or(crate::tmux::GLOBAL_W_OPTIONS, window_options);
+        let gc = window_tree_border_cell(mode_options, None);
         data.place(strip, cx, sx);
         if strip.left {
             w.cursor_to(cx + 2, cy);
@@ -563,8 +561,8 @@ unsafe fn window_tree_draw_session(
             let win = winlink_window_id(wl);
             let mut ft = format_create(None, null_mut(), (FORMAT_WINDOW | win.0) as i32, FormatFlags::empty());
             format_defaults(&mut ft, None, Some(s), Some(wl.id), None);
-            let src = &(*window_active_pane(win)).term.base;
-            window_tree_draw_picture(w, &strip, at, (cx, cy), sy, window_options(win), &ft, src);
+            let Some(src) = window_active(win).and_then(pane_screen) else { continue };
+            window_tree_draw_picture(w, &strip, at, (cx, cy), sy, window_options(win), &ft, &src.borrow());
         }
     }
 }
@@ -587,11 +585,9 @@ unsafe fn window_tree_draw_window(
     unsafe {
         let win = winlink_window_id(wl);
         let (cx, cy) = (w.screen().cx, w.screen().cy);
-        let panes: Vec<*mut WindowPane> = window_panes(win)
-            .filter(|&wp| !(data.hides(PaneId((*wp).id))))
-            .collect();
-        let active = window_active_pane(win);
-        let current = panes.iter().position(|&wp| wp == active).unwrap_or(panes.len()) as u32;
+        let panes: Vec<PaneId> = window_panes(win).filter(|&wp| !(data.hides(wp))).collect();
+        let active = window_active(win);
+        let current = panes.iter().position(|&wp| Some(wp) == active).unwrap_or(panes.len()) as u32;
         let Some(strip) = preview::Strip::new(panes.len() as u32, current, sx, &mut data.offset) else {
             return;
         };
@@ -605,9 +601,10 @@ unsafe fn window_tree_draw_window(
             if at < strip.start {
                 continue;
             }
-            let mut ft = format_create(None, null_mut(), (FORMAT_PANE | (*wp).id) as i32, FormatFlags::empty());
-            format_defaults(&mut ft, None, Some(s), Some(wl.id), NonNull::new(wp));
-            window_tree_draw_picture(w, &strip, at, (cx, cy), sy, (*wp).options, &ft, &(*wp).term.base);
+            let mut ft = format_create(None, null_mut(), (FORMAT_PANE | wp.0) as i32, FormatFlags::empty());
+            format_defaults(&mut ft, None, Some(s), Some(wl.id), Some(wp));
+            let Some(src) = pane_screen(wp) else { continue };
+            window_tree_draw_picture(w, &strip, at, (cx, cy), sy, pane_options(wp), &ft, &src.borrow());
         }
     }
 }
@@ -637,7 +634,7 @@ unsafe fn window_tree_draw_info(
             _ => preview::InfoKind::Session,
         };
         let (cx, cy) = (w.screen().cx, w.screen().cy);
-        let mode_options = window_options(pane_window_id(window_pane_ptr(data.pane)));
+        let mode_options = data.pane.and_then(pane_window).map_or(crate::tmux::GLOBAL_W_OPTIONS, window_options);
 
         let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(&mut ft, None, sp, wl.map(|wl| wl.id), wp);
@@ -704,8 +701,10 @@ unsafe fn window_tree_draw(
                 sy,
             ),
             Kind::Pane => {
-                if !data.hides(PaneId((*wp.as_ptr()).id)) {
-                    w.preview(&(*wp.as_ptr()).term.base, sx, sy);
+                if !data.hides(wp)
+                    && let Some(src) = pane_screen(wp)
+                {
+                    w.preview(&src.borrow(), sx, sy);
                 }
             }
         }
@@ -736,7 +735,7 @@ unsafe fn window_tree_search(
             }
             Kind::Pane => {
                 if let (Some(_s), Some(_wl), Some(wp)) = (s, wl, wp) {
-                    let cmd = osdep_get_name((*wp.as_ptr()).fd, (*wp.as_ptr()).tty_name());
+                    let cmd = with_pane(wp, |wp| osdep_get_name(wp.fd, wp.tty_name())).flatten();
                     return cmd.is_some_and(|cmd| !cmd.is_empty() && search_contains(&cmd, search, icase));
                 }
             }
@@ -835,7 +834,7 @@ unsafe fn window_tree_get_key(
 unsafe fn window_tree_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dyn WindowModeImpl>> {
     unsafe {
         let (fs, args) = (start.fs, start.args);
-        let wp: *mut WindowPane = ctx.pane();
+        let wp = ctx.wp;
         let has = |flag| args.is_some_and(|a| args_has(a, flag));
 
         let start = if has('s') {
@@ -857,7 +856,7 @@ unsafe fn window_tree_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dy
             squash_groups: !has('G'),
             hide_this_pane: has('h'),
             accept: has('y'),
-            ..Tree::new(pane_id_from_ptr(wp), target, start)
+            ..Tree::new(Some(wp), target, start)
         };
 
         let mode = mode_tree_start(
@@ -894,7 +893,9 @@ unsafe fn window_tree_update(mode: &ChooseMode<Tree, Line>) {
 
         mode_tree_build(mode);
         mode_tree_draw(mode);
-        (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
+        if let Some(wp) = mode.pane() {
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+        }
     }
 }
 
@@ -903,13 +904,13 @@ unsafe fn window_tree_update(mode: &ChooseMode<Tree, Line>) {
 ///
 /// # Safety
 /// The entities in the item are looked up, so any may be gone.
-unsafe fn window_tree_found(item: Line) -> (Option<Found>, Option<Winlink>, Option<NonNull<WindowPane>>) {
+unsafe fn window_tree_found(item: Line) -> (Option<Found>, Option<Winlink>, Option<PaneId>) {
     unsafe {
         let (s, wl, wp) = window_tree_pull_item(item);
         let found = s.map(|s| Found {
             session: session_name(s),
             winlink: wl.map(|wl| wl.idx),
-            pane: wp.map(|wp| ((*wp.as_ptr()).id, window_pane_index(wp.as_ptr()))),
+            pane: wp.map(|wp| (wp.0, window_pane_index(wp))),
         });
         (found, wl, wp)
     }
@@ -927,7 +928,8 @@ unsafe fn window_tree_command_each(
         };
         let (found, wl, wp) = window_tree_found(item);
         if let (Some(name), Some(wl)) = (item.target(found.as_ref()), wl) {
-            let mut fs = CmdFindState::from_winlink_pane(wl, opt_as_ptr(wp), CmdFindFlags::empty());
+            let mut fs = CmdFindState::from_winlink(wl, CmdFindFlags::empty());
+            fs.wp = wp;
             mode_tree_run_command(c, &raw mut fs, entered.to_bytes(), Some(&name));
         }
     }
@@ -943,7 +945,9 @@ unsafe fn window_tree_command_done(mode: &TreeMode) -> CmdRetval {
         if !mode.is_dead() {
             mode_tree_build(mode);
             mode_tree_draw(mode);
-            (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
+            if let Some(wp) = mode.pane() {
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+        }
         }
 
         CmdRetval::Normal
@@ -1053,7 +1057,7 @@ unsafe fn window_tree_kill_each(
             }
             Kind::Pane => {
                 if let Some(wp) = wp {
-                    server_kill_pane(wp.as_ptr());
+                    server_kill_pane(wp);
                 }
             }
         }
@@ -1108,7 +1112,7 @@ unsafe fn window_tree_key(
     m: Option<&MouseEvent>,
 ) {
     unsafe {
-        let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
+        let wp = mode.pane();
 
         let mut item = mode_tree_get_current(&mode);
         let (mut finished, at) = mode_tree_key(&mode, c, &mut key, m);
@@ -1177,7 +1181,7 @@ unsafe fn window_tree_key(
             }
             KeyAction::Mark => {
                 let (ns, nwl, nwp) = window_tree_pull_item(item);
-                server_set_marked(ns, nwl.map(|wl: Winlink| wl.id), opt_as_ptr(nwp));
+                server_set_marked(ns, nwl.map(|wl: Winlink| wl.id), nwp);
                 mode_tree_build(&mode);
             }
             KeyAction::ClearMarked => {
@@ -1211,10 +1215,14 @@ unsafe fn window_tree_key(
         }
 
         if finished {
-            window_pane_reset_mode(wp);
+            if let Some(wp) = wp {
+                window_pane_reset_mode(wp);
+            }
         } else {
             mode_tree_draw(&mode);
-            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+            if let Some(wp) = wp {
+                pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+            }
         }
     }
 }

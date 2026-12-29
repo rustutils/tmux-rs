@@ -30,8 +30,9 @@ use crate::server::CURRENT_TIME;
 use crate::server::client::ClientId;
 use crate::tty::{tty_target_redraw, tty_update_window_offset, tty_write, tty_write_sync};
 use crate::window::visible::{PaneFrame, VisibleRanges, WindowGeometry};
-use crate::window::{PaneId, WindowId, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id, pane_window_id, window_active_pane, window_geometry};
-use crate::server::state::{window_exists, with_window, with_window_mut};
+use crate::window::{PaneId, WindowId, WindowPaneFlags, pane_has_flags, pane_options, pane_set_flags, pane_window, window_active, window_geometry};
+use crate::server::state::{pane_exists, window_exists, with_pane, with_pane_mut, with_window, with_window_mut};
+use std::rc::Rc;
 
 /// What a screen writer draws on: whose terminals show the screen as
 /// it is written, and where. This is what tmux's `tty_ctx` had as two
@@ -118,31 +119,22 @@ impl TargetSink {
         }
     }
 
-    /// The pane, or null.
-    fn pane(&self) -> *mut WindowPane {
-        // SAFETY: a lookup in the pane registry, null when gone.
-        unsafe { pane_ptr_from_id(self.wp) }
-    }
-
     /// The geometry of the pane's window, None without a pane.
     fn window(&mut self) -> Option<&WindowGeometry> {
         if self.window.is_none() {
-            let wp = self.pane();
-            if wp.is_null() {
-                return None;
-            }
-            // SAFETY: the pane is registered and so is its window. Their
-            // geometry is not part of the screen the writer holds.
-            self.window = unsafe { with_window((*wp).window?, |w| window_geometry(w)) };
+            let w = pane_window(self.wp?)?;
+            // SAFETY: the window is registered and so are its panes.
+            // Their geometry is not part of the screen the writer holds.
+            self.window = with_window(w, |w| unsafe { window_geometry(w) });
         }
         self.window.as_ref()
     }
 
     /// A number option of the pane, None without a pane.
     fn pane_option(&self, name: &str) -> Option<i64> {
-        let wp = self.pane();
+        let options = self.wp.map(pane_options).filter(|oo| !oo.is_null())?;
         // SAFETY: the pane is registered, so its options are valid.
-        (!wp.is_null()).then(|| unsafe { options_get_number((*wp).options, name) })
+        Some(unsafe { options_get_number(options, name) })
     }
 
     /// Starts a synchronized update on the clients that show the
@@ -158,16 +150,12 @@ impl TargetSink {
             // only use synchronized updates if requested (commands that
             // move the cursor); for other panes, always use it, since the
             // cursor will have to move.
-            let wp = self.pane();
-            let (overlay, sync) = if wp.is_null() {
-                (true, sync)
-            } else {
-                (
-                    false,
-                    sync
-                        || wp != window_active_pane(pane_window_id(wp))
-                        || !std::ptr::eq((*wp).active_screen(), &raw const (*wp).term.base),
-                )
+            let shown = self.wp.and_then(|id| {
+                with_pane(id, |wp| (wp.window, std::ptr::eq(wp.active_screen(), wp.term.base.as_ptr())))
+            });
+            let (overlay, sync) = match (self.wp, shown) {
+                (Some(id), Some((w, base))) => (false, sync || w.and_then(window_active) != Some(id) || !base),
+                _ => (true, sync),
             };
             tty_write_sync(self.target, self.geo, pos, overlay, sync);
         }
@@ -189,13 +177,12 @@ impl WriterSink for TargetSink {
     }
 
     fn cursor_moved(&mut self) {
-        let wp = self.pane();
-        if wp.is_null() {
+        let Some(w) = self.wp.and_then(pane_window) else {
             return;
-        }
-        // SAFETY: the pane is registered, so its window is valid.
+        };
+        // SAFETY: the timer runs from the event loop, with nothing
+        // borrowed.
         unsafe {
-            let Some(w) = (*wp).window else { return };
             if with_window(w, |w| w.offset_timer.is_none()) == Some(true) {
                 let timer = timer_add(Duration::from_micros(10000), Box::new(move || screen_write_offset_timer_fire(w)));
                 with_window_mut(w, |w| w.offset_timer = timer);
@@ -204,16 +191,13 @@ impl WriterSink for TargetSink {
     }
 
     fn redraw(&mut self) {
-        let wp = self.pane();
-        if !wp.is_null() {
-            // SAFETY: the pane is registered. Its flags are not part of
-            // the screen the writer holds.
-            unsafe { (*wp).flags |= WindowPaneFlags::PANE_REDRAW };
+        if let Some(wp) = self.wp {
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
         }
     }
 
     fn has_pane(&self) -> bool {
-        !self.pane().is_null()
+        self.wp.is_some_and(pane_exists)
     }
 
     fn frame(&mut self) -> Option<PaneFrame> {
@@ -237,45 +221,30 @@ impl WriterSink for TargetSink {
     }
 
     fn draw_stopped(&mut self) -> bool {
-        let wp = self.pane();
-        if wp.is_null() {
-            return false;
-        }
-        // SAFETY: the pane is registered. Its flags are not part of the
-        // screen the writer holds.
-        let flags = unsafe { (*wp).flags };
-        flags.intersects(WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_DROP)
+        self.wp.is_some_and(|wp| pane_has_flags(wp, WindowPaneFlags::PANE_REDRAW | WindowPaneFlags::PANE_DROP))
     }
 
     fn mark_dirty(&mut self, y: u32, ny: u32, sy: u32) {
-        let wp = self.pane();
-        if !wp.is_null() {
-            // SAFETY: the pane is registered. Its dirty lines are next
-            // to the screen the writer holds, not part of it.
-            unsafe { (*wp).term.sync_dirty.mark(y, ny, sy) };
+        if let Some(wp) = self.wp {
+            with_pane_mut(wp, |wp| wp.term.sync_dirty.mark(y, ny, sy));
         }
     }
 
     fn sync_end(&mut self, on: bool, sy: u32) -> Option<Vec<u32>> {
-        let wp = self.pane();
-        if wp.is_null() {
-            return None;
-        }
-        // SAFETY: the pane is registered. Its timer and dirty lines are
-        // next to the screen the writer holds, not part of it.
-        unsafe {
-            (*wp).sync_timer = None;
-            if !on {
-                return None;
-            }
-            let lines = (*wp).term.sync_dirty.take(sy);
+        let id = self.wp?;
+        let lines = with_pane_mut(id, |wp| {
+            wp.sync_timer = None;
+            if on { wp.term.sync_dirty.take(sy) } else { None }
+        })
+        .flatten();
+        if on {
             log_debug!(
                 "screen_write_stop_sync: %{} stopped sync mode, {} dirty lines",
-                (*wp).id,
+                id.0,
                 lines.as_ref().map_or(0, Vec::len)
             );
-            lines
         }
+        lines
     }
 
     fn full_redraw(&mut self, _pos: &TtyPos, _s: &Screen) {
@@ -393,21 +362,13 @@ impl ScreenPen {
         Self::with_geometry(target, None)
     }
 
-    /// A pen for the screen of a pane (`screen_write_start_pane`), or for
-    /// no target when the pane is null.
-    ///
-    /// # Safety
-    ///
-    /// `wp` must be null or valid.
-    pub(crate) unsafe fn pane(wp: *mut WindowPane) -> Self {
-        // SAFETY: the caller passes a null or valid pane.
-        let id = unsafe { pane_id_from_ptr(wp) };
-        Self::new(id.map_or(WriteTarget::None, WriteTarget::Pane))
+    /// A pen for the screen of pane `wp` (`screen_write_start_pane`).
+    pub(crate) fn pane(wp: PaneId) -> Self {
+        Self::new(WriteTarget::Pane(wp))
     }
 
     /// A pen for `target` with the pane's geometry, when the caller has
-    /// it from a `pane_terminal::PaneView`, so drawing does not read it
-    /// from the pane.
+    /// it, so drawing does not read it from the pane.
     pub(crate) fn with_geometry(target: WriteTarget, geo: Option<PaneGeometry>) -> Self {
         Self {
             st: WriterState::new(),
@@ -469,45 +430,38 @@ impl<S: WriterSink> ScreenWriter<'_, S> {
 
 /// Starts synchronized output for a pane (DECSET 2026): its changes are
 /// not drawn until the program ends the mode or a second has passed.
-/// `wp` may be null.
-pub unsafe fn screen_write_start_sync(wp: *mut WindowPane) {
-    unsafe {
-        let Some(id) = pane_id_from_ptr(wp) else {
-            return;
-        };
-        (*wp).term.start_sync();
-        (*wp).sync_timer = timer_add(
+pub fn screen_write_start_sync(wp: PaneId) {
+    with_pane_mut(wp, |pane| {
+        pane.term.start_sync();
+        pane.sync_timer = timer_add(
             Duration::from_secs(1),
             // The pane is looked up by its ID when the timer fires, and
             // nothing is done when it is gone.
-            Box::new(move || screen_write_stop_sync(pane_ptr_from_id(Some(id)))),
+            Box::new(move || screen_write_stop_sync(wp)),
         );
-        log_debug!("screen_write_start_sync: %{} started sync mode", (*wp).id);
-    }
+        log_debug!("screen_write_start_sync: %{} started sync mode", wp.0);
+    });
 }
 
 /// Ends synchronized output for a pane, if it is on, and draws the lines
-/// that changed. Also what the timer does after a second. `wp` may be
-/// null.
-pub unsafe fn screen_write_stop_sync(wp: *mut WindowPane) {
-    unsafe {
-        if wp.is_null() {
-            return;
-        }
-        (*wp).sync_timer = None;
-        let Some(lines) = (*wp).term.stop_sync() else {
-            return;
-        };
-        log_debug!(
-            "screen_write_stop_sync: %{} stopped sync mode, {} dirty lines",
-            (*wp).id,
-            lines.len()
-        );
+/// that changed. Also what the timer does after a second.
+pub fn screen_write_stop_sync(wp: PaneId) {
+    let stopped = with_pane_mut(wp, |wp| {
+        wp.sync_timer = None;
+        wp.term.stop_sync().map(|lines| (lines, Rc::clone(&wp.term.base)))
+    });
+    let Some((lines, base)) = stopped.flatten() else {
+        return;
+    };
+    log_debug!(
+        "screen_write_stop_sync: %{} stopped sync mode, {} dirty lines",
+        wp.0,
+        lines.len()
+    );
 
-        let mut pen = ScreenPen::pane(wp);
-        let mut w = pen.writer(&mut (*wp).term.base);
-        w.redraw_lines(&lines);
-        w.finish();
-    }
+    let mut pen = ScreenPen::pane(wp);
+    let mut base = base.borrow_mut();
+    let mut w = pen.writer(&mut base);
+    w.redraw_lines(&lines);
+    w.finish();
 }
-

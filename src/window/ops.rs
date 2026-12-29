@@ -16,7 +16,6 @@
 //! window, layout and spawn code.
 
 use std::ffi::CString;
-use std::ptr::null_mut;
 
 use crate::cmd::context::QuietError;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
@@ -48,8 +47,8 @@ use crate::spawn::{
 use crate::window::resize::{default_window_size, recalculate_size, recalculate_sizes};
 use crate::window::size::WindowSizeOption;
 use crate::window::state::LayoutPick;
-use crate::window::{PaneId, WindowId, pane_from_id, window_active_pane, window_name, window_options, window_set_name, window_size, winlink_count, winlink_find_by_index, winlink_of, winlink_shuffle_up, winlink_swap_windows, winlink_window_id};
-use crate::server::state::{client_exists, session_exists, window_exists, with_client, with_client_opt, with_window_mut};
+use crate::window::{PaneId, WindowId, window_active, window_name, window_options, window_set_name, window_size, winlink_count, winlink_find_by_index, winlink_of, winlink_shuffle_up, winlink_swap_windows, winlink_window_id};
+use crate::server::state::{client_exists, pane_exists, session_exists, window_exists, with_client, with_client_opt, with_window_mut};
 use crate::tmux::GLOBAL_S_OPTIONS;
 
 /// Carries out `op` for the queue item `item`. An error is the
@@ -270,7 +269,7 @@ unsafe fn kill_other_windows(item: *mut CmdqItem, s: SessionId, w: WindowId, fil
         // after it was freed). Compare windows, not winlinks.
         while let Some(other) = session_windows(Some(s))
             .into_iter()
-            .find(|wl| winlink_window_id(*wl) != w && filter_true(item, filter, Some(s), Some(wl.id), null_mut()))
+            .find(|wl| winlink_window_id(*wl) != w && filter_true(item, filter, Some(s), Some(wl.id), None))
         {
             server_kill_window(winlink_window_id(other), 0);
         }
@@ -282,7 +281,7 @@ unsafe fn kill_other_windows(item: *mut CmdqItem, s: SessionId, w: WindowId, fil
         for wl in session_windows(Some(s)) {
             if winlink_window_id(wl) == w {
                 found += 1;
-                if filter_true(item, filter, Some(s), Some(wl.id), null_mut()) {
+                if filter_true(item, filter, Some(s), Some(wl.id), None) {
                     kill_current = true;
                 }
             }
@@ -381,7 +380,7 @@ unsafe fn select_layout(
                 layout_set_previous(w);
             }
             LayoutChoice::Spread => {
-                if let Some(wp) = pane.and_then(|id| pane_from_id(id)) {
+                if let Some(wp) = pane.filter(|&id| pane_exists(id)) {
                     layout_spread_out(wp);
                 }
             }
@@ -430,7 +429,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
         } else if new.select_existing
             && let Some(wname) = wname.as_ref()
         {
-            let expanded = with_client_opt(c, |c| format_single(item, wname.as_bytes(), c, Some(s), None, null_mut()));
+            let expanded = with_client_opt(c, |c| format_single(item, wname.as_bytes(), c, Some(s), None, None));
             for wl in session_windows(Some(s)) {
                 if window_name(wl.window).as_bytes() != expanded.as_slice() {
                     continue;
@@ -501,7 +500,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
                 tc,
                 Some(s),
                 Some(new_wl.id),
-                window_active_pane(winlink_window_id(new_wl)),
+                window_active(winlink_window_id(new_wl)),
             );
         }
 

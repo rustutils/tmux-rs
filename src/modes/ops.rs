@@ -36,7 +36,8 @@ use crate::modes::switch::WINDOW_SWITCH_MODE;
 use crate::modes::tree::WINDOW_TREE_MODE;
 use crate::server::client::server_client_how_many;
 use crate::server::fns::server_redraw_window;
-use crate::window::{pane_from_id, pane_window_id, window_pane_reset_mode_all, window_pane_set_mode, window_pane_set_mode_with};
+use crate::window::{WindowPane, pane_screen, pane_window_id, window_pane_reset_mode_all, window_pane_set_mode, window_pane_set_mode_with};
+use crate::server::state::{pane_exists, with_pane_mut};
 
 /// Carries out `op` for the command of `item`, whose arguments the
 /// mode reads when it starts.
@@ -45,12 +46,12 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
     unsafe {
         match op {
             ModeOp::ResetAll(pane) => {
-                if let Some(wp) = pane_from_id(pane) {
+                if let Some(wp) = Some(pane).filter(|&id| pane_exists(id)) {
                     window_pane_reset_mode_all(wp);
                 }
             }
             ModeOp::Enter { pane, mode } => {
-                let Some(wp) = pane_from_id(pane) else { return };
+                let Some(wp) = Some(pane).filter(|&id| pane_exists(id)) else { return };
                 let target = cmdq_get_target(item);
                 let args = Some(cmd_get_args((*item).cmd));
                 let (mode, target, args) = match mode {
@@ -66,25 +67,31 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                     Mode::Customize => (&WINDOW_CUSTOMIZE_MODE, target, args),
                     Mode::Switch => (&WINDOW_SWITCH_MODE, target, args),
                 };
-                window_pane_set_mode(wp, null_mut(), mode, target, args);
+                window_pane_set_mode(wp, None, mode, target, args);
             }
             ModeOp::Copy(copy) => copy_mode(item, copy),
             ModeOp::ClearHistory { pane, hyperlinks } => {
-                let Some(wp) = pane_from_id(pane) else { return };
+                let Some(wp) = Some(pane).filter(|&id| pane_exists(id)) else { return };
                 window_pane_reset_mode_all(wp);
                 // A mode started with -k may have killed the pane (3.8
                 // goes on with the freed pane).
-                let Some(wp) = pane_from_id(pane) else { return };
-                (*wp).term.base.grid.clear_history();
-                if hyperlinks {
-                    (*(*wp).active_screen_mut()).reset_hyperlinks();
+                let Some(wp) = Some(pane).filter(|&id| pane_exists(id)) else { return };
+                if let Some(base) = pane_screen(wp) {
+                    base.borrow_mut().grid.clear_history();
+                }
+                if hyperlinks
+                    && let Some(shown) = with_pane_mut(wp, WindowPane::active_screen_mut)
+                {
+                    // The screen the pane shows is valid while the pane
+                    // is, and nothing else holds it here.
+                    (*shown).reset_hyperlinks();
                 }
                 // 3.8 redraws the window, for a client in copy mode
                 // before.
                 server_redraw_window(pane_window_id(wp));
             }
             ModeOp::FindWindow { pane, zoom, filter } => {
-                let Some(wp) = pane_from_id(pane) else { return };
+                let Some(wp) = Some(pane).filter(|&id| pane_exists(id)) else { return };
                 // The filter is made of the command's arguments, which
                 // hold no NUL.
                 let filter = CString::new(filter).expect("filter with a NUL");
@@ -93,14 +100,14 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                     args_set(&mut new_args, b'Z', None, 0);
                 }
                 args_set(&mut new_args, b'f', Some(ArgsValue::String { string: filter }), 0);
-                window_pane_set_mode(wp, null_mut(), &WINDOW_TREE_MODE, cmdq_get_target(item), Some(&new_args));
+                window_pane_set_mode(wp, None, &WINDOW_TREE_MODE, cmdq_get_target(item), Some(&new_args));
             }
             ModeOp::Panes(start) => {
-                let Some(wp) = pane_from_id(start.pane) else { return };
+                let Some(wp) = Some(start.pane).filter(|&id| pane_exists(id)) else { return };
                 let args = cmd_get_args((*item).cmd);
                 window_pane_set_mode_with(
                     wp,
-                    null_mut(),
+                    None,
                     &WINDOW_PANES_MODE,
                     cmdq_get_target(item),
                     Some(args),
@@ -114,13 +121,13 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
 /// copy-mode's steps after the checks.
 unsafe fn copy_mode(item: *mut CmdqItem, copy: CopyMode) {
     unsafe {
-        let Some(wp) = pane_from_id(copy.pane) else { return };
-        let swp = pane_from_id(copy.source).unwrap_or(wp);
+        let Some(wp) = Some(copy.pane).filter(|&id| pane_exists(id)) else { return };
+        let swp = Some(copy.source).filter(|&id| pane_exists(id)).unwrap_or(wp);
         let args = cmd_get_args((*item).cmd);
-        let started = window_pane_set_mode(wp, swp, &WINDOW_COPY_MODE, null_mut(), Some(args)) == 0;
+        let started = window_pane_set_mode(wp, Some(swp), &WINDOW_COPY_MODE, null_mut(), Some(args)) == 0;
         // Leaving a mode started with -k may have killed the pane (3.8
         // goes on with the freed pane).
-        let Some(wp) = pane_from_id(copy.pane) else { return };
+        let Some(wp) = Some(copy.pane).filter(|&id| pane_exists(id)) else { return };
         window_copy_set_line_numbers(wp, copy.line_numbers);
         if started && copy.drag.is_some() {
             window_copy_start_drag(copy.drag, &cmdq_get_event(item).m);

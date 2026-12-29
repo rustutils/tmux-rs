@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
-use std::ptr::{NonNull, null_mut};
+use std::ptr::{null_mut};
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
@@ -113,7 +113,7 @@ use crate::pane::pipe::pane_pipe_open;
 use crate::pane::prompt;
 use crate::paste::{buffer_limit, paste_notify};
 use crate::prompt::{CallbackResult, KeyResult};
-use crate::screen::ModeFlag;
+use crate::screen::{ModeFlag, Screen};
 use crate::server::acl::{
     server_acl_allow, server_acl_allow_write, server_acl_deny, server_acl_deny_write,
 };
@@ -130,7 +130,7 @@ use crate::sort::get::{
     sort_get_sessions, sort_get_winlinks, sort_get_winlinks_session,
 };
 use crate::server::state;
-use crate::server::state::{client_exists, each_client, find_client, session_exists, session_is_alive, window_exists, with_client, with_client_mut, with_client_opt, with_session, with_session_mut};
+use crate::server::state::{client_exists, each_client, find_client, pane_exists, session_exists, session_is_alive, window_exists, with_client, with_client_mut, with_client_opt, with_pane, with_pane_mut, with_session, with_session_mut};
 use crate::status::{status_message_set_for, status_prompt_set, status_prompt_update};
 use crate::text_bytes::ByteText;
 use crate::timestamp::Timestamp;
@@ -141,7 +141,7 @@ use crate::wait_channel::{EventWaiter, WaitOutcome, Waiter, wait_channel_start, 
 use crate::window::ops::window_op_apply;
 use crate::window::resize::{recalculate_sizes, recalculate_sizes_now};
 use crate::window::mode::window_pane_mode_run;
-use crate::window::{PaneId, WindowId, WindowPaneFlags, pane_from_id, window_active_pane, window_pane_exited, window_pane_find_by_id, window_pane_ids, window_pane_key, window_pane_start_input, window_pane_write_to_pty, window_size, winlink_get, winlink_window_id};
+use crate::window::{PaneId, WindowId, WindowPaneFlags, pane_screen, pane_set_flags, window_active, window_pane_exited, window_pane_find_by_id, window_pane_ids, window_pane_key, window_pane_start_input, window_pane_write_to_pty, window_size, winlink_get, winlink_window_id};
 
 /// Where a command or its continuation runs: for a queue item, or
 /// detached for a client (a command run in the background).
@@ -291,19 +291,17 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
             })
         };
         let pane_info = |id: PaneId| {
-            let wp = pane_from_id(id)?;
-            Some(PaneInfo {
+            let exited = window_pane_exited(id);
+            with_pane(id, |wp| PaneInfo {
                 id,
-                exited: window_pane_exited(wp),
-                input_off: (*wp).flags.intersects(WindowPaneFlags::PANE_INPUTOFF),
-                bracket_paste: (*(*wp).active_screen())
-                    .mode
-                    .intersects(ModeFlag::MODE_BRACKETPASTE),
-                mode: (*wp).mode().map(|wme| PaneMode {
+                exited,
+                input_off: wp.flags.intersects(WindowPaneFlags::PANE_INPUTOFF),
+                bracket_paste: (*wp.active_screen()).mode.intersects(ModeFlag::MODE_BRACKETPASTE),
+                mode: wp.mode().map(|wme| PaneMode {
                     name: wme.mode.name,
                     has_command: wme.mode.commands,
                 }),
-                piped: (*wp).pipe_fd != -1,
+                piped: wp.pipe_fd != -1,
             })
         };
         let target = cmdq_get_target(item);
@@ -393,8 +391,7 @@ impl ItemHost {
     unsafe fn entities_tree(&self, e: &FormatEntities, flags: FormatFlags) -> FormatTree {
         unsafe {
             let mut ft = with_client_opt(self.client, |c| format_create(c, self.item, FORMAT_NONE, flags));
-            let wp = e.pane.and_then(|id| pane_from_id(id)).and_then(NonNull::new);
-            with_client_opt(e.client, |c| format_defaults(&mut ft, c, e.session, e.winlink, wp));
+            with_client_opt(e.client, |c| format_defaults(&mut ft, c, e.session, e.winlink, e.pane));
             ft
         }
     }
@@ -489,9 +486,6 @@ impl CmdHost for ItemHost {
                 return Vec::new();
             };
             sort_get_panes_window(w, criteria)
-                .into_iter()
-                .map(|wp| PaneId((*wp).id))
-                .collect()
         }
     }
 
@@ -515,8 +509,7 @@ impl CmdHost for ItemHost {
         // and cmd_mouse_pane returns a pane of the registry or null.
         unsafe {
             let m = &cmdq_get_event(self.item).m;
-            let wp = cmd_mouse_pane(m)?.wp;
-            Some(PaneId((*wp.as_ptr()).id))
+            Some(cmd_mouse_pane(m)?.wp)
         }
     }
 
@@ -557,45 +550,43 @@ impl CmdHost for ItemHost {
 
     fn capture(&mut self, pane: PaneId, request: &CaptureRequest) -> Option<Vec<u8>> {
         use crate::pane::capture::CaptureScreen;
-        // SAFETY: the registry holds valid panes while a command runs,
-        // and a copy mode's screen lives as long as the mode. The grid
-        // and the hyperlinks of a screen are separate allocations, and
-        // nothing else runs while they are borrowed.
-        unsafe {
-            let wp = pane_from_id(pane)?;
-            let base = &raw mut (*wp).term.base;
-            let sx = (*base).size_x();
-            let s = match request.screen {
-                CaptureScreen::Mode => window_copy_get_screen(wp).unwrap_or(base),
-                CaptureScreen::Base | CaptureScreen::Alternate => base,
-            };
-            let links = (*s).hyperlinks().cloned();
+        let base = pane_screen(pane)?;
+        let sx = base.borrow().size_x();
+        let from = |s: &mut Screen| {
+            let links = s.hyperlinks().cloned();
             let links = links.as_ref().map(|h| h as &dyn HyperlinkLookup);
             let grid: &mut Grid = if request.screen == CaptureScreen::Alternate {
-                (*s).saved_grid.as_deref_mut()?
+                s.saved_grid.as_deref_mut()?
             } else {
-                &mut (*s).grid
+                &mut s.grid
             };
             Some(capture(grid, sx, request, links))
+        };
+        let mode = match request.screen {
+            // SAFETY: the mode is taken out of its entry only to ask
+            // for its screen.
+            CaptureScreen::Mode => unsafe { window_copy_get_screen(pane) },
+            CaptureScreen::Base | CaptureScreen::Alternate => None,
+        };
+        match mode {
+            // SAFETY: a copy mode's screen lives as long as the mode,
+            // and nothing else runs while it is borrowed.
+            Some(s) => from(unsafe { &mut *s }),
+            None => from(&mut base.borrow_mut()),
         }
     }
 
     fn pending_input(&mut self, pane: PaneId) -> Vec<u8> {
-        // SAFETY: the registry holds valid panes while a command runs.
-        unsafe { pane_from_id(pane).map(|wp| input_pending(wp)).unwrap_or_default() }
+        with_pane(pane, input_pending).unwrap_or_default()
     }
 
     fn dump_grid(&mut self, pane: PaneId) -> Vec<u8> {
-        // SAFETY: the registry holds valid panes while a command runs,
-        // and nothing else runs while the screen is borrowed.
-        unsafe {
-            let Some(wp) = pane_from_id(pane) else {
-                return Vec::new();
-            };
-            let base = &(*wp).term.base;
-            let links = base.hyperlinks();
-            dump_grid(&base.grid, links.map(|h| h as &dyn HyperlinkLookup))
-        }
+        let Some(base) = pane_screen(pane) else {
+            return Vec::new();
+        };
+        let base = base.borrow();
+        let links = base.hyperlinks();
+        dump_grid(&base.grid, links.map(|h| h as &dyn HyperlinkLookup))
     }
 
     fn can_print(&mut self, client: ClientId) -> bool {
@@ -752,13 +743,9 @@ impl CmdHost for ItemHost {
     }
 
     fn has_prompt(&mut self, client: ClientId, pane: Option<PaneId>) -> bool {
-        // SAFETY: the registries hold valid clients and panes while a
-        // command runs.
-        unsafe {
-            match pane {
-                Some(id) => pane_from_id(id).is_some_and(|wp| prompt::window_pane_has_prompt(wp)),
-                None => with_client(client, |c| c.prompt.is_some()) == Some(true),
-            }
+        match pane {
+            Some(id) => prompt::window_pane_has_prompt(id),
+            None => with_client(client, |c| c.prompt.is_some()) == Some(true),
         }
     }
 
@@ -929,7 +916,7 @@ unsafe fn cmd_apply_effects(
                     });
                 }
                 CmdEffect::WritePane { pane, data } => {
-                    if let Some(wp) = pane_from_id(pane) {
+                    if let Some(wp) = Some(pane).filter(|&id| pane_exists(id)) {
                         window_pane_write_to_pty(wp, &data);
                     }
                 }
@@ -1081,18 +1068,17 @@ unsafe fn cmd_apply_effects(
                     cmd_send_keys(item, pane, tc, through_client, &keys, repeat, after_item);
                 }
                 CmdEffect::SetModePrefix { pane, prefix } => {
-                    if let Some(wp) = pane_from_id(pane)
-                        && let Some(wme) = (*wp).modes.first_mut()
-                    {
-                        wme.prefix = prefix;
-                    }
+                    with_pane_mut(pane, |wp| {
+                        if let Some(wme) = wp.modes.first_mut() {
+                            wme.prefix = prefix;
+                        }
+                    });
                 }
                 CmdEffect::ModeCommand { pane, client } => {
                     // A client that is gone is no client.
                     let tc = client.filter(|&id| client_exists(id));
-                    if let Some(wp) = pane_from_id(pane)
-                        && (*wp).mode().is_some_and(|wme| wme.mode.commands)
-                    {
+                    let wp = pane;
+                    if with_pane(wp, |wp| wp.mode().is_some_and(|wme| wme.mode.commands)) == Some(true) {
                         let target = cmdq_get_target(item);
                         let s = (*target).s.filter(|&id| session_exists(id));
                         let event = cmdq_get_event(item);
@@ -1106,20 +1092,23 @@ unsafe fn cmd_apply_effects(
                     let tc = client.filter(|&id| client_exists(id));
                     let event = cmdq_get_event(item);
                     if let Some(mp) = cmd_mouse_pane(&event.m) {
-                        window_pane_key(mp.wp.as_ptr(), tc, Some(mp.s), (*cmdq_get_target(item)).wl, event.m.key, Some(&event.m));
+                        window_pane_key(mp.wp, tc, Some(mp.s), (*cmdq_get_target(item)).wl, event.m.key, Some(&event.m));
                     }
                 }
                 CmdEffect::ResetPane(pane) => {
-                    if let Some(wp) = pane_from_id(pane) {
-                        colour_palette_clear(Some(&mut (*wp).term.palette));
-                        input_reset_pane(wp, true);
-                        (*wp).flags |= WindowPaneFlags::PANE_STYLECHANGED
-                            | WindowPaneFlags::PANE_THEMECHANGED
-                            | WindowPaneFlags::PANE_REDRAW;
+                    if pane_exists(pane) {
+                        with_pane_mut(pane, |wp| colour_palette_clear(Some(Rc::make_mut(&mut wp.term.palette))));
+                        input_reset_pane(pane, true);
+                        pane_set_flags(
+                            pane,
+                            WindowPaneFlags::PANE_STYLECHANGED
+                                | WindowPaneFlags::PANE_THEMECHANGED
+                                | WindowPaneFlags::PANE_REDRAW,
+                        );
                     }
                 }
                 CmdEffect::PipePane { pane, start } => {
-                    if let Some(wp) = pane_from_id(pane)
+                    if let Some(wp) = Some(pane).filter(|&id| pane_exists(id))
                         && let Err(error) = pane_pipe_open(wp, start)
                     {
                         debug_assert!(failed.is_ok(), "two effects failed");
@@ -1186,25 +1175,23 @@ unsafe fn cmd_apply_effects(
 /// `item` must be null or a valid queue item.
 unsafe fn cmd_show_in_pane(item: *mut CmdqItem, client: Option<ClientId>, pane: Option<PaneId>, text: &[u8]) {
     unsafe {
-        let mut wp = pane.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        if wp.is_null() {
+        let mut wp = pane.filter(|&id| pane_exists(id));
+        if wp.is_none() {
             if !item.is_null() {
                 cmdq_print_bytes(item, text);
                 return;
             }
             let s = client.and_then(|id| with_client(id, client_session)).flatten();
             if s.is_some() {
-                wp = window_active_pane(winlink_window_id(session_curw_id(s)));
+                wp = window_active(winlink_window_id(session_curw_id(s)));
             }
-            if wp.is_null()
+            if wp.is_none()
                 && let Some(fs) = CmdFindState::from_nothing(CmdFindFlags::empty())
             {
-                wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-            }
-            if wp.is_null() {
-                return;
+                wp = fs.wp.filter(|&id| pane_exists(id));
             }
         }
+        let Some(wp) = wp else { return };
         let Some(wp) = window_copy_view_mode(wp) else { return };
         window_copy_add(wp, true, text);
     }
@@ -1277,7 +1264,7 @@ unsafe fn cmd_finish(place: Place, result: CmdResult) -> CmdRetval {
             Ok(CmdFlow::Stop) => CmdRetval::Stop,
             Ok(CmdFlow::PaneInput(pane)) => {
                 debug_assert!(!item.is_null(), "a detached context reads no input");
-                let Some(wp) = pane_from_id(pane) else {
+                let Some(wp) = Some(pane).filter(|&id| pane_exists(id)) else {
                     return CmdRetval::Normal;
                 };
                 match window_pane_start_input(wp, item) {
@@ -1579,7 +1566,7 @@ unsafe fn cmd_start_prompt(place: Place, target: *mut CmdFindState, prompt: Prom
             pane: prompt.pane,
             then,
         });
-        match prompt.pane.and_then(|id| pane_from_id(id)) {
+        match prompt.pane.filter(|&id| pane_exists(id)) {
             Some(wp) => prompt::window_pane_set_prompt(
                 wp,
                 Some(prompt.client),
@@ -1652,7 +1639,7 @@ pub unsafe fn cmd_prompt_answer(
             PromptReply::Next { message, input } => {
                 match (*wait).pane {
                     Some(id) => {
-                        if let Some(wp) = pane_from_id(id) {
+                        if let Some(wp) = Some(id).filter(|&id| pane_exists(id)) {
                             prompt::window_pane_update_prompt(wp, &message, &input);
                         }
                     }
@@ -1689,7 +1676,7 @@ unsafe fn cmd_send_keys(
         for _ in 0..repeat {
             for sent in keys {
                 // The pane may go while keys run (a binding killed it).
-                if pane_from_id(pane).is_none() && !through_client {
+                if !pane_exists(pane) && !through_client {
                     return;
                 }
                 match sent {
@@ -1740,7 +1727,7 @@ unsafe fn cmd_send_keys_inject_key(
             }
             return item;
         }
-        let Some(wp) = pane_from_id(pane) else {
+        let Some(wp) = Some(pane).filter(|&id| pane_exists(id)) else {
             return null_mut();
         };
         let s = (*target).s.filter(|&id| session_exists(id));
@@ -1802,25 +1789,25 @@ unsafe fn cmd_refresh_client_apply(id: ClientId, change: ClientRefresh) {
                 server_client_set_flags(tc, &flags);
             }
             ClientRefresh::PaneColour { pane: id, fg, colour } => {
-                let wp = pane(id);
-                if wp.is_null() {
+                let Some(wp) = pane(id) else {
                     return false;
-                }
-                if fg {
-                    (*wp).control_fg = colour;
-                } else {
-                    // A new background may be a new theme for the pane.
-                    if colour != (*wp).control_bg {
-                        (*wp).flags |= WindowPaneFlags::PANE_THEMECHANGED;
+                };
+                with_pane_mut(wp, |wp| {
+                    if fg {
+                        wp.control_fg = colour;
+                    } else {
+                        // A new background may be a new theme for the pane.
+                        if colour != wp.control_bg {
+                            wp.flags |= WindowPaneFlags::PANE_THEMECHANGED;
+                        }
+                        wp.control_bg = colour;
                     }
-                    (*wp).control_bg = colour;
-                }
+                });
             }
             ClientRefresh::PaneOutput { pane: id, state } => {
-                let wp = pane(id);
-                if wp.is_null() {
+                let Some(wp) = pane(id) else {
                     return false;
-                }
+                };
                 match state {
                     PaneOutputState::On => control_set_pane_on(tc, wp),
                     PaneOutputState::Off => control_set_pane_off(tc, wp),

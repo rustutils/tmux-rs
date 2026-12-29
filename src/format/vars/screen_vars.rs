@@ -22,7 +22,7 @@ fn of_shown(v: &Vars<'_>, f: impl FnOnce(&Screen) -> VarValue) -> VarValue {
 
 /// A value of the lookup's pane's own screen.
 fn of_base(v: &Vars<'_>, f: impl FnOnce(&Screen) -> VarValue) -> VarValue {
-    of_pane(v, |wp: &WindowPane| f(&wp.term.base))
+    of_pane(v, |wp: &WindowPane| f(wp.base_screen()))
 }
 
 /// Whether a mode of the pane's own screen is on.

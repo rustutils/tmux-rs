@@ -17,17 +17,6 @@
 
 use std::ffi::CStr;
 use std::path::PathBuf;
-use std::ptr::{NonNull, null_mut};
-
-
-/// The pointer in `value`, or null for None.
-#[inline]
-pub const fn opt_as_ptr<T>(value: Option<NonNull<T>>) -> *mut T {
-    match value {
-        Some(ptr) => ptr.as_ptr(),
-        None => null_mut(),
-    }
-}
 
 #[inline]
 pub const unsafe fn ptr_to_ref<'a, T>(value: *const T) -> Option<&'a T> {

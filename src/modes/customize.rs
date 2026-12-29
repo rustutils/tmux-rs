@@ -11,7 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-use std::ptr::{NonNull, null_mut};
+use std::ptr::{null_mut};
 use std::rc::Rc;
 
 use tmux_grid::GRID_DEFAULT_CELL;
@@ -60,11 +60,7 @@ use crate::spawn;
 use crate::status::status_message_set_for;
 use crate::style::style_apply;
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
-use crate::window::{
-    PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags,
-    pane_from_id, pane_id_from_ptr, pane_ptr_from_id, window_pane_find_by_id, window_pane_index,
-    window_pane_reset_mode, winlink_of,
-};
+use crate::window::{PaneId, WindowMode, WindowModeFlags, WindowPaneFlags, pane_set_flags, window_pane_index, window_pane_reset_mode, winlink_of};
 
 mod answer;
 mod ask;
@@ -78,7 +74,7 @@ use self::ask::Asked;
 use self::build::{BindingLine, BuildHost, OptionLine};
 use self::state::{Customize, Item, KeyAction, Scope, Target};
 use crate::options::access::ServerOptions;
-use crate::server::state::{with_session, with_session_mut};
+use crate::server::state::{pane_exists, with_session, with_session_mut};
 use crate::session::session_name;
 
 static WINDOW_CUSTOMIZE_DEFAULT_FORMAT: &str = concat!(
@@ -169,7 +165,9 @@ unsafe fn window_customize_find_state(state: &Customize) -> CmdFindState {
             // cmd_find_copy_state into a fresh state: the same fields.
             saved
         } else {
-            CmdFindState::from_pane(pane_ptr_from_id(state.pane), CmdFindFlags::empty())
+            state
+                .pane
+                .and_then(|pane| CmdFindState::from_pane(pane, CmdFindFlags::empty()))
                 .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
         }
     }
@@ -287,7 +285,7 @@ unsafe fn window_customize_scope_text(
     unsafe {
         match scope {
             Scope::Pane => {
-                let idx = window_pane_index((*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())).unwrap_or(0);
+                let idx = (*fs).wp.and_then(|wp| window_pane_index(wp)).unwrap_or(0);
                 format!("pane {idx}")
             }
             Scope::Session
@@ -757,14 +755,14 @@ fn window_customize_height(_mode: &CustomizeMode, _height: u32) -> u32 {
 unsafe fn window_customize_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dyn WindowModeImpl>> {
     unsafe {
         let (fs, args) = (start.fs, start.args);
-        let wp = ctx.pane();
+        let wp = ctx.wp;
 
         let format = match args.and_then(|a| args_get(a, b'F')) {
             Some(format) => format.to_bytes().to_vec(),
             None => WINDOW_CUSTOMIZE_DEFAULT_FORMAT.as_bytes().to_vec(),
         };
         let accept = args.is_some_and(|a| args_has(a, 'y'));
-        let state = Customize::new(pane_id_from_ptr(wp), window_customize_target_of(&*fs), format, accept);
+        let state = Customize::new(Some(wp), window_customize_target_of(&*fs), format, accept);
 
         let mode = mode_tree_start(
             wp,
@@ -795,10 +793,8 @@ unsafe fn window_customize_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<B
 /// Cancels an editor the mode still waits for: it no longer tells the
 /// mode.
 unsafe fn window_customize_leave(mode: &ChooseMode<Customize, Option<Item>>) {
-    unsafe {
-        if let Some(editor) = mode.data_mut().editor.take() {
-            spawn::spawn_cancel_editor(window_pane_find_by_id(editor.pane.0).as_mut());
-        }
+    if let Some(editor) = mode.data_mut().editor.take() {
+        spawn::spawn_cancel_editor(editor.pane);
     }
 }
 
@@ -819,8 +815,9 @@ unsafe fn window_customize_edited(pane: PaneId, edit: &edit::Edit, text: Option<
     unsafe {
         // The customize mode in the pane, if it is in it. A mode that
         // was left cancelled its editor, so this is the mode's own.
-        let mode = NonNull::new(window_pane_find_by_id(pane.0))
-            .and_then(|wp| mode_tree_current::<Customize, Option<Item>>(wp.as_ptr()));
+        let mode = Some(pane)
+            .filter(|&id| pane_exists(id))
+            .and_then(|wp| mode_tree_current::<Customize, Option<Item>>(wp));
         let Some(mode) = mode else {
             return;
         };
@@ -843,7 +840,9 @@ unsafe fn window_customize_changed(mode: &CustomizeMode) {
     unsafe {
         mode_tree_build(mode);
         mode_tree_draw(mode);
-        (*pane_ptr_from_id(mode.pane())).flags |= WindowPaneFlags::PANE_REDRAW;
+        if let Some(wp) = mode.pane() {
+            pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+        }
     }
 }
 
@@ -1132,15 +1131,19 @@ unsafe fn window_customize_key(
     m: Option<&MouseEvent>,
 ) {
     unsafe {
-        let wp: *mut WindowPane = pane_ptr_from_id(mode.pane());
+        let wp = mode.pane();
         // While an editor runs only q, Escape and C-c do something.
         if mode.data().editor.is_some() {
             if spawn::spawn_editor_leaves_mode(key) {
-                window_pane_reset_mode(wp);
+                if let Some(wp) = wp {
+                    window_pane_reset_mode(wp);
+                }
             } else {
                 mode_tree_draw(&mode);
                 window_customize_update(&mode);
-                (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+                if let Some(wp) = wp {
+                    pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+                }
             }
             return;
         }
@@ -1205,11 +1208,15 @@ unsafe fn window_customize_key(
             }
         }
         if finished {
-            window_pane_reset_mode(wp);
+            if let Some(wp) = wp {
+                window_pane_reset_mode(wp);
+            }
         } else {
             mode_tree_draw(&mode);
             window_customize_update(&mode);
-            (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
+            if let Some(wp) = wp {
+                pane_set_flags(wp, WindowPaneFlags::PANE_REDRAW);
+            }
         }
     }
 }

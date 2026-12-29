@@ -336,24 +336,24 @@ pub fn bg(v: &Vars<'_>) -> VarValue {
 
 /// `pane_title`: the title the pane's program set, or the host name.
 pub fn title(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| wp.term.base.title.to_bytes().to_vec().into())
+    of_pane(v, |wp| wp.base_screen().title.to_bytes().to_vec().into())
 }
 
 /// `pane_path`: the path the pane's program set (OSC 7), empty when it
 /// set none.
 pub fn path(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| wp.term.base.path.as_ref().map(|p| p.to_bytes().to_vec()).unwrap_or_default().into())
+    of_pane(v, |wp| wp.base_screen().path.as_ref().map(|p| p.to_bytes().to_vec()).unwrap_or_default().into())
 }
 
 /// `pane_tabs`: the tab stops, joined with commas, nothing when there
 /// are none.
 pub fn tabs(v: &Vars<'_>) -> VarValue {
     of_pane(v, |wp| {
-        let Some(tabs) = wp.term.base.tabs.as_ref() else {
+        let Some(tabs) = wp.base_screen().tabs.as_ref() else {
             return VarValue::None;
         };
         let tabs = tabs.borrow();
-        let stops: Vec<String> = (0..wp.term.base.grid.sx).filter(|&i| tabs.bit_test(i)).map(|i| i.to_string()).collect();
+        let stops: Vec<String> = (0..wp.base_screen().grid.sx).filter(|&i| tabs.bit_test(i)).map(|i| i.to_string()).collect();
         if stops.is_empty() {
             return VarValue::None;
         }
@@ -369,14 +369,14 @@ pub fn search_string(v: &Vars<'_>) -> VarValue {
 /// `pane_pb_progress`: the progress a program reported with OSC 9;4,
 /// in percent.
 pub fn pb_progress(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| VarValue::number(wp.term.base.progress_bar.progress))
+    of_pane(v, |wp| VarValue::number(wp.base_screen().progress_bar.progress))
 }
 
 /// `pane_pb_state`: the state of the progress bar a program set with
 /// OSC 9;4.
 pub fn pb_state(v: &Vars<'_>) -> VarValue {
     of_pane(v, |wp| {
-        match wp.term.base.progress_bar.state {
+        match wp.base_screen().progress_bar.state {
             ProgressBarState::Hidden => "hidden",
             ProgressBarState::Normal => "normal",
             ProgressBarState::Error => "error",
@@ -389,7 +389,7 @@ pub fn pb_state(v: &Vars<'_>) -> VarValue {
 
 /// `pane_private_modes`: the private modes of the pane's own screen.
 pub fn private_modes(v: &Vars<'_>) -> VarValue {
-    of_pane(v, |wp| private_modes_of(wp.term.base.mode).into())
+    of_pane(v, |wp| private_modes_of(wp.base_screen().mode).into())
 }
 
 /// The private modes `pane_private_modes` reports, with their DECSET

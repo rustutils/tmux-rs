@@ -31,6 +31,7 @@ use crate::options::{option_id, options_get_number_id};
 use crate::screen::{ALL_MOUSE_MODES, EXTENDED_KEY_MODES, MOTION_MOUSE_MODES, ModeFlag, Screen};
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::window::{PaneId, WindowPane, window_pane_arm_write, window_pane_visible};
+use crate::server::state::{with_pane, with_pane_mut};
 
 // Mouse protocol constants.
 pub const MOUSE_PARAM_MAX: u32 = 0xff;
@@ -213,31 +214,31 @@ pub fn input_key_build() {
 }
 
 /// Translate a key code into an output key sequence for a pane.
-pub unsafe fn input_key_pane(wp: *mut WindowPane, key: KeyCode, m: Option<&MouseEvent>) -> i32 {
+pub unsafe fn input_key_pane(wp: PaneId, key: KeyCode, m: Option<&MouseEvent>) -> i32 {
     unsafe {
         if log_get_level() != 0 {
             log_debug!(
                 "writing key 0x{:x} ({}) to %{}",
                 key,
                 key_string_lookup_key(key, 1),
-                (*wp).id
+                wp.0
             );
         }
 
-        if KEYC_IS_MOUSE(key) {
+        let ret = if KEYC_IS_MOUSE(key) {
             if let Some(m) = m
-                && m.wp == Some(PaneId((*wp).id))
+                && m.wp == Some(wp)
             {
                 input_key_mouse(wp, m);
-                if !(*wp).event_output.is_empty() {
-                    window_pane_arm_write(wp);
-                }
             }
-            return 0;
-        }
-        let ret = input_key(&*(*wp).active_screen(), &mut (*wp).event_output, key);
+            0
+        } else {
+            // SAFETY: the screen a pane shows is valid while the pane
+            // is borrowed.
+            with_pane_mut(wp, |wp| input_key(&*wp.active_screen(), &mut wp.event_output, key)).unwrap_or(0)
+        };
         // Arm the write IoHandle to flush output to the PTY fd.
-        if !(*wp).event_output.is_empty() {
+        if with_pane(wp, |wp| !wp.event_output.is_empty()) == Some(true) {
             window_pane_arm_write(wp);
         }
         ret
@@ -645,9 +646,9 @@ pub fn input_key_get_mouse(s: &Screen, m: &MouseEvent, x: u32, y: u32) -> Option
 }
 
 /// Translate mouse and output.
-pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: &MouseEvent) {
+pub unsafe fn input_key_mouse(wp: PaneId, m: &MouseEvent) {
     unsafe {
-        let s = (*wp).active_screen();
+        let Some(s) = with_pane(wp, WindowPane::active_screen) else { return };
         // Ignore events if no mouse mode or the pane is not visible.
         if m.ignore || !(*s).mode.intersects(ALL_MOUSE_MODES) {
             return;
@@ -661,8 +662,8 @@ pub unsafe fn input_key_mouse(wp: *mut WindowPane, m: &MouseEvent) {
         let Some(buf) = input_key_get_mouse(&*s, m, x, y) else {
             return;
         };
-        log_debug!("writing mouse {} to %{}", String::from_utf8_lossy(&buf), (*wp).id);
-        input_key_write(function_name!(), &mut (*wp).event_output, &buf);
+        log_debug!("writing mouse {} to %{}", String::from_utf8_lossy(&buf), wp.0);
+        with_pane_mut(wp, |wp| input_key_write(function_name!(), &mut wp.event_output, &buf));
     }
 }
 

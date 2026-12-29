@@ -54,7 +54,7 @@ use crate::sort::get::{sort_get_sessions, sort_get_winlinks};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::style::{style_apply, style_parse};
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
-use crate::window::{PaneId, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_from_id, pane_ptr_from_id, pane_window_id, window_pane_reset_mode, window_zoom, window_zoomed, winlink_find_by_index};
+use crate::window::{PaneId, WindowMode, WindowModeFlags, WindowPaneFlags, pane_options, pane_screen, pane_set_flags, pane_window, pane_window_id, window_pane_reset_mode, window_zoom, window_zoomed, winlink_find_by_index};
 use crate::server::state::session_exists;
 
 const WINDOW_SWITCH_DEFAULT_COMMAND: &str = "switch-client -Zt '%%'";
@@ -192,8 +192,8 @@ unsafe fn switch_prompt_outcome(data: &mut SwitchData, out: KeyOutcome) -> (KeyR
 /// The mode's pane must be live.
 unsafe fn switch_draw(data: &mut SwitchData) {
     unsafe {
-        let wp = pane_ptr_from_id(Some(data.wp));
-        let oo = (*wp).options;
+        let wp = data.wp;
+        let oo = pane_options(wp);
         let (sx, sy) = (data.screen.grid.sx, data.screen.grid.sy);
 
         let mut pen = ScreenPen::new(WriteTarget::None);
@@ -249,7 +249,7 @@ unsafe fn switch_draw(data: &mut SwitchData) {
 unsafe fn switch_redraw(data: &mut SwitchData) {
     unsafe {
         switch_draw(data);
-        (*pane_ptr_from_id(Some(data.wp))).flags |= WindowPaneFlags::PANE_REDRAW;
+        pane_set_flags(data.wp, WindowPaneFlags::PANE_REDRAW);
     }
 }
 
@@ -257,7 +257,7 @@ unsafe fn switch_redraw(data: &mut SwitchData) {
 unsafe fn window_switch_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dyn WindowModeImpl>> {
     unsafe {
         let (fs, args) = (start.fs, start.args);
-        let wp = ctx.pane();
+        let wp = ctx.wp;
         let has = |flag| args.is_some_and(|a| args_has(a, flag));
         let kind = if has('w') { Kind::Window } else { Kind::Session };
 
@@ -270,10 +270,14 @@ unsafe fn window_switch_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<
         let mut prompt = Prompt::new(setup);
         prompt.update(b"(search) ".to_vec(), b"");
 
-        let base = &raw const (*wp).term.base;
+        let (sx, sy) = {
+            let base = pane_screen(wp)?;
+            let base = base.borrow();
+            (base.size_x(), base.size_y())
+        };
         let mut data = Box::new(SwitchData {
-            wp: PaneId((*wp).id),
-            screen: Screen::new((*base).size_x(), (*base).size_y(), 0),
+            wp,
+            screen: Screen::new(sx, sy, 0),
             zoomed: -1,
             format: mode_tree_arg(args, 'F', WINDOW_SWITCH_DEFAULT_FORMAT),
             command: mode_tree_template(args, WINDOW_SWITCH_DEFAULT_COMMAND),
@@ -308,9 +312,9 @@ impl Drop for SwitchData {
         // pane is found by its id.
         unsafe {
             if self.zoomed == 0
-                && let Some(wp) = pane_from_id(self.wp)
+                && let Some(w) = pane_window(self.wp)
             {
-                server_unzoom_window(pane_window_id(wp));
+                server_unzoom_window(w);
             }
         }
     }
@@ -341,7 +345,7 @@ impl WindowModeImpl for SwitchData {
         key: KeyCode,
         m: Option<&MouseEvent>,
     ) -> bool {
-        unsafe { switch_key(self, ctx.pane(), c, key, m) };
+        unsafe { switch_key(self, ctx.wp, c, key, m) };
         true
     }
 }
@@ -381,7 +385,7 @@ unsafe fn switch_run_command(data: &SwitchData, c: Option<ClientId>) -> bool {
 /// `wp` must be the mode's pane, `c` a valid client.
 unsafe fn switch_key(
     data: &mut SwitchData,
-    wp: *mut WindowPane,
+    wp: PaneId,
     c: Option<ClientId>,
     key: KeyCode,
     m: Option<&MouseEvent>,

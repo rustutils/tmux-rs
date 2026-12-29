@@ -16,7 +16,7 @@ use std::ffi::CString;
 use std::mem::zeroed;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
-use std::ptr::{NonNull, null, null_mut};
+use std::ptr::{null, null_mut};
 
 use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_log::log_close;
@@ -58,7 +58,7 @@ use crate::proc::{proc_clear_signals, proc_unblock_signals};
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{ClientId, client_session, server_client_get_cwd};
-use crate::server::state::{client_exists, session_exists, window_exists, with_client, with_client_opt, with_session, with_window, with_window_mut};
+use crate::server::state::{client_exists, pane_exists, pane_handle, session_exists, window_exists, with_client, with_client_opt, with_pane, with_pane_mut, with_session, with_window, with_window_mut};
 use crate::session::{SessionId, session_curw_id, session_group_synchronize_from, session_name, session_options, session_select, session_set_curw_only};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS, find_home, ptm_fd, shell_argv0, shell_or_default};
 #[cfg(feature = "utempter")]
@@ -66,7 +66,7 @@ use crate::utempter::utempter_add_record;
 use crate::window::border::window_set_fill_cells;
 use crate::window::names::default_window_name;
 use crate::window::resize::default_window_size;
-use crate::window::{PaneId, WindowId, WindowPane, WindowPaneFlags, pane_ptr_from_id, window_active, window_add_pane, window_create, window_destroy_panes, window_options, window_pane_clear_modes, window_pane_index, window_pane_ptr, window_pane_resize, window_pane_set_event, window_panes, window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_remove_pane, window_set_active_pane, window_size, winlink_add, winlink_find_by_index, winlink_free_index, winlink_get, winlink_of, winlink_remove, winlink_remove_flags, winlink_window_id};
+use crate::window::{PaneId, WindowId, WindowPaneFlags, pane_clear_flags, pane_fd, pane_options, pane_screen, pane_set_flags, pane_window, window_active, window_add_pane, window_create, window_destroy_panes, window_options, window_pane_clear_modes, window_pane_index, window_pane_resize, window_pane_set_event, window_panes, window_pop_zoom, window_push_zoom, window_redraw_active_switch, window_remove_pane, window_set_active_pane, window_size, winlink_add, winlink_find_by_index, winlink_free_index, winlink_get, winlink_of, winlink_remove, winlink_remove_flags, winlink_window_id};
 use crate::{layout, libc};
 
 bitflags::bitflags! {
@@ -156,13 +156,12 @@ pub unsafe fn spawn_log(from: &str, sc: &SpawnContext) {
     unsafe {
         let s = sc.s.filter(|&id| session_exists(id));
         let wl = sc.wl.and_then(winlink_get);
-        let wp0 = pane_ptr_from_id(sc.wp0);
         let name = if sc.item.is_null() { "none".to_string() } else { cmdq_get_name(sc.item) };
 
         log_debug!("{}: {}, flags={:#x}", from, name, sc.flags);
 
         let wl = wl.map_or_else(|| "none".to_string(), |wl| wl.idx.to_string());
-        let wp0 = if wp0.is_null() { "none".to_string() } else { format!("%{}", (*wp0).id) };
+        let wp0 = sc.wp0.map_or_else(|| "none".to_string(), |wp0| format!("%{}", wp0.0));
         log_debug!("{}: s=${} wl={} wp0={} idx={}", from, s.map_or(0, |s| s.0), wl, wp0, sc.idx
         );
         log_debug!("{}: name={}", from, sc.name.as_deref().unwrap_or("none"));
@@ -184,7 +183,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
         let respawned = if sc.flags.intersects(SpawnFlags::SPAWN_RESPAWN) {
             let w = winlink_of(sc.wl).window;
             // A pane that still runs keeps the window, without -k.
-            if !sc.flags.intersects(SPAWN_KILL) && window_panes(w).any(|p| (*p).fd != -1) {
+            if !sc.flags.intersects(SPAWN_KILL) && window_panes(w).any(|p| pane_fd(p) != -1) {
                 return Err(format!("window {}:{} still active", session_name(sid), winlink_of(sc.wl).idx));
             }
 
@@ -195,7 +194,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
                 Some(first)
             });
             let Some(first) = first.flatten() else { return Err("window has no pane".to_string()) };
-            let wp0_new = window_pane_ptr(Some(first));
+            let wp0_new = first;
             sc.wp0 = Some(first);
             window_destroy_panes(w);
 
@@ -308,7 +307,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
 /// # Safety
 /// `sc` must be a valid spawn context with a valid winlink, `wp` a valid
 /// pane in a valid window.
-unsafe fn spawn_fire_pane_created(sc: &SpawnContext, wp: *mut WindowPane) {
+unsafe fn spawn_fire_pane_created(sc: &SpawnContext, wp: PaneId) {
     unsafe {
         let wl = winlink_of(sc.wl);
         let fs = CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty());
@@ -317,21 +316,23 @@ unsafe fn spawn_fire_pane_created(sc: &SpawnContext, wp: *mut WindowPane) {
         if let Some(s) = sc.s.filter(|&id| session_exists(id)) {
             payload.set("session", crate::events::payload_session(s));
         }
-        if let Some(w) = (*wp).window.filter(|&w| window_exists(w)) {
+        if let Some(w) = pane_window(wp).filter(|&w| window_exists(w)) {
             payload.set("window", crate::events::payload_window(w));
         }
         payload.set_int("window_index", wl.idx);
         payload.set("pane", crate::events::payload_pane(wp));
 
-        let cmd = cmd_stringify_argv(&(*wp).argv);
-        if !cmd.is_empty() {
-            payload.set_string("pane_command", cmd);
-        } else if let Some(shell) = &(*wp).shell {
-            payload.set_string("pane_command", shell.to_string_lossy());
-        }
-        if let Some(cwd) = &(*wp).cwd {
-            payload.set_string("pane_current_path", cwd.to_string_lossy());
-        }
+        with_pane(wp, |wp| {
+            let cmd = cmd_stringify_argv(&wp.argv);
+            if !cmd.is_empty() {
+                payload.set_string("pane_command", cmd);
+            } else if let Some(shell) = &wp.shell {
+                payload.set_string("pane_command", shell.to_string_lossy());
+            }
+            if let Some(cwd) = &wp.cwd {
+                payload.set_string("pane_current_path", cwd.to_string_lossy());
+            }
+        });
         payload.set_int("created_empty", sc.flags.intersects(SPAWN_EMPTY) as i32);
         payload.set_int("created_respawn", sc.flags.intersects(SPAWN_RESPAWN) as i32);
         crate::events::events_fire("pane-created", payload, null_mut());
@@ -339,7 +340,7 @@ unsafe fn spawn_fire_pane_created(sc: &SpawnContext, wp: *mut WindowPane) {
 }
 
 #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
-pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, String> {
+pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<PaneId, String> {
     unsafe {
         let item = sc.item;
         let s = sc.s.filter(|&id| session_exists(id));
@@ -354,13 +355,12 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             ((*target).s.filter(|&id| session_exists(id)), cmdq_client_id(item))
         };
         let w = winlink_window_id(winlink_of(sc.wl));
-        let new_wp: *mut WindowPane;
+        let new_wp: PaneId;
         let mut child: Environ;
         let cwd: Option<Vec<u8>>;
         let mut set: libc::sigset_t = zeroed();
         let mut oldset: libc::sigset_t = zeroed();
 
-        let wp0 = pane_ptr_from_id(sc.wp0);
         spawn_log("spawn_pane", sc);
 
         if sc.flags.intersects(SpawnFlags::SPAWN_MODAL) {
@@ -377,7 +377,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             let dir = if item.is_null() {
                 sc_cwd.to_bytes().to_vec()
             } else {
-                with_client_opt(c, |c| format_single(item, sc_cwd.to_bytes(), c, target_s, None, null_mut()))
+                with_client_opt(c, |c| format_single(item, sc_cwd.to_bytes(), c, target_s, None, None))
             };
             cwd = Some(if dir.starts_with(b"/") {
                 dir
@@ -400,7 +400,9 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         // either create a new cell or assign to the one we are given.
         let hlimit = options_get_number(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "history-limit") as u32;
         if sc.flags.intersects(SPAWN_RESPAWN) {
-            if (*wp0).fd != -1 && !sc.flags.intersects(SPAWN_KILL) {
+            let wp0 = sc.wp0.filter(|&id| pane_exists(id)).ok_or("no pane to respawn")?;
+            let fd = pane_fd(wp0);
+            if fd != -1 && !sc.flags.intersects(SPAWN_KILL) {
                 let idx = window_pane_index(wp0).unwrap_or(0);
                 let msg = format!(
                     "pane {}:{}.{} still active",
@@ -410,26 +412,29 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
                 );
                 return Err(msg);
             }
-            if (*wp0).fd != -1 {
-                (*wp0).event_read = None;
-                (*wp0).event_write = None;
-                close((*wp0).fd);
+            if fd != -1 {
+                with_pane_mut(wp0, |wp| {
+                    wp.event_read = None;
+                    wp.event_write = None;
+                });
+                close(fd);
             }
             window_pane_clear_modes(wp0);
-            (*wp0).term.base.reinit();
+            if let Some(base) = pane_screen(wp0) {
+                base.borrow_mut().reinit();
+            }
             input_free_pane(wp0);
             new_wp = wp0;
-            (*new_wp).flags &=
-                !(WindowPaneFlags::PANE_STATUSREADY | WindowPaneFlags::PANE_STATUSDRAWN);
+            pane_clear_flags(new_wp, WindowPaneFlags::PANE_STATUSREADY | WindowPaneFlags::PANE_STATUSDRAWN);
         } else if let Some(lc) = sc.lc {
-            new_wp = window_add_pane(w, wp0, hlimit, sc.flags);
+            new_wp = window_add_pane(w, sc.wp0, hlimit, sc.flags);
             layout_assign_pane(lc, new_wp, sc.flags.intersects(SPAWN_ZOOM));
         } else {
-            new_wp = window_add_pane(w, null_mut(), hlimit, sc.flags);
+            new_wp = window_add_pane(w, None, hlimit, sc.flags);
             layout_init(w, new_wp);
         }
         if sc.flags.intersects(SPAWN_FLOATING) {
-            let pane = PaneId((*new_wp).id);
+            let pane = new_wp;
             with_window_mut(w, |w| {
                 if let Some(lc) = w.state.layout.pane_cell(pane) {
                     w.state.layout.set_floating(lc, true);
@@ -437,8 +442,13 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             });
         }
         if sc.flags.intersects(SPAWN_FLOATOVERZOOM) {
-            (*new_wp).flags |= WindowPaneFlags::PANE_FLOATOVERZOOM;
+            pane_set_flags(new_wp, WindowPaneFlags::PANE_FLOATOVERZOOM);
         }
+
+        // The pane is held from here until its program runs: nothing
+        // below looks it up.
+        let handle = pane_handle(new_wp).expect("the pane was just made or found");
+        let mut pane = handle.borrow_mut();
 
         // Now we have a pane with nothing running in it ready for the new
         // process. Work out the command and arguments and store the working
@@ -454,13 +464,13 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             sc.argv.clone()
         };
         if let Some(cwd) = cwd {
-            (*new_wp).cwd = Some(path_from_bytes(&cwd));
+            pane.cwd = Some(path_from_bytes(&cwd));
         }
 
         // Replace the stored arguments if there are new ones. If not, the
         // existing ones will be used (they will only exist for respawn).
         if !argv.is_empty() {
-            (*new_wp).argv = argv;
+            pane.argv = argv;
         }
 
         // Create an environment for this pane.
@@ -470,7 +480,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         }
         child.set(
             b"TMUX_PANE",
-            format!("%{}", (*new_wp).id),
+            format!("%{}", pane.id),
             EnvironFlags::empty(),
         );
 
@@ -497,10 +507,10 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         // Then the shell. If respawning, use the old one.
         if !sc.flags.intersects(SPAWN_RESPAWN) {
             let shell = shell_or_default(options_get_string(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "default-shell"));
-            (*new_wp).shell = Some(PathBuf::from(shell.to_string_lossy().into_owned()));
+            pane.shell = Some(PathBuf::from(shell.to_string_lossy().into_owned()));
         }
-        let shell_display = (*new_wp).shell.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
-        let shell_bytes = (*new_wp)
+        let shell_display = pane.shell.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
+        let shell_bytes = pane
             .shell
             .as_deref()
             .map(|p| p.as_os_str().as_bytes())
@@ -509,18 +519,18 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
 
         // Log the arguments we are going to use.
         log_debug!("spawn_pane: shell={}", shell_display);
-        if !(*new_wp).argv.is_empty() {
-            let cp = cmd_stringify_argv(&(*new_wp).argv);
+        if !pane.argv.is_empty() {
+            let cp = cmd_stringify_argv(&pane.argv);
             log_debug!("spawn_pane: cmd={}", cp);
         }
-        log_debug!("spawn_pane: cwd={}", (*new_wp).cwd.as_deref().map(|p| p.display().to_string()).unwrap_or_default());
-        cmd_log_argv!(&(*new_wp).argv, "spawn_pan");
+        log_debug!("spawn_pane: cwd={}", pane.cwd.as_deref().map(|p| p.display().to_string()).unwrap_or_default());
+        cmd_log_argv!(&pane.argv, "spawn_pan");
         environ_log!(&child, "spawn_pan: environment ");
 
         // Initialize the window size.
         let (xpixel, ypixel) = with_window(w, |w| (w.state.xpixel, w.state.ypixel)).expect("window is gone");
-        let ws_col = (*new_wp).term.base.size_x() as u16;
-        let ws_row = (*new_wp).term.base.size_y() as u16;
+        let ws_col = pane.term.base.borrow().size_x() as u16;
+        let ws_row = pane.term.base.borrow().size_y() as u16;
         let mut ws = libc::winsize {
             ws_col,
             ws_row,
@@ -534,12 +544,13 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
 
         // If the command is empty, don't fork a child process.
         if sc.flags.intersects(SPAWN_EMPTY) {
-            (*new_wp).flags |= WindowPaneFlags::PANE_EMPTY;
-            (*new_wp).term.base.mode &= !ModeFlag::MODE_CURSOR;
-            (*new_wp).term.base.mode |= ModeFlag::MODE_CRLF;
+            pane.flags |= WindowPaneFlags::PANE_EMPTY;
+            let mut base = pane.term.base.borrow_mut();
+            base.mode &= !ModeFlag::MODE_CURSOR;
+            base.mode |= ModeFlag::MODE_CRLF;
         } else {
             // A pane respawned with a program is not empty any more.
-            (*new_wp).flags &= !WindowPaneFlags::PANE_EMPTY;
+            pane.flags &= !WindowPaneFlags::PANE_EMPTY;
 
             // Change to the new working directory before forking and back
             // in the parent afterwards. Changing it in the child would race
@@ -549,7 +560,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             let home = find_home().and_then(|h| h.to_str().ok());
             let old_cwd = std::env::current_dir().ok();
             let actual_cwd: Option<PathBuf> = old_cwd.as_ref().and_then(|_| {
-                [(*new_wp).cwd.clone(), home.map(PathBuf::from), Some(PathBuf::from("/"))]
+                [pane.cwd.clone(), home.map(PathBuf::from), Some(PathBuf::from("/"))]
                     .into_iter()
                     .flatten()
                     .find(|dir| std::env::set_current_dir(dir).is_ok())
@@ -566,20 +577,21 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             // The execvp() arguments, made before the fork as the child
             // must not allocate.
             let argvp: Vec<*const u8> =
-                (*new_wp).argv.iter().map(|arg| arg.as_ptr().cast()).chain(std::iter::once(null())).collect();
+                pane.argv.iter().map(|arg| arg.as_ptr().cast()).chain(std::iter::once(null())).collect();
 
             // Fork the new process.
-            (*new_wp).pid = fdforkpty(
+            pane.pid = fdforkpty(
                 ptm_fd(),
-                &raw mut (*new_wp).fd,
-                (*new_wp).tty.as_mut_ptr(),
+                &raw mut pane.fd,
+                pane.tty.as_mut_ptr(),
                 null_mut(),
                 &raw mut ws,
             );
-            if (*new_wp).pid == -1 {
+            if pane.pid == -1 {
                 let msg = format!("fork failed: {}", strerror(errno!()));
                 restore_cwd();
-                (*new_wp).fd = -1;
+                pane.fd = -1;
+                drop(pane);
                 if !sc.flags.intersects(SPAWN_RESPAWN) {
                     window_remove_pane(w, new_wp);
                 }
@@ -587,7 +599,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
                 return Err(msg);
             }
 
-            if (*new_wp).pid == 0 {
+            if pane.pid == 0 {
                 let mut now: termios = zeroed();
 
                 // Child process. Set PWD to the working directory.
@@ -628,7 +640,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
 
                 // If given multiple arguments, use execvp(), with the
                 // pointers made before the fork.
-                if (*new_wp).argv.len() > 1 {
+                if pane.argv.len() > 1 {
                     execvp(argvp[0].cast(), argvp.as_ptr().cast());
                     _exit(1);
                 }
@@ -637,10 +649,10 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
                 // shell.
                 let shell = {
                     use std::os::unix::ffi::OsStrExt;
-                    (*new_wp).shell.as_deref().unwrap().as_os_str().as_bytes()
+                    pane.shell.as_deref().unwrap().as_os_str().as_bytes()
                 };
                 let shell_c = CString::new(shell).unwrap();
-                if let [tmp] = (*new_wp).argv.as_slice() {
+                if let [tmp] = pane.argv.as_slice() {
                     let tmp = tmp.as_ptr();
                     let argv0 = shell_argv0(shell, false);
                     execl(
@@ -665,7 +677,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
                 // Move the child process into a new cgroup for systemd-oomd
                 // isolation.
                 let mut cg_cause: *mut u8 = null_mut();
-                if (systemd_move_pid_to_new_cgroup((*new_wp).pid, &raw mut cg_cause) < 0) {
+                if (systemd_move_pid_to_new_cgroup(pane.pid, &raw mut cg_cause) < 0) {
                     log_debug!(
                         "{}: moving pane to new cgroup failed: {}",
                         function_name!(),
@@ -678,14 +690,16 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
 
         #[cfg(feature = "utempter")]
         {
-            if !(*new_wp).flags.intersects(window_pane_flags::PANE_EMPTY) {
-                let cp = CString::new(format!("tmux({}).%{}", std::process::id(), (*new_wp).id)).unwrap();
-                utempter_add_record((*new_wp).fd, cp.as_ptr());
+            if !pane.flags.intersects(window_pane_flags::PANE_EMPTY) {
+                let cp = CString::new(format!("tmux({}).%{}", std::process::id(), pane.id)).unwrap();
+                utempter_add_record(pane.fd, cp.as_ptr());
                 kill(std::process::id() as i32, SIGCHLD);
             }
         }
 
-        (*new_wp).flags &= !WindowPaneFlags::PANE_EXITED;
+        pane.flags &= !WindowPaneFlags::PANE_EXITED;
+
+        drop(pane);
 
         sigprocmask(SIG_SETMASK, &raw mut oldset, null_mut());
         window_pane_set_event(new_wp);
@@ -694,12 +708,12 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         spawn_fire_pane_created(sc, new_wp);
 
         if sc.flags.intersects(SPAWN_RESPAWN) {
-            return Ok(NonNull::new(new_wp).unwrap());
+            return Ok(new_wp);
         }
         let notify = i32::from(!sc.flags.intersects(SPAWN_NONOTIFY));
         if sc.flags.intersects(SpawnFlags::SPAWN_MODAL) {
             // The pane active now is active again when the modal one goes.
-            let pane = PaneId((*new_wp).id);
+            let pane = new_wp;
             with_window_mut(w, |w| {
                 w.state.modal_last = w.state.active;
                 w.state.modal = Some(pane);
@@ -716,7 +730,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
             events_fire_window("window-layout-changed", w);
         }
 
-        Ok(NonNull::new(new_wp).unwrap())
+        Ok(new_wp)
     }
 }
 
@@ -832,25 +846,28 @@ pub fn spawn_draw_editor_waiting(s: &mut Screen, editor: Option<Editor>) {
 /// The editor in pane `wp`, the pane of an [`Editor`] if it is still
 /// there, is done without telling anyone (`spawn_cancel_editor`): its
 /// file still goes when it does.
-pub fn spawn_cancel_editor(wp: Option<&mut WindowPane>) {
-    if let Some(es) = wp.and_then(|wp| wp.editor.as_mut()) {
-        es.done = None;
-    }
+pub fn spawn_cancel_editor(wp: PaneId) {
+    with_pane_mut(wp, |wp| {
+        if let Some(es) = wp.editor.as_mut() {
+            es.done = None;
+        }
+    });
 }
 
 /// The editor of pane `wp` is done, because its process exited or the
 /// pane goes (`spawn_editor_finish`). With exit status 0 its text is
 /// passed on, else None. The file is removed.
-pub fn spawn_editor_finish(wp: &mut WindowPane) {
-    let Some(es) = wp.editor.take() else {
+pub fn spawn_editor_finish(wp: PaneId) {
+    let taken = with_pane_mut(wp, |wp| wp.editor.take().map(|es| (es, wp.flags, wp.status))).flatten();
+    let Some((es, flags, pane_status)) = taken else {
         return;
     };
     let mut status = 128 + SIGHUP;
-    if wp.flags.intersects(WindowPaneFlags::PANE_STATUSREADY) {
-        if WIFEXITED(wp.status) {
-            status = WEXITSTATUS(wp.status);
-        } else if WIFSIGNALED(wp.status) {
-            status = WTERMSIG(wp.status) + 128;
+    if flags.intersects(WindowPaneFlags::PANE_STATUSREADY) {
+        if WIFEXITED(pane_status) {
+            status = WEXITSTATUS(pane_status);
+        } else if WIFSIGNALED(pane_status) {
+            status = WTERMSIG(pane_status) + 128;
         }
     }
     if let Some(done) = es.done {
@@ -923,10 +940,11 @@ pub unsafe fn spawn_editor(c: Option<ClientId>, buf: &[u8], done: EditorDone) ->
             let _ = std::fs::remove_file(&es.path);
             return None;
         };
-        let wp = wp.as_ptr();
-        (*(*wp).options).set_number("remain-on-exit", 0);
-        (*wp).editor = Some(es);
-        Some(Editor { pane: PaneId((*wp).id), pid: (*wp).pid })
+        (*pane_options(wp)).set_number("remain-on-exit", 0);
+        with_pane_mut(wp, |p| {
+            p.editor = Some(es);
+            Editor { pane: wp, pid: p.pid }
+        })
     }
 }
 
