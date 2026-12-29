@@ -344,7 +344,7 @@ unsafe fn redraw_get_default_border_style(d: &mut DrawCtx, c: &Client) -> (GridC
         }
         let s = client_get_session(c);
         let oo = (*d.w).options;
-        let ft = format_create_defaults(null_mut(), Some(c), s, (*s).curw_id(), null_mut());
+        let ft = format_create_defaults(null_mut(), Some(c), session_ptr_id(s), (*s).curw_id(), null_mut());
         let mut gc = GRID_DEFAULT_CELL;
         style_add(&mut gc, oo, "pane-border-style", Some(&ft));
         let lines = PaneLines::try_from(options_get_number(oo, "pane-border-lines") as i32).unwrap_or_default();

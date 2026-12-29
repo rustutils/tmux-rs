@@ -120,14 +120,14 @@ pub unsafe fn window_client_build(
                 };
 
                 if let Some(filter) = filter {
-                    let cp = format_single(null_mut(), filter, Some(c), null_mut(), None, null_mut());
+                    let cp = format_single(null_mut(), filter, Some(c), None, None, null_mut());
                     if !format_true(cp.as_slice()) {
                         return None;
                     }
                 }
 
                 let text =
-                    format_single(null_mut(), data.format.to_bytes(), Some(c), null_mut(), None, null_mut());
+                    format_single(null_mut(), data.format.to_bytes(), Some(c), None, None, null_mut());
                 Some((item, c.name.clone(), text))
             });
             let Some(Some((item, name, text))) = line else {
@@ -152,7 +152,7 @@ unsafe fn window_client_draw_info(c: &Client, w: &mut PenWriter<'_>, sx: u32, sy
         let (cx, cy) = (w.screen().cx, w.screen().cy);
         let win = winlink_window(session_curw_id(client_session(c)));
 
-        let mut ft = format_create_defaults(null_mut(), Some(c), null_mut(), None, null_mut());
+        let mut ft = format_create_defaults(null_mut(), Some(c), None, None, null_mut());
         let invalid = c.with_tty_term(|t| t.flags.contains(TermFlags::TERM_INVALIDMS));
         format_add!(&mut ft, "clipboard_invalid", "{}", invalid as i32);
 

@@ -405,7 +405,7 @@ pub unsafe fn server_destroy_pane(wp: *mut WindowPane, notify: i32) {
                 // The option may hold bytes that are not UTF-8, which
                 // are expanded and drawn as they are. The expansion
                 // reads the pane, so no writer is held over it.
-                let expanded = format_single(null_mut(), s.to_bytes(), None, null_mut(), None, wp);
+                let expanded = format_single(null_mut(), s.to_bytes(), None, None, None, wp);
                 let mut w = pen.writer(&mut (*wp).term.base);
                 format_draw(&mut w, &GRID_DEFAULT_CELL, sx, expanded.as_slice(), None, false);
 

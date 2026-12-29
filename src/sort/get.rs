@@ -23,8 +23,8 @@ use crate::keys::codes::KEYC_MASK_MODIFIERS;
 use crate::links::Winlink;
 use crate::paste::PasteBuffer;
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, ClientFlag, ClientId};
-use crate::server::state::each_client;
-use crate::session::{Session, SessionId, sessions_iter};
+use crate::server::state::{each_client, live_session_ids, with_session};
+use crate::session::{Session, SessionId, session_windows};
 use crate::sort::{
     BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria, WinlinkKey, sort_by,
     would_window_tree_swap,
@@ -70,31 +70,23 @@ pub fn sort_get_clients(criteria: &SortCriteria) -> Vec<ClientId> {
 }
 
 /// The sort key of a session.
-///
-/// # Safety
-/// `s` must be a valid session.
-unsafe fn session_key(s: *mut Session) -> SessionKey {
-    unsafe {
-        SessionKey {
-            id: (*s).id,
-            name: (*s).name.to_string(),
-            creation: (*s).creation_time,
-            activity: (*s).activity_time,
-        }
+fn session_key(s: &Session) -> SessionKey {
+    SessionKey {
+        id: s.id,
+        name: s.name.to_string(),
+        creation: s.creation_time,
+        activity: s.activity_time,
     }
 }
 
 /// Sessions, by name unless sorted otherwise.
-///
-/// # Safety
-/// The session registry must hold valid sessions.
-pub unsafe fn sort_get_sessions(criteria: &SortCriteria) -> Vec<SessionId> {
-    unsafe {
-        let mut l: Vec<(SessionKey, SessionId)> =
-            sessions_iter().map(|s| (session_key(s), (*s).sid())).collect();
-        sort_by(&mut l, criteria, |(key, _)| key);
-        l.into_iter().map(|(_, s)| s).collect()
-    }
+pub fn sort_get_sessions(criteria: &SortCriteria) -> Vec<SessionId> {
+    let mut l: Vec<(SessionKey, SessionId)> = live_session_ids()
+        .into_iter()
+        .filter_map(|id| with_session(id, |s| (session_key(s), id)))
+        .collect();
+    sort_by(&mut l, criteria, |(key, _)| key);
+    l.into_iter().map(|(_, s)| s).collect()
 }
 
 /// The panes of a window, in layout order unless sorted otherwise.
@@ -182,10 +174,10 @@ unsafe fn sort_winlinks(
 /// unless sorted otherwise.
 ///
 /// # Safety
-/// The session registry must hold valid sessions.
+/// The windows of the sessions must be valid or gone.
 pub unsafe fn sort_get_winlinks(criteria: &SortCriteria) -> Vec<Winlink> {
     unsafe {
-        let all: Vec<Winlink> = sessions_iter().flat_map(|s| (*s).windows()).collect();
+        let all: Vec<Winlink> = live_session_ids().into_iter().flat_map(|s| session_windows(Some(s))).collect();
         sort_winlinks(all.into_iter(), criteria)
     }
 }
@@ -193,12 +185,9 @@ pub unsafe fn sort_get_winlinks(criteria: &SortCriteria) -> Vec<Winlink> {
 /// The winlinks of one session, by index unless sorted otherwise.
 ///
 /// # Safety
-/// `s` must be a valid session.
-pub unsafe fn sort_get_winlinks_session(s: *mut Session, criteria: &SortCriteria) -> Vec<Winlink> {
-    unsafe {
-        let all = (*s).windows();
-        sort_winlinks(all.into_iter(), criteria)
-    }
+/// The windows of the session must be valid or gone.
+pub unsafe fn sort_get_winlinks_session(s: SessionId, criteria: &SortCriteria) -> Vec<Winlink> {
+    unsafe { sort_winlinks(session_windows(Some(s)).into_iter(), criteria) }
 }
 
 /// A key binding and the name of the table it is in.

@@ -21,14 +21,14 @@
 //! should see it. The text and the rules for who gets what follow tmux
 //! 3.8's control-notify.c.
 
-use std::ptr::{NonNull, null_mut};
+use std::ptr::{null_mut};
 
 use crate::control::control_notify_write;
 use crate::events::{Payload, Sink, events_add_sink};
 use crate::format::{FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand};
 use crate::server::client::{Client, ClientFlag, ClientId, client_get_session, client_session};
 use crate::server::state::{each_client, with_client, with_client_mut};
-use crate::session::session_from_id;
+use crate::session::{session_from_id, session_ptr_id};
 use crate::window::{
     Window, WindowId, window_active_pane, window_from_id, winlink_find_by_window,
     winlink_find_by_window_id, winlink_window,
@@ -204,7 +204,7 @@ unsafe fn control_notify_layout_changed(w: *mut Window) {
                 let wl = winlink_find_by_window((*s).sid(), WindowId((*w).id))?;
                 // The control client made the tree, so it picks the layout format.
                 let mut ft = format_create(Some(c), null_mut(), FORMAT_NONE, FormatFlags::empty());
-                format_defaults(&mut ft, Some(c), NonNull::new(s), Some(wl.id), None);
+                format_defaults(&mut ft, Some(c), session_ptr_id(s), Some(wl.id), None);
                 Some(format_expand(&ft, TEMPLATE))
             });
             if let Some(Some(cp)) = line {

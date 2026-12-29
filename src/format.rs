@@ -20,7 +20,7 @@ use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
-use crate::server::state::{each_client, live_session_count, next_session_id, with_client, with_client_opt};
+use crate::server::state::{each_client, live_session_count, next_session_id, session_handle, with_client, with_client_opt};
 use crate::cfg::CFG_FILES;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::queue::{CmdqItem, ItemId, cmdq_client_id, cmdq_get_event, cmdq_get_target, cmdq_merge_formats, cmdq_target_client_id, item_from_id};
@@ -37,14 +37,9 @@ use crate::osdep::{osdep_get_cwd, osdep_get_name};
 use crate::paste::{PasteBuffer, paste_get_top};
 use crate::proc::proc_get_peer_uid;
 use crate::screen::Screen;
-use crate::server::client::{
-    Client, ClientFlag, ClientId, client_get_last_session, client_get_session,
-    server_client_is_default_key_table,
-};
+use crate::server::client::{Client, ClientFlag, ClientId, client_get_last_session, client_session, server_client_is_default_key_table};
 use crate::server::{MARKED_PANE, server_check_marked};
-use crate::session::{
-    Session, SessionId, session_alive, session_from_id,
-};
+use crate::session::{SessionId, session_alive, session_curw_id, session_from_id, session_ptr_id};
 use crate::status::status_get_range;
 use crate::style::style_add;
 use crate::timestamp::Timestamp;
@@ -664,7 +659,7 @@ pub unsafe fn format_single(
     item: *mut CmdqItem,
     fmt: &[u8],
     c: Option<&Client>,
-    s: *mut Session,
+    s: Option<SessionId>,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
 ) -> Vec<u8> {
@@ -689,7 +684,7 @@ pub unsafe fn format_single_from_state(
             item,
             &fmt[..end],
             c,
-            (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()),
+            session_ptr_id((*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())),
             (*fs).wl,
             (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()),
         )
@@ -705,7 +700,7 @@ pub unsafe fn format_single_from_target(item: *mut CmdqItem, fmt: &[u8]) -> Vec<
                 item,
                 fmt,
                 tc,
-                (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()),
+                session_ptr_id((*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())),
                 (*fs).wl,
                 (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()),
             )
@@ -717,7 +712,7 @@ pub unsafe fn format_single_from_target(item: *mut CmdqItem, fmt: &[u8]) -> Vec<
 pub unsafe fn format_create_defaults(
     item: *mut CmdqItem,
     c: Option<&Client>,
-    s: *mut Session,
+    s: Option<SessionId>,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
 ) -> FormatTree {
@@ -729,7 +724,7 @@ pub unsafe fn format_create_defaults(
         } else {
             format_create(None, item, FORMAT_NONE, FormatFlags::empty())
         };
-        format_defaults(&mut ft, c, NonNull::new(s), wl, NonNull::new(wp));
+        format_defaults(&mut ft, c, s, wl, NonNull::new(wp));
         ft
     }
 }
@@ -740,7 +735,7 @@ pub unsafe fn format_create_from_state(
     c: Option<&Client>,
     fs: *mut CmdFindState,
 ) -> FormatTree {
-    unsafe { format_create_defaults(item, c, (*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), (*fs).wl, (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())) }
+    unsafe { format_create_defaults(item, c, (*fs).s, (*fs).wl, (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut())) }
 }
 
 /// Create and add defaults using target.
@@ -756,12 +751,13 @@ pub unsafe fn format_create_from_target(item: *mut CmdqItem) -> FormatTree {
 pub unsafe fn format_defaults(
     ft: &mut FormatTree,
     c: Option<&Client>,
-    s: Option<NonNull<Session>>,
+    s: Option<SessionId>,
     wl: Option<WinlinkId>,
     wp: Option<NonNull<WindowPane>>,
 ) {
     unsafe {
-        let mut s = opt_as_ptr(s);
+        // A session that has been freed counts as none.
+        let mut s = s.filter(|&id| session_handle(id).is_some());
         let mut wl = wl.and_then(winlink_get);
         let mut wp = opt_as_ptr(wp);
 
@@ -772,8 +768,8 @@ pub unsafe fn format_defaults(
         } else {
             log_debug!("{}: c=none", function_name!());
         }
-        if !s.is_null() {
-            log_debug!("{}: s=${}", function_name!(), (*s).id);
+        if let Some(s) = s {
+            log_debug!("{}: s=${}", function_name!(), s.0);
         } else {
             log_debug!("{}: s=none", function_name!());
         }
@@ -789,8 +785,8 @@ pub unsafe fn format_defaults(
         }
 
         if let Some(c) = c
-            && !s.is_null()
-            && client_get_session(c) != s
+            && s.is_some()
+            && client_session(c) != s
         {
             log_debug!("{}: session does not match", function_name!());
         }
@@ -799,19 +795,19 @@ pub unsafe fn format_defaults(
             FormatType::Pane
         } else if wl.is_some() {
             FormatType::Window
-        } else if !s.is_null() {
+        } else if s.is_some() {
             FormatType::Session
         } else {
             FormatType::Unknown
         };
 
-        if s.is_null()
+        if s.is_none()
             && let Some(c) = c
         {
-            s = client_get_session(c);
+            s = client_session(c);
         }
-        if wl.is_none() && !s.is_null() {
-            wl = (*s).curw();
+        if wl.is_none() {
+            wl = session_curw_id(s).and_then(winlink_get);
         }
         if wp.is_null()
             && let Some(wl) = wl
@@ -823,8 +819,8 @@ pub unsafe fn format_defaults(
         if let Some(c) = c {
             format_defaults_client(ft, c);
         }
-        if !s.is_null() {
-            format_defaults_session(ft, s);
+        if s.is_some() {
+            ft.s = s;
         }
         if let Some(wl) = wl {
             format_defaults_winlink(ft, wl);
@@ -839,22 +835,12 @@ pub unsafe fn format_defaults(
     }
 }
 
-/// Set default format keys for a session.
-pub unsafe fn format_defaults_session(ft: &mut FormatTree, s: *mut Session) {
-    unsafe {
-        ft.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
-    }
-}
-
 /// Set default format keys for a client.
-pub unsafe fn format_defaults_client(ft: &mut FormatTree, c: &Client) {
-    unsafe {
-        if ft.s.is_none() {
-            let s = client_get_session(c);
-            ft.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
-        }
-        ft.c = Some(c.id);
+pub fn format_defaults_client(ft: &mut FormatTree, c: &Client) {
+    if ft.s.is_none() {
+        ft.s = client_session(c);
     }
+    ft.c = Some(c.id);
 }
 
 /// Set default format keys for a window.

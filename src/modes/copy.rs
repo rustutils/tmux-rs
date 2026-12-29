@@ -70,7 +70,7 @@ use crate::events::events_fire_pane;
 use crate::format::env::format_engine_expand;
 use crate::links::WinlinkId;
 use crate::options::{Options, options_get_number, options_get_string};
-use crate::session::{SessionId, session_opt_ptr, session_options};
+use crate::session::{SessionId, session_options};
 
 pub static WINDOW_COPY_MODE: WindowMode = WindowMode {
     name: "copy-mode",
@@ -486,7 +486,7 @@ impl WindowCopyModeData {
             let expand = |i: u32| {
                 let a = args_string(wargs, i)?;
                 let expanded =
-                    self.lend(|| with_client_opt(c, |c| format_single(null_mut(), a.to_bytes(), c, session_opt_ptr(s), wl, wp)));
+                    self.lend(|| with_client_opt(c, |c| format_single(null_mut(), a.to_bytes(), c, s, wl, wp)));
                 Some(expanded)
             };
             let (copy_prefix, pipe_command) = match cmd {
@@ -571,7 +571,7 @@ impl WindowCopyModeData {
         }
         let text = unsafe {
             let wp = self.wp();
-            self.lend(|| format_single(null_mut(), arg, None, null_mut(), None, wp))
+            self.lend(|| format_single(null_mut(), arg, None, None, None, wp))
         };
         (!text.is_empty()).then_some(text)
     }

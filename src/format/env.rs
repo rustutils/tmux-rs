@@ -49,13 +49,10 @@ use crate::job::{JobFlag, JobId, job_free, job_run, job_with_input};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{ArrayKey, Options, OptionsEntry, options_parse_get};
-use crate::server::state::{client_exists, each_client, find_client, with_client, with_client_mut, with_client_opt};
-use crate::server::client::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_get_session,
-    server_client_get_cwd,
-};
+use crate::server::state::{client_exists, each_client, find_client, live_session_ids, session_handle, with_client, with_client_mut, with_client_opt, with_session};
+use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_session, server_client_get_cwd};
 use crate::server::fns::server_status_client;
-use crate::session::{Session, SessionId, session_from_id, sessions_iter};
+use crate::session::{SessionId, session_curw_id, session_options, session_windows};
 use crate::sort::get::{
     sort_get_clients, sort_get_panes_window, sort_get_sessions, sort_get_winlinks_session,
 };
@@ -389,12 +386,12 @@ unsafe fn format_lookup(ft: &FormatTree, key: &[u8], for_time: bool) -> Option<V
         if let Ok(name) = std::str::from_utf8(key) {
             let wp = ft.wp.and_then(|id| pane_from_id(id));
             let w = ft.w.and_then(|id| window_from_id(id));
-            let s = ft.s.and_then(|id| session_from_id(id));
+            let s = session_options(ft.s);
             let found = options_parse_get(&*GLOBAL_OPTIONS, name, false)
                 .or_else(|| wp.and_then(|wp| options_parse_get(&*(*wp).options, name, false)))
                 .or_else(|| w.and_then(|w| options_parse_get(&*(*w).options, name, false)))
                 .or_else(|| options_parse_get(&*GLOBAL_W_OPTIONS, name, false))
-                .or_else(|| s.and_then(|s| options_parse_get(&*(*s).options, name, false)))
+                .or_else(|| s.and_then(|oo| options_parse_get(&*oo, name, false)))
                 .or_else(|| options_parse_get(&*GLOBAL_S_OPTIONS, name, false));
             if let Some((o, idx)) = found {
                 return Some(Value::Bytes(o.to_bytes(idx.as_ref(), true)));
@@ -421,9 +418,12 @@ unsafe fn format_lookup(ft: &FormatTree, key: &[u8], for_time: bool) -> Option<V
 
         if !for_time {
             // A session entry, even a removed one, hides the global one.
-            let s = ft.s.and_then(|id| session_from_id(id));
-            let value = match s.and_then(|s| (*s).environ.find(key)) {
-                Some(entry) => entry.value().map(<[u8]>::to_vec),
+            let found = ft
+                .s
+                .and_then(|s| with_session(s, |s| s.environ.find(key).map(|entry| entry.value().map(<[u8]>::to_vec))))
+                .flatten();
+            let value = match found {
+                Some(value) => value,
                 None => global_environ_value(key),
             };
             if let Some(value) = value {
@@ -438,15 +438,16 @@ unsafe fn format_lookup(ft: &FormatTree, key: &[u8], for_time: bool) -> Option<V
 /// of the window before or after a window in a `W:` loop.
 ///
 /// # Safety
-/// `nft` must be a valid tree, `s` a valid session.
-unsafe fn add_window_neighbour(nft: &mut FormatTree, wl: Winlink, s: *mut Session, prefix: &str) {
+/// The window of `wl` must be valid or gone. `curw` is the current
+/// window of the session.
+unsafe fn add_window_neighbour(nft: &mut FormatTree, wl: Winlink, curw: Option<WinlinkId>, prefix: &str) {
     unsafe {
         format_add!(nft, &format!("{prefix}_window_index"), "{}", wl.idx);
         format_add!(
             nft,
             &format!("{prefix}_window_active"),
             "{}",
-            i32::from(Some(wl.id) == (*s).curw_id())
+            i32::from(Some(wl.id) == curw)
         );
         let w = winlink_window(wl);
         if w.is_null() {
@@ -488,7 +489,7 @@ impl TreeEnv<'_> {
                     l.len()
                 }
                 SortedLoop::Windows => {
-                    let s = ft.s.and_then(|id| session_from_id(id))?;
+                    let s = ft.s.filter(|&s| session_handle(s).is_some())?;
                     let l: Vec<WinlinkId> = sort_get_winlinks_session(s, &crit).into_iter().map(|wl| wl.id).collect();
                     with_loop_lists(|lists| loop_list_store(&mut lists.winlinks, &l));
                     l.len()
@@ -539,9 +540,8 @@ impl TreeEnv<'_> {
         // registries and sort_get only hand out live entities.
         unsafe {
             let ft = self.ft();
-            let s = ft.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
             let wp = ft.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-            with_client_opt(ft.c, |c| format_defaults(nft, c, NonNull::new(s), ft.wl.map(|wl| wl.id), NonNull::new(wp)));
+            with_client_opt(ft.c, |c| format_defaults(nft, c, ft.s, ft.wl.map(|wl| wl.id), NonNull::new(wp)));
         }
     }
 
@@ -568,7 +568,7 @@ impl TreeEnv<'_> {
                     if global {
                         GLOBAL_S_OPTIONS
                     } else {
-                        ft.s.and_then(|id| session_from_id(id)).map_or(null_mut(), |s| (*s).options)
+                        session_options(ft.s).unwrap_or(null_mut())
                     }
                 } else if has(b'p') {
                     if global {
@@ -646,40 +646,36 @@ impl TreeEnv<'_> {
     /// `format_loop_environ`: the variables of the session (`s` or no
     /// flags), global (`g`) or client (`c`) environment.
     fn loop_environ(&self, flags: &[u8]) -> Vec<LoopChild<'_>> {
-        // SAFETY: the tree is valid (TreeEnv's invariant), and the
-        // registries and sort_get only hand out live entities.
-        unsafe {
-            let ft = self.ft();
-            let env: Option<Environ> = match flags {
-                b"" | b"s" => ft.s.and_then(|id| session_from_id(id)).map(|s| (*(*s).environ).clone()),
-                b"g" => {
-                    let mut copy = None;
-                    global_environ_change(|env| copy = Some(env.clone()));
-                    copy
-                }
-                b"c" => with_client_opt(ft.client, |c| c.map(|c| (*c.environ).clone())),
-                _ => None,
-            };
-            let Some(env) = env else {
-                return Vec::new();
-            };
-            let entries: Vec<&EnvironEntry> = env.iter().collect();
-            let n = entries.len();
-            let mut out = Vec::with_capacity(n);
-            for (i, entry) in entries.into_iter().enumerate() {
-                let mut nft = self.scoped_child();
-                format_add_bytes(&mut nft, b"environ_name", entry.name());
-                format_add_bytes(&mut nft, b"environ_value", entry.value().unwrap_or(b""));
-                format_add!(&mut nft, "environ_hidden", "{}", i32::from(entry.is_hidden()));
-                format_add!(&mut nft, "environ_removed", "{}", i32::from(entry.value().is_none()));
-                format_add!(&mut nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
-                format_add!(&mut nft, "loop_index", "{i}");
-                self.scoped_defaults(&mut nft);
-                let message = format!("environment loop: {}", String::from_utf8_lossy(entry.name()));
-                out.push(TreeEnv::child(nft, false, message));
+        let ft = self.ft();
+        let env: Option<Environ> = match flags {
+            b"" | b"s" => ft.s.and_then(|s| with_session(s, |s| (*s.environ).clone())),
+            b"g" => {
+                let mut copy = None;
+                global_environ_change(|env| copy = Some(env.clone()));
+                copy
             }
-            out
+            b"c" => with_client_opt(ft.client, |c| c.map(|c| (*c.environ).clone())),
+            _ => None,
+        };
+        let Some(env) = env else {
+            return Vec::new();
+        };
+        let entries: Vec<&EnvironEntry> = env.iter().collect();
+        let n = entries.len();
+        let mut out = Vec::with_capacity(n);
+        for (i, entry) in entries.into_iter().enumerate() {
+            let mut nft = self.scoped_child();
+            format_add_bytes(&mut nft, b"environ_name", entry.name());
+            format_add_bytes(&mut nft, b"environ_value", entry.value().unwrap_or(b""));
+            format_add!(&mut nft, "environ_hidden", "{}", i32::from(entry.is_hidden()));
+            format_add!(&mut nft, "environ_removed", "{}", i32::from(entry.value().is_none()));
+            format_add!(&mut nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
+            format_add!(&mut nft, "loop_index", "{i}");
+            self.scoped_defaults(&mut nft);
+            let message = format!("environment loop: {}", String::from_utf8_lossy(entry.name()));
+            out.push(TreeEnv::child(nft, false, message));
         }
+        out
     }
 }
 
@@ -714,10 +710,12 @@ impl FormatEnv for TreeEnv<'_> {
         // registries only hand out live sessions and windows.
         unsafe {
             match kind {
-                NameKind::Session => Some(sessions_iter().any(|s| (*s).name.as_bytes() == name)),
+                NameKind::Session => Some(
+                    live_session_ids().into_iter().any(|s| with_session(s, |s| s.name.as_bytes() == name) == Some(true)),
+                ),
                 NameKind::Window => {
-                    let s = self.ft().s.and_then(|id| session_from_id(id))?;
-                    Some((*s).windows().into_iter().any(|wl| {
+                    let s = self.ft().s.filter(|&s| session_handle(s).is_some())?;
+                    Some(session_windows(Some(s)).into_iter().any(|wl| {
                         let w = winlink_window(wl);
                         !w.is_null() && (*w).name.as_deref().unwrap_or("").as_bytes() == name
                     }))
@@ -848,17 +846,16 @@ impl LoopItem<'_> {
         unsafe {
             let ft = self.parent;
             let (i, n) = (self.index, self.count);
-            let s_parent = ft.s.and_then(|id| session_from_id(id));
             let (nft, active, message) = match self.kind {
                 SortedLoop::Sessions => {
-                    let s = with_loop_lists(|l| l.sessions.get(i).copied()).and_then(|id| session_from_id(id));
-                    let current = with_client_opt(ft.c, |c| c.map_or(null_mut(), |c| client_get_session(c)));
+                    let s = with_loop_lists(|l| l.sessions.get(i).copied()).filter(|&s| session_handle(s).is_some());
+                    let current = with_client_opt(ft.c, |c| c.and_then(client_session));
                     let mut nft = with_client_opt(ft.client, |c| format_create(c, item_of(ft.item), FORMAT_NONE, ft.flags));
                     format_add!(&mut nft, "loop_index", "{i}");
                     format_add!(&mut nft, "loop_last_flag", "{}", i32::from(i + 1 == n));
-                    with_client_opt(ft.c, |c| format_defaults(&mut nft, c, s.and_then(NonNull::new), None, None));
-                    let active = s.is_some_and(|s| !current.is_null() && (*s).id == (*current).id);
-                    let message = s.map_or(String::new(), |s| format!("session loop: ${}", (*s).id));
+                    with_client_opt(ft.c, |c| format_defaults(&mut nft, c, s, None, None));
+                    let active = s.is_some() && s == current;
+                    let message = s.map_or(String::new(), |s| format!("session loop: ${}", s.0));
                     (nft, active, message)
                 }
                 SortedLoop::Windows => {
@@ -869,8 +866,8 @@ impl LoopItem<'_> {
                     let wl = wl.and_then(winlink_get);
                     let prev = prev.and_then(winlink_get);
                     let next = next.and_then(winlink_get);
-                    let s = s_parent.unwrap_or(null_mut());
-                    let curw = if s.is_null() { None } else { (*s).curw_id() };
+                    let s = ft.s.filter(|&s| session_handle(s).is_some());
+                    let curw = session_curw_id(s);
                     let w = wl.map_or(null_mut(), |wl| winlink_window(wl));
                     let tag = if w.is_null() { FORMAT_NONE } else { FORMAT_WINDOW as i32 | (*w).id as i32 };
                     let mut nft = with_client_opt(ft.client, |c| format_create(c, item_of(ft.item), tag, ft.flags));
@@ -880,15 +877,15 @@ impl LoopItem<'_> {
                     let before = next.is_some_and(|p| Some(p.id) == curw);
                     format_add!(&mut nft, "window_after_active", "{}", i32::from(after));
                     format_add!(&mut nft, "window_before_active", "{}", i32::from(before));
-                    if !s.is_null() {
+                    if s.is_some() {
                         if let Some(next) = next {
-                            add_window_neighbour(&mut nft, next, s, "next");
+                            add_window_neighbour(&mut nft, next, curw, "next");
                         }
                         if let Some(prev) = prev {
-                            add_window_neighbour(&mut nft, prev, s, "prev");
+                            add_window_neighbour(&mut nft, prev, curw, "prev");
                         }
                     }
-                    with_client_opt(ft.c, |c| format_defaults(&mut nft, c, NonNull::new(s), wl.map(|wl| wl.id), None));
+                    with_client_opt(ft.c, |c| format_defaults(&mut nft, c, s, wl.map(|wl| wl.id), None));
                     let active = wl.is_some_and(|wl| Some(wl.id) == curw);
                     let message = match wl {
                         Some(wl) if !w.is_null() => format!("window loop: {} @{}", wl.idx, (*w).id),
@@ -907,7 +904,7 @@ impl LoopItem<'_> {
                         format_defaults(
                             &mut nft,
                             c,
-                            s_parent.and_then(NonNull::new),
+                            ft.s,
                             ft.wl.map(|wl| wl.id),
                             wp.and_then(NonNull::new),
                         );
@@ -928,7 +925,7 @@ impl LoopItem<'_> {
                         format_defaults(
                             &mut nft,
                             c,
-                            s_parent.and_then(NonNull::new),
+                            ft.s,
                             ft.wl.map(|wl| wl.id),
                             wp.and_then(NonNull::new),
                         );

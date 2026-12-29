@@ -58,7 +58,7 @@ use crate::options::{
 };
 use crate::server::CURRENT_TIME;
 use crate::server::client::{ClientId};
-use crate::session::session_from_id;
+use crate::session::{session_from_id, session_ptr_id};
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::window::{pane_from_id, winlink_window};
 use crate::server::state::{client_exists, with_client_opt};
@@ -93,7 +93,7 @@ unsafe fn hooks_parse(hd: &HookData, fs: &CmdFindState, value: &str) -> CmdParse
         let s = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         let expanded = with_client_opt(hd.client, |c| {
-            let mut ft = format_create_defaults(null_mut(), c, s, fs.wl, wp);
+            let mut ft = format_create_defaults(null_mut(), c, session_ptr_id(s), fs.wl, wp);
             format_merge(&mut ft, &hd.formats);
             format_expand(&ft, value.as_bytes())
         });

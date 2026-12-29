@@ -1299,7 +1299,7 @@ pub(crate) unsafe fn filter_true(
     };
     unsafe {
         let mut ft = with_client_opt(cmdq_client_id(item), |c| format_create(c, item, FORMAT_NONE, FormatFlags::empty()));
-        format_defaults(&mut ft, None, NonNull::new(s), wl, NonNull::new(wp));
+        format_defaults(&mut ft, None, session_ptr_id(s), wl, NonNull::new(wp));
         let expanded = format_expand(&ft, filter.to_bytes());
         format_true(expanded.as_slice())
     }
@@ -1327,7 +1327,7 @@ pub(crate) unsafe fn print_created(
     unsafe {
         // The client is lent only to expand: printing writes to the
         // item's client, which may be the same one.
-        let cp = with_client_opt(tc, |tc| format_single(item, template.unwrap_or(CREATED_TEMPLATE), tc, s, wl, wp));
+        let cp = with_client_opt(tc, |tc| format_single(item, template.unwrap_or(CREATED_TEMPLATE), tc, session_ptr_id(s), wl, wp));
         cmdq_print_bytes(item, cp.as_slice());
     }
 }

@@ -50,7 +50,7 @@ use crate::server::client::ClientId;
 use crate::server::fns::{
     server_redraw_window, server_redraw_window_borders, server_status_window, server_unzoom_window,
 };
-use crate::session::{Session, SessionId, session_from_id};
+use crate::session::{Session, SessionId, session_from_id, session_ptr_id};
 use crate::style::style_apply;
 use crate::window::border::{CELL_BORDERS, PaneStatus};
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
@@ -186,7 +186,7 @@ unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
         if s.is_null() {
             return;
         }
-        let expanded = format_single(null_mut(), format.to_bytes(), None, s, wl, wp);
+        let expanded = format_single(null_mut(), format.to_bytes(), None, session_ptr_id(s), wl, wp);
         let bytes = expanded.as_slice();
         if !bytes.is_empty() {
             w.cursor_to(area.x, area.y);
@@ -217,7 +217,7 @@ unsafe fn panes_draw_number(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
         } else {
             "display-panes-colour"
         };
-        let ft = format_create_defaults(null_mut(), None, s, wl, wp);
+        let ft = format_create_defaults(null_mut(), None, session_ptr_id(s), wl, wp);
         let mut fgc = GRID_DEFAULT_CELL;
         style_apply(&mut fgc, oo, name, Some(&ft));
         let mut bgc = GRID_DEFAULT_CELL;
@@ -332,7 +332,7 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
         // The border style is the mode pane's window's, expanded for
         // the target's session.
         let curw = if s.is_null() { None } else { (*s).curw_id() };
-        let ft = format_create_defaults(null_mut(), None, s, curw, mode_wp);
+        let ft = format_create_defaults(null_mut(), None, session_ptr_id(s), curw, mode_wp);
         let mut border_gc = GRID_DEFAULT_CELL;
         style_apply(&mut border_gc, (*window_pane_window(mode_wp)).options, "display-panes-border-style", Some(&ft));
         for (x, y, kind) in BorderMap::build(&cells, &panes, status, scale).cells() {

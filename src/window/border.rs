@@ -23,6 +23,7 @@ use crate::window::{
     Window, WindowPane, window_active_pane, window_pane_get_pane_lines, window_pane_index,
     window_pane_window, winlink_window,
 };
+use crate::session::session_ptr_id;
 
 /// Cell positions.
 #[repr(i32)]
@@ -207,7 +208,7 @@ pub unsafe fn window_pane_get_border_style(wp: *mut WindowPane, c: &Client) -> G
             (&raw mut (*wp).border_gc_set, &raw mut (*wp).border_gc, "pane-border-style")
         };
         if *flag == 0 {
-            let ft = format_create_defaults(null_mut(), Some(c), s, (*s).curw_id(), wp);
+            let ft = format_create_defaults(null_mut(), Some(c), session_ptr_id(s), (*s).curw_id(), wp);
             style_apply(&mut *saved, (*wp).options, option, Some(&ft));
             *flag = 1;
         }
@@ -240,7 +241,7 @@ pub unsafe fn window_make_pane_status(
             (FORMAT_PANE | (*wp).id) as i32,
             FormatFlags::FORMAT_STATUS,
         );
-        format_defaults(&mut ft, Some(c), NonNull::new(s), (*s).curw_id(), NonNull::new(wp));
+        format_defaults(&mut ft, Some(c), session_ptr_id(s), (*s).curw_id(), NonNull::new(wp));
 
         let fmt = options_get_string((*wp).options, "pane-border-format");
         let expanded = format_expand_time(&ft, fmt.to_bytes());

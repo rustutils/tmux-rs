@@ -379,22 +379,16 @@ fn session_neighbour(l: &[SessionId], s: SessionId, forward: bool) -> Option<Ses
 /// around. This is `s` itself when it is the only session.
 ///
 /// None when `s` is none or not alive.
-///
-/// # Safety
-/// The session registry must hold valid sessions.
-pub unsafe fn session_next_session(s: Option<SessionId>, criteria: &SortCriteria) -> Option<SessionId> {
-    unsafe { session_neighbour(&sort_get_sessions(criteria), s.filter(|&s| session_is_alive(s))?, true) }
+pub fn session_next_session(s: Option<SessionId>, criteria: &SortCriteria) -> Option<SessionId> {
+    session_neighbour(&sort_get_sessions(criteria), s.filter(|&s| session_is_alive(s))?, true)
 }
 
 /// Find the previous session in the order `criteria` sorts them, wrapping
 /// around. This is `s` itself when it is the only session.
 ///
 /// None when `s` is none or not alive.
-///
-/// # Safety
-/// The session registry must hold valid sessions.
-pub unsafe fn session_previous_session(s: Option<SessionId>, criteria: &SortCriteria) -> Option<SessionId> {
-    unsafe { session_neighbour(&sort_get_sessions(criteria), s.filter(|&s| session_is_alive(s))?, false) }
+pub fn session_previous_session(s: Option<SessionId>, criteria: &SortCriteria) -> Option<SessionId> {
+    session_neighbour(&sort_get_sessions(criteria), s.filter(|&s| session_is_alive(s))?, false)
 }
 
 /// The ID of the session `s` points to, none when it is null. For the
@@ -402,13 +396,6 @@ pub unsafe fn session_previous_session(s: Option<SessionId>, criteria: &SortCrit
 ///
 /// # Safety
 /// `s` must be null or a valid session.
-/// The session `s` as a pointer, null for none or a freed one. For the
-/// code that has not moved to ids yet.
-/// The pointer is valid until the session is freed.
-pub fn session_opt_ptr(s: Option<SessionId>) -> *mut Session {
-    s.and_then(session_handle).map_or(null_mut(), |s| s.as_ptr())
-}
-
 /// The options of session `s`, or none without a session.
 pub fn session_options(s: Option<SessionId>) -> Option<*mut Options> {
     with_session(s?, |s| s.options)

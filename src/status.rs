@@ -456,7 +456,7 @@ pub unsafe fn status_message_redraw(id: ClientId) -> i32 {
             let (ax, aw) = status_message_area(c);
 
             let mut gc = GridCell::ZERO;
-            let mut ft = format_create_defaults(null_mut(), Some(c), null_mut(), None, null_mut());
+            let mut ft = format_create_defaults(null_mut(), Some(c), None, None, null_mut());
             style_apply(&mut gc, (*s).options, "message-style", Some(&ft));
 
             // With styles ignored, # is doubled so format_draw shows the

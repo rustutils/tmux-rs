@@ -402,7 +402,7 @@ impl ItemHost {
             let mut ft = with_client_opt(self.client, |c| format_create(c, self.item, FORMAT_NONE, flags));
             let s = e.session.and_then(|id| session_from_id(id)).and_then(NonNull::new);
             let wp = e.pane.and_then(|id| pane_from_id(id)).and_then(NonNull::new);
-            with_client_opt(e.client, |c| format_defaults(&mut ft, c, s, e.winlink, wp));
+            with_client_opt(e.client, |c| format_defaults(&mut ft, c, s.and_then(|s| session_ptr_id(s.as_ptr())), e.winlink, wp));
             ft
         }
     }
@@ -475,8 +475,7 @@ impl CmdHost for ItemHost {
     }
 
     fn sessions(&mut self, criteria: &SortCriteria) -> Vec<SessionId> {
-        // SAFETY: the registry holds valid sessions while a command runs.
-        unsafe { sort_get_sessions(criteria) }
+        sort_get_sessions(criteria)
     }
 
     fn winlinks(&mut self, session: Option<SessionId>, criteria: &SortCriteria) -> Vec<Winlink> {
@@ -485,7 +484,7 @@ impl CmdHost for ItemHost {
             match session {
                 None => sort_get_winlinks(criteria),
                 Some(id) => match session_from_id(id) {
-                    Some(s) => sort_get_winlinks_session(s, criteria),
+                    Some(s) => sort_get_winlinks_session((*s).sid(), criteria),
                     None => Vec::new(),
                 },
             }

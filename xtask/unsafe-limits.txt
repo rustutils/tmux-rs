@@ -27,7 +27,7 @@
 58 src/cmd/find.rs
 103 src/cmd/parse.rs
 62 src/cmd/queue.rs
-82 src/cmd/run.rs
+81 src/cmd/run.rs
 16 src/cmd.rs
 3 src/colour.rs
 6 src/control/notify.rs
@@ -37,8 +37,8 @@
 5 src/ffi.rs
 53 src/file.rs
 1 src/format/draw.rs
-39 src/format/env.rs
-68 src/format.rs
+38 src/format/env.rs
+64 src/format.rs
 16 src/hooks/monitor.rs
 12 src/hooks.rs
 8 src/input/keys.rs
@@ -85,8 +85,8 @@
 7 src/server/state.rs
 31 src/server.rs
 10 src/session/ops.rs
-59 src/session.rs
-16 src/sort/get.rs
+55 src/session.rs
+12 src/sort/get.rs
 10 src/spawn.rs
 34 src/status.rs
 4 src/style.rs

@@ -167,7 +167,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // Get the new session working directory.
         let cwd = match &op.spawn.cwd {
             Some(template) => {
-                let expanded = with_client_opt(c, |c| format_single(item, template, c, null_mut(), None, null_mut()));
+                let expanded = with_client_opt(c, |c| format_single(item, template, c, None, None, null_mut()));
                 path_from_bytes(expanded.as_slice())
             }
             None => server_client_get_cwd(c, null_mut()),
@@ -358,7 +358,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
         }
 
         if let Some(template) = op.cwd
-            && let Some(cwd) = with_client(c, |c| format_single(item, &template, Some(c), s, wl, wp))
+            && let Some(cwd) = with_client(c, |c| format_single(item, &template, Some(c), session_ptr_id(s), wl, wp))
         {
             (*s).cwd = Some(path_from_bytes(cwd.as_slice()));
         }

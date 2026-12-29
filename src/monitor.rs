@@ -33,7 +33,7 @@ pub use self::store::{
 use crate::format::{FormatFlags, FormatTree, format_create, format_defaults, format_expand};
 use crate::links::WinlinkId;
 use crate::server::client::Client;
-use crate::session::{SessionId, session_opt_ptr, session_windows};
+use crate::session::{SessionId, session_windows};
 use crate::window::{
     WindowPane, window_find_by_id, window_pane_find_by_id, window_pane_window, window_panes,
     winlink_window,
@@ -71,7 +71,7 @@ unsafe fn monitor_create_formats(
 ) -> FormatTree {
     unsafe {
         let mut ft = format_create(None, null_mut(), 0, FormatFlags::FORMAT_NOJOBS);
-        format_defaults(&mut ft, c, NonNull::new(session_opt_ptr(Some(s))), wl, NonNull::new(wp));
+        format_defaults(&mut ft, c, Some(s), wl, NonNull::new(wp));
         ft
     }
 }

@@ -186,7 +186,7 @@ unsafe fn window_tree_expand(
 ) -> Vec<u8> {
     unsafe {
         let mut ft = format_create(None, null_mut(), tag, FormatFlags::empty());
-        format_defaults(&mut ft, None, NonNull::new(s), wl, NonNull::new(wp));
+        format_defaults(&mut ft, None, session_ptr_id(s), wl, NonNull::new(wp));
         format_expand(&ft, format)
     }
 }
@@ -243,7 +243,7 @@ unsafe fn window_tree_filter_pane(
             return true;
         };
 
-        let cp = format_single(null_mut(), filter, None, s, Some(wl.id), wp);
+        let cp = format_single(null_mut(), filter, None, session_ptr_id(s), Some(wl.id), wp);
         format_true(cp.as_slice())
     }
 }
@@ -349,7 +349,7 @@ unsafe fn window_tree_build_session(
             Some(expanded),
         );
 
-        let winlink_list = sort_get_winlinks_session(s, sort_crit);
+        let winlink_list = sort_get_winlinks_session((*s).sid(), sort_crit);
         let n = winlink_list.len();
 
         let mut empty = 0;
@@ -568,7 +568,7 @@ unsafe fn window_tree_draw_session(
             }
             let win = winlink_window(wl);
             let mut ft = format_create(None, null_mut(), (FORMAT_WINDOW | (*win).id) as i32, FormatFlags::empty());
-            format_defaults(&mut ft, None, NonNull::new(s), Some(wl.id), None);
+            format_defaults(&mut ft, None, session_ptr_id(s), Some(wl.id), None);
             let src = &(*window_active_pane(win)).term.base;
             window_tree_draw_picture(w, &strip, at, (cx, cy), sy, (*win).options, &ft, src);
         }
@@ -612,7 +612,7 @@ unsafe fn window_tree_draw_window(
                 continue;
             }
             let mut ft = format_create(None, null_mut(), (FORMAT_PANE | (*wp).id) as i32, FormatFlags::empty());
-            format_defaults(&mut ft, None, NonNull::new(s), Some(wl.id), NonNull::new(wp));
+            format_defaults(&mut ft, None, session_ptr_id(s), Some(wl.id), NonNull::new(wp));
             window_tree_draw_picture(w, &strip, at, (cx, cy), sy, (*wp).options, &ft, &(*wp).term.base);
         }
     }
@@ -646,7 +646,7 @@ unsafe fn window_tree_draw_info(
         let mode_options = (*window_pane_window(window_pane_ptr(data.pane))).options;
 
         let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
-        format_defaults(&mut ft, None, sp, wl.map(|wl| wl.id), wp);
+        format_defaults(&mut ft, None, sp.and_then(|s| session_ptr_id(s.as_ptr())), wl.map(|wl| wl.id), wp);
         let rows = preview::info_rows(kind, sy);
         for (i, row) in rows.iter().enumerate() {
             let y = cy + i as u32;
@@ -826,11 +826,11 @@ unsafe fn window_tree_get_key(
         let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
         let (s, wl, wp) = window_tree_pull_item(item);
         if item.kind == Kind::Session {
-            format_defaults(&mut ft, None, s, None, None);
+            format_defaults(&mut ft, None, s.and_then(|s| session_ptr_id(s.as_ptr())), None, None);
         } else if item.kind == Kind::Window {
-            format_defaults(&mut ft, None, s, wl.map(|wl| wl.id), None);
+            format_defaults(&mut ft, None, s.and_then(|s| session_ptr_id(s.as_ptr())), wl.map(|wl| wl.id), None);
         } else {
-            format_defaults(&mut ft, None, s, wl.map(|wl| wl.id), wp);
+            format_defaults(&mut ft, None, s.and_then(|s| session_ptr_id(s.as_ptr())), wl.map(|wl| wl.id), wp);
         }
         format_add!(&mut ft, "line", "{line}");
 

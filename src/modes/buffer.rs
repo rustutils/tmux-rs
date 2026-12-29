@@ -31,7 +31,7 @@ use crate::modes::mode_tree::{ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallba
 use crate::paste::{paste_free, paste_get_name, paste_is_empty, paste_list, paste_replace};
 use crate::screen::write::PenWriter;
 use crate::server::client::ClientId;
-use crate::session::session_from_id;
+use crate::session::{session_from_id, session_ptr_id};
 use crate::sort::get::sort_buffers;
 use crate::sort::{SortCriteria, SortOrder};
 use crate::spawn;
@@ -125,7 +125,7 @@ unsafe fn window_buffer_build(
                 order: pb.order(),
             };
             let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
-            format_defaults(&mut ft, None, s, wl, wp);
+            format_defaults(&mut ft, None, s.and_then(|s| session_ptr_id(s.as_ptr())), wl, wp);
             format_defaults_paste_buffer(&mut ft, pb);
 
             if let Some(filter) = filter {
@@ -211,7 +211,7 @@ unsafe fn window_buffer_get_key(
 
         let mut ft = format_create(None, null_mut(), FORMAT_NONE, FormatFlags::empty());
         format_defaults(&mut ft, None, None, None, None);
-        format_defaults(&mut ft, None, s, wl, wp);
+        format_defaults(&mut ft, None, s.and_then(|s| session_ptr_id(s.as_ptr())), wl, wp);
         format_defaults_paste_buffer(&mut ft, pb);
         format_add!(&mut ft, "line", "{line}");
 
