@@ -74,8 +74,8 @@ use crate::server::client::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientInputRequest, client_from_id,
     client_get_session,
 };
-use crate::server::clients_iter;
 use crate::server::fns::{server_redraw_window_borders, server_status_window};
+use crate::server::state::{each_client, each_client_mut, with_client_mut};
 use crate::session::{session_from_id, session_has};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::tty::term::TtyCodeCode;
@@ -321,9 +321,7 @@ unsafe fn input_forget_requests(wp: *mut WindowPane) {
         };
         (*wp).term.parser.clear_requests();
         (*wp).request_timer = None;
-        for c in clients_iter() {
-            (*c).input_requests.retain(|r| r.pane != id);
-        }
+        each_client_mut(|c| c.input_requests.retain(|r| r.pane != id));
     }
 }
 
@@ -769,27 +767,27 @@ unsafe fn input_add_request(
     idx: i32,
 ) {
     unsafe {
-        let mut c: *mut Client = null_mut();
+        // The client used last, with when: the first of them on a tie.
+        let mut best: Option<(ClientId, crate::timestamp::Timestamp)> = None;
         if !wp.is_null() {
             let w = window_pane_window(wp);
-            for loop_ in clients_iter() {
-                if (*loop_).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
-                    continue;
+            each_client(|c| {
+                if c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+                    return;
                 }
-                if client_get_session(&*loop_).is_null()
-                    || !session_has(client_get_session(&*loop_), &*w)
-                {
-                    continue;
+                let s = client_get_session(c);
+                if s.is_null() || !session_has(s, &*w) {
+                    return;
                 }
-                if !(*loop_).tty_flags().intersects(TtyFlags::TTY_STARTED) {
-                    continue;
+                if !c.tty_flags().intersects(TtyFlags::TTY_STARTED) {
+                    return;
                 }
-                if c.is_null() || (*loop_).activity_time > (*c).activity_time {
-                    c = loop_;
+                if best.is_none_or(|(_, latest)| c.activity_time > latest) {
+                    best = Some((c.id, c.activity_time));
                 }
-            }
+            });
         }
-        let Some(pane) = pane_id_from_ptr(wp).filter(|_| !c.is_null()) else {
+        let Some((pane, (c, _))) = pane_id_from_ptr(wp).zip(best) else {
             // Nobody to ask. What waited only for this is sent.
             for reply in (*parser).cancel_request(id) {
                 input_write_reply(wp, &reply);
@@ -797,21 +795,23 @@ unsafe fn input_add_request(
             return;
         };
 
-        (*c).input_requests.push(ClientInputRequest {
-            pane,
-            id,
-            kind,
-            idx,
+        with_client_mut(c, |c| {
+            c.input_requests.push(ClientInputRequest {
+                pane,
+                id,
+                kind,
+                idx,
+            });
+            match kind {
+                RequestKind::Palette => {
+                    let query = format!("\x1b]4;{idx};?\x1b\\");
+                    c.with_tty(|tty| tty_puts(tty, query.as_bytes()));
+                }
+                RequestKind::Clipboard => {
+                    c.with_tty(|tty| tty_putcode_ss(tty, TtyCodeCode::Ms, b"", b"?"));
+                }
+            }
         });
-        match kind {
-            RequestKind::Palette => {
-                let query = format!("\x1b]4;{idx};?\x1b\\");
-                (*c).with_tty(|tty| tty_puts(tty, query.as_bytes()));
-            }
-            RequestKind::Clipboard => {
-                (*c).with_tty(|tty| tty_putcode_ss(tty, TtyCodeCode::Ms, b"", b"?"));
-            }
-        }
     }
 }
 
@@ -844,9 +844,7 @@ unsafe fn input_release(
             match item {
                 Released::Reply(reply) => input_write_reply(wp, &reply),
                 Released::Dropped { id } => {
-                    for c in clients_iter() {
-                        (*c).input_requests.retain(|r| r.pane != pane || r.id != id);
-                    }
+                    each_client_mut(|c| c.input_requests.retain(|r| r.pane != pane || r.id != id));
                 }
                 Released::Answered { idx, end, .. } => match answer {
                     Some(InputRequestData::Palette { c, .. }) => {
@@ -875,22 +873,33 @@ unsafe fn input_release(
 /// A client's terminal answered a request: the oldest request of this
 /// kind (and for a palette entry of this index) is the one. Requests
 /// before it at this client get no answer any more.
-pub unsafe fn input_request_reply(c: *mut Client, data: &InputRequestData) {
+///
+/// The client is borrowed only while its requests are taken: the answer
+/// goes to the pane after.
+pub fn input_request_reply(c: ClientId, data: &InputRequestData) {
+    // SAFETY: the panes are found by their IDs, so they are alive, and no
+    // other reference to them is held here.
     unsafe {
-        let mut found: Option<ClientInputRequest> = None;
-        while !(*c).input_requests.is_empty() {
-            let r = (*c).input_requests.remove(0);
-            let matches = match data {
-                InputRequestData::Palette { idx, .. } => {
-                    r.kind == RequestKind::Palette && r.idx == *idx
+        let taken = with_client_mut(c, |c| {
+            let mut over: Vec<ClientInputRequest> = Vec::new();
+            while !c.input_requests.is_empty() {
+                let r = c.input_requests.remove(0);
+                let matches = match data {
+                    InputRequestData::Palette { idx, .. } => r.kind == RequestKind::Palette && r.idx == *idx,
+                    InputRequestData::Clipboard { .. } => r.kind == RequestKind::Clipboard,
+                };
+                if matches {
+                    return (over, Some(r));
                 }
-                InputRequestData::Clipboard { .. } => r.kind == RequestKind::Clipboard,
-            };
-            if matches {
-                found = Some(r);
-                break;
+                over.push(r);
             }
-            // Not what was asked first: that request is over.
+            (over, None)
+        });
+        let Some((over, found)) = taken else {
+            return;
+        };
+        // Not what was asked first: those requests are over.
+        for r in over {
             let wp = pane_ptr_from_id(Some(r.pane));
             if !wp.is_null() {
                 (*wp).term.parser.remove_request(r.id);

@@ -20,7 +20,7 @@ use tmux_event::{EV_READ, EV_WRITE, Evbuffer, IoHandle, TimerHandle, io_register
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 use tmux_types::{Colour, ThemeColours};
 
-use crate::server::state::with_client;
+use crate::server::state::{each_client, each_client_mut, live_client_ids, with_client, with_client_mut};
 use crate::colour::ColourPalette;
 use crate::ffi::ptr_to_ref;
 use crate::global::{with_links, with_ttys};
@@ -40,7 +40,6 @@ use crate::server::client::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
     clients_generation, server_client_get_pane, server_client_lost,
 };
-use crate::server::clients_iter;
 use crate::server::fns::server_redraw_client;
 use crate::session::session_has;
 use crate::status::{status_at_line, status_line_size};
@@ -365,27 +364,22 @@ fn tty_read(cid: ClientId) -> Option<bool> {
 /// TTY read callback, invoked when the client fd has data to read.
 fn tty_read_callback_fire(cid: ClientId) {
     let Some(read) = tty_read(cid) else { return };
-    // SAFETY: the callback runs from the event loop, outside any other
-    // use of the client, which is looked up by its ID in this turn.
+    // SAFETY: the callback runs from the event loop with no client
+    // borrowed, and the client is found by its ID.
     unsafe {
-        let Some(c) = client_from_id(cid) else { return };
         if !read {
             server_client_lost(cid);
             return;
         }
-        while tty_keys_next(c) != 0 {}
+        while tty_keys_next(cid) != 0 {}
     }
 }
 
 /// Block-timer callback: checks discard level and re-arms if still above threshold.
 fn tty_timer_fire(cid: ClientId) {
     // The client is redrawn whatever the tty decides.
-    // SAFETY: the timer fires from the event loop, outside any other use
-    // of the client, which is looked up by its ID in this turn, and only
-    // its flags are written.
-    unsafe {
-        let Some(c) = client_from_id(cid) else { return };
-        (*c).flags |= CLIENT_ALLREDRAWFLAGS;
+    if with_client_mut(cid, |c| c.flags |= CLIENT_ALLREDRAWFLAGS).is_none() {
+        return;
     }
     try_with_tty(cid, |tty| {
         log_debug!("{cid:?}: {} discarded", tty.discarded);
@@ -1188,16 +1182,18 @@ unsafe fn tty_shown_clients(w: WindowId) -> Rc<[ClientId]> {
             clients: clients_generation(),
         };
         if SHOWN.with_borrow(|shown| shown.stale(key)) {
-            let clients: Vec<(ClientId, Option<WindowId>)> =
-                clients_iter().map(|c| ((*c).id, tty_client_window(&*c))).collect();
+            let mut clients: Vec<(ClientId, Option<WindowId>)> = Vec::new();
+            each_client(|c| clients.push((c.id, tty_client_window(c))));
             SHOWN.with_borrow_mut(|shown| shown.rebuild(key, clients));
         }
         let shown = SHOWN.with_borrow(|shown| shown.clients(w));
         if cfg!(debug_assertions) {
-            let walked: Vec<ClientId> = clients_iter()
-                .filter(|&c| tty_client_window(&*c) == Some(w))
-                .map(|c| (*c).id)
-                .collect();
+            let mut walked: Vec<ClientId> = Vec::new();
+            each_client(|c| {
+                if tty_client_window(c) == Some(w) {
+                    walked.push(c.id);
+                }
+            });
             let kept: Vec<ClientId> = shown
                 .iter()
                 .copied()
@@ -1214,22 +1210,24 @@ unsafe fn tty_shown_clients(w: WindowId) -> Rc<[ClientId]> {
 /// the clients that show its window (`tty_shown_clients`), others walk
 /// every client.
 ///
+/// Each client is borrowed to read while `f` runs, so `f` writes to the
+/// client's terminal and changes no client.
+///
 /// # Safety
-/// The panes and clients in the registries must be valid. `f` gets
-/// valid clients.
+/// The panes in the registry must be valid.
 unsafe fn tty_each_shown(
     target: WriteTarget,
     geo: Option<PaneGeometry>,
     pos: &TtyPos,
     invisible: bool,
-    mut f: impl FnMut(*mut Client, TtyCtx),
+    mut f: impl FnMut(&Client, TtyCtx),
 ) {
     unsafe {
-        let mut each = |c: *mut Client| -> bool {
-            if !tty_client_ready(&*c, invisible) {
+        let mut each = |c: &Client| -> bool {
+            if c.flags.intersects(ClientFlag::DEAD) || !tty_client_ready(c, invisible) {
                 return true;
             }
-            match tty_target_shown(target, geo, pos, &*c, invisible) {
+            match tty_target_shown(target, geo, pos, c, invisible) {
                 Shown::Stop => false,
                 Shown::Skip => true,
                 Shown::Draw(ctx) => {
@@ -1249,18 +1247,14 @@ unsafe fn tty_each_shown(
                 }
                 let w = WindowId((*window_pane_window(wp)).id);
                 for &cid in tty_shown_clients(w).iter() {
-                    let Some(c) = client_from_id(cid) else { continue };
-                    if (*c).flags.intersects(ClientFlag::DEAD) {
-                        continue;
-                    }
-                    if !each(c) {
+                    if with_client(cid, &mut each) == Some(false) {
                         break;
                     }
                 }
             }
             _ => {
-                for c in clients_iter() {
-                    if !each(c) {
+                for cid in live_client_ids() {
+                    if with_client(cid, &mut each) == Some(false) {
                         break;
                     }
                 }
@@ -1297,12 +1291,15 @@ pub(crate) unsafe fn tty_write(
             dim,
             ..tty_out_style(&raw const defaults, palette, s.hyperlinks())
         };
+        // The target is marked for redraw after the clients are let go:
+        // a popup's redraw changes its client.
+        let mut redraw = false;
         tty_each_shown(target, geo, pos, invisible, |c, ctx| {
             // Nothing lies over a popup, anything else is drawn under
             // what lies over the client.
             let overlay = match target {
                 WriteTarget::Popup(_) => None,
-                _ => overlay_cut(&*c),
+                _ => overlay_cut(c),
             };
             let draw = Draw {
                 ctx,
@@ -1310,10 +1307,13 @@ pub(crate) unsafe fn tty_write(
                 screen: s,
                 overlay: overlay.as_ref().map(|o| o as &dyn Overlay),
             };
-            if (*c).with_tty_out(|o| o.command(cmd, &draw)) == Outcome::Redraw {
-                tty_target_redraw(target);
+            if c.with_tty_out(|o| o.command(cmd, &draw)) == Outcome::Redraw {
+                redraw = true;
             }
         });
+        if redraw {
+            tty_target_redraw(target);
+        }
     }
 }
 
@@ -1335,8 +1335,8 @@ pub(crate) unsafe fn tty_write_sync(
         tty_each_shown(target, geo, pos, false, |c, _| {
             // An overlay starts only if requested. A pane always starts
             // when an overlay lies over it.
-            if sync || (!overlay && (*c).overlay.is_some()) {
-                (*c).with_tty(tty_sync_start);
+            if sync || (!overlay && c.overlay.is_some()) {
+                c.with_tty(tty_sync_start);
             }
         });
     }
@@ -1351,7 +1351,7 @@ pub(crate) unsafe fn tty_write_sync(
 pub(crate) unsafe fn tty_write_image(target: WriteTarget, geo: Option<PaneGeometry>, pos: &TtyPos, im: &Image) {
     unsafe {
         tty_each_shown(target, geo, pos, false, |c, ctx| {
-            (*c).with_tty(|tty| tty_sixelimage(tty, &ctx, im));
+            c.with_tty(|tty| tty_sixelimage(tty, &ctx, im));
         });
     }
 }
@@ -1577,14 +1577,14 @@ pub unsafe fn tty_window_offset1(c: &mut Client) -> ClientView {
 /// Update stored offsets for a window and redraw if necessary.
 pub unsafe fn tty_update_window_offset(w: *mut Window) {
     unsafe {
-        for c in clients_iter() {
-            if !client_get_session(&*c).is_null()
-                && (*client_get_session(&*c)).curw().is_some()
-                && winlink_window((*client_get_session(&*c)).curw_id()) == w
+        each_client_mut(|c| {
+            if !client_get_session(c).is_null()
+                && (*client_get_session(c)).curw().is_some()
+                && winlink_window((*client_get_session(c)).curw_id()) == w
             {
-                tty_update_client_offset(&mut *c);
+                tty_update_client_offset(c);
             }
-        }
+        });
     }
 }
 

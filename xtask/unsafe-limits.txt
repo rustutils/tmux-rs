@@ -42,7 +42,7 @@
 16 src/hooks/monitor.rs
 12 src/hooks.rs
 8 src/input/keys.rs
-58 src/input.rs
+57 src/input.rs
 17 src/job.rs
 8 src/keys/bindings.rs
 5 src/keys/string.rs
@@ -93,7 +93,7 @@
 13 src/tmux.rs
 5 src/tty/keys.rs
 2 src/tty/term.rs
-40 src/tty.rs
+39 src/tty.rs
 5 src/utempter.rs
 2 src/wait_channel.rs
 12 src/window/border.rs

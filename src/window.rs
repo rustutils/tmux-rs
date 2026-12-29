@@ -27,7 +27,7 @@ use tmux_regsub::Regex;
 use tmux_style::StyleRange;
 use tmux_types::Colour;
 
-use crate::server::state::server_state;
+use crate::server::state::{any_client, each_client, each_client_mut, find_client, server_state};
 use crate::alerts::alerts_queue;
 use crate::arguments::{Args, args_has};
 use crate::cmd::find::CmdFindState;
@@ -72,7 +72,7 @@ use crate::server::fns::{
     server_destroy_pane, server_kill_pane, server_redraw_window, server_redraw_window_borders,
     server_status_window,
 };
-use crate::server::{MARKED_PANE, clients_iter, server_clear_marked};
+use crate::server::{MARKED_PANE, server_clear_marked};
 use crate::session::{Session, SessionId, session_has};
 use crate::spawn::{SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, SpawnFlags};
 use crate::style::style_apply;
@@ -1085,27 +1085,18 @@ pub unsafe fn window_update_focus(w: *mut Window) {
 
 pub unsafe fn window_pane_update_focus(wp: *mut WindowPane) {
     unsafe {
-        let mut focused = false;
-
         if !wp.is_null() && !(*wp).flags.intersects(WindowPaneFlags::PANE_EXITED) {
-            if wp != window_active_pane(window_pane_window(wp)) {
-                focused = false;
-            } else {
-                for c in clients_iter() {
-                    if !client_get_session(&*c).is_null()
-                        && (*client_get_session(&*c)).attached != 0
-                        && (*c).flags.intersects(ClientFlag::FOCUSED)
-                        && winlink_window((*client_get_session(&*c)).curw_id()) == window_pane_window(wp)
+            let focused = wp == window_active_pane(window_pane_window(wp))
+                && any_client(|c| {
+                    !client_get_session(c).is_null()
+                        && (*client_get_session(c)).attached != 0
+                        && c.flags.intersects(ClientFlag::FOCUSED)
+                        && winlink_window((*client_get_session(c)).curw_id()) == window_pane_window(wp)
                         && (*window_pane_window(wp)).menu.is_none()
                         // A popup takes the focus (3.8). display-panes
                         // is a mode there, not an overlay, and does not.
-                        && !matches!((*c).overlay, Some(ClientOverlay::Popup(_)))
-                    {
-                        focused = true;
-                        break;
-                    }
-                }
-            }
+                        && !matches!(c.overlay, Some(ClientOverlay::Popup(_)))
+                });
             if !focused && (*wp).flags.intersects(WindowPaneFlags::PANE_FOCUSED) {
                 log_debug!("{}: %%{} focus out", "window_pane_update_focus", (*wp).id);
                 if (*wp).term.base.mode.intersects(ModeFlag::MODE_FOCUSON) {
@@ -1782,11 +1773,11 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
         }
 
         log_debug!("%%{} has {} bytes", (*wp).id, size);
-        for c in clients_iter() {
-            if !client_get_session(&*c).is_null() && (*c).flags.intersects(ClientFlag::CONTROL) {
-                control_write_output(&mut *c, wp);
+        each_client_mut(|c| {
+            if !client_get_session(c).is_null() && c.flags.intersects(ClientFlag::CONTROL) {
+                control_write_output(c, wp);
             }
-        }
+        });
         input_parse_pane(wp);
         // Arm write if input_parse generated any reply data (e.g. terminal queries).
         if !(*wp).event_output.is_empty() {
@@ -2220,19 +2211,12 @@ pub unsafe fn window_get_bg_client(wp: *mut WindowPane) -> i32 {
     unsafe {
         let w = window_pane_window(wp);
 
-        for loop_ in clients_iter() {
-            if (*loop_).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
-                continue;
-            }
-            if client_get_session(&*loop_).is_null() || !session_has(client_get_session(&*loop_), &*w) {
-                continue;
-            }
-            if (*loop_).tty_bg() == -1 {
-                continue;
-            }
-            return (*loop_).tty_bg();
-        }
-        -1
+        find_client(|c| {
+            let s = client_get_session(c);
+            let shows = !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) && !s.is_null() && session_has(s, &*w);
+            (shows && c.tty_bg() != -1).then(|| c.tty_bg())
+        })
+        .unwrap_or(-1)
     }
 }
 
@@ -2244,7 +2228,7 @@ pub unsafe fn window_pane_get_bg_control_client(wp: *mut WindowPane) -> i32 {
             return -1;
         }
 
-        if clients_iter().any(|c| (*c).flags.intersects(ClientFlag::CONTROL)) {
+        if any_client(|c| c.flags.intersects(ClientFlag::CONTROL)) {
             return (*wp).control_bg;
         }
     }
@@ -2257,20 +2241,12 @@ pub unsafe fn window_pane_get_bg_control_client(wp: *mut WindowPane) -> i32 {
 pub unsafe fn window_pane_get_fg(wp: *mut WindowPane) -> i32 {
     unsafe {
         let w = window_pane_window(wp);
-        for loop_ in clients_iter() {
-            if (*loop_).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
-                continue;
-            }
-            if client_get_session(&*loop_).is_null() || !session_has(client_get_session(&*loop_), &*w) {
-                continue;
-            }
-            if (*loop_).tty_fg() == -1 {
-                continue;
-            }
-            return (*loop_).tty_fg();
-        }
-
-        -1
+        find_client(|c| {
+            let s = client_get_session(c);
+            let shows = !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) && !s.is_null() && session_has(s, &*w);
+            (shows && c.tty_fg() != -1).then(|| c.tty_fg())
+        })
+        .unwrap_or(-1)
     }
 }
 
@@ -2282,7 +2258,7 @@ pub unsafe fn window_pane_get_fg_control_client(wp: *mut WindowPane) -> i32 {
             return -1;
         }
 
-        if clients_iter().any(|c| (*c).flags.intersects(ClientFlag::CONTROL)) {
+        if any_client(|c| c.flags.intersects(ClientFlag::CONTROL)) {
             return (*wp).control_fg;
         }
     }
@@ -2303,20 +2279,20 @@ pub unsafe fn window_pane_get_theme(wp: *mut WindowPane) -> colour::ClientTheme 
         // A theme reported by an attached client showing the window wins:
         // the terminal knows its own light or dark mode.
         let (mut found_light, mut found_dark) = (false, false);
-        for c in clients_iter() {
-            if (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
-                continue;
+        each_client(|c| {
+            if c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+                return;
             }
-            let s = client_get_session(&*c);
+            let s = client_get_session(c);
             if s.is_null() || !session_has(s, &*w) {
-                continue;
+                return;
             }
-            match (*c).theme {
+            match c.theme {
                 colour::ClientTheme::Light => found_light = true,
                 colour::ClientTheme::Dark => found_dark = true,
                 colour::ClientTheme::Unknown => (),
             }
-        }
+        });
         if found_dark && !found_light {
             return colour::ClientTheme::Dark;
         }

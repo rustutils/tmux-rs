@@ -210,6 +210,45 @@ pub fn with_client_opt<R>(id: Option<ClientId>, f: impl FnOnce(Option<&Client>) 
     }
 }
 
+/// The first `Some` that `f` gives for a client that is not lost, in
+/// the order of [`live_client_ids`]. Each client is borrowed to read
+/// while `f` looks at it.
+///
+/// # Panics
+/// If a client is being changed (see the module rules).
+pub fn find_client<R>(mut f: impl FnMut(&Client) -> Option<R>) -> Option<R> {
+    live_client_ids().into_iter().find_map(|id| with_client(id, &mut f).flatten())
+}
+
+/// Whether `f` holds for a client that is not lost.
+///
+/// # Panics
+/// As [`find_client`].
+pub fn any_client(mut f: impl FnMut(&Client) -> bool) -> bool {
+    find_client(|c| f(c).then_some(())).is_some()
+}
+
+/// Runs `f` on every client that is not lost, to read it.
+///
+/// # Panics
+/// As [`find_client`].
+pub fn each_client(mut f: impl FnMut(&Client)) {
+    for id in live_client_ids() {
+        with_client(id, &mut f);
+    }
+}
+
+/// Runs `f` on every client that is not lost, to change it. `f` must
+/// not reach a client again.
+///
+/// # Panics
+/// If a client is borrowed (see the module rules).
+pub fn each_client_mut(mut f: impl FnMut(&mut Client)) {
+    for id in live_client_ids() {
+        with_client_mut(id, &mut f);
+    }
+}
+
 /// Whether the client `id` is still there (a lost client is, until
 /// nothing waits on it).
 pub fn client_exists(id: ClientId) -> bool {

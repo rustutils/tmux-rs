@@ -22,7 +22,7 @@
 
 use std::ptr::null_mut;
 
-use crate::server::state::server_state;
+use crate::server::state::{each_client, each_client_mut, server_state};
 use crate::alerts::alerts_reset_all;
 use crate::colour::colour_palette_from_option;
 use crate::layout::layout_fix_panes;
@@ -31,7 +31,6 @@ use crate::screen::redraw::redraw_invalidate_all_scenes;
 use crate::server::client::{
     client_get_session, server_client_set_key_table, server_client_update_theme_colours,
 };
-use crate::server::clients_iter;
 use crate::server::fns::server_redraw_client;
 use crate::session::{session_update_history, sessions_iter};
 use crate::status::{status_timer_start_all, status_update_cache};
@@ -52,13 +51,15 @@ pub unsafe fn options_push_changes(name: &str) {
         log_debug!("options_push_changes: {}", name);
 
         if name == "theme" || name.starts_with("dark-theme-") || name.starts_with("light-theme-") {
-            for c in clients_iter() {
-                server_client_update_theme_colours(c.as_ref());
-                if (*c).tty_flags().intersects(TtyFlags::TTY_OPENED) {
-                    (*c).with_tty(tty_invalidate);
+            // The theme colours expand formats, which read the client,
+            // so it is changed in a borrow of its own.
+            each_client(|c| {
+                server_client_update_theme_colours(Some(c));
+                if c.tty_flags().intersects(TtyFlags::TTY_OPENED) {
+                    c.with_tty(tty_invalidate);
                 }
-                server_redraw_client(&mut *c);
-            }
+            });
+            each_client_mut(server_redraw_client);
         }
 
         if name == "automatic-rename" {
@@ -86,17 +87,15 @@ pub unsafe fn options_push_changes(name: &str) {
         }
 
         if name == "key-table" {
-            for loop_ in clients_iter() {
-                server_client_set_key_table(&mut *loop_, None);
-            }
+            each_client_mut(|c| server_client_set_key_table(c, None));
         }
 
         if name == "user-keys" {
-            for loop_ in clients_iter() {
-                if (*loop_).tty_flags().intersects(TtyFlags::TTY_OPENED) {
-                    (*loop_).with_tty(tty_keys_build);
+            each_client(|c| {
+                if c.tty_flags().intersects(TtyFlags::TTY_OPENED) {
+                    c.with_tty(tty_keys_build);
                 }
-            }
+            });
         }
 
         if name == "status" || name == "status-interval" {
@@ -154,11 +153,11 @@ pub unsafe fn options_push_changes(name: &str) {
 
         recalculate_sizes();
 
-        for loop_ in clients_iter() {
-            if !client_get_session(&*loop_).is_null() {
-                server_redraw_client(&mut *loop_);
+        each_client_mut(|c| {
+            if !client_get_session(c).is_null() {
+                server_redraw_client(c);
             }
-        }
+        });
     }
 }
 

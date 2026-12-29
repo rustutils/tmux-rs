@@ -27,13 +27,14 @@ use crate::libc;
 use crate::options::{ArrayKey, global_option_array_strings, global_option_number};
 use crate::paste::paste_add;
 use crate::server::client::{
-    Client, ClientFlag, ClientId, client_from_id, client_get_session, server_client_handle_key,
+    ClientFlag, ClientId, client_get_session, server_client_handle_key,
     server_client_update_theme_colours,
 };
 use crate::session::session_theme_changed;
 use crate::tty::term::{tty_default_features, tty_parse_client_features};
 use crate::tty::{Tty, TtyFlags, tty_invalidate, tty_set_size, tty_update_features};
 use crate::window::{window_update_focus, winlink_window};
+use crate::server::state::{with_client, with_client_mut};
 
 pub mod parser;
 pub mod table;
@@ -214,37 +215,50 @@ fn tty_keys_parse(tty: &mut Tty, env: ParseEnv) -> Parsed {
 ///
 /// # Safety
 /// `c` must be a valid client with an open tty.
-pub unsafe fn tty_keys_next(c: *mut Client) -> i32 {
+pub unsafe fn tty_keys_next(id: ClientId) -> i32 {
     unsafe {
-        let env = ParseEnv {
-            has_session: !client_get_session(&*c).is_null(),
-            requests_pending: !(*c).input_requests.is_empty(),
-            escape_time: global_option_number("escape-time"),
+        let Some(parsed) = with_client(id, |c| {
+            let env = ParseEnv {
+                has_session: !client_get_session(c).is_null(),
+                requests_pending: !c.input_requests.is_empty(),
+                escape_time: global_option_number("escape-time"),
+            };
+            c.with_tty(|tty| tty_keys_parse(tty, env))
+        }) else {
+            return 0;
         };
-        match (*c).with_tty(|tty| tty_keys_parse(tty, env)) {
+        match parsed {
             Parsed::Wait => 0,
             Parsed::Again => 1,
             // The dispatch step: what the client does with what was
-            // found, without a borrow of the tty.
+            // found, without a borrow of the tty or the client.
             Parsed::Found { key, m, bytes, answer } => {
                 if let Some(answer) = answer {
-                    tty_keys_answer(c, answer);
+                    tty_keys_answer(id, answer);
                 }
 
                 // Check for focus events.
-                if key == Keyc::FocusOut as u64 {
-                    (*c).flags &= !ClientFlag::FOCUSED;
-                    window_update_focus(winlink_window((*client_get_session(&*c)).curw_id()));
-                    events_fire_client("client-focus-out", (*c).id);
-                } else if key == Keyc::FocusIn as u64 {
-                    (*c).flags |= ClientFlag::FOCUSED;
-                    events_fire_client("client-focus-in", (*c).id);
-                    window_update_focus(winlink_window((*client_get_session(&*c)).curw_id()));
+                if key == Keyc::FocusOut as u64 || key == Keyc::FocusIn as u64 {
+                    let focused = key == Keyc::FocusIn as u64;
+                    let s = with_client_mut(id, |c| {
+                        c.flags.set(ClientFlag::FOCUSED, focused);
+                        client_get_session(c)
+                    });
+                    let Some(s) = s else {
+                        return 1;
+                    };
+                    if focused {
+                        events_fire_client("client-focus-in", id);
+                        window_update_focus(winlink_window((*s).curw_id()));
+                    } else {
+                        window_update_focus(winlink_window((*s).curw_id()));
+                        events_fire_client("client-focus-out", id);
+                    }
                 }
 
                 // Fire the key.
                 if key != KEYC_UNKNOWN {
-                    server_client_handle_key((*c).id, KeyEvent { client: None, key, m }, bytes);
+                    server_client_handle_key(id, KeyEvent { client: None, key, m }, bytes);
                 }
                 1
             }
@@ -262,11 +276,7 @@ fn tty_keys_timer_fire(cid: ClientId) {
     if waiting == Some(true) {
         // SAFETY: the timer fires from the event loop, outside any other
         // use of the client, which is looked up by its ID in this turn.
-        unsafe {
-            if let Some(c) = client_from_id(cid) {
-                while tty_keys_next(c) != 0 {}
-            }
-        }
+        unsafe { while tty_keys_next(cid) != 0 {} }
     }
 }
 
@@ -287,78 +297,97 @@ pub fn tty_keys_colours(buf: &[u8]) -> Option<(bool, i32)> {
     Some((foreground, tty_keys_colour(&text)?))
 }
 
+/// Takes the clipboard a terminal answered with: a pane's program that
+/// asked is told. Returns the text to make a buffer of, when
+/// refresh-client -l asked.
+fn tty_keys_clipboard_answer(id: ClientId, clip: u8, base64: &[u8]) -> Option<Vec<u8>> {
+    // Convert from base64. The output buffer must be big
+    // enough for every 4 characters of input, rounded up.
+    // C's string ends at a NUL byte.
+    let needed = base64.len().div_ceil(4) * 3;
+    let text = base64.split(|&b| b == 0).next().unwrap_or_default();
+    let mut out = vec![0u8; needed];
+    let outlen = b64_decode(text, &mut out)?;
+    out.truncate(outlen);
+    let data = out.as_slice();
+
+    // Set reply if any: a pane's program may have asked.
+    input_request_reply(id, &InputRequestData::Clipboard { buf: data, clip });
+
+    // Create a buffer if requested (refresh-client -l).
+    let asked = with_client(id, |c| {
+        c.with_tty(|tty| {
+            let asked = tty.queries.clipboard;
+            if asked {
+                tty.clipboard_timer = None;
+                tty.queries.clipboard = false;
+            }
+            asked
+        })
+    });
+    (asked == Some(true)).then_some(out)
+}
+
 /// Carries out what an answer of the terminal changes.
 ///
+/// The client is borrowed per step: an answer to a pane's request goes
+/// on to the pane.
+///
 /// # Safety
-/// `c` must be a valid client with an open tty.
-unsafe fn tty_keys_answer(c: *mut Client, answer: Answer) {
+/// The client must have an open tty.
+unsafe fn tty_keys_answer(id: ClientId, answer: Answer) {
     unsafe {
         match answer {
             Answer::Nothing => (),
             Answer::Clipboard { clip, base64 } => {
-                // Convert from base64. The output buffer must be big
-                // enough for every 4 characters of input, rounded up.
-                // C's string ends at a NUL byte.
-                let needed = base64.len().div_ceil(4) * 3;
-                let text = base64.split(|&b| b == 0).next().unwrap_or_default();
-                let mut out = vec![0u8; needed];
-                let Some(outlen) = b64_decode(text, &mut out) else {
-                    return;
-                };
-                let data = &out[..outlen];
-
-                // Set reply if any: a pane's program may have asked.
-                input_request_reply(c, &InputRequestData::Clipboard { buf: data, clip });
-
-                // Create a buffer if requested (refresh-client -l).
-                let asked = (*c).with_tty(|tty| {
-                    let asked = tty.queries.clipboard;
-                    if asked {
-                        tty.clipboard_timer = None;
-                        tty.queries.clipboard = false;
-                    }
-                    asked
-                });
-                if asked {
+                if let Some(data) = tty_keys_clipboard_answer(id, clip, &base64) {
                     paste_add(None, data);
                 }
             }
             Answer::Sync { supported } => {
-                if supported {
-                    tty_parse_client_features(&mut *c, "sync", b",");
-                    tty_update_features(&mut *c);
-                }
-                (*c).with_tty(|tty| tty.queries.have_sync = true);
+                with_client_mut(id, |c| {
+                    if supported {
+                        tty_parse_client_features(c, "sync", b",");
+                        tty_update_features(c);
+                    }
+                    c.with_tty(|tty| tty.queries.have_sync = true);
+                });
             }
             Answer::DeviceAttributes { features } => {
-                let disabled = (*c).term_nofeatures;
-                (*c).term_features.add_all(features, disabled);
-                tty_update_features(&mut *c);
-                (*c).with_tty(|tty| tty.queries.have_da = true);
+                with_client_mut(id, |c| {
+                    let disabled = c.term_nofeatures;
+                    c.term_features.add_all(features, disabled);
+                    tty_update_features(c);
+                    c.with_tty(|tty| tty.queries.have_da = true);
+                });
             }
             Answer::SecondaryDeviceAttributes { terminal } => {
-                if let Some(terminal) = terminal {
-                    tty_default_features(&mut *c, terminal, 0);
-                }
-                tty_update_features(&mut *c);
-                (*c).with_tty(|tty| tty.queries.have_da2 = true);
+                with_client_mut(id, |c| {
+                    if let Some(terminal) = terminal {
+                        tty_default_features(c, terminal, 0);
+                    }
+                    tty_update_features(c);
+                    c.with_tty(|tty| tty.queries.have_da2 = true);
+                });
             }
             Answer::ExtendedDeviceAttributes { name, terminal } => {
-                if let Some(terminal) = terminal {
-                    tty_default_features(&mut *c, terminal, 0);
-                }
-                (*c).term_type = Some(String::from_utf8_lossy(&name).into_owned());
-                tty_update_features(&mut *c);
-                (*c).with_tty(|tty| tty.queries.have_xda = true);
+                with_client_mut(id, |c| {
+                    if let Some(terminal) = terminal {
+                        tty_default_features(c, terminal, 0);
+                    }
+                    c.term_type = Some(String::from_utf8_lossy(&name).into_owned());
+                    tty_update_features(c);
+                    c.with_tty(|tty| tty.queries.have_xda = true);
+                });
             }
             Answer::SizeInCells { sx, sy } => {
-                (*c).with_tty(|tty| {
+                crate::tty::try_with_tty(id, |tty| {
                     let (xpixel, ypixel) = (tty.xpixel, tty.ypixel);
                     tty_set_size(tty, sx, sy, xpixel, ypixel);
                 });
             }
             Answer::SizeInPixels { xpixel, ypixel } => {
-                (*c).with_tty(|tty| {
+                crate::tty::try_with_tty(id, |tty| {
                     // The size of a cell. C's test for zero is kept, a
                     // terminal without columns has no cell size.
                     let (sx, sy) = (tty.state.sx, tty.state.sy);
@@ -373,7 +402,7 @@ unsafe fn tty_keys_answer(c: *mut Client, answer: Answer) {
             }
             Answer::Colour { foreground, text } => {
                 if let Some(colour) = tty_keys_colour(&text) {
-                    let changed = (*c).with_tty(|tty| {
+                    let changed = crate::tty::try_with_tty(id, |tty| {
                         if foreground {
                             tty.state.fg = colour;
                             tty.queries.wait_fg = false;
@@ -386,17 +415,19 @@ unsafe fn tty_keys_answer(c: *mut Client, answer: Answer) {
                         }
                     });
                     // The background may make another theme.
-                    if changed {
-                        server_client_update_theme_colours(c.as_ref());
+                    if changed == Some(true) {
+                        with_client(id, |c| server_client_update_theme_colours(Some(c)));
                     }
                 }
                 // Programs that asked are told the theme again now that
                 // the colours are known.
-                session_theme_changed(client_get_session(&*c));
+                if let Some(s) = with_client(id, |c| client_get_session(c)) {
+                    session_theme_changed(s);
+                }
             }
             Answer::Palette { index, text } => {
                 if let Some(colour) = tty_keys_colour(&text) {
-                    input_request_reply(c, &InputRequestData::Palette { idx: index, c: colour });
+                    input_request_reply(id, &InputRequestData::Palette { idx: index, c: colour });
                 }
             }
         }
