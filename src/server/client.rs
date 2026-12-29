@@ -1579,14 +1579,14 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
             if (key & KEYC_MASK_KEY) == Keyc::Dragging as u64 {
                 match (*c).mouse.drag_update {
                     Some(MouseDrag::ResizePane) => {
-                        resize_pane_mouse_update(c, &*m);
+                        resize_pane_mouse_update((*c).id, &*m);
                     }
                     Some(MouseDrag::CopySelection) => window_copy_drag_update(&*m),
                     Some(MouseDrag::ResizeFloating) => {
-                        resize_floating_mouse_update(c, &*m);
+                        resize_floating_mouse_update((*c).id, &*m);
                     }
-                    Some(MouseDrag::MoveFloating) => move_floating_mouse_update(c, &*m),
-                    Some(MouseDrag::NewPane) => new_pane_mouse_update(c, &*m),
+                    Some(MouseDrag::MoveFloating) => move_floating_mouse_update((*c).id, &*m),
+                    Some(MouseDrag::NewPane) => new_pane_mouse_update((*c).id, &*m),
                     None => unreachable!("a drag in progress has an update"),
                 }
                 return finish(key);
