@@ -10,7 +10,7 @@ retries = 2
 # The tests mostly wait on servers and terminals, so many more than the
 # CPUs run at once: on 16 CPUs 64 at once took the integration tests
 # from about 245 s to about 90 s. NEXTEST_TEST_THREADS or -j overrides it.
-test-threads = 64
+test-threads = 32
 slow-timeout = { period = "30s", terminate-after = 2 }
 
 # The byte and copy mode comparisons run every case on two servers, and the
