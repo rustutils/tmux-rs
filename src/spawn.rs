@@ -293,7 +293,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
 
         // Switch to the new window if required.
         if !sc.flags.intersects(SPAWN_DETACHED) {
-            session_select(s, winlink_of(sc.wl).idx);
+            session_select((*s).sid(), winlink_of(sc.wl).idx);
         }
 
         // Fire notification if new window.
@@ -302,7 +302,7 @@ pub unsafe fn spawn_window(sc: &mut SpawnContext) -> Result<WinlinkId, String> {
             events_fire_winlink("window-linked", winlink_of(sc.wl));
         }
 
-        session_group_synchronize_from(s);
+        session_group_synchronize_from((*s).sid());
         Ok(sc.wl.expect("winlink"))
     }
 }

@@ -54,12 +54,7 @@ use crate::server::client::{
 use crate::server::fns::{
     server_destroy_session, server_redraw_session, server_redraw_window, server_status_session,
 };
-use crate::session::{
-    SessionId, session_alive, session_create, session_destroy, session_find,
-    session_from_id, session_group_add, session_group_contains, session_group_sessions,
-    session_group_synchronize_to, session_next_session, session_previous_session, session_select,
-    session_set_current, sessions_iter,
-};
+use crate::session::{SessionId, session_alive, session_create, session_destroy, session_find, session_from_id, session_group_add, session_group_contains, session_group_sessions, session_group_synchronize_to, session_next_session, session_previous_session, session_ptr_id, session_select, session_set_current, sessions_iter};
 use crate::spawn::{SpawnFlags, spawn_window};
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_S_OPTIONS;
@@ -89,7 +84,7 @@ pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(),
             SessionOp::Kill(session) => {
                 if let Some(s) = session_from_id(session).filter(|&s| session_alive(s)) {
                     server_destroy_session(s);
-                    session_destroy(s, 1, "cmd_kill_session_exec");
+                    session_destroy((*s).sid(), 1, "cmd_kill_session_exec");
                 }
             }
             SessionOp::KillOthers { keep, filter } => {
@@ -103,7 +98,7 @@ pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(),
                         && filter_true(item, filter.as_ref(), s, None, null_mut())
                     {
                         server_destroy_session(s);
-                        session_destroy(s, 1, "cmd_kill_session_exec");
+                        session_destroy((*s).sid(), 1, "cmd_kill_session_exec");
                     }
                 }
             }
@@ -112,13 +107,13 @@ pub unsafe fn session_op_apply(item: *mut CmdqItem, op: SessionOp) -> Result<(),
             SessionOp::New(op) => new_session(item, op)?,
             SessionOp::KillGroup(session) => {
                 if let Some(s) = session_from_id(session).filter(|&s| session_alive(s)) {
-                    let sessions = match session_group_contains(s) {
+                    let sessions = match session_group_contains(session_ptr_id(s)) {
                         Some(group) => session_group_sessions(&group),
                         None => vec![s],
                     };
                     for s in sessions {
                         server_destroy_session(s);
-                        session_destroy(s, 1, "cmd_kill_session_exec");
+                        session_destroy((*s).sid(), 1, "cmd_kill_session_exec");
                     }
                 }
             }
@@ -261,7 +256,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         sc.name = op.window_name;
         let spawned = spawn_window(&mut sc);
         if let Err(cause) = spawned {
-            session_destroy(s, 0, "cmd_new_session_exec");
+            session_destroy((*s).sid(), 0, "cmd_new_session_exec");
             return Err(format!("create window failed: {cause}").into());
         }
 
@@ -269,11 +264,11 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // group, so add it to the group and synchronize.
         if let Some(join) = join {
             if let JoinGroup::WithTarget(name) = &join {
-                session_group_add(name, groupwith);
+                session_group_add(name, (*groupwith).sid());
             }
-            session_group_add(join.name(), s);
-            session_group_synchronize_to(s);
-            session_select(s, (*s).windows()[0].idx);
+            session_group_add(join.name(), (*s).sid());
+            session_group_synchronize_to((*s).sid());
+            session_select((*s).sid(), (*s).windows()[0].idx);
         }
         events_fire_session("session-created", s);
 
@@ -358,7 +353,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
             if !wp.is_null() {
                 window_set_active_pane(window_pane_window(wp), wp, 1);
             }
-            session_set_current(s, Some(wl.id));
+            session_set_current((*s).sid(), Some(wl.id));
             if wp.is_null() {
                 *current = CmdFindState::from_winlink(wl, CmdFindFlags::empty());
             } else {
@@ -484,13 +479,13 @@ unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), Str
         let current = with_client(tc, |tc| client_get_session(tc)).unwrap_or(null_mut());
         match op.to {
             SwitchTo::Next => {
-                s = session_next_session(current, &criteria);
+                s = session_next_session(session_ptr_id(current), &criteria).and_then(|id| session_from_id(id)).unwrap_or(null_mut());
                 if s.is_null() {
                     return Err("can't find next session".to_string());
                 }
             }
             SwitchTo::Previous => {
-                s = session_previous_session(current, &criteria);
+                s = session_previous_session(session_ptr_id(current), &criteria).and_then(|id| session_from_id(id)).unwrap_or(null_mut());
                 if s.is_null() {
                     return Err("can't find previous session".to_string());
                 }
@@ -520,7 +515,7 @@ unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), Str
                     }
                 }
                 if wl.is_some() {
-                    session_set_current(s, wl);
+                    session_set_current((*s).sid(), wl);
                     *cmdq_get_current(item) = CmdFindState::from_session(s, CmdFindFlags::empty());
                 }
             }

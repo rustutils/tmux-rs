@@ -26,10 +26,7 @@ use crate::libc;
 use crate::links::WinlinkId;
 use crate::server::client::{Client, ClientId, client_get_session, server_client_get_pane};
 use crate::server::{MARKED_PANE, server_check_marked};
-use crate::session::{
-    Session, SessionId, session_alive, session_curw_id, session_find, session_find_by_id_str,
-    session_from_id, session_has, session_lastw, session_windows, sessions_iter,
-};
+use crate::session::{Session, SessionId, session_alive, session_curw_id, session_find, session_find_by_id_str, session_from_id, session_has, session_lastw, session_ptr_id, session_windows, sessions_iter};
 use crate::text_bytes::ByteText;
 use crate::window::state::Direction;
 use crate::window::{
@@ -238,7 +235,7 @@ pub unsafe fn cmd_find_best_session_with_window(fs: &mut CmdFindState) -> i32 {
         let fs_w = fs.w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         log_debug!("{}: window is @{}", function_name!(), (*fs_w).id);
 
-        let slist: Vec<*mut Session> = sessions_iter().filter(|&s| session_has(s, &*fs_w)).collect();
+        let slist: Vec<*mut Session> = sessions_iter().filter(|&s| session_has(session_ptr_id(s), &*fs_w)).collect();
         if slist.is_empty() {
             return -1;
         }
@@ -445,7 +442,7 @@ pub unsafe fn cmd_find_get_window_with_session(fs: &mut CmdFindState, window: &s
         if window.starts_with('@') {
             fs.w = window_id_of(window_find_by_id_str(window));
             let fs_w = fs.w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
-            if fs_w.is_null() || !session_has(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), &*fs_w) {
+            if fs_w.is_null() || !session_has(session_ptr_id(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())), &*fs_w) {
                 return -1;
             }
             return cmd_find_best_winlink_with_window(fs);

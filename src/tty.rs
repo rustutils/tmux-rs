@@ -41,7 +41,7 @@ use crate::server::client::{
     clients_generation, server_client_get_pane, server_client_lost,
 };
 use crate::server::fns::server_redraw_client;
-use crate::session::session_has;
+use crate::session::{session_has, session_ptr_id};
 use crate::status::{status_at_line, status_line_size};
 use crate::timestamp::Timestamp;
 use crate::tmux::GLOBAL_OPTIONS;
@@ -1056,7 +1056,7 @@ unsafe fn tty_target_shown(
                 (ctx.place.rxoff, ctx.place.ryoff) = (rxoff, ryoff);
 
                 if invisible {
-                    return if session_has(client_get_session(c), &*window_pane_window(wp)) {
+                    return if session_has(session_ptr_id(client_get_session(c)), &*window_pane_window(wp)) {
                         Shown::Draw(ctx)
                     } else {
                         Shown::Skip

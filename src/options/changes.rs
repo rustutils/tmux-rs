@@ -143,7 +143,7 @@ pub unsafe fn options_push_changes(name: &str) {
 
         if name == "history-limit" {
             for s in sessions_iter() {
-                session_update_history(s);
+                session_update_history((*s).sid());
             }
         }
 

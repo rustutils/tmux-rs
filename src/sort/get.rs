@@ -24,7 +24,7 @@ use crate::links::Winlink;
 use crate::paste::PasteBuffer;
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, ClientFlag, ClientId};
 use crate::server::state::each_client;
-use crate::session::{Session, sessions_iter};
+use crate::session::{Session, SessionId, sessions_iter};
 use crate::sort::{
     BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria, WinlinkKey, sort_by,
     would_window_tree_swap,
@@ -88,10 +88,10 @@ unsafe fn session_key(s: *mut Session) -> SessionKey {
 ///
 /// # Safety
 /// The session registry must hold valid sessions.
-pub unsafe fn sort_get_sessions(criteria: &SortCriteria) -> Vec<*mut Session> {
+pub unsafe fn sort_get_sessions(criteria: &SortCriteria) -> Vec<SessionId> {
     unsafe {
-        let mut l: Vec<(SessionKey, *mut Session)> =
-            sessions_iter().map(|s| (session_key(s), s)).collect();
+        let mut l: Vec<(SessionKey, SessionId)> =
+            sessions_iter().map(|s| (session_key(s), (*s).sid())).collect();
         sort_by(&mut l, criteria, |(key, _)| key);
         l.into_iter().map(|(_, s)| s).collect()
     }

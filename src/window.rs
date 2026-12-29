@@ -73,7 +73,7 @@ use crate::server::fns::{
     server_status_window,
 };
 use crate::server::{MARKED_PANE, server_clear_marked};
-use crate::session::{Session, SessionId, session_has};
+use crate::session::{Session, SessionId, session_has, session_ptr_id};
 use crate::spawn::{SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, SpawnFlags};
 use crate::style::style_apply;
 use crate::timestamp::Timestamp;
@@ -2212,7 +2212,7 @@ pub unsafe fn window_get_bg_client(wp: *mut WindowPane) -> i32 {
 
         find_client(|c| {
             let s = client_get_session(c);
-            let shows = !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) && !s.is_null() && session_has(s, &*w);
+            let shows = !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) && !s.is_null() && session_has(session_ptr_id(s), &*w);
             (shows && c.tty_bg() != -1).then(|| c.tty_bg())
         })
         .unwrap_or(-1)
@@ -2242,7 +2242,7 @@ pub unsafe fn window_pane_get_fg(wp: *mut WindowPane) -> i32 {
         let w = window_pane_window(wp);
         find_client(|c| {
             let s = client_get_session(c);
-            let shows = !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) && !s.is_null() && session_has(s, &*w);
+            let shows = !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) && !s.is_null() && session_has(session_ptr_id(s), &*w);
             (shows && c.tty_fg() != -1).then(|| c.tty_fg())
         })
         .unwrap_or(-1)
@@ -2283,7 +2283,7 @@ pub unsafe fn window_pane_get_theme(wp: *mut WindowPane) -> colour::ClientTheme 
                 return;
             }
             let s = client_get_session(c);
-            if s.is_null() || !session_has(s, &*w) {
+            if s.is_null() || !session_has(session_ptr_id(s), &*w) {
                 return;
             }
             match c.theme {

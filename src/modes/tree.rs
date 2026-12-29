@@ -385,18 +385,21 @@ unsafe fn window_tree_build(
         let data = &*mode.data();
 
         // u_int n, i;
-        let current = session_group_contains(data.target.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
+        let target = data.target.session.filter(|&id| session_from_id(id).is_some());
+        let current = session_group_contains(target);
 
         for s in sort_get_sessions(sort_crit) {
+            // Of a squashed group only the target is shown, or the
+            // group's first session when the target is in another.
             if data.squash_groups
-                && let Some(sg) = session_group_contains(s)
-                && ((Some(&sg) == current.as_ref()
-                    && s != data.target.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut()))
+                && let Some(sg) = session_group_contains(Some(s))
+                && ((Some(&sg) == current.as_ref() && Some(s) != target)
                     || (Some(&sg) != current.as_ref()
-                        && s != session_group_sessions(&sg).first().copied().unwrap_or(null_mut())))
+                        && Some(s) != session_group_sessions(&sg).first().map(|&first| (*first).sid())))
             {
                 continue;
             }
+            let Some(s) = session_from_id(s) else { continue };
             window_tree_build_session(s, data, tree, sort_crit, filter);
         }
 
@@ -805,11 +808,11 @@ unsafe fn window_tree_swap(
         let s = cur_session.as_ptr();
         let curw = (*s).curw_id();
         if curw == Some(cur_winlink.id) {
-            session_set_current(s, Some(other_winlink.id));
+            session_set_current((*s).sid(), Some(other_winlink.id));
         } else if curw == Some(other_winlink.id) {
-            session_set_current(s, Some(cur_winlink.id));
+            session_set_current((*s).sid(), Some(cur_winlink.id));
         }
-        session_group_synchronize_from(s);
+        session_group_synchronize_from((*s).sid());
         server_redraw_session_group(s);
         recalculate_sizes();
         true
@@ -1051,7 +1054,7 @@ unsafe fn window_tree_kill_each(
             Kind::Session => {
                 if let Some(s) = s {
                     server_destroy_session(s.as_ptr());
-                    session_destroy(s.as_ptr(), 1, "window_tree_kill_each");
+                    session_destroy((*s.as_ptr()).sid(), 1, "window_tree_kill_each");
                 }
             }
             Kind::Window => {

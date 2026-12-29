@@ -66,7 +66,7 @@ use crate::server::{
     MARKED_PANE, server_check_marked, server_clear_marked, server_is_marked,
     server_set_marked,
 };
-use crate::session::{Session, session_attach, session_from_id, session_has, session_select};
+use crate::session::{Session, session_attach, session_from_id, session_has, session_ptr_id, session_select};
 use crate::spawn::{
     SPAWN_BEFORE, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE,
     SPAWN_HORIZONTAL, SPAWN_KILL, SPAWN_RESPAWN, SPAWN_SPLIT, SPAWN_ZOOM, SpawnContext, SpawnFlags,
@@ -524,7 +524,7 @@ unsafe fn select_pane_redraw(w: *mut Window) {
                 if shows_w {
                     c.flags |= ClientFlag::REDRAWBORDERS;
                 }
-                if session_has(s, &*w) {
+                if session_has(session_ptr_id(s), &*w) {
                     c.flags |= ClientFlag::REDRAWSTATUS;
                 }
             }
@@ -991,7 +991,7 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
 
         if !join.detached {
             window_set_active_pane(dst_w, src_wp, 1);
-            session_select(dst_s, dst_idx);
+            session_select((*dst_s).sid(), dst_idx);
             *current = CmdFindState::from_session(dst_s, CmdFindFlags::empty());
             server_redraw_session(dst_s);
         } else {
@@ -1255,11 +1255,11 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         if idx == -1 {
             idx = -1 - options_get_number_as::<i32>(&*(*dst_s).options, "base-index");
         }
-        let wl = winlink_of(Some(session_attach(dst_s, w, idx)?));
+        let wl = winlink_of(Some(session_attach((*dst_s).sid(), w, idx)?));
         events_fire_window("window-created", w);
         window_fire_pane_moved(wp, old_w, old_idx, w, wl.idx);
         if !op.detached {
-            session_select(dst_s, wl.idx);
+            session_select((*dst_s).sid(), wl.idx);
             *current = CmdFindState::from_session(dst_s, CmdFindFlags::empty());
         }
 

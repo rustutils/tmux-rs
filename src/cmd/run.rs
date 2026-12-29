@@ -482,7 +482,7 @@ impl CmdHost for ItemHost {
 
     fn sessions(&mut self, criteria: &SortCriteria) -> Vec<SessionId> {
         // SAFETY: the registry holds valid sessions while a command runs.
-        unsafe { sort_get_sessions(criteria).into_iter().map(|s| SessionId((*s).id)).collect() }
+        unsafe { sort_get_sessions(criteria) }
     }
 
     fn winlinks(&mut self, session: Option<SessionId>, criteria: &SortCriteria) -> Vec<Winlink> {

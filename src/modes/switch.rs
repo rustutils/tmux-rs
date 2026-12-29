@@ -49,7 +49,7 @@ use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::ClientId;
 use crate::server::fns::{server_redraw_window, server_unzoom_window};
-use crate::session::{Session, SessionId, session_from_id};
+use crate::session::{Session, session_from_id};
 use crate::sort::get::{sort_get_sessions, sort_get_winlinks};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::style::{style_apply, style_parse};
@@ -139,7 +139,7 @@ unsafe fn switch_build(data: &mut SwitchData) {
         let items: Vec<_> = match data.list.kind {
             Kind::Session => sort_get_sessions(&sort_crit)
                 .into_iter()
-                .map(|s| (SessionId((*s).id), None, switch_expand(&data.format, s, None)))
+                .filter_map(|id| Some((id, None, switch_expand(&data.format, session_from_id(id)?, None))))
                 .collect(),
             Kind::Window => sort_get_winlinks(&sort_crit)
                 .into_iter()

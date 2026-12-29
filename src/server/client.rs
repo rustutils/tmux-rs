@@ -110,10 +110,7 @@ use crate::server::fns::{
 use crate::server::{
     server_add_accept, server_update_socket,
 };
-use crate::session::{
-    Session, SessionId, session_find_by_id, session_from_id, session_theme_changed,
-    session_update_activity,
-};
+use crate::session::{Session, SessionId, session_find_by_id, session_from_id, session_ptr_id, session_theme_changed, session_update_activity};
 use crate::status::{
     line, status_at_line, status_free, status_line_size, status_message_clear, status_prompt_clear,
     status_prompt_key, status_prompt_screen_line, status_timer_start,
@@ -1016,8 +1013,8 @@ pub unsafe fn server_client_set_session(id: ClientId, s: *mut Session) {
             (*winlink_window((*s).curw_id())).latest = Some(id);
             recalculate_sizes();
             window_update_focus(winlink_window((*s).curw_id()));
-            session_update_activity(s, None);
-            session_theme_changed(s);
+            session_update_activity((*s).sid(), None);
+            session_theme_changed(session_ptr_id(s));
             (*s).last_attached_time = Timestamp::now();
             winlink_remove_flags((*s).curw_id().expect("current window"), WINLINK_ALERTFLAGS);
             alerts_check_session(&*s);
@@ -1551,7 +1548,7 @@ pub unsafe fn server_client_key_callback(item: *mut CmdqItem, mut ev: KeyEvent, 
             c.last_activity_time = c.activity_time;
             c.activity_time = now;
         });
-        session_update_activity(s, Some(now));
+        session_update_activity((*s).sid(), Some(now));
 
         // Check for mouse keys.
         (*m).valid = false;
@@ -2815,7 +2812,7 @@ fn server_client_wakeup(id: ClientId) {
         });
         if let Some(Some(s)) = woken {
             recalculate_sizes();
-            session_update_activity(s, Some(now));
+            session_update_activity((*s).sid(), Some(now));
         }
     }
 }

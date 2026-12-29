@@ -402,7 +402,7 @@ unsafe fn server_send_exit() {
         let sessions: Vec<*mut Session> =
             sessions_iter().collect();
         for s in sessions {
-            session_destroy(s, 1, "server_send_exit");
+            session_destroy((*s).sid(), 1, "server_send_exit");
         }
     }
 }

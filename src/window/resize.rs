@@ -25,7 +25,7 @@ use crate::server::client::{
 };
 use crate::server::state::{live_client_ids, with_client, with_client_mut};
 use crate::server::fns::server_redraw_window;
-use crate::session::{Session, session_has, sessions_iter};
+use crate::session::{Session, session_has, session_ptr_id, sessions_iter};
 use crate::status::{status_line_size, status_update_cache};
 use crate::tmux::GLOBAL_W_OPTIONS;
 use crate::tty::tty_update_window_offset;
@@ -117,7 +117,7 @@ unsafe fn size_clients(
                     flags: c.flags,
                     given: Some(id) == given,
                     skipped: !s.is_null() && skip(c),
-                    has_window: !s.is_null() && !w.is_null() && session_has(s, &*w),
+                    has_window: !s.is_null() && !w.is_null() && session_has(session_ptr_id(s), &*w),
                     latest: !w.is_null() && Some(id) == (*w).latest,
                     // C's unsigned sum: a terminal no taller than its
                     // status lines wraps, and such a client is never
@@ -162,7 +162,7 @@ pub unsafe fn default_window_size(
             if w.is_null() {
                 client_get_session(loop_) != s
             } else {
-                !session_has(client_get_session(loop_), &*w)
+                !session_has(session_ptr_id(client_get_session(loop_)), &*w)
             }
         });
         let manual = (!w.is_null()).then(|| ((*w).state.manual_sx, (*w).state.manual_sy));
@@ -185,7 +185,7 @@ unsafe fn recalculate_size_skip_client(loop_: &Client, current: bool, w: *mut Wi
         if current {
             return winlink_window((*s).curw_id()) != w;
         }
-        !session_has(s, &*w)
+        !session_has(session_ptr_id(s), &*w)
     }
 }
 

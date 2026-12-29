@@ -76,7 +76,7 @@ use crate::server::client::{
 };
 use crate::server::fns::{server_redraw_window_borders, server_status_window};
 use crate::server::state::{each_client, each_client_mut, with_client, with_client_mut};
-use crate::session::{session_from_id, session_has};
+use crate::session::{session_from_id, session_has, session_ptr_id};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_W_OPTIONS, get_timer};
 use crate::tty::term::TtyCodeCode;
 use crate::tty::{TtyFlags, tty_default_colours, tty_putcode_ss, tty_puts, tty_set_selection};
@@ -778,7 +778,7 @@ unsafe fn input_add_request(
                     return;
                 }
                 let s = client_get_session(c);
-                if s.is_null() || !session_has(s, &*w) {
+                if s.is_null() || !session_has(session_ptr_id(s), &*w) {
                     return;
                 }
                 if !c.tty_flags().intersects(TtyFlags::TTY_STARTED) {

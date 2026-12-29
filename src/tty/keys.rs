@@ -30,7 +30,7 @@ use crate::server::client::{
     ClientFlag, ClientId, client_get_session, server_client_handle_key,
     server_client_update_theme_colours,
 };
-use crate::session::session_theme_changed;
+use crate::session::{session_ptr_id, session_theme_changed};
 use crate::tty::term::{tty_default_features, tty_parse_client_features};
 use crate::tty::{Tty, TtyFlags, tty_invalidate, tty_set_size, tty_update_features};
 use crate::window::{window_update_focus, winlink_window};
@@ -422,7 +422,7 @@ unsafe fn tty_keys_answer(id: ClientId, answer: Answer) {
                 // Programs that asked are told the theme again now that
                 // the colours are known.
                 if let Some(s) = with_client(id, |c| client_get_session(c)) {
-                    session_theme_changed(s);
+                    session_theme_changed(session_ptr_id(s));
                 }
             }
             Answer::Palette { index, text } => {

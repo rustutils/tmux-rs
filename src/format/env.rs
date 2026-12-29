@@ -483,7 +483,7 @@ impl TreeEnv<'_> {
             let ft = self.ft();
             match kind {
                 SortedLoop::Sessions => {
-                    let l: Vec<SessionId> = sort_get_sessions(&crit).into_iter().map(|s| SessionId((*s).id)).collect();
+                    let l: Vec<SessionId> = sort_get_sessions(&crit);
                     with_loop_lists(|lists| loop_list_store(&mut lists.sessions, &l));
                     l.len()
                 }
