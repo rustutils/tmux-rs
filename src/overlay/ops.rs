@@ -35,7 +35,7 @@ use crate::status::{status_at_line, status_line_size};
 use crate::tmux::{GLOBAL_S_OPTIONS, shell_or_default};
 use crate::tty::ClientView;
 use crate::window::{pane_from_id, window_from_id, winlink_of};
-use crate::server::state::{client_exists, session_handle, with_client_mut};
+use crate::server::state::{client_exists, session_exists, with_client_mut};
 
 /// Carries out `op` for the command of `item`, whose target and event
 /// a menu keeps.
@@ -111,7 +111,7 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
         if !client_exists(spec.client) {
             return false;
         }
-        let s = spec.session.filter(|&id| session_handle(id).is_some());
+        let s = spec.session.filter(|&id| session_exists(id));
         if s.is_none() {
             return false;
         }

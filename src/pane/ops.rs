@@ -52,19 +52,19 @@ use crate::options::{
     options_set_string,
 };
 use crate::screen::redraw::redraw_invalidate_scene;
-use crate::server::client::{ClientFlag, ClientId, client_get_session, client_session, server_client_remove_pane};
+use crate::server::client::{ClientFlag, ClientId, client_session, server_client_remove_pane};
 use crate::server::fns::{
     server_kill_pane, server_kill_window, server_link_window, server_redraw_client,
     server_redraw_session, server_redraw_window, server_redraw_window_borders,
     server_status_session, server_status_session_group, server_status_window, server_unlink_window,
     server_unzoom_window,
 };
-use crate::server::state::{client_exists, each_client_mut, with_client, with_client_mut, with_client_opt};
+use crate::server::state::{client_exists, each_client_mut, session_exists, with_client, with_client_mut, with_client_opt};
 use crate::server::{
     MARKED_PANE, server_check_marked, server_clear_marked, server_is_marked,
     server_set_marked,
 };
-use crate::session::{SessionId, session_attach, session_from_id, session_has, session_ptr_id, session_select};
+use crate::session::{SessionId, session_attach, session_curw_id, session_has, session_options, session_select};
 use crate::spawn::{
     SPAWN_BEFORE, SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_FLOATING, SPAWN_FLOATOVERZOOM, SPAWN_FULLSIZE,
     SPAWN_HORIZONTAL, SPAWN_KILL, SPAWN_RESPAWN, SPAWN_SPLIT, SPAWN_ZOOM, SpawnContext, SpawnFlags,
@@ -85,6 +85,7 @@ use crate::window::{
     window_take_pane, window_unzoom, window_zoom, winlink_find_by_index, winlink_find_by_window,
     winlink_of, winlink_shuffle_up, winlink_window,
 };
+use crate::tmux::GLOBAL_S_OPTIONS;
 
 /// The spawn context for `req` from the command of `item`, with
 /// `flags`.
@@ -143,13 +144,13 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 filter,
             } => {
                 let w = winlink_window(winlink);
-                let s = session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+                let s = session.filter(|&id| session_exists(id));
                 // Filters come from C strings and hold no NUL.
                 let filter = filter.map(|f| CString::new(f).expect("filter with a NUL"));
                 server_unzoom_window(w);
                 // window_panes copies the IDs: panes are removed as it goes.
                 for wp in window_panes(w) {
-                    if (*wp).id == keep.0 || !filter_true(item, filter.as_ref(), session_ptr_id(s), Some(winlink), wp) {
+                    if (*wp).id == keep.0 || !filter_true(item, filter.as_ref(), s, Some(winlink), wp) {
                         continue;
                     }
                     window_remove_pane(w, wp);
@@ -316,7 +317,7 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                 clear,
                 only_visible,
             } => {
-                let s = session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+                let s = session.filter(|&id| session_exists(id));
                 let wl = Some(winlink);
                 let wp = window_pane_ptr(Some(pane));
                 if only_visible && !window_pane_visible(wp) {
@@ -328,10 +329,10 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                     null_mut()
                 };
 
-                if clear || server_is_marked(session_ptr_id(s), wl, wp) {
+                if clear || server_is_marked(s, wl, wp) {
                     server_clear_marked();
                 } else {
-                    server_set_marked(session_ptr_id(s), wl, wp);
+                    server_set_marked(s, wl, wp);
                 }
                 let markedwp = MARKED_PANE.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
@@ -438,7 +439,7 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
         let current = cmdq_get_current(item);
         let wl = select.winlink;
         let w = winlink_window(wl);
-        let s = select.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let s = select.session.filter(|&id| session_exists(id));
         let mut wp = window_pane_ptr(Some(select.pane));
         let oo = (*wp).options;
 
@@ -495,7 +496,7 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
         if window_set_active_pane(w, wp, 1) != 0 {
             *current = CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty());
         }
-        cmdq_insert_hook!(session_ptr_id(s), item, current, "after-select-pane");
+        cmdq_insert_hook!(s, item, current, "after-select-pane");
         select_pane_redraw(w);
         if !visible && window_pop_zoom(w) {
             server_redraw_window(w);
@@ -511,18 +512,18 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
 unsafe fn select_pane_redraw(w: *mut Window) {
     unsafe {
         each_client_mut(|c| {
-            let s = client_get_session(c);
-            if s.is_null() || c.flags.intersects(ClientFlag::CONTROL) {
+            let s = client_session(c);
+            if s.is_none() || c.flags.intersects(ClientFlag::CONTROL) {
                 return;
             }
-            let shows_w = winlink_window((*s).curw_id()) == w;
+            let shows_w = winlink_window(session_curw_id(s)) == w;
             if shows_w && tty_window_bigger(c) {
                 server_redraw_client(c);
             } else {
                 if shows_w {
                     c.flags |= ClientFlag::REDRAWBORDERS;
                 }
-                if session_has(session_ptr_id(s), &*w) {
+                if session_has(s, &*w) {
                     c.flags |= ClientFlag::REDRAWSTATUS;
                 }
             }
@@ -931,7 +932,7 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
     unsafe {
         let current = cmdq_get_current(item);
 
-        let dst_s = join.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let dst_s = join.session.filter(|&id| session_exists(id));
         let dst_wl = Some(join.target);
         let dst_wp = window_pane_ptr(Some(join.target_pane));
         let dst_w = winlink_window(dst_wl);
@@ -989,11 +990,13 @@ unsafe fn join_pane(item: *mut CmdqItem, join: JoinPane) -> Result<(), String> {
 
         if !join.detached {
             window_set_active_pane(dst_w, src_wp, 1);
-            session_select((*dst_s).sid(), dst_idx);
-            *current = CmdFindState::from_session((*dst_s).sid(), CmdFindFlags::empty());
-            server_redraw_session((*dst_s).sid());
-        } else {
-            server_status_session((*dst_s).sid());
+            if let Some(dst_s) = dst_s {
+                session_select(dst_s, dst_idx);
+                *current = CmdFindState::from_session(dst_s, CmdFindFlags::empty());
+                server_redraw_session(dst_s);
+            }
+        } else if let Some(dst_s) = dst_s {
+            server_status_session(dst_s);
         }
 
         window_fire_pane_moved(src_wp, src_w, winlink_of(src_wl).idx, dst_w, dst_idx);
@@ -1166,8 +1169,11 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         // Arguments come from C strings and hold no NUL.
         let name = op.name.as_deref();
         let src_wl = winlink_of(Some(op.source));
-        let src_s = op.source_session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-        let dst_s = op.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let (Some(src_s), Some(dst_s)) =
+            (op.source_session.filter(|&id| session_exists(id)), op.session.filter(|&id| session_exists(id)))
+        else {
+            return Ok(());
+        };
         let wp = window_pane_ptr(Some(op.source_pane));
         let mut w = winlink_window(src_wl);
         let old_w = w;
@@ -1185,8 +1191,8 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
 
         let before = op.before;
         if op.after || before {
-            let target = op.target.or_else(|| (*dst_s).curw_id());
-            idx = winlink_shuffle_up((*dst_s).sid(), target, before);
+            let target = op.target.or_else(|| session_curw_id(Some(dst_s)));
+            idx = winlink_shuffle_up(dst_s, target, before);
             if idx == -1 {
                 return Err(QuietError.into());
             }
@@ -1194,23 +1200,23 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         server_unzoom_window(w);
 
         if window_count_panes(&*w) == 1 {
-            server_link_window((*src_s).sid(), src_wl, (*dst_s).sid(), idx, false, !op.detached)?;
+            server_link_window(src_s, src_wl, dst_s, idx, false, !op.detached)?;
             if let Some(name) = name {
                 window_set_name(w, name, false);
                 (*(*w).options).set_number("automatic-rename", 0);
             }
-            server_unlink_window((*src_s).sid(), src_wl.id);
-            let Some(new_wl) = winlink_find_by_window((*dst_s).sid(), WindowId((*w).id)) else {
+            server_unlink_window(src_s, src_wl.id);
+            let Some(new_wl) = winlink_find_by_window(dst_s, WindowId((*w).id)) else {
                 return Err(QuietError.into());
             };
             window_fire_pane_moved(wp, old_w, old_idx, w, new_wl.idx);
             // -P prints here too (3.8).
             if let Some(template) = &op.print {
-                print_created(item, template.as_deref(), tc, session_ptr_id(dst_s), Some(new_wl.id), wp);
+                print_created(item, template.as_deref(), tc, Some(dst_s), Some(new_wl.id), wp);
             }
             return Ok(());
         }
-        if idx != -1 && winlink_find_by_index((*dst_s).sid(), idx).is_some() {
+        if idx != -1 && winlink_find_by_index(dst_s, idx).is_some() {
             return Err(format!("index in use: {idx}").into());
         }
 
@@ -1251,27 +1257,27 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         colour_palette_from_option(Some(&mut (*wp).term.palette), (*wp).options);
 
         if idx == -1 {
-            idx = -1 - options_get_number_as::<i32>(&*(*dst_s).options, "base-index");
+            idx = -1 - options_get_number_as::<i32>(&*session_options(Some(dst_s)).unwrap_or(GLOBAL_S_OPTIONS), "base-index");
         }
-        let wl = winlink_of(Some(session_attach((*dst_s).sid(), w, idx)?));
+        let wl = winlink_of(Some(session_attach(dst_s, w, idx)?));
         events_fire_window("window-created", w);
         window_fire_pane_moved(wp, old_w, old_idx, w, wl.idx);
         if !op.detached {
-            session_select((*dst_s).sid(), wl.idx);
-            *current = CmdFindState::from_session((*dst_s).sid(), CmdFindFlags::empty());
+            session_select(dst_s, wl.idx);
+            *current = CmdFindState::from_session(dst_s, CmdFindFlags::empty());
         }
 
-        server_redraw_session((*src_s).sid());
+        server_redraw_session(src_s);
         if src_s != dst_s {
-            server_redraw_session((*dst_s).sid());
+            server_redraw_session(dst_s);
         }
-        server_status_session_group((*src_s).sid());
+        server_status_session_group(src_s);
         if src_s != dst_s {
-            server_status_session_group((*dst_s).sid());
+            server_status_session_group(dst_s);
         }
 
         if let Some(template) = &op.print {
-            print_created(item, template.as_deref(), tc, session_ptr_id(dst_s), Some(wl.id), wp);
+            print_created(item, template.as_deref(), tc, Some(dst_s), Some(wl.id), wp);
         }
         Ok(())
     }
@@ -1340,7 +1346,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
     unsafe {
         let current = cmdq_get_current(item);
         let tc = split.client.filter(|&id| client_exists(id));
-        let s = split.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let s = split.session.filter(|&id| session_exists(id));
         let wl = Some(split.winlink);
         let w = winlink_window(wl);
         let wp = window_pane_ptr(Some(split.pane));
@@ -1527,7 +1533,9 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
             window_pop_zoom(window_pane_window(wp));
             server_redraw_window(window_pane_window(wp));
         }
-        server_redraw_session((*s).sid());
+        if let Some(s) = s {
+            server_redraw_session(s);
+        }
 
         // The new pane follows the rest of the drag.
         if mouse
@@ -1542,11 +1550,11 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         }
 
         if let Some(template) = &split.print {
-            print_created(item, template.as_deref(), tc, session_ptr_id(s), wl, new_wp);
+            print_created(item, template.as_deref(), tc, s, wl, new_wp);
         }
 
         let mut fs = CmdFindState::from_winlink_pane(wl, new_wp, CmdFindFlags::empty());
-        cmdq_insert_hook!(session_ptr_id(s), item, &raw mut fs, "after-split-window");
+        cmdq_insert_hook!(s, item, &raw mut fs, "after-split-window");
 
         if input {
             return Ok(Applied::Wait);

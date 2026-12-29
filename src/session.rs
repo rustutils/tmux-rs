@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use tmux_event::{TimerHandle, defer, timer_add};
 
-use crate::server::state::{live_session_ids, server_state, session_by_name, session_handle, session_is_alive, session_name_insert, session_name_remove, with_session, with_session_mut};
+use crate::server::state::{server_state, session_by_name, session_exists, session_is_alive, session_name_insert, session_name_remove, with_session, with_session_mut};
 use crate::cmd::window_op::Step;
 
 
@@ -91,30 +91,6 @@ pub struct Session {
 /// The sessions that have not been destroyed, by name.
 pub type Sessions = BTreeMap<String, SessionId>;
 
-/// Iterate over all **alive** sessions as `*mut Session` pointers.
-///
-/// Uses the `Server::sessions_by_name` name index (not `Server::sessions`), because
-/// destroyed sessions remain in the registry until their reference count
-/// drains. Callers expect to only see live, usable sessions.
-#[inline]
-pub unsafe fn sessions_iter() -> impl Iterator<Item = *mut Session> {
-    unsafe { live_session_ids().into_iter().filter_map(|id| session_from_id(id)) }
-}
-
-/// Look up a session by ID in the global registry.
-pub unsafe fn session_from_id(id: SessionId) -> Option<*mut Session> {
-    session_handle(id).map(|s| s.as_ptr())
-}
-
-/// Check whether a session is still alive (not yet destroyed).
-///
-/// Uses the `Server::sessions_by_name` name index, not `Server::sessions`, because a destroyed
-/// session remains in the registry until its reference count reaches zero and
-/// `session_free` runs.
-pub unsafe fn session_alive(s: *mut Session) -> bool {
-    unsafe { !s.is_null() && session_is_alive((*s).sid()) }
-}
-
 /// Find a session by its id written as `$1`.
 pub fn session_find_by_id_str(s: &str) -> Option<SessionId> {
     let id = strtonum_(s.strip_prefix('$')?, 0, u32::MAX).ok()?;
@@ -124,25 +100,13 @@ pub fn session_find_by_id_str(s: &str) -> Option<SessionId> {
 /// Find a session by the number of its id. A destroyed session is
 /// found until it is freed.
 pub fn session_find_by_id(id: u32) -> Option<SessionId> {
-    Some(SessionId(id)).filter(|&id| session_handle(id).is_some())
+    Some(SessionId(id)).filter(|&id| session_exists(id))
 }
 
 impl Session {
     /// The session's ID.
     pub fn sid(&self) -> SessionId {
         SessionId(self.id)
-    }
-
-    /// The current winlink. None only while the session is built or
-    /// destroyed.
-    pub fn curw(&self) -> Option<Winlink> {
-        let sid = self.sid();
-        with_links(|l| l.current(sid))
-    }
-
-    /// The ID of the current winlink.
-    pub fn curw_id(&self) -> Option<WinlinkId> {
-        self.curw().map(|wl| wl.id)
     }
 
     /// The winlinks in index order.
@@ -373,11 +337,6 @@ pub fn session_previous_session(s: Option<SessionId>, criteria: &SortCriteria) -
     session_neighbour(&sort_get_sessions(criteria), s.filter(|&s| session_is_alive(s))?, false)
 }
 
-/// The ID of the session `s` points to, none when it is null. For the
-/// code that still has a pointer.
-///
-/// # Safety
-/// `s` must be null or a valid session.
 /// Updates the environment of session `s` from `src`, the environment
 /// of a client, as its update-environment option says.
 ///
@@ -403,11 +362,6 @@ pub fn session_name(s: SessionId) -> String {
 /// The options of session `s`, or none without a session.
 pub fn session_options(s: Option<SessionId>) -> Option<*mut Options> {
     with_session(s?, |s| s.options)
-}
-
-pub unsafe fn session_ptr_id(s: *const Session) -> Option<SessionId> {
-    // SAFETY: the caller passes null or a valid session.
-    unsafe { s.as_ref() }.map(Session::sid)
 }
 
 /// The winlinks of a session by ID, in index order.
@@ -611,7 +565,7 @@ unsafe fn session_current_changed(change: crate::links::CurrentChange) {
         }
         window_update_activity(NonNull::new_unchecked(w_cur));
         tty_update_window_offset(w_cur);
-        if session_handle(change.session).is_some() {
+        if session_exists(change.session) {
             session_fire_window_changed(change.session, change.new, change.old);
         }
     }
@@ -649,7 +603,7 @@ pub fn session_group_contains(target: Option<SessionId>) -> Option<String> {
 /// The sessions of a group, in the order they joined.
 pub fn session_group_sessions(name: &str) -> Vec<SessionId> {
     let ids = with_links(|l| l.group_sessions(name));
-    ids.into_iter().filter(|&id| session_handle(id).is_some()).collect()
+    ids.into_iter().filter(|&id| session_exists(id)).collect()
 }
 
 /// Fires a session group event, with the group's name and size.
@@ -658,7 +612,7 @@ pub fn session_group_sessions(name: &str) -> Vec<SessionId> {
 /// The session's windows must be valid.
 unsafe fn session_group_fire(event: &str, name: &str, s: SessionId) {
     unsafe {
-        if session_handle(s).is_none() {
+        if !session_exists(s) {
             return;
         }
         let mut payload = crate::events::payload_for_session(s);

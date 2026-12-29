@@ -23,7 +23,7 @@ use std::time::Duration;
 use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
-use crate::server::state::{any_client, live_client_ids, live_session_count, live_session_ids, session_handle, with_client, with_client_mut};
+use crate::server::state::{any_client, live_client_ids, live_session_count, live_session_ids, session_exists, with_client, with_client_mut};
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::systemd::systemd_create_socket;
@@ -103,7 +103,7 @@ pub unsafe fn server_is_marked(s: Option<SessionId>, wl: Option<WinlinkId>, wp: 
     }
 
     unsafe {
-        if MARKED_PANE.s.filter(|&id| session_handle(id).is_some()) != s || MARKED_PANE.wl != wl {
+        if MARKED_PANE.s.filter(|&id| session_exists(id)) != s || MARKED_PANE.wl != wl {
             return false;
         }
         let mp_wp = MARKED_PANE.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());

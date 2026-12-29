@@ -49,7 +49,7 @@ use crate::job::{JobFlag, JobId, job_free, job_run, job_with_input};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{ArrayKey, Options, OptionsEntry, options_parse_get};
-use crate::server::state::{client_exists, each_client, find_client, live_session_ids, session_handle, with_client, with_client_mut, with_client_opt, with_session};
+use crate::server::state::{client_exists, each_client, find_client, live_session_ids, session_exists, with_client, with_client_mut, with_client_opt, with_session};
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_session, server_client_get_cwd};
 use crate::server::fns::server_status_client;
 use crate::session::{SessionId, session_curw_id, session_options, session_windows};
@@ -489,7 +489,7 @@ impl TreeEnv<'_> {
                     l.len()
                 }
                 SortedLoop::Windows => {
-                    let s = ft.s.filter(|&s| session_handle(s).is_some())?;
+                    let s = ft.s.filter(|&s| session_exists(s))?;
                     let l: Vec<WinlinkId> = sort_get_winlinks_session(s, &crit).into_iter().map(|wl| wl.id).collect();
                     with_loop_lists(|lists| loop_list_store(&mut lists.winlinks, &l));
                     l.len()
@@ -714,7 +714,7 @@ impl FormatEnv for TreeEnv<'_> {
                     live_session_ids().into_iter().any(|s| with_session(s, |s| s.name.as_bytes() == name) == Some(true)),
                 ),
                 NameKind::Window => {
-                    let s = self.ft().s.filter(|&s| session_handle(s).is_some())?;
+                    let s = self.ft().s.filter(|&s| session_exists(s))?;
                     Some(session_windows(Some(s)).into_iter().any(|wl| {
                         let w = winlink_window(wl);
                         !w.is_null() && (*w).name.as_deref().unwrap_or("").as_bytes() == name
@@ -848,7 +848,7 @@ impl LoopItem<'_> {
             let (i, n) = (self.index, self.count);
             let (nft, active, message) = match self.kind {
                 SortedLoop::Sessions => {
-                    let s = with_loop_lists(|l| l.sessions.get(i).copied()).filter(|&s| session_handle(s).is_some());
+                    let s = with_loop_lists(|l| l.sessions.get(i).copied()).filter(|&s| session_exists(s));
                     let current = with_client_opt(ft.c, |c| c.and_then(client_session));
                     let mut nft = with_client_opt(ft.client, |c| format_create(c, item_of(ft.item), FORMAT_NONE, ft.flags));
                     format_add!(&mut nft, "loop_index", "{i}");
@@ -866,7 +866,7 @@ impl LoopItem<'_> {
                     let wl = wl.and_then(winlink_get);
                     let prev = prev.and_then(winlink_get);
                     let next = next.and_then(winlink_get);
-                    let s = ft.s.filter(|&s| session_handle(s).is_some());
+                    let s = ft.s.filter(|&s| session_exists(s));
                     let curw = session_curw_id(s);
                     let w = wl.map_or(null_mut(), |wl| winlink_window(wl));
                     let tag = if w.is_null() { FORMAT_NONE } else { FORMAT_WINDOW as i32 | (*w).id as i32 };

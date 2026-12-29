@@ -20,7 +20,7 @@ use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
-use crate::server::state::{each_client, live_session_count, next_session_id, session_exists, session_handle, session_is_alive, with_client, with_client_opt, with_session, with_session_opt};
+use crate::server::state::{each_client, live_session_count, next_session_id, session_exists, session_is_alive, with_client, with_client_opt, with_session, with_session_opt};
 use crate::cfg::CFG_FILES;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::queue::{CmdqItem, ItemId, cmdq_client_id, cmdq_get_event, cmdq_get_target, cmdq_merge_formats, cmdq_target_client_id, item_from_id};
@@ -748,7 +748,7 @@ pub unsafe fn format_defaults(
 ) {
     unsafe {
         // A session that has been freed counts as none.
-        let mut s = s.filter(|&id| session_handle(id).is_some());
+        let mut s = s.filter(|&id| session_exists(id));
         let mut wl = wl.and_then(winlink_get);
         let mut wp = opt_as_ptr(wp);
 

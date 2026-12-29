@@ -12,11 +12,11 @@
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::ffi::CString;
-use std::ptr::{null, null_mut};
+use std::ptr::{null_mut};
 
 use tmux_log::fatalx;
 
-use crate::server::state::{client_exists, each_client, find_client, live_session_ids, server_state, session_by_name, with_client, with_client_opt, with_session};
+use crate::server::state::{client_exists, each_client, find_client, live_session_ids, server_state, session_by_name, session_exists, session_is_alive, with_client, with_client_opt, with_session};
 use crate::cmd::queue::{CmdqItem, cmdq_error, cmdq_client_id, cmdq_get_current, cmdq_get_event};
 use crate::cmd::{cmd_mouse_pane, cmd_mouse_window};
 use crate::compat::strtonum_;
@@ -24,9 +24,9 @@ use crate::ffi::function_name;
 use crate::keys::mouse::MouseEvent;
 use crate::libc;
 use crate::links::WinlinkId;
-use crate::server::client::{Client, ClientId, client_get_session, client_session, server_client_get_pane};
+use crate::server::client::{Client, ClientId, client_session, server_client_get_pane};
 use crate::server::{MARKED_PANE, server_check_marked};
-use crate::session::{Session, SessionId, session_alive, session_curw_id, session_find_by_id_str, session_from_id, session_has, session_lastw, session_ptr_id, session_windows, sessions_iter};
+use crate::session::{SessionId, session_curw_id, session_find_by_id_str, session_has, session_is_attached, session_lastw, session_name, session_windows};
 use crate::text_bytes::ByteText;
 use crate::window::state::Direction;
 use crate::window::{
@@ -157,77 +157,71 @@ pub unsafe fn cmd_find_inside_pane(c: Option<&Client>) -> *mut WindowPane {
 
 /// The attached client that was active last, of session `s` when it is
 /// attached, else of any session. The first of them wins a tie.
-///
-/// # Safety
-/// `s` must be a valid session.
-pub unsafe fn cmd_find_best_client(mut s: *const Session) -> Option<ClientId> {
-    unsafe {
-        if (*s).attached == 0 {
-            s = null();
-        }
+pub fn cmd_find_best_client(s: Option<SessionId>) -> Option<ClientId> {
+    let s = s.filter(|&s| session_is_attached(Some(s)));
 
-        let mut best: Option<(ClientId, crate::timestamp::Timestamp)> = None;
-        each_client(|c| {
-            let cs = client_get_session(c);
-            if cs.is_null() || (!s.is_null() && !std::ptr::eq(cs, s)) {
-                return;
-            }
-            if best.is_none_or(|(_, latest)| c.activity_time > latest) {
-                best = Some((c.id, c.activity_time));
-            }
-        });
-        best.map(|(id, _)| id)
-    }
+    let mut best: Option<(ClientId, crate::timestamp::Timestamp)> = None;
+    each_client(|c| {
+        let Some(cs) = client_session(c) else {
+            return;
+        };
+        if s.is_some_and(|s| s != cs) {
+            return;
+        }
+        if best.is_none_or(|(_, latest)| c.activity_time > latest) {
+            best = Some((c.id, c.activity_time));
+        }
+    });
+    best.map(|(id, _)| id)
 }
 
-pub unsafe fn cmd_find_session_better(
-    s: *const Session,
-    than: *const Session,
-    flags: CmdFindFlags,
-) -> i32 {
-    if than.is_null() {
-        return 1;
-    }
+/// Whether a session is attached, and when it was last active: what
+/// the best session is picked by.
+type SessionRank = (bool, crate::timestamp::Timestamp);
 
-    unsafe {
-        if flags.intersects(CmdFindFlags::CMD_FIND_PREFER_UNATTACHED) {
-            let attached = (*than).attached != 0;
-            if attached && (*s).attached == 0 {
-                return 1;
-            } else if !attached && (*s).attached != 0 {
-                return 0;
-            }
-        }
-        ((*s).activity_time > (*than).activity_time)
-            as i32
-    }
+/// The rank of session `s`, none if it is gone.
+fn cmd_find_session_rank(s: SessionId) -> Option<SessionRank> {
+    with_session(s, |s| (s.attached != 0, s.activity_time))
 }
 
-pub unsafe fn cmd_find_best_session(
-    slist: *const *mut Session,
-    ssize: u32,
-    flags: CmdFindFlags,
-) -> *mut Session {
-    unsafe {
-        log_debug!("{}: {} sessions to try", "cmd_find_best_session", ssize);
-
-        let mut s = null_mut();
-        if !slist.is_null() {
-            for i in 0..ssize {
-                if cmd_find_session_better(*slist.add(i as usize), s, flags) != 0 {
-                    s = *slist.add(i as usize);
-                }
-            }
-        } else {
-            for s_loop in sessions_iter() {
-                if cmd_find_session_better(s_loop, s, flags) != 0 {
-                    s = s_loop;
-                }
-            }
+/// Whether a session of rank `s` is better than the one of rank `than`:
+/// the unattached one when `flags` prefers it, else the one active last.
+pub fn cmd_find_session_better(s: SessionRank, than: Option<SessionRank>, flags: CmdFindFlags) -> bool {
+    let Some(than) = than else {
+        return true;
+    };
+    if flags.intersects(CmdFindFlags::CMD_FIND_PREFER_UNATTACHED) {
+        if than.0 && !s.0 {
+            return true;
+        } else if !than.0 && s.0 {
+            return false;
         }
-
-        s
     }
+    s.1 > than.1
+}
+
+/// The best of the sessions `list`, or of all the live sessions.
+pub fn cmd_find_best_session(list: Option<&[SessionId]>, flags: CmdFindFlags) -> Option<SessionId> {
+    let all;
+    let list = match list {
+        Some(list) => list,
+        None => {
+            all = live_session_ids();
+            &all
+        }
+    };
+    log_debug!("{}: {} sessions to try", "cmd_find_best_session", list.len());
+
+    let mut best: Option<(SessionId, SessionRank)> = None;
+    for &s in list {
+        let Some(rank) = cmd_find_session_rank(s) else {
+            continue;
+        };
+        if cmd_find_session_better(rank, best.map(|(_, rank)| rank), flags) {
+            best = Some((s, rank));
+        }
+    }
+    best.map(|(s, _)| s)
 }
 
 pub unsafe fn cmd_find_best_session_with_window(fs: &mut CmdFindState) -> i32 {
@@ -235,16 +229,14 @@ pub unsafe fn cmd_find_best_session_with_window(fs: &mut CmdFindState) -> i32 {
         let fs_w = fs.w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         log_debug!("{}: window is @{}", function_name!(), (*fs_w).id);
 
-        let slist: Vec<*mut Session> = sessions_iter().filter(|&s| session_has(session_ptr_id(s), &*fs_w)).collect();
+        let slist: Vec<SessionId> = live_session_ids().into_iter().filter(|&s| session_has(Some(s), &*fs_w)).collect();
         if slist.is_empty() {
             return -1;
         }
-        let best = cmd_find_best_session(slist.as_ptr(), slist.len() as u32, fs.flags);
-        if best.is_null() {
-            fs.s = None;
+        fs.s = cmd_find_best_session(Some(&slist), fs.flags);
+        if fs.s.is_none() {
             return -1;
         }
-        fs.s = Some(SessionId((*best).id));
         cmd_find_best_winlink_with_window(fs)
     }
 }
@@ -447,7 +439,7 @@ pub unsafe fn cmd_find_get_window_with_session(fs: &mut CmdFindState, window: &s
         if window.starts_with('@') {
             fs.w = window_id_of(window_find_by_id_str(window));
             let fs_w = fs.w.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
-            if fs_w.is_null() || !session_has(session_ptr_id(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())), &*fs_w) {
+            if fs_w.is_null() || !session_has(fs.s, &*fs_w) {
                 return -1;
             }
             return cmd_find_best_winlink_with_window(fs);
@@ -459,28 +451,28 @@ pub unsafe fn cmd_find_get_window_with_session(fs: &mut CmdFindState, window: &s
             } else {
                 1
             };
-            let s = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+            let curw = session_curw_id(fs.s).and_then(winlink_get).unwrap();
             if fs
                 .flags
                 .intersects(CmdFindFlags::CMD_FIND_WINDOW_INDEX)
             {
                 if window.starts_with('+') {
-                    if i32::MAX - (*s).curw().unwrap().idx < n {
+                    if i32::MAX - curw.idx < n {
                         return -1;
                     }
-                    fs.idx = (*s).curw().unwrap().idx + n;
+                    fs.idx = curw.idx + n;
                 } else {
-                    if n > (*s).curw().unwrap().idx {
+                    if n > curw.idx {
                         return -1;
                     }
-                    fs.idx = (*s).curw().unwrap().idx - n;
+                    fs.idx = curw.idx - n;
                 }
                 return 0;
             }
             if window.starts_with('+') {
-                fs.wl = winlink_next_by_number((*s).curw_id().unwrap(), n).map(|wl| wl.id);
+                fs.wl = winlink_next_by_number(curw.id, n).map(|wl| wl.id);
             } else {
-                fs.wl = winlink_previous_by_number((*s).curw_id().unwrap(), n).map(|wl| wl.id);
+                fs.wl = winlink_previous_by_number(curw.id, n).map(|wl| wl.id);
             }
             if fs.wl.is_some() {
                 fs.idx = winlink_of(fs.wl).idx;
@@ -905,11 +897,8 @@ impl CmdFindState {
         unsafe {
             let mut fs = Self::cleared(flags);
 
-            let s = cmd_find_best_session(null_mut(), 0, flags);
-            if s.is_null() {
-                return None;
-            }
-            fs.s = Some(SessionId((*s).id));
+            let s = cmd_find_best_session(None, flags)?;
+            fs.s = Some(s);
             // A session is without a current window only while a winlink is
             // replaced: move-window -k over the current window fires
             // window-closed then. 3.8 takes the removed winlink, which is
@@ -917,7 +906,7 @@ impl CmdFindState {
             // that window hooks are still found.
             fs.wl = session_curw_id(fs.s);
             if fs.wl.is_none() {
-                fs.wl = Some((*s).windows().first()?.id);
+                fs.wl = Some(session_windows(fs.s).first()?.id);
             }
             fs.idx = winlink_of(fs.wl).idx;
             fs.w = Some(winlink_of(fs.wl).window);
@@ -960,15 +949,14 @@ impl CmdFindState {
                 return Self::from_nothing(flags);
             };
 
-            let s = client_get_session(c);
-            if !s.is_null() {
+            if let Some(s) = client_session(c) {
                 let wp = server_client_get_pane(c);
                 if wp.is_null() {
-                    return Some(Self::from_session((*s).sid(), flags));
+                    return Some(Self::from_session(s, flags));
                 }
                 let mut fs = Self::cleared(flags);
                 fs.wp = Some(PaneId((*wp).id));
-                fs.s = Some(SessionId((*s).id));
+                fs.s = Some(s);
                 fs.wl = session_curw_id(fs.s);
                 fs.w = Some(winlink_of(fs.wl).window);
 
@@ -1006,7 +994,7 @@ pub unsafe fn cmd_find_valid_state(fs: &CmdFindState) -> bool {
             return false;
         }
 
-        if !session_alive(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())) {
+        if !fs.s.is_some_and(session_is_alive) {
             return false;
         }
 
@@ -1038,9 +1026,8 @@ pub fn cmd_find_copy_state(dst: &mut CmdFindState, src: &CmdFindState) {
 
 pub unsafe fn cmd_find_log_state(prefix: &str, fs: &CmdFindState) {
     unsafe {
-        if fs.s.is_some() {
-            let s = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-            log_debug!("{}: s=${} {}", prefix, (*s).id, (*s).name);
+        if let Some(s) = fs.s {
+            log_debug!("{}: s=${} {}", prefix, s.0, session_name(s));
         } else {
             log_debug!("{}: s=none", prefix);
         }
@@ -1212,13 +1199,13 @@ pub unsafe fn cmd_find_target(
             let s = cmdq_client_id(item)
                 .and_then(|c| with_client(c, |c| c.session))
                 .flatten()
-                .and_then(|id| session_from_id(id));
+                .filter(|&id| session_exists(id));
             let Some(s) = s else {
                 cmdq_error!(item, "no current client");
                 return_error!(fs, flags);
             };
-            fs.s = Some(SessionId((*s).id));
-            fs.wl = (*s).curw_id();
+            fs.s = Some(s);
+            fs.wl = session_curw_id(fs.s);
             fs.w = Some(winlink_of(fs.wl).window);
             let w = winlink_window(fs.wl);
             fs.wp = (*w).state.active;
@@ -1476,11 +1463,11 @@ pub unsafe fn cmd_find_current_client(item: *mut CmdqItem, quiet: i32) -> Option
             let mut fs = CmdFindState::cleared(CmdFindFlags::CMD_FIND_QUIET);
             fs.w = (*wp).window;
             if cmd_find_best_session_with_window(&mut fs) == 0 {
-                found = cmd_find_best_client(fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()));
+                found = cmd_find_best_client(fs.s.filter(|&id| session_exists(id)));
             }
         } else {
-            let s = cmd_find_best_session(null_mut(), 0, CmdFindFlags::CMD_FIND_QUIET);
-            if !s.is_null() {
+            let s = cmd_find_best_session(None, CmdFindFlags::CMD_FIND_QUIET);
+            if s.is_some() {
                 found = cmd_find_best_client(s);
             }
         }

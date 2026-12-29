@@ -31,14 +31,13 @@
 //! change.
 //!
 //! A session is kept the same way, with [`with_session`] and
-//! [`with_session_mut`], and the same rules. The code that is not
-//! converted yet still reaches a session through a pointer
-//! (`session_from_id`), which borrows nothing: until those are gone a
-//! borrow says less about a session than it does about a client.
+//! [`with_session_mut`], and the same rules. Nothing holds a pointer to
+//! a session: the code keeps a `SessionId`, and an id of a session that
+//! has been freed finds nothing.
 //!
 //! The other entities are boxed. A pointer to an entity stays valid
 //! until it is removed, and the lookups in the entity modules
-//! (`session_from_id`, `pane_from_id` and the like) still return such
+//! (`window_from_id`, `pane_from_id` and the like) still return such
 //! pointers for the code that is not converted yet.
 
 use std::cell::{RefCell, UnsafeCell};
@@ -273,7 +272,7 @@ pub(crate) unsafe fn client_overlay_ptr(id: ClientId) -> Option<*mut Option<crat
 /// A handle on the session `id` of this thread's server, if there is
 /// one. A destroyed session is still there until the event loop frees
 /// it.
-pub(crate) fn session_handle(id: SessionId) -> Option<Rc<RefCell<Session>>> {
+fn session_handle(id: SessionId) -> Option<Rc<RefCell<Session>>> {
     // SAFETY: the pointer is valid, and the reference to the map ends
     // when the handle has been cloned.
     unsafe { (*server_state()).sessions.get(&id).cloned() }

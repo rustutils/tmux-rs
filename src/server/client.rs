@@ -30,7 +30,7 @@ use tmux_protocol::{MsgCommand, MsgType};
 use tmux_style::{RangeType, StyleRange};
 use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
 
-use crate::server::state::{client_log_name, each_client, each_client_mut, live_client_ids, server_state, session_handle, with_client, with_client_mut, with_client_opt, with_session, with_session_mut};
+use crate::server::state::{client_log_name, each_client, each_client_mut, live_client_ids, server_state, session_exists, with_client, with_client_mut, with_client_opt, with_session, with_session_mut};
 use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
@@ -110,7 +110,7 @@ use crate::server::fns::{
 use crate::server::{
     server_add_accept, server_update_socket,
 };
-use crate::session::{Session, SessionId, session_curw_id, session_find_by_id, session_from_id, session_name, session_options, session_theme_changed, session_update_activity};
+use crate::session::{SessionId, session_curw_id, session_find_by_id, session_name, session_options, session_theme_changed, session_update_activity};
 use crate::status::{
     line, status_at_line, status_free, status_line_size, status_message_clear, status_prompt_clear,
     status_prompt_key, status_prompt_screen_line, status_timer_start,
@@ -961,18 +961,7 @@ pub fn clients_moved() {
 /// The client's session, or none when it has none or the session has
 /// been freed.
 pub fn client_session(c: &Client) -> Option<SessionId> {
-    c.session.filter(|&id| session_handle(id).is_some())
-}
-
-/// Get the client's current session as a raw pointer.
-/// Returns null if no session is attached or the session has been freed.
-#[inline]
-pub unsafe fn client_get_session(c: &Client) -> *mut Session {
-    unsafe {
-        c.session
-            .and_then(|id| session_from_id(id))
-            .unwrap_or(null_mut())
-    }
+    c.session.filter(|&id| session_exists(id))
 }
 
 /// Sets the session of client `id` to `s`, or to none when it is null.

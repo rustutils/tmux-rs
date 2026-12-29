@@ -117,20 +117,20 @@ use crate::screen::ModeFlag;
 use crate::server::acl::{
     server_acl_allow, server_acl_allow_write, server_acl_deny, server_acl_deny_write,
 };
-use crate::server::client::{ClientFlag, ClientId, client_get_session, client_session, server_client_add_client_window, server_client_check_nested, server_client_detach, server_client_exec, server_client_get_client_window, server_client_get_cwd, server_client_handle_key, server_client_handle_key_after, server_client_print, server_client_set_flags, server_client_suspend};
+use crate::server::client::{ClientFlag, ClientId, client_session, server_client_add_client_window, server_client_check_nested, server_client_detach, server_client_exec, server_client_get_client_window, server_client_get_cwd, server_client_handle_key, server_client_handle_key_after, server_client_print, server_client_set_flags, server_client_suspend};
 use crate::server::fns::{
     server_lock, server_lock_client, server_lock_session, server_redraw_client,
     server_status_client,
 };
 use crate::session::ops::session_op_apply;
-use crate::session::{SessionId, session_alive, session_from_id, session_ptr_id};
+use crate::session::{SessionId, session_curw_id};
 use crate::sort::SortCriteria;
 use crate::sort::get::{
     sort_get_clients, sort_get_key_bindings, sort_get_key_bindings_table, sort_get_panes_window,
     sort_get_sessions, sort_get_winlinks, sort_get_winlinks_session,
 };
 use crate::server::state;
-use crate::server::state::{client_exists, each_client, find_client, with_client, with_client_mut, with_client_opt};
+use crate::server::state::{client_exists, each_client, find_client, session_exists, session_is_alive, with_client, with_client_mut, with_client_opt, with_session, with_session_mut};
 use crate::status::{status_message_set_for, status_prompt_set, status_prompt_update};
 use crate::text_bytes::ByteText;
 use crate::timestamp::Timestamp;
@@ -320,15 +320,11 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
             // The winlink may have gone while the item waited.
             target_window: (*target).wl.and_then(winlink_get).map(|wl| wl.window),
             target_index: ((*target).idx != -1).then_some((*target).idx),
-            target_session: (*target).s.and_then(|id| {
-                let s = session_from_id(id)?;
-                Some(SessionInfo {
-                    id,
-                    environ: Rc::clone(&(*s).environ),
-                })
-            }),
+            target_session: (*target)
+                .s
+                .and_then(|id| with_session(id, |s| SessionInfo { id, environ: Rc::clone(&s.environ) })),
             // The session may have gone while the item waited.
-            source_session: (*source).s.filter(|&id| session_from_id(id).is_some()),
+            source_session: (*source).s.filter(|&id| session_exists(id)),
             source_pane: (*source).wp.and_then(pane_info),
             source_winlink: (*source).wl,
             // The window may have gone while the item waited.
@@ -401,9 +397,8 @@ impl ItemHost {
     unsafe fn entities_tree(&self, e: &FormatEntities, flags: FormatFlags) -> FormatTree {
         unsafe {
             let mut ft = with_client_opt(self.client, |c| format_create(c, self.item, FORMAT_NONE, flags));
-            let s = e.session.and_then(|id| session_from_id(id)).and_then(NonNull::new);
             let wp = e.pane.and_then(|id| pane_from_id(id)).and_then(NonNull::new);
-            with_client_opt(e.client, |c| format_defaults(&mut ft, c, s.and_then(|s| session_ptr_id(s.as_ptr())), e.winlink, wp));
+            with_client_opt(e.client, |c| format_defaults(&mut ft, c, e.session, e.winlink, wp));
             ft
         }
     }
@@ -484,10 +479,8 @@ impl CmdHost for ItemHost {
         unsafe {
             match session {
                 None => sort_get_winlinks(criteria),
-                Some(id) => match session_from_id(id) {
-                    Some(s) => sort_get_winlinks_session((*s).sid(), criteria),
-                    None => Vec::new(),
-                },
+                Some(id) if session_exists(id) => sort_get_winlinks_session(id, criteria),
+                Some(_) => Vec::new(),
             }
         }
     }
@@ -508,29 +501,13 @@ impl CmdHost for ItemHost {
     }
 
     fn clients(&mut self, criteria: &SortCriteria) -> Vec<(ClientId, Option<SessionId>)> {
-        // SAFETY: the registry holds valid clients while a command runs.
-        unsafe {
-            sort_get_clients(criteria)
-                .into_iter()
-                .filter_map(|id| {
-                    with_client(id, |c| {
-                        let s = client_get_session(c);
-                        (id, (!s.is_null()).then(|| SessionId((*s).id)))
-                    })
-                })
-                .collect()
-        }
+        sort_get_clients(criteria).into_iter().filter_map(|id| with_client(id, |c| (id, client_session(c)))).collect()
     }
 
     fn all_clients(&mut self) -> Vec<(ClientId, Option<SessionId>)> {
         let mut clients = Vec::new();
         each_client(|c| {
-            // SAFETY: a client's session is one of the registry or null.
-            let session = unsafe {
-                let s = client_get_session(c);
-                (!s.is_null()).then(|| SessionId((*s).id))
-            };
-            clients.push((c.id, session));
+            clients.push((c.id, client_session(c)));
         });
         clients
     }
@@ -648,12 +625,10 @@ impl CmdHost for ItemHost {
     }
 
     fn best_client(&mut self, session: SessionId) -> Option<ClientId> {
-        // SAFETY: the session is looked up in the registry, and
-        // cmd_find_best_client returns a client of the registry or null.
-        unsafe {
-            let s = session_from_id(session)?;
-            cmd_find_best_client(s)
+        if !session_exists(session) {
+            return None;
         }
+        cmd_find_best_client(Some(session))
     }
 
     fn expand_with_time(&mut self, entities: &FormatEntities, verbose: bool, template: &[u8]) -> Vec<u8> {
@@ -800,12 +775,10 @@ impl CmdHost for ItemHost {
     }
 
     fn session_name(&mut self, session: SessionId) -> Option<Vec<u8>> {
-        // SAFETY: the registry holds valid sessions while a command runs.
-        unsafe {
-            session_from_id(session)
-                .filter(|&s| session_alive(s))
-                .map(|s| (*s).name.as_bytes().to_vec())
+        if !session_is_alive(session) {
+            return None;
         }
+        with_session(session, |s| s.name.as_bytes().to_vec())
     }
 
     fn nested(&mut self, client: ClientId) -> bool {
@@ -896,8 +869,7 @@ impl CmdHost for ItemHost {
         // SAFETY: the registries hold valid clients and sessions while a
         // command runs.
         unsafe {
-            let s = session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
-            server_client_get_cwd(client, session_ptr_id(s)).as_os_str().as_bytes().to_vec()
+            server_client_get_cwd(client, session).as_os_str().as_bytes().to_vec()
         }
     }
 }
@@ -1097,8 +1069,8 @@ unsafe fn cmd_apply_effects(
                     match target {
                         LockTarget::Server => server_lock(),
                         LockTarget::Session(id) => {
-                            if let Some(s) = session_from_id(id) {
-                                server_lock_session((*s).sid());
+                            if session_exists(id) {
+                                server_lock_session(id);
                             }
                         }
                         LockTarget::Client(id) => {
@@ -1132,12 +1104,12 @@ unsafe fn cmd_apply_effects(
                         && (*wp).mode().is_some_and(|wme| wme.mode.commands)
                     {
                         let target = cmdq_get_target(item);
-                        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+                        let s = (*target).s.filter(|&id| session_exists(id));
                         let event = cmdq_get_event(item);
                         let m = event.m.valid.then_some(&event.m);
                         let wl = (*target).wl;
                         let args = cmd_get_args((*item).cmd);
-                        window_pane_mode_run(wp, |mode, ctx| mode.command(ctx, tc, session_ptr_id(s), wl, Some(args), m));
+                        window_pane_mode_run(wp, |mode, ctx| mode.command(ctx, tc, s, wl, Some(args), m));
                     }
                 }
                 CmdEffect::MouseKey { client } => {
@@ -1230,9 +1202,9 @@ unsafe fn cmd_show_in_pane(item: *mut CmdqItem, client: Option<ClientId>, pane: 
                 cmdq_print_bytes(item, text);
                 return;
             }
-            let s = client.and_then(|id| with_client(id, |c| client_get_session(c))).unwrap_or(null_mut());
-            if !s.is_null() {
-                wp = window_active_pane(winlink_window((*s).curw_id()));
+            let s = client.and_then(|id| with_client(id, client_session)).flatten();
+            if s.is_some() {
+                wp = window_active_pane(winlink_window(session_curw_id(s)));
             }
             if wp.is_null()
                 && let Some(fs) = CmdFindState::from_nothing(CmdFindFlags::empty())
@@ -1249,32 +1221,25 @@ unsafe fn cmd_show_in_pane(item: *mut CmdqItem, client: Option<ClientId>, pane: 
 }
 
 /// Changes the global environment (`session` None) or a session's.
-///
-/// # Safety
-/// The session registry must hold valid sessions.
-unsafe fn cmd_change_environ(session: Option<SessionId>, change: EnvironChange) {
-    unsafe {
-        let apply = |env: &mut Environ| match change {
-            EnvironChange::Set {
-                name, value, hidden, ..
-            } => {
-                let flags = if hidden {
-                    EnvironFlags::HIDDEN
-                } else {
-                    EnvironFlags::empty()
-                };
-                env.set(&name, value, flags);
-            }
-            EnvironChange::Clear { name } => env.clear(&name),
-            EnvironChange::Unset { name } => env.unset(&name),
-        };
-        match session {
-            None => global_environ_change(apply),
-            Some(id) => {
-                if let Some(s) = session_from_id(id) {
-                    apply(Rc::make_mut(&mut (*s).environ));
-                }
-            }
+fn cmd_change_environ(session: Option<SessionId>, change: EnvironChange) {
+    let apply = |env: &mut Environ| match change {
+        EnvironChange::Set {
+            name, value, hidden, ..
+        } => {
+            let flags = if hidden {
+                EnvironFlags::HIDDEN
+            } else {
+                EnvironFlags::empty()
+            };
+            env.set(&name, value, flags);
+        }
+        EnvironChange::Clear { name } => env.clear(&name),
+        EnvironChange::Unset { name } => env.unset(&name),
+    };
+    match session {
+        None => global_environ_change(apply),
+        Some(id) => {
+            with_session_mut(id, |s| apply(Rc::make_mut(&mut s.environ)));
         }
     }
 }
@@ -1554,7 +1519,7 @@ unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(),
     unsafe {
         let command = CString::new(job.command.clone()).unwrap_or_default();
         let cwd = CString::new(job.cwd).unwrap_or_default();
-        let s = job.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let s = job.session.filter(|&id| session_exists(id));
         let mut flags = JobFlag::empty();
         if job.show_stderr {
             flags |= JobFlag::JOB_SHOWSTDERR;
@@ -1566,7 +1531,7 @@ unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(),
             Some(&command),
             &[],
             None,
-            session_ptr_id(s),
+            s,
             Some(&cwd),
             None,
             Some(Box::new(move |job| cmd_job_done(job, place, then))),
@@ -1788,10 +1753,10 @@ unsafe fn cmd_send_keys_inject_key(
         let Some(wp) = pane_from_id(pane) else {
             return null_mut();
         };
-        let s = (*target).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let s = (*target).s.filter(|&id| session_exists(id));
         let wl = (*target).wl;
         let Some(name) = window_pane_mode_run(wp, |mode, ctx| mode.key_table(ctx)).flatten() else {
-            if window_pane_key(wp, tc, session_ptr_id(s), wl, key, None) != 0 {
+            if window_pane_key(wp, tc, s, wl, key, None) != 0 {
                 return null_mut();
             }
             return item;
@@ -1822,10 +1787,10 @@ unsafe fn cmd_refresh_client_apply(id: ClientId, change: ClientRefresh) {
                 server_redraw_client(tc);
             }
             ClientRefresh::Pan(direction, adjust) => {
-                let s = client_get_session(tc);
-                if !s.is_null() {
+                let s = client_session(tc);
+                if s.is_some() {
                     let view = tc.view;
-                    let w = winlink_window((*s).curw_id());
+                    let w = winlink_window(session_curw_id(s));
                     if tc.pan_window != Some(WindowId((*w).id)) {
                         tc.pan_window = Some(WindowId((*w).id));
                         tc.pan_ox = view.ox;
