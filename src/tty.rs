@@ -36,12 +36,9 @@ use crate::pane::terminal::PaneGeometry;
 use crate::screen::write::WriteTarget;
 use crate::screen::writer::{TtyCmd, TtyPos};
 use crate::screen::{ModeFlag, ProgressBar, Screen, ScreenCursorStyle};
-use crate::server::client::{
-    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_get_session,
-    clients_generation, server_client_get_pane, server_client_lost,
-};
+use crate::server::client::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_get_session, client_session, clients_generation, server_client_get_pane, server_client_lost};
 use crate::server::fns::server_redraw_client;
-use crate::session::{session_has, session_ptr_id};
+use crate::session::{session_curw_id, session_has};
 use crate::status::{status_at_line, status_line_size};
 use crate::timestamp::Timestamp;
 use crate::tmux::GLOBAL_OPTIONS;
@@ -1056,14 +1053,14 @@ unsafe fn tty_target_shown(
                 (ctx.place.rxoff, ctx.place.ryoff) = (rxoff, ryoff);
 
                 if invisible {
-                    return if session_has(session_ptr_id(client_get_session(c)), &*window_pane_window(wp)) {
+                    return if session_has(client_session(c), &*window_pane_window(wp)) {
                         Shown::Draw(ctx)
                     } else {
                         Shown::Skip
                     };
                 }
 
-                if winlink_window((*client_get_session(c)).curw_id()) != window_pane_window(wp) {
+                if winlink_window(session_curw_id(client_session(c))) != window_pane_window(wp) {
                     return Shown::Skip;
                 }
                 if pane_layout_cell(wp).is_none() {
@@ -1114,32 +1111,27 @@ unsafe fn tty_target_shown(
 /// Whether anything may be written to client `c` now
 /// (`tty_client_ready`). With `invisible` (a string passed through) a
 /// client that redraws or is frozen takes it too.
-///
-/// # Safety
-/// `c` must be a valid client.
-pub unsafe fn tty_client_ready(c: &Client, invisible: bool) -> bool {
-    unsafe {
-        if client_get_session(c).is_null() || !c.has_tty_term() {
-            return false;
-        }
-        if c.flags.intersects(ClientFlag::SUSPENDED) {
-            return false;
-        }
-
-        // If invisible panes are allowed (used for passthrough), don't
-        // care if redrawing or frozen.
-        if invisible {
-            return true;
-        }
-
-        if c.flags.intersects(ClientFlag::REDRAWWINDOW) {
-            return false;
-        }
-        if c.tty_flags().intersects(TtyFlags::TTY_FREEZE) {
-            return false;
-        }
-        true
+pub fn tty_client_ready(c: &Client, invisible: bool) -> bool {
+    if client_session(c).is_none() || !c.has_tty_term() {
+        return false;
     }
+    if c.flags.intersects(ClientFlag::SUSPENDED) {
+        return false;
+    }
+
+    // If invisible panes are allowed (used for passthrough), don't
+    // care if redrawing or frozen.
+    if invisible {
+        return true;
+    }
+
+    if c.flags.intersects(ClientFlag::REDRAWWINDOW) {
+        return false;
+    }
+    if c.tty_flags().intersects(TtyFlags::TTY_FREEZE) {
+        return false;
+    }
+    true
 }
 
 thread_local! {
@@ -1358,7 +1350,7 @@ pub(crate) unsafe fn tty_write_image(target: WriteTarget, geo: Option<PaneGeomet
 #[cfg(feature = "sixel")]
 pub unsafe fn tty_draw_images(c: &Client, wp: *mut WindowPane, s: &mut Screen) {
     unsafe {
-        if winlink_window((*client_get_session(c)).curw_id()) != window_pane_window(wp) {
+        if winlink_window(session_curw_id(client_session(c))) != window_pane_window(wp) {
             return;
         }
         if pane_layout_cell(wp).is_none() {
@@ -1498,7 +1490,7 @@ pub fn tty_update_mode(tty: &mut Tty, mode: ModeFlag, s: Option<&Screen>) {
 pub unsafe fn tty_window_bigger(c: &Client) -> bool {
     unsafe {
         let size = c.tty_size();
-        let w = winlink_window((*client_get_session(c)).curw_id());
+        let w = winlink_window(session_curw_id(client_session(c)));
 
         size.sx < (*w).state.sx || size.sy - status_line_size(c) < (*w).state.sy
     }
@@ -1512,7 +1504,7 @@ pub unsafe fn tty_window_bigger(c: &Client) -> bool {
 /// `c` must be a valid client with a current window.
 pub unsafe fn tty_window_offset1(c: &mut Client) -> ClientView {
     unsafe {
-        let w = winlink_window((*client_get_session(c)).curw_id());
+        let w = winlink_window(session_curw_id(client_session(c)));
         let wp = server_client_get_pane(&*c);
         let (tsx, tsy) = (c.tty_size().sx, c.tty_size().sy);
         let lines: u32 = status_line_size(&*c);
@@ -1572,9 +1564,9 @@ pub unsafe fn tty_window_offset1(c: &mut Client) -> ClientView {
 pub unsafe fn tty_update_window_offset(w: *mut Window) {
     unsafe {
         each_client_mut(|c| {
-            if !client_get_session(c).is_null()
+            if client_session(c).is_some()
                 && (*client_get_session(c)).curw().is_some()
-                && winlink_window((*client_get_session(c)).curw_id()) == w
+                && winlink_window(session_curw_id(client_session(c))) == w
             {
                 tty_update_client_offset(c);
             }

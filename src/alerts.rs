@@ -24,8 +24,8 @@ use crate::links::{Winlink, WinlinkFlags};
 use crate::options::options_get_number_as;
 use crate::server::client::{ClientFlag, client_get_session};
 use crate::server::fns::server_status_session;
-use crate::server::state::each_client_mut;
-use crate::session::{SESSION_ALERTED, Session, session_from_id};
+use crate::server::state::{each_client_mut, with_session};
+use crate::session::{SESSION_ALERTED, Session, SessionId, session_from_id};
 use crate::status::status_message_set;
 use crate::tty::term::TtyCodeCode;
 use crate::tty::tty_putcode;
@@ -106,9 +106,9 @@ unsafe fn alerts_check_all(w: &Window) -> WindowFlag {
     unsafe { alerts_check_bell(w) | alerts_check_activity(w) | alerts_check_silence(w) }
 }
 
-pub(crate) unsafe fn alerts_check_session(s: &Session) {
+pub(crate) unsafe fn alerts_check_session(s: SessionId) {
     unsafe {
-        for wl in s.windows() {
+        for wl in with_session(s, Session::windows).unwrap_or_default() {
             let w = winlink_window(wl);
             if !w.is_null() { alerts_check_all(&*w); }
         }

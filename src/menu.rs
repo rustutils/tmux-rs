@@ -35,10 +35,10 @@ use crate::options::{Options, options_get_number};
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::{Client, ClientId, client_get_session};
+use crate::server::client::{Client, ClientId, client_get_session, client_session};
 use crate::server::fns::server_redraw_window;
 use crate::server::state::with_client;
-use crate::session::session_from_id;
+use crate::session::{session_curw_id, session_from_id};
 use crate::style::{style_apply, style_take_colours};
 use crate::window::{
     Window, WindowId, pane_from_id, window_from_id, window_update_focus, winlink_window,
@@ -418,7 +418,7 @@ pub unsafe fn menu_display(
         let w = if fs.is_null() {
             // The client is borrowed only here: opening the menu redraws
             // the clients that show the window.
-            c.and_then(|id| with_client(id, |c| winlink_window((*client_get_session(c)).curw_id()))).unwrap_or(null_mut())
+            c.and_then(|id| with_client(id, |c| winlink_window(session_curw_id(client_session(c))))).unwrap_or(null_mut())
         } else {
             (*fs).w.and_then(|id| window_from_id(id)).unwrap_or(null_mut())
         };

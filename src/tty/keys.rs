@@ -26,10 +26,7 @@ use crate::keys::mouse::MouseEvent;
 use crate::libc;
 use crate::options::{ArrayKey, global_option_array_strings, global_option_number};
 use crate::paste::paste_add;
-use crate::server::client::{
-    ClientFlag, ClientId, client_get_session, server_client_handle_key,
-    server_client_update_theme_colours,
-};
+use crate::server::client::{ClientFlag, ClientId, client_get_session, client_session, server_client_handle_key, server_client_update_theme_colours};
 use crate::session::{session_ptr_id, session_theme_changed};
 use crate::tty::term::{tty_default_features, tty_parse_client_features};
 use crate::tty::{Tty, TtyFlags, tty_invalidate, tty_set_size, tty_update_features};
@@ -219,7 +216,7 @@ pub unsafe fn tty_keys_next(id: ClientId) -> i32 {
     unsafe {
         let Some(parsed) = with_client(id, |c| {
             let env = ParseEnv {
-                has_session: !client_get_session(c).is_null(),
+                has_session: client_session(c).is_some(),
                 requests_pending: !c.input_requests.is_empty(),
                 escape_time: global_option_number("escape-time"),
             };

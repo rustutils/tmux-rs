@@ -31,10 +31,7 @@ use crate::modes::mode_tree::help::CLIENT;
 use crate::modes::mode_tree::{ChooseMode, ModeMenuItem, ModeTree, ModeTreeCallbacks, mode_tree_add, mode_tree_arg, mode_tree_build, mode_tree_current_line, mode_tree_down, mode_tree_draw, mode_tree_each_tagged, mode_tree_is_current, mode_tree_key, mode_tree_run_command, mode_tree_start, mode_tree_template, mode_tree_view_name, mode_tree_zoom, ChooseKind, mode_tree_entry, mode_tree_key_if_shown};
 use crate::modes::tree::preview;
 use crate::screen::write::{BoxLines, PenWriter};
-use crate::server::client::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientId, client_get_session, server_client_detach,
-    server_client_how_many, server_client_suspend,
-};
+use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientId, client_session, server_client_detach, server_client_how_many, server_client_suspend};
 use crate::server::state::{with_client, with_client_mut, with_client_opt};
 use crate::sort::get::sort_get_clients;
 use crate::sort::{SortCriteria, SortOrder};
@@ -47,6 +44,7 @@ use crate::window::{
     pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_pane_ptr,
     window_pane_reset_mode, winlink_window,
 };
+use crate::session::session_curw_id;
 
 mod state;
 use self::state::{Away, Clients, KeyAction, Layout, Line};
@@ -113,7 +111,7 @@ pub unsafe fn window_client_build(
         for id in sort_get_clients(sort_crit) {
             // The line is made with the client lent, and added after.
             let line = with_client(id, |c| {
-                if client_get_session(c).is_null() || c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+                if client_session(c).is_none() || c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
                     return None;
                 }
                 let item = Line {
@@ -152,7 +150,7 @@ pub unsafe fn window_client_build(
 unsafe fn window_client_draw_info(c: &Client, w: &mut PenWriter<'_>, sx: u32, sy: u32) {
     unsafe {
         let (cx, cy) = (w.screen().cx, w.screen().cy);
-        let win = winlink_window((*client_get_session(c)).curw_id());
+        let win = winlink_window(session_curw_id(client_session(c)));
 
         let mut ft = format_create_defaults(null_mut(), Some(c), null_mut(), None, null_mut());
         let invalid = c.with_tty_term(|t| t.flags.contains(TermFlags::TERM_INVALIDMS));
@@ -186,14 +184,14 @@ pub unsafe fn window_client_draw(mode: &ClientMode, item: &Line, w: &mut PenWrit
     with_client(item.client, |c| unsafe {
         let (cx, cy) = (w.screen().cx, w.screen().cy);
 
-        if client_get_session(c).is_null() || c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+        if client_session(c).is_none() || c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
             return;
         }
         if mode.data().preview_is_info {
             window_client_draw_info(c, w, sx, sy);
             return;
         }
-        let win = winlink_window((*client_get_session(c)).curw_id());
+        let win = winlink_window(session_curw_id(client_session(c)));
         let mut wp = window_active_pane(win);
         if mode.data().hides(PaneId((*wp).id)) {
             wp = window_pane_ptr((*win).state.panes.last_active());

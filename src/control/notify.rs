@@ -26,7 +26,7 @@ use std::ptr::{NonNull, null_mut};
 use crate::control::control_notify_write;
 use crate::events::{Payload, Sink, events_add_sink};
 use crate::format::{FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand};
-use crate::server::client::{Client, ClientFlag, ClientId, client_get_session};
+use crate::server::client::{Client, ClientFlag, ClientId, client_get_session, client_session};
 use crate::server::state::{each_client, with_client, with_client_mut};
 use crate::session::session_from_id;
 use crate::window::{
@@ -70,9 +70,8 @@ fn control_should_notify(c: &Client) -> bool {
 /// `need_session`.
 fn control_clients(need_session: bool) -> Vec<ClientId> {
     let mut ids = Vec::new();
-    // SAFETY: a client's session is one of the registry or null.
-    each_client(|c| unsafe {
-        if control_should_notify(c) && (!need_session || !client_get_session(c).is_null()) {
+    each_client(|c| {
+        if control_should_notify(c) && (!need_session || client_session(c).is_some()) {
             ids.push(c.id);
         }
     });

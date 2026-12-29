@@ -40,7 +40,7 @@ use crate::screen::redraw::scene::{
 };
 use crate::screen::write::screen_write_stop_sync;
 use crate::screen::CURSOR_MODES;
-use crate::server::client::{Client, ClientFlag, ClientId, client_get_session};
+use crate::server::client::{Client, ClientFlag, ClientId, client_get_session, client_session};
 use crate::server::{MARKED_PANE, server_is_marked};
 use crate::server::state::{with_client, with_client_mut};
 use crate::status::{status_line_size, status_message_redraw, status_prompt_redraw, status_redraw};
@@ -62,6 +62,7 @@ use crate::window::{
     window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_is_floating,
     window_pane_ptr, window_pane_visible, window_panes, windows_iter, winlink_window,
 };
+use crate::session::session_curw_id;
 
 pub mod scene;
 
@@ -227,7 +228,7 @@ unsafe fn redraw_scene_input(c: &Client, w: *mut Window) -> SceneInput {
 /// offset or size (`redraw_get_scene`). The caller stores a new one.
 unsafe fn redraw_get_scene(c: &Client) -> (Rc<ClientScene>, bool) {
     unsafe {
-        let w = winlink_window((*client_get_session(c)).curw_id());
+        let w = winlink_window(session_curw_id(client_session(c)));
         let (ox, oy, sx, sy) = redraw_get_window_offset(c);
         if let Some(cs) = &c.redraw_scene
             && cs.window == (*w).id
@@ -719,7 +720,7 @@ unsafe fn redraw_draw(id: ClientId, wp: *mut WindowPane, mut flags: RedrawFlags)
         }
 
         let planned = with_client(id, |c| {
-            let w = winlink_window((*client_get_session(c)).curw_id());
+            let w = winlink_window(session_curw_id(client_session(c)));
             let (cs, built) = redraw_get_scene(c);
             let mut d = redraw_set_draw_context(c, cs.clone(), flags);
             let panes: Vec<*mut WindowPane> = window_panes(w).collect();

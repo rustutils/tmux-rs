@@ -49,7 +49,7 @@ use crate::proc::{
 };
 use crate::prompt::history::prompt_history_save;
 use crate::server::acl::{server_acl_init, server_acl_join};
-use crate::server::client::{ClientFlag, ClientId, ExitType, client_get_session, clients_moved, server_client_create, server_client_loop, server_client_lost};
+use crate::server::client::{ClientFlag, ClientId, ExitType, client_session, clients_moved, server_client_create, server_client_loop, server_client_lost};
 use crate::server::fns::server_destroy_pane;
 use crate::session::{
     Session, SessionId, session_destroy, session_from_id, sessions_iter,
@@ -362,7 +362,7 @@ pub unsafe fn server_loop() -> i32 {
             return 0;
         }
 
-        if any_client(|c| !client_get_session(c).is_null()) {
+        if any_client(|c| client_session(c).is_some()) {
             return 0;
         }
 

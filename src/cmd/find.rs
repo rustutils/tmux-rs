@@ -24,7 +24,7 @@ use crate::ffi::function_name;
 use crate::keys::mouse::MouseEvent;
 use crate::libc;
 use crate::links::WinlinkId;
-use crate::server::client::{Client, ClientId, client_get_session, server_client_get_pane};
+use crate::server::client::{Client, ClientId, client_get_session, client_session, server_client_get_pane};
 use crate::server::{MARKED_PANE, server_check_marked};
 use crate::session::{Session, SessionId, session_alive, session_curw_id, session_find, session_find_by_id_str, session_from_id, session_has, session_lastw, session_ptr_id, session_windows, sessions_iter};
 use crate::text_bytes::ByteText;
@@ -1467,7 +1467,7 @@ pub unsafe fn cmd_find_current_client(item: *mut CmdqItem, quiet: i32) -> Option
         let c = if item.is_null() { None } else { (*item).client.filter(|&id| client_exists(id)) };
         // The pane the client runs in, when it has no session.
         let wp = with_client_opt(c, |client| match client {
-            Some(client) if !client_get_session(client).is_null() => None,
+            Some(client) if client_session(client).is_some() => None,
             _ => Some(cmd_find_inside_pane(client)),
         });
         let Some(wp) = wp else {
@@ -1511,9 +1511,7 @@ pub unsafe fn cmd_find_client(
 
         // Check name and path of each client: the first that matches.
         let c = find_client(|c| {
-            if client_get_session(c).is_null() {
-                return None;
-            }
+            client_session(c)?;
             if c.name.as_bytes() == copy {
                 return Some(c.id);
             }

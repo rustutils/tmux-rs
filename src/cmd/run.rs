@@ -117,13 +117,7 @@ use crate::screen::ModeFlag;
 use crate::server::acl::{
     server_acl_allow, server_acl_allow_write, server_acl_deny, server_acl_deny_write,
 };
-use crate::server::client::{
-    ClientFlag, ClientId, client_get_session,
-    server_client_add_client_window, server_client_check_nested, server_client_detach,
-    server_client_exec, server_client_get_client_window, server_client_get_cwd,
-    server_client_handle_key, server_client_handle_key_after, server_client_print,
-    server_client_set_flags, server_client_suspend,
-};
+use crate::server::client::{ClientFlag, ClientId, client_get_session, client_session, server_client_add_client_window, server_client_check_nested, server_client_detach, server_client_exec, server_client_get_client_window, server_client_get_cwd, server_client_handle_key, server_client_handle_key_after, server_client_print, server_client_set_flags, server_client_suspend};
 use crate::server::fns::{
     server_lock, server_lock_client, server_lock_session, server_redraw_client,
     server_status_client,
@@ -293,7 +287,7 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
             c.and_then(|id| {
                 with_client(id, |c| ClientInfo {
                     id,
-                    attached: !client_get_session(c).is_null(),
+                    attached: client_session(c).is_some(),
                     control: c.flags.intersects(ClientFlag::CONTROL),
                     read_only: c.flags.intersects(ClientFlag::READONLY),
                 })
@@ -356,7 +350,7 @@ unsafe fn cmd_detached_parts(client: Option<ClientId>) -> CmdCtxParts {
         let info = client.and_then(|id| {
             with_client(id, |c| ClientInfo {
                 id,
-                attached: !client_get_session(c).is_null(),
+                attached: client_session(c).is_some(),
                 control: c.flags.intersects(ClientFlag::CONTROL),
                 read_only: c.flags.intersects(ClientFlag::READONLY),
             })
@@ -585,7 +579,7 @@ impl CmdHost for ItemHost {
         // target that cannot fail).
         unsafe {
             let tc = cmdq_target_client_id(self.item)?;
-            with_client(tc, |tc| (!client_get_session(tc).is_null()).then(|| place_view(tc, self.item))).flatten()
+            with_client(tc, |tc| (client_session(tc).is_some()).then(|| place_view(tc, self.item))).flatten()
         }
     }
 
@@ -971,7 +965,7 @@ unsafe fn cmd_apply_effects(
                 },
                 CmdEffect::SetSelection { client, data } => {
                     with_client(client, |c| {
-                        if !c.flags.intersects(ClientFlag::DEAD) && !client_get_session(c).is_null() {
+                        if !c.flags.intersects(ClientFlag::DEAD) && client_session(c).is_some() {
                             c.with_tty(|tty| tty_set_selection(tty, b"", &data));
                         }
                     });
@@ -1061,7 +1055,7 @@ unsafe fn cmd_apply_effects(
                         && let Some(c) = cmdq_client_id(item)
                     {
                         with_client_mut(c, |c| {
-                            if client_get_session(c).is_null() {
+                            if client_session(c).is_none() {
                                 c.retval = retval;
                             }
                         });

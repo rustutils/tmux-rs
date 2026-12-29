@@ -29,9 +29,7 @@ use crate::cmd::queue::{
 };
 use crate::ffi::function_name;
 use crate::libc;
-use crate::server::client::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_get_session,
-};
+use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_get_session, client_session};
 use crate::server::state::{with_client, with_client_mut};
 use crate::session::Session;
 use crate::text_bytes::ByteText;
@@ -176,9 +174,7 @@ pub fn control_discard_pane(cs: &mut ControlState, pane: u32) {
 }
 pub unsafe fn control_window_pane(c: &Client, pane: u32) -> Option<NonNull<WindowPane>> {
     unsafe {
-        if client_get_session(c).is_null() {
-            return None;
-        }
+        client_session(c)?;
         let wp = NonNull::new(window_pane_find_by_id(pane))?;
 
         winlink_find_by_window(

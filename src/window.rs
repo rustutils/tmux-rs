@@ -64,16 +64,13 @@ use crate::pane::terminal::{PaneTerminal, SyncDirty};
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::screen::write::screen_write_stop_sync;
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::{
-    CLIENT_UNATTACHEDFLAGS, ClientFlag, ClientId, client_get_session,
-    server_client_remove_pane,
-};
+use crate::server::client::{CLIENT_UNATTACHEDFLAGS, ClientFlag, ClientId, client_get_session, client_session, server_client_remove_pane};
 use crate::server::fns::{
     server_destroy_pane, server_kill_pane, server_redraw_window, server_redraw_window_borders,
     server_status_window,
 };
 use crate::server::{MARKED_PANE, server_clear_marked};
-use crate::session::{Session, SessionId, session_has, session_ptr_id};
+use crate::session::{Session, SessionId, session_curw_id, session_has, session_ptr_id};
 use crate::spawn::{SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, SpawnFlags};
 use crate::style::style_apply;
 use crate::timestamp::Timestamp;
@@ -1088,10 +1085,10 @@ pub unsafe fn window_pane_update_focus(wp: *mut WindowPane) {
         if !wp.is_null() && !(*wp).flags.intersects(WindowPaneFlags::PANE_EXITED) {
             let focused = wp == window_active_pane(window_pane_window(wp))
                 && any_client(|c| {
-                    !client_get_session(c).is_null()
+                    client_session(c).is_some()
                         && (*client_get_session(c)).attached != 0
                         && c.flags.intersects(ClientFlag::FOCUSED)
-                        && winlink_window((*client_get_session(c)).curw_id()) == window_pane_window(wp)
+                        && winlink_window(session_curw_id(client_session(c))) == window_pane_window(wp)
                         && (*window_pane_window(wp)).menu.is_none()
                         // A popup takes the focus (3.8). display-panes
                         // is a mode there, not an overlay, and does not.
@@ -1773,7 +1770,7 @@ unsafe fn window_pane_read_fire(pid: PaneId) {
 
         log_debug!("%%{} has {} bytes", (*wp).id, size);
         each_client_mut(|c| {
-            if !client_get_session(c).is_null() && c.flags.intersects(ClientFlag::CONTROL) {
+            if client_session(c).is_some() && c.flags.intersects(ClientFlag::CONTROL) {
                 control_write_output(c, wp);
             }
         });
@@ -2525,7 +2522,7 @@ pub unsafe fn window_pane_start_input(
         // A client that is going, or one with a session, has no input.
         let reads = c.and_then(|c| {
             with_client(c, |c| {
-                !c.flags.intersects(ClientFlag::DEAD | ClientFlag::EXITED) && client_get_session(c).is_null()
+                !c.flags.intersects(ClientFlag::DEAD | ClientFlag::EXITED) && client_session(c).is_none()
             })
         });
         if reads != Some(true) {

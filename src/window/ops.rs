@@ -35,7 +35,7 @@ use crate::links::WinlinkId;
 use crate::options::options_get_number_as;
 use crate::pane::ops::{filter_true, print_created, spawn_context_for};
 use crate::server::MARKED_PANE;
-use crate::server::client::{ClientId, client_get_session};
+use crate::server::client::{ClientId, client_session};
 use crate::server::fns::{
     server_kill_window, server_link_window, server_redraw_session, server_redraw_session_group,
     server_redraw_window, server_redraw_window_borders, server_renumber_all, server_status_session,
@@ -249,7 +249,7 @@ unsafe fn select_window(
             }
             cmdq_insert_hook!(s, item, current, "after-select-window");
         }
-        if c.is_some_and(|c| with_client(c, |c| !client_get_session(c).is_null()) == Some(true)) {
+        if c.is_some_and(|c| with_client(c, |c| client_session(c).is_some()) == Some(true)) {
             (*winlink_window((*s).curw_id())).latest = c;
         }
         recalculate_sizes();
@@ -451,7 +451,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
             if session_set_current((*s).sid(), existing) == 0 {
                 server_redraw_session((*s).sid());
             }
-            if c.is_some_and(|c| with_client(c, |c| !client_get_session(c).is_null()) == Some(true)) {
+            if c.is_some_and(|c| with_client(c, |c| client_session(c).is_some()) == Some(true)) {
                 (*winlink_window((*s).curw_id())).latest = c;
             }
             recalculate_sizes();

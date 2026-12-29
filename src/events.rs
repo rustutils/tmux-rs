@@ -49,7 +49,7 @@ use crate::hooks::hooks_event;
 use crate::hooks::monitor::hooks_monitor_event;
 use crate::links::Winlink;
 use crate::server::client::{Client, ClientId};
-use crate::server::state::with_client;
+use crate::server::state::{with_client, with_session};
 use crate::session::{Session, SessionId, session_alive, session_from_id};
 use crate::window::{
     PaneId, Window, WindowId, WindowPane, pane_from_id, window_from_id, window_has_pane,
@@ -90,6 +90,11 @@ pub unsafe fn payload_session(s: *mut Session) -> PayloadValue {
             name: (*s).name.to_string(),
         }
     }
+}
+
+/// The session `id` as a payload value, or none if it has been freed.
+pub fn payload_session_id(id: SessionId) -> Option<PayloadValue> {
+    with_session(id, |s| PayloadValue::Session { id, name: s.name.to_string() })
 }
 
 /// A window as a payload value, by ID with its name.

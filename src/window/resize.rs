@@ -20,9 +20,7 @@ use crate::events::events_fire_window;
 use crate::ffi::function_name;
 use crate::layout::layout_resize;
 use crate::options::{options_get_number, options_get_string};
-use crate::server::client::{
-    CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientFlag, client_get_session,
-};
+use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_get_session, client_session};
 use crate::server::state::{live_client_ids, with_client, with_client_mut};
 use crate::server::fns::server_redraw_window;
 use crate::session::{Session, session_has, session_ptr_id, sessions_iter};
@@ -162,7 +160,7 @@ pub unsafe fn default_window_size(
             if w.is_null() {
                 client_get_session(loop_) != s
             } else {
-                !session_has(session_ptr_id(client_get_session(loop_)), &*w)
+                !session_has(client_session(loop_), &*w)
             }
         });
         let manual = (!w.is_null()).then(|| ((*w).state.manual_sx, (*w).state.manual_sy));

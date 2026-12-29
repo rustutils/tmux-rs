@@ -46,11 +46,7 @@ use crate::options::{
 };
 use crate::pane::ops::{filter_true, print_created, spawn_context_for};
 use crate::proc::{proc_get_peer_uid, proc_send};
-use crate::server::client::{
-    ClientFlag, client_get_last_session, client_get_session, 
-    server_client_check_nested, server_client_detach, server_client_get_cwd, server_client_open,
-    server_client_set_flags, server_client_set_key_table, server_client_set_session,
-};
+use crate::server::client::{ClientFlag, client_get_last_session, client_get_session, client_session, server_client_check_nested, server_client_detach, server_client_get_cwd, server_client_open, server_client_set_flags, server_client_set_key_table, server_client_set_session};
 use crate::server::fns::{
     server_destroy_session, server_redraw_session, server_redraw_window, server_status_session,
 };
@@ -166,7 +162,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         }
 
         // Is this client already attached?
-        let already_attached = c.is_some_and(|c| with_client(c, |c| !client_get_session(c).is_null()) == Some(true));
+        let already_attached = c.is_some_and(|c| with_client(c, |c| client_session(c).is_some()) == Some(true));
 
         // Get the new session working directory.
         let cwd = match &op.spawn.cwd {
@@ -289,12 +285,12 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
                 });
             } else {
                 with_client_mut(c, |c| {
-                    if !client_get_session(c).is_null() {
+                    if client_session(c).is_some() {
                         c.last_session = c.session;
                     }
                 });
             }
-            server_client_set_session(c, s);
+            server_client_set_session(c, Some((*s).sid()));
             if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
                 with_client_mut(c, |c| server_client_set_key_table(c, None));
             }
@@ -381,7 +377,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
 
         let attached = with_client_mut(c, |c| {
             c.last_session = c.session;
-            !client_get_session(c).is_null()
+            client_session(c).is_some()
         }) == Some(true);
         if !attached && let Err(cause) = server_client_open(c) {
             return Err(format!("open terminal failed: {cause}"));
@@ -407,7 +403,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
             });
         }
 
-        server_client_set_session(c, s);
+        server_client_set_session(c, Some((*s).sid()));
         if attached {
             if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
                 with_client_mut(c, |c| server_client_set_key_table(c, None));
@@ -529,7 +525,7 @@ unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), Str
             });
         }
 
-        server_client_set_session(tc, s);
+        server_client_set_session(tc, Some((*s).sid()));
         if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
             with_client_mut(tc, |tc| server_client_set_key_table(tc, None));
         }

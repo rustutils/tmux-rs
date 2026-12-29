@@ -30,7 +30,7 @@
 82 src/cmd/run.rs
 16 src/cmd.rs
 3 src/colour.rs
-7 src/control/notify.rs
+6 src/control/notify.rs
 39 src/control.rs
 8 src/environ.rs
 34 src/events.rs
@@ -80,7 +80,7 @@
 24 src/screen/write.rs
 3 src/screen.rs
 1 src/server/acl.rs
-120 src/server/client.rs
+119 src/server/client.rs
 33 src/server/fns.rs
 7 src/server/state.rs
 31 src/server.rs
@@ -93,7 +93,7 @@
 13 src/tmux.rs
 5 src/tty/keys.rs
 2 src/tty/term.rs
-38 src/tty.rs
+36 src/tty.rs
 5 src/utempter.rs
 2 src/wait_channel.rs
 12 src/window/border.rs

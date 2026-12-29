@@ -26,12 +26,9 @@ use crate::options::{options_get_number, options_get_string};
 use crate::proc::proc_send;
 use crate::screen::ModeFlag;
 use crate::screen::write::ScreenPen;
-use crate::server::client::{
-    CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, client_get_session, clients_moved,
-    server_client_set_session,
-};
+use crate::server::client::{CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, client_get_session, client_session, clients_moved, server_client_set_session};
 use crate::server::state::{live_client_ids, live_session_ids, with_client_mut, with_session};
-use crate::session::{SessionId, session_attach, session_destroy, session_detach, session_from_id, session_group_contains, session_group_count, session_group_sessions, session_curw_id, session_has, session_next_session, session_previous_session, session_ptr_id, session_renumber_windows, session_select, sessions_iter};
+use crate::session::{SessionId, session_attach, session_destroy, session_detach, session_group_contains, session_group_count, session_group_sessions, session_curw_id, session_has, session_next_session, session_previous_session, session_ptr_id, session_renumber_windows, session_select, sessions_iter};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::timestamp::Timestamp;
 use crate::tty::term::{TtyCodeCode, tty_term_string};
@@ -153,7 +150,7 @@ pub unsafe fn server_lock() {
     for id in live_client_ids() {
         // SAFETY: a client's session is valid or unset.
         with_client_mut(id, |c| unsafe {
-            if !client_get_session(c).is_null() {
+            if client_session(c).is_some() {
                 server_lock_client(c);
             }
         });
@@ -495,8 +492,7 @@ pub unsafe fn server_destroy_session(s: SessionId) {
             _ => None,
         };
         let s_new = s_new.filter(|&new| new != s);
-        // Setting the session takes a pointer still.
-        let s_new = s_new.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+
         // Setting the session reaches other clients, so each client is
         // borrowed only around it.
         for id in live_client_ids() {
@@ -513,7 +509,7 @@ pub unsafe fn server_destroy_session(s: SessionId) {
             }
             clients_moved();
             server_client_set_session(id, s_new);
-            if s_new.is_null() {
+            if s_new.is_none() {
                 with_client_mut(id, |c| c.flags |= ClientFlag::EXIT);
             }
         }

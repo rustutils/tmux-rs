@@ -47,10 +47,7 @@ use crate::libc;
 use crate::libc::{getuid, time_t, uid_t};
 use crate::message_log::server_add_message;
 use crate::proc::proc_get_peer_uid;
-use crate::server::client::{
-    ClientFlag, ClientId, client_get_session, 
-    server_client_key_callback, server_client_print,
-};
+use crate::server::client::{ClientFlag, ClientId, client_session, server_client_key_callback, server_client_print};
 use crate::server::state::{client_exists, client_log_name, with_client, with_client_mut, with_client_opt};
 use crate::session::{Session, session_from_id};
 use crate::status::status_message_set_for;
@@ -739,7 +736,7 @@ pub unsafe fn cmdq_add_message(item: *mut CmdqItem) {
             } else {
                 ByteText::default()
             };
-            if !client_get_session(c).is_null() && (*state.as_ptr()).event.key != KEYC_NONE {
+            if client_session(c).is_some() && (*state.as_ptr()).event.key != KEYC_NONE {
                 let key = key_string_lookup_key((*state.as_ptr()).event.key, 0);
                 server_add_message!("{}{} key {}: {}", c.name, user, key, tmp);
             } else {
@@ -1126,7 +1123,7 @@ pub unsafe fn cmdq_error_fmt(item: *mut CmdqItem, args: std::fmt::Arguments) {
         };
         // The client is borrowed per step.
         let read = with_client(c, |c| {
-            (client_get_session(c).is_null(), c.flags.intersects(ClientFlag::CONTROL), c.flags.intersects(ClientFlag::UTF8), c.name.clone())
+            (client_session(c).is_none(), c.flags.intersects(ClientFlag::CONTROL), c.flags.intersects(ClientFlag::UTF8), c.name.clone())
         });
         let Some((detached, control, utf8, name)) = read else {
             return;

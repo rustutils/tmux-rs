@@ -30,7 +30,7 @@ use tmux_protocol::{MsgCommand, MsgType};
 use tmux_style::{RangeType, StyleRange};
 use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
 
-use crate::server::state::{client_log_name, each_client, each_client_mut, live_client_ids, server_state, with_client, with_client_mut, with_client_opt};
+use crate::server::state::{client_log_name, each_client, each_client_mut, live_client_ids, server_state, session_handle, with_client, with_client_mut, with_client_opt, with_session_mut};
 use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
@@ -110,7 +110,7 @@ use crate::server::fns::{
 use crate::server::{
     server_add_accept, server_update_socket,
 };
-use crate::session::{Session, SessionId, session_find_by_id, session_from_id, session_ptr_id, session_theme_changed, session_update_activity};
+use crate::session::{Session, SessionId, session_curw_id, session_find_by_id, session_from_id, session_theme_changed, session_update_activity};
 use crate::status::{
     line, status_at_line, status_free, status_line_size, status_message_clear, status_prompt_clear,
     status_prompt_key, status_prompt_screen_line, status_timer_start,
@@ -375,9 +375,8 @@ pub enum ExitType {
 /// Number of attached clients.
 pub fn server_client_how_many() -> u32 {
     let mut n = 0;
-    // SAFETY: a client's session is one of the registry or null.
-    each_client(|c| unsafe {
-        if !client_get_session(c).is_null() && !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+    each_client(|c| {
+        if client_session(c).is_some() && !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
             n += 1;
         }
     });
@@ -959,6 +958,12 @@ pub fn clients_moved() {
     CLIENTS_GENERATION.set(CLIENTS_GENERATION.get() + 1);
 }
 
+/// The client's session, or none when it has none or the session has
+/// been freed.
+pub fn client_session(c: &Client) -> Option<SessionId> {
+    c.session.filter(|&id| session_handle(id).is_some())
+}
+
 /// Get the client's current session as a raw pointer.
 /// Returns null if no session is attached or the session has been freed.
 #[inline]
@@ -985,18 +990,17 @@ pub unsafe fn client_get_last_session(c: &Client) -> *mut Session {
 /// size and activity updates reach other clients.
 ///
 /// # Safety
-/// `s` must be null or a valid session with a current window.
-pub unsafe fn server_client_set_session(id: ClientId, s: *mut Session) {
+/// `s` must be none or a live session with a current window.
+pub unsafe fn server_client_set_session(id: ClientId, s: Option<SessionId>) {
     unsafe {
-        let new_id = if s.is_null() { None } else { Some(SessionId((*s).id)) };
         let Some(old) = with_client_mut(id, |c| {
-            let old = client_get_session(c);
-            if !s.is_null() && c.session.is_some() && c.session != new_id {
+            let old = client_session(c);
+            if s.is_some() && c.session.is_some() && c.session != s {
                 c.last_session = c.session;
-            } else if s.is_null() {
+            } else if s.is_none() {
                 c.last_session = None;
             }
-            c.session = new_id;
+            c.session = s;
             c.flags |= ClientFlag::FOCUSED;
             old
         }) else {
@@ -1004,20 +1008,21 @@ pub unsafe fn server_client_set_session(id: ClientId, s: *mut Session) {
         };
         clients_moved();
 
-        if !old.is_null() && !(*old).curw().is_none() {
-            window_update_focus(winlink_window((*old).curw_id()));
+        if let Some(old_curw) = session_curw_id(old) {
+            window_update_focus(winlink_window(old_curw));
         }
-        if !s.is_null() {
+        if let Some(s) = s {
+            let curw = session_curw_id(Some(s)).expect("current window");
             // The latest client first, so window-size latest sizes the
             // window for it (also when only the session of a group changes).
-            (*winlink_window((*s).curw_id())).latest = Some(id);
+            (*winlink_window(curw)).latest = Some(id);
             recalculate_sizes();
-            window_update_focus(winlink_window((*s).curw_id()));
-            session_update_activity((*s).sid(), None);
-            session_theme_changed(session_ptr_id(s));
-            (*s).last_attached_time = Timestamp::now();
-            winlink_remove_flags((*s).curw_id().expect("current window"), WINLINK_ALERTFLAGS);
-            alerts_check_session(&*s);
+            window_update_focus(winlink_window(curw));
+            session_update_activity(s, None);
+            session_theme_changed(Some(s));
+            with_session_mut(s, |s| s.last_attached_time = Timestamp::now());
+            winlink_remove_flags(curw, WINLINK_ALERTFLAGS);
+            alerts_check_session(s);
             with_client_mut(id, |c| tty_update_client_offset(c));
             status_timer_start(id);
             server_client_fire_session_changed(id, old);
@@ -1032,8 +1037,8 @@ pub unsafe fn server_client_set_session(id: ClientId, s: *mut Session) {
 /// Fires client-session-changed, with the new and old session.
 ///
 /// # Safety
-/// `c` must be a valid client, `old` null or a valid session.
-unsafe fn server_client_fire_session_changed(id: ClientId, old: *mut Session) {
+/// The client's session and window must be valid.
+unsafe fn server_client_fire_session_changed(id: ClientId, old: Option<SessionId>) {
     unsafe {
         // The client is only borrowed while the payload is built.
         let Some(mut payload) = with_client(id, |c| crate::events::payload_for_client(c)) else {
@@ -1042,8 +1047,8 @@ unsafe fn server_client_fire_session_changed(id: ClientId, old: *mut Session) {
         if let Some(s) = payload.get("session").cloned() {
             payload.set("new_session", s);
         }
-        if !old.is_null() {
-            payload.set("old_session", crate::events::payload_session(old));
+        if let Some(old) = old.and_then(crate::events::payload_session_id) {
+            payload.set("old_session", old);
         }
         crate::events::events_fire("client-session-changed", payload, null_mut());
     }
@@ -1769,7 +1774,7 @@ unsafe fn server_client_handle_menu_key(id: ClientId, event: &KeyEvent) -> bool 
         // The client is read for where the mouse is in the window, and
         // not borrowed while the menu takes the key.
         let moved = with_client(id, |c| {
-            let w = winlink_window((*client_get_session(c)).curw_id());
+            let w = winlink_window(session_curw_id(client_session(c)));
             let mut new_event = *event;
             if KEYC_IS_MOUSE(event.key) {
                 let m = &mut new_event.m;
@@ -1958,7 +1963,7 @@ pub unsafe fn server_client_loop() {
         for id in live_client_ids() {
             let attached = with_client_mut(id, |c| {
                 server_client_check_exit(c, false);
-                !client_get_session(c).is_null()
+                client_session(c).is_some()
             });
             if attached == Some(true) {
                 server_client_check_modes(id);
@@ -2123,7 +2128,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
             minimum = (*wp).pipe_offset.used;
         }
         each_client(|c| {
-            if client_get_session(c).is_null() {
+            if client_session(c).is_none() {
                 return;
             }
             attached_clients += 1;
@@ -2170,7 +2175,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
                 }
                 let base = (*wp).base_offset;
                 each_client_mut(|c| {
-                    if !client_get_session(c).is_null() && c.flags.intersects(ClientFlag::CONTROL) {
+                    if client_session(c).is_some() && c.flags.intersects(ClientFlag::CONTROL) {
                         control_rebase_pane_offset(c, wp, base);
                     }
                 });
@@ -2203,7 +2208,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
 #[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
 pub unsafe fn server_client_reset_state(c: &Client) {
     unsafe {
-        let w = winlink_window((*client_get_session(c)).curw_id());
+        let w = winlink_window(session_curw_id(client_session(c)));
         let wp = server_client_get_pane(c);
         let mut s: *const Screen = null();
         let oo = (*client_get_session(c)).options;
@@ -2776,7 +2781,7 @@ fn server_client_resized(id: ClientId) {
             }
             let attached = with_client_mut(id, |c| {
                 server_redraw_client(c);
-                !client_get_session(c).is_null()
+                client_session(c).is_some()
             });
             if attached == Some(true) {
                 server_client_fire_resized(id, old_sx, old_sy);
@@ -2859,7 +2864,7 @@ unsafe fn server_client_dispatch_message(id: ClientId, msg: &mut Message<'_>) ->
                 if datalen != 0 {
                     return -1;
                 }
-                server_client_set_session(id, null_mut());
+                server_client_set_session(id, None);
                 recalculate_sizes();
                 with_client(id, |c| {
                     c.with_tty(tty_close);
@@ -3382,7 +3387,7 @@ pub unsafe fn server_client_print(c: Option<ClientId>, parse: i32, evb: &mut Evb
             return;
         };
         let Some((detached, flags, pane)) =
-            with_client(id, |c| (client_get_session(c).is_null(), c.flags, server_client_get_pane(c)))
+            with_client(id, |c| (client_session(c).is_none(), c.flags, server_client_get_pane(c)))
         else {
             return;
         };
