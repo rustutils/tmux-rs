@@ -23,7 +23,7 @@ use crate::options::{options_get_number, options_get_string};
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_session};
 use crate::server::state::{live_client_ids, live_session_ids, with_client, with_client_mut, with_session, with_session_mut};
 use crate::server::fns::server_redraw_window;
-use crate::session::{Session, session_curw_id, session_has, session_options, session_ptr_id};
+use crate::session::{SessionId, session_curw_id, session_has, session_options};
 use crate::status::{status_line_size, status_update_cache};
 use crate::tmux::{GLOBAL_S_OPTIONS, GLOBAL_W_OPTIONS};
 use crate::tty::tty_update_window_offset;
@@ -143,7 +143,7 @@ pub unsafe fn ignore_client_size(c: ClientId) -> bool {
 /// `type_` is window-size when not given.
 pub unsafe fn default_window_size(
     c: Option<&Client>,
-    s: *mut Session,
+    s: Option<SessionId>,
     w: *mut Window,
     type_: Option<WindowSizeOption>,
 ) -> Size {
@@ -158,13 +158,13 @@ pub unsafe fn default_window_size(
         // a new session.
         let clients = size_clients(c.map(|c| c.id), w, |loop_| {
             if w.is_null() {
-                client_session(loop_) != session_ptr_id(s)
+                client_session(loop_) != s
             } else {
                 !session_has(client_session(loop_), &*w)
             }
         });
         let manual = (!w.is_null()).then(|| ((*w).state.manual_sx, (*w).state.manual_sy));
-        let default = options_get_string(session_options(session_ptr_id(s)).unwrap_or(GLOBAL_S_OPTIONS), "default-size").to_bytes();
+        let default = options_get_string(session_options(s).unwrap_or(GLOBAL_S_OPTIONS), "default-size").to_bytes();
         let size = default_size(type_, manual, &clients, default);
         log_debug!("{}: resulting size is {}x{}", "default_window_size", size.sx, size.sy);
         size

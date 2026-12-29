@@ -64,13 +64,13 @@ use crate::pane::terminal::{PaneTerminal, SyncDirty};
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::screen::write::screen_write_stop_sync;
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::{CLIENT_UNATTACHEDFLAGS, ClientFlag, ClientId, client_get_session, client_session, server_client_remove_pane};
+use crate::server::client::{CLIENT_UNATTACHEDFLAGS, ClientFlag, ClientId, client_session, server_client_remove_pane};
 use crate::server::fns::{
     server_destroy_pane, server_kill_pane, server_redraw_window, server_redraw_window_borders,
     server_status_window,
 };
 use crate::server::{MARKED_PANE, server_clear_marked};
-use crate::session::{Session, SessionId, session_curw_id, session_has, session_ptr_id};
+use crate::session::{SessionId, session_curw_id, session_has, session_is_attached};
 use crate::spawn::{SPAWN_BEFORE, SPAWN_FLOATING, SPAWN_FULLSIZE, SpawnFlags};
 use crate::style::style_apply;
 use crate::timestamp::Timestamp;
@@ -1086,7 +1086,7 @@ pub unsafe fn window_pane_update_focus(wp: *mut WindowPane) {
             let focused = wp == window_active_pane(window_pane_window(wp))
                 && any_client(|c| {
                     client_session(c).is_some()
-                        && (*client_get_session(c)).attached != 0
+                        && session_is_attached(client_session(c))
                         && c.flags.intersects(ClientFlag::FOCUSED)
                         && winlink_window(session_curw_id(client_session(c))) == window_pane_window(wp)
                         && (*window_pane_window(wp)).menu.is_none()
@@ -2208,8 +2208,8 @@ pub unsafe fn window_get_bg_client(wp: *mut WindowPane) -> i32 {
         let w = window_pane_window(wp);
 
         find_client(|c| {
-            let s = client_get_session(c);
-            let shows = !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) && !s.is_null() && session_has(session_ptr_id(s), &*w);
+            let s = client_session(c);
+            let shows = !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) && s.is_some() && session_has(s, &*w);
             (shows && c.tty_bg() != -1).then(|| c.tty_bg())
         })
         .unwrap_or(-1)
@@ -2238,8 +2238,8 @@ pub unsafe fn window_pane_get_fg(wp: *mut WindowPane) -> i32 {
     unsafe {
         let w = window_pane_window(wp);
         find_client(|c| {
-            let s = client_get_session(c);
-            let shows = !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) && !s.is_null() && session_has(session_ptr_id(s), &*w);
+            let s = client_session(c);
+            let shows = !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) && s.is_some() && session_has(s, &*w);
             (shows && c.tty_fg() != -1).then(|| c.tty_fg())
         })
         .unwrap_or(-1)
@@ -2279,8 +2279,8 @@ pub unsafe fn window_pane_get_theme(wp: *mut WindowPane) -> colour::ClientTheme 
             if c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
                 return;
             }
-            let s = client_get_session(c);
-            if s.is_null() || !session_has(session_ptr_id(s), &*w) {
+            let s = client_session(c);
+            if s.is_none() || !session_has(s, &*w) {
                 return;
             }
             match c.theme {
@@ -2461,12 +2461,11 @@ pub unsafe fn window_pane_stack_remove(w: *mut Window, wp: *mut WindowPane) {
 }
 
 /// Shuffle window indexes up. Returns the free index, or -1.
-pub unsafe fn winlink_shuffle_up(s: *mut Session, wl: Option<WinlinkId>, before: bool) -> i32 {
+pub fn winlink_shuffle_up(s: SessionId, wl: Option<WinlinkId>, before: bool) -> i32 {
     let Some(wl) = wl else {
         return -1;
     };
-    let sid = unsafe { (*s).sid() };
-    with_links(|l| l.shuffle_up(sid, wl, before)).unwrap_or(-1)
+    with_links(|l| l.shuffle_up(s, wl, before)).unwrap_or(-1)
 }
 
 /// What `window_pane_start_input`'s file is told: data is parsed into

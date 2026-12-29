@@ -50,7 +50,7 @@ use crate::server::client::ClientId;
 use crate::server::fns::{
     server_redraw_window, server_redraw_window_borders, server_status_window, server_unzoom_window,
 };
-use crate::session::{Session, SessionId, session_from_id, session_ptr_id};
+use crate::session::{SessionId, session_curw_id};
 use crate::style::style_apply;
 use crate::window::border::{CELL_BORDERS, PaneStatus};
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
@@ -60,6 +60,7 @@ use crate::window::{
     window_pane_at_index, window_pane_index, window_pane_reset_mode, window_pane_visible,
     window_pane_window, window_panes, window_unzoom, window_zoom, winlink_find_by_window,
 };
+use crate::server::state::session_exists;
 
 pub static WINDOW_PANES_MODE: WindowMode = WindowMode {
     name: "panes-mode",
@@ -94,7 +95,7 @@ struct PanesData {
 /// The session, winlink and window drawn: the source window in its
 /// session, or in the target's session when it has gone from there, or
 /// in neither (`window_panes_get_source`). None when the window has gone.
-unsafe fn panes_source(data: &PanesData) -> Option<(*mut Session, Option<WinlinkId>, *mut Window)> {
+unsafe fn panes_source(data: &PanesData) -> Option<(Option<SessionId>, Option<WinlinkId>, *mut Window)> {
     unsafe {
         let w = window_from_id(data.source_window)?;
         let find = |s: Option<SessionId>| s.and_then(|s| winlink_find_by_window(s, data.source_window)).map(|wl| wl.id);
@@ -102,7 +103,7 @@ unsafe fn panes_source(data: &PanesData) -> Option<(*mut Session, Option<Winlink
             Some(wl) => (data.source_session, Some(wl)),
             None => (data.session, find(data.session)),
         };
-        let s = s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let s = s.filter(|&id| session_exists(id));
         Some((s, wl, w))
     }
 }
@@ -168,7 +169,7 @@ fn panes_set_preview(data: &mut PanesData, wp: &WindowPane) {
 #[derive(Clone, Copy)]
 struct PanesDraw {
     mode_wp: *mut WindowPane,
-    source: (*mut Session, Option<WinlinkId>),
+    source: (Option<SessionId>, Option<WinlinkId>),
 }
 
 /// display-panes-format expanded for pane `wp`, drawn at `x`, `y` in
@@ -183,10 +184,10 @@ unsafe fn panes_draw_format(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
             return;
         }
         let (s, wl) = d.source;
-        if s.is_null() {
+        if s.is_none() {
             return;
         }
-        let expanded = format_single(null_mut(), format.to_bytes(), None, session_ptr_id(s), wl, wp);
+        let expanded = format_single(null_mut(), format.to_bytes(), None, s, wl, wp);
         let bytes = expanded.as_slice();
         if !bytes.is_empty() {
             w.cursor_to(area.x, area.y);
@@ -208,7 +209,7 @@ unsafe fn panes_draw_number(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
         // The colours are formats, expanded for the source session and
         // winlink (its current one if none) and the pane.
         let (s, wl) = match d.source {
-            (s, wl) if !s.is_null() => (s, wl.or((*s).curw_id())),
+            (s, wl) if s.is_some() => (s, wl.or(session_curw_id(s))),
             source => source,
         };
         let win = window_pane_window(wp);
@@ -217,7 +218,7 @@ unsafe fn panes_draw_number(d: PanesDraw, w: &mut PenWriter<'_>, wp: *mut Window
         } else {
             "display-panes-colour"
         };
-        let ft = format_create_defaults(null_mut(), None, session_ptr_id(s), wl, wp);
+        let ft = format_create_defaults(null_mut(), None, s, wl, wp);
         let mut fgc = GRID_DEFAULT_CELL;
         style_apply(&mut fgc, oo, name, Some(&ft));
         let mut bgc = GRID_DEFAULT_CELL;
@@ -318,7 +319,7 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
             mode_wp,
             source: (source_s, source_wl),
         };
-        let s = data.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let s = data.session.filter(|&id| session_exists(id));
 
         let PanesData { wp: mode_pane, screen, preview, areas, .. } = data;
         areas.clear();
@@ -331,8 +332,8 @@ unsafe fn panes_draw_screen(data: &mut PanesData) {
 
         // The border style is the mode pane's window's, expanded for
         // the target's session.
-        let curw = if s.is_null() { None } else { (*s).curw_id() };
-        let ft = format_create_defaults(null_mut(), None, session_ptr_id(s), curw, mode_wp);
+        let curw = if s.is_none() { None } else { session_curw_id(s) };
+        let ft = format_create_defaults(null_mut(), None, s, curw, mode_wp);
         let mut border_gc = GRID_DEFAULT_CELL;
         style_apply(&mut border_gc, (*window_pane_window(mode_wp)).options, "display-panes-border-style", Some(&ft));
         for (x, y, kind) in BorderMap::build(&cells, &panes, status, scale).cells() {

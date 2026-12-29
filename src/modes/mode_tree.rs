@@ -39,7 +39,7 @@ use crate::prompt::history::{PromptType, prompt_history_add};
 use crate::prompt::{CallbackResult, Fire, KeyResult, PromptFlags};
 use crate::screen::write::{BoxLines, PenWriter, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
-use crate::server::client::{ClientId, client_get_session};
+use crate::server::client::{ClientId, client_session};
 use crate::server::state::with_client;
 use crate::server::fns::{server_redraw_window, server_unzoom_window};
 use crate::sort::{SortCriteria, SortOrder};
@@ -69,7 +69,7 @@ use self::draw::{TreeHost, TreeLook, draw_help};
 pub use self::tree::{ModeTree, Preview, TreeItemId, TreeKey, contains as search_contains};
 use crate::format::draw::format_layout;
 use crate::format::env::format_engine_expand;
-use crate::session::{SessionId, session_ptr_id};
+use crate::session::{SessionId, session_options};
 
 /// An item of a choose mode's menu: a name, or empty for a separator,
 /// and the key it sends to the mode.
@@ -817,13 +817,13 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
     callback: Box<ModePromptCallback<D, I>>,
 ) {
     unsafe {
-        let s = c.and_then(|id| with_client(id, |c| client_get_session(c))).unwrap_or(null_mut());
-        let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
+        let s = c.and_then(|id| with_client(id, client_session)).flatten();
+        let oo = if s.is_none() { GLOBAL_S_OPTIONS } else { session_options(s).unwrap_or(GLOBAL_S_OPTIONS) };
 
         mode_tree_clear_prompt(mode);
         mode.prompt_top.set(options_get_number(oo, "status-position") == 0);
 
-        let setup = prompt_setup(session_ptr_id(s), null_mut(), prompt, input, ty, flags | PromptFlags::PROMPT_ISMODE);
+        let setup = prompt_setup(s, null_mut(), prompt, input, ty, flags | PromptFlags::PROMPT_ISMODE);
         *mode.prompt.borrow_mut() = Some(Box::new(OwnedPrompt::new(setup, c, null_mut(), callback)));
 
         mode_tree_draw(mode);

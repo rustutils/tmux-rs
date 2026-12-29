@@ -49,8 +49,8 @@ use crate::hooks::hooks_event;
 use crate::hooks::monitor::hooks_monitor_event;
 use crate::links::Winlink;
 use crate::server::client::{Client, ClientId};
-use crate::server::state::{session_is_alive, with_client, with_session};
-use crate::session::{SessionId, session_alive, session_from_id, session_ptr_id};
+use crate::server::state::{session_exists, session_is_alive, with_client, with_session};
+use crate::session::{SessionId};
 use crate::window::{
     PaneId, Window, WindowId, WindowPane, pane_from_id, window_from_id, window_has_pane,
     winlink_find_by_index, winlink_get, winlink_window,
@@ -147,24 +147,21 @@ pub unsafe fn payload_get_target(payload: &Payload, fs: &mut CmdFindState) -> bo
     unsafe {
         let t = payload.target();
         let flags = fs.flags;
-        let s = t
-            .session
-            .and_then(|id| session_from_id(id))
-            .unwrap_or(null_mut());
+        let s = t.session.filter(|&id| session_exists(id));
         let w = t.window.and_then(|id| window_from_id(id)).unwrap_or(null_mut());
         let wp = t.pane.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-        let s_alive = !s.is_null() && session_alive(s);
+        let s_alive = s.is_some_and(session_is_alive);
 
         let mut wl: Option<Winlink> = None;
         if let Some(idx) = t.index
             && s_alive
             && !w.is_null()
         {
-            wl = winlink_find_by_index((*s).sid(), idx).filter(|wl| Some(wl.window) == t.window);
+            wl = s.and_then(|s| winlink_find_by_index(s, idx)).filter(|wl| Some(wl.window) == t.window);
         }
 
         *fs = CmdFindState {
-            s: if s.is_null() { None } else { t.session },
+            s,
             w: if w.is_null() { None } else { t.window },
             wp: if wp.is_null() { None } else { t.pane },
             wl: wl.map(|wl| wl.id),
@@ -199,14 +196,14 @@ pub unsafe fn payload_get_target(payload: &Payload, fs: &mut CmdFindState) -> bo
         }
         if s_alive
             && !w.is_null()
-            && let Some(found) = CmdFindState::from_session_window(session_ptr_id(s), w, flags)
+            && let Some(found) = CmdFindState::from_session_window(s, w, flags)
             && cmd_find_valid_state(&found)
         {
             *fs = found;
             return true;
         }
-        if s_alive {
-            *fs = CmdFindState::from_session((*s).sid(), flags);
+        if let Some(s) = s.filter(|_| s_alive) {
+            *fs = CmdFindState::from_session(s, flags);
             if cmd_find_valid_state(fs) {
                 return true;
             }
@@ -272,8 +269,8 @@ pub unsafe fn payload_add_find_state(
         if let Some(c) = c {
             payload.set("client", payload_client(c));
         }
-        if let Some(s) = (*fs).s.and_then(|id| session_from_id(id)) {
-            payload.set("session", payload_session((*s).sid()));
+        if let Some(s) = (*fs).s.filter(|&id| session_exists(id)) {
+            payload.set("session", payload_session(s));
         }
         if let Some(w) = (*fs).w.and_then(|id| window_from_id(id)) {
             payload.set("window", payload_window(w));
@@ -404,8 +401,8 @@ pub unsafe fn payload_for_winlink(wl: Winlink) -> Payload {
         let mut target = payload_target(&raw const fs);
         target.index = Some(wl.idx);
         payload.set_target(target);
-        if let Some(s) = session_from_id(wl.session) {
-            payload.set("session", payload_session((*s).sid()));
+        if session_exists(wl.session) {
+            payload.set("session", payload_session(wl.session));
         }
         if let Some(w) = window_from_id(wl.window) {
             payload.set("window", payload_window(w));

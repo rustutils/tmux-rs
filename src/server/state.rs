@@ -303,6 +303,12 @@ pub fn with_session_mut<R>(id: SessionId, f: impl FnOnce(&mut Session) -> R) -> 
     Some(f(&mut session))
 }
 
+/// Whether the session `id` is still there (a destroyed session is,
+/// until the event loop frees it).
+pub fn session_exists(id: SessionId) -> bool {
+    session_handle(id).is_some()
+}
+
 /// Whether the session `id` has not been destroyed.
 pub fn session_is_alive(id: SessionId) -> bool {
     live_session_ids().contains(&id)

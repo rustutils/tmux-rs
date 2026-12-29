@@ -58,10 +58,10 @@ use crate::options::{
 };
 use crate::server::CURRENT_TIME;
 use crate::server::client::{ClientId};
-use crate::session::{session_from_id, session_ptr_id};
+use crate::session::{session_from_id, session_options, session_ptr_id};
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::window::{pane_from_id, winlink_window};
-use crate::server::state::{client_exists, with_client_opt};
+use crate::server::state::{client_exists, session_exists, with_client_opt};
 
 pub mod monitor;
 
@@ -90,10 +90,10 @@ unsafe fn hooks_parse(hd: &HookData, fs: &CmdFindState, value: &str) -> CmdParse
         if !hd.expand {
             return cmd_parse_from_string(value, None);
         }
-        let s = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+        let s = fs.s.filter(|&id| session_exists(id));
         let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
         let expanded = with_client_opt(hd.client, |c| {
-            let mut ft = format_create_defaults(null_mut(), c, session_ptr_id(s), fs.wl, wp);
+            let mut ft = format_create_defaults(null_mut(), c, s, fs.wl, wp);
             format_merge(&mut ft, &hd.formats);
             format_expand(&ft, value.as_bytes())
         });
@@ -151,7 +151,7 @@ unsafe fn hooks_insert(mut item: *mut CmdqItem, hd: &mut HookData) {
             o = (*oo).get_only_mut(hd.name);
         } else {
             oo = match fs.s.and_then(|id| session_from_id(id)) {
-                Some(s) => (*s).options,
+                Some(s) => session_options(session_ptr_id(s)).unwrap_or(GLOBAL_S_OPTIONS),
                 None => GLOBAL_S_OPTIONS,
             };
             o = options_get_mut(&mut *oo, hd.name);

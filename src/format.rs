@@ -20,7 +20,7 @@ use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
-use crate::server::state::{each_client, live_session_count, next_session_id, session_handle, with_client, with_client_opt};
+use crate::server::state::{each_client, live_session_count, next_session_id, session_exists, session_handle, with_client, with_client_opt};
 use crate::cfg::CFG_FILES;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::queue::{CmdqItem, ItemId, cmdq_client_id, cmdq_get_event, cmdq_get_target, cmdq_merge_formats, cmdq_target_client_id, item_from_id};
@@ -39,7 +39,7 @@ use crate::proc::proc_get_peer_uid;
 use crate::screen::Screen;
 use crate::server::client::{Client, ClientFlag, ClientId, client_get_last_session, client_session, server_client_is_default_key_table};
 use crate::server::{MARKED_PANE, server_check_marked};
-use crate::session::{SessionId, session_alive, session_curw_id, session_from_id, session_ptr_id};
+use crate::session::{SessionId, session_alive, session_curw_id, session_from_id};
 use crate::status::status_get_range;
 use crate::style::style_add;
 use crate::timestamp::Timestamp;
@@ -411,7 +411,7 @@ impl vars::VarsHost for ServerVars {
             if !server_check_marked() {
                 return None;
             }
-            MARKED_PANE.s.filter(|&id| session_from_id(id).is_some())
+            MARKED_PANE.s.filter(|&id| session_exists(id))
         }
     }
 
@@ -422,7 +422,7 @@ impl vars::VarsHost for ServerVars {
                 name: c.name.as_bytes().to_vec(),
                 // SAFETY: looking a session up by ID has no preconditions
                 // beyond a valid registry.
-                session: c.session.filter(|&id| unsafe { session_from_id(id) }.is_some()),
+                session: c.session.filter(|&id| session_exists(id)),
             });
         });
         clients
@@ -431,7 +431,7 @@ impl vars::VarsHost for ServerVars {
     fn client_session(&self, c: &Client) -> Option<SessionId> {
         // SAFETY: looking a session up by ID has no preconditions
         // beyond a valid registry.
-        c.session.filter(|&id| unsafe { session_from_id(id) }.is_some())
+        c.session.filter(|&id| session_exists(id))
     }
 
     fn pane_window(&self, wp: &WindowPane) -> Option<&Window> {
@@ -684,7 +684,7 @@ pub unsafe fn format_single_from_state(
             item,
             &fmt[..end],
             c,
-            session_ptr_id((*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())),
+            (*fs).s,
             (*fs).wl,
             (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()),
         )
@@ -700,7 +700,7 @@ pub unsafe fn format_single_from_target(item: *mut CmdqItem, fmt: &[u8]) -> Vec<
                 item,
                 fmt,
                 tc,
-                session_ptr_id((*fs).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut())),
+                (*fs).s,
                 (*fs).wl,
                 (*fs).wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut()),
             )

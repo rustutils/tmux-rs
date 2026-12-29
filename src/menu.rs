@@ -37,8 +37,8 @@ use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{Client, ClientId, client_session};
 use crate::server::fns::server_redraw_window;
-use crate::server::state::with_client;
-use crate::session::{session_curw_id, session_from_id, session_ptr_id};
+use crate::server::state::{session_exists, with_client};
+use crate::session::{session_curw_id};
 use crate::style::{style_apply, style_take_colours};
 use crate::window::{
     Window, WindowId, pane_from_id, window_from_id, window_update_focus, winlink_window,
@@ -222,9 +222,9 @@ impl MenuData {
             };
             let o = (*w).options;
             let fs = &self.fs;
-            let s = fs.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
+            let s = fs.s.filter(|&id| session_exists(id));
             let wp = fs.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
-            let ft = format_create_defaults(null_mut(), None, session_ptr_id(s), fs.wl, wp);
+            let ft = format_create_defaults(null_mut(), None, s, fs.wl, wp);
 
             menu_apply_style(&mut self.style_gc, o, "menu-style", &ft, self.style.as_deref());
             menu_apply_style(

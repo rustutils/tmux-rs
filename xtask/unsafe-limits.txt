@@ -38,7 +38,7 @@
 53 src/file.rs
 1 src/format/draw.rs
 38 src/format/env.rs
-64 src/format.rs
+62 src/format.rs
 16 src/hooks/monitor.rs
 12 src/hooks.rs
 8 src/input/keys.rs
@@ -101,5 +101,5 @@
 6 src/window/names.rs
 16 src/window/ops.rs
 16 src/window/resize.rs
-179 src/window.rs
+177 src/window.rs
 51 utf8/src/lib.rs

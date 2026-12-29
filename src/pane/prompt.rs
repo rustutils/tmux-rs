@@ -37,13 +37,12 @@ use crate::prompt::history::{PromptType, prompt_history_add};
 use crate::prompt::{CallbackResult, KeyResult, PromptFlags};
 use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{Screen, redraw};
-use crate::server::client::{Client, ClientId, client_get_session};
+use crate::server::client::{Client, ClientId, client_session};
 use crate::server::state::{with_client, with_client_opt};
 use crate::status::{status_at_line, status_line_size};
 use crate::tty::ClientView;
 use crate::tty::draw::{TtyLine, tty_draw_line_visible, tty_style_plain};
 use crate::window::{PaneId, WindowPane, WindowPaneFlags, pane_from_id};
-use crate::session::session_ptr_id;
 
 /// The callback of a pane's prompt: gets the ID of the client that
 /// answered (none after the key), the answer (`None` when the prompt was
@@ -84,10 +83,10 @@ pub unsafe fn window_pane_set_prompt(
     ty: PromptType,
 ) {
     unsafe {
-        let s = c.and_then(|id| with_client(id, |c| client_get_session(c))).unwrap_or(null_mut());
+        let s = c.and_then(|id| with_client(id, client_session)).flatten();
         window_pane_clear_prompt(wp);
 
-        let setup = prompt_setup(session_ptr_id(s), fs, msg, input, ty, flags);
+        let setup = prompt_setup(s, fs, msg, input, ty, flags);
         (*wp).prompt = Some(Box::new(OwnedPrompt::new(setup, c, fs, callback)));
         (*wp).flags |= WindowPaneFlags::PANE_REDRAW;
 

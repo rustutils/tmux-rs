@@ -13,7 +13,7 @@
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::ptr::{NonNull, null_mut};
+use std::ptr::{NonNull};
 use std::sync::atomic;
 use std::time::Duration;
 
@@ -22,10 +22,10 @@ use tmux_event::{defer, timer_add};
 use crate::events::events_fire_winlink;
 use crate::links::{Winlink, WinlinkFlags};
 use crate::options::options_get_number_as;
-use crate::server::client::{ClientFlag, client_get_session};
+use crate::server::client::{ClientFlag, client_session};
 use crate::server::fns::server_status_session;
-use crate::server::state::{each_client_mut, with_session};
-use crate::session::{SESSION_ALERTED, Session, SessionId, session_from_id};
+use crate::server::state::{each_client_mut, session_exists, with_session, with_session_mut};
+use crate::session::{SESSION_ALERTED, Session, SessionId, session_curw_id, session_is_attached, session_options};
 use crate::status::status_message_set;
 use crate::tty::term::TtyCodeCode;
 use crate::tty::tty_putcode;
@@ -33,6 +33,7 @@ use crate::window::{
     WINDOW_ALERTFLAGS, Window, WindowFlag, WindowId, window_add_ref, window_from_id,
     window_remove_ref, windows_iter, winlink_add_flags, winlink_window,
 };
+use crate::tmux::GLOBAL_S_OPTIONS;
 
 /// Visual option values
 #[repr(i32)]
@@ -89,14 +90,14 @@ unsafe fn alerts_callback() {
 
 unsafe fn alerts_action_applies(wl: Winlink, name: &str) -> bool {
     unsafe {
-        let s = session_from_id(wl.session).unwrap_or(null_mut());
-        if s.is_null() {
+        let s = Some(wl.session).filter(|&id| session_exists(id));
+        if s.is_none() {
             return false;
         }
-        match AlertOption::try_from(options_get_number_as::<i32>(&*(*s).options, name)) {
+        match AlertOption::try_from(options_get_number_as::<i32>(&*session_options(s).unwrap_or(GLOBAL_S_OPTIONS), name)) {
             Ok(AlertOption::Any) => true,
-            Ok(AlertOption::Current) => Some(wl.id) == (*s).curw_id(),
-            Ok(AlertOption::Other) => Some(wl.id) != (*s).curw_id(),
+            Ok(AlertOption::Current) => Some(wl.id) == session_curw_id(s),
+            Ok(AlertOption::Other) => Some(wl.id) != session_curw_id(s),
             _ => false,
         }
     }
@@ -203,28 +204,39 @@ unsafe fn alerts_check_bell(w: &Window) -> WindowFlag {
         }
 
         for wl in w.winlinks() {
-            let s = session_from_id(wl.session).unwrap_or(null_mut());
-            if !s.is_null() { (*s).flags &= !SESSION_ALERTED; }
+            let s = Some(wl.session).filter(|&id| session_exists(id));
+            if let Some(s) = s {
+                with_session_mut(s, |s| s.flags &= !SESSION_ALERTED);
+            }
         }
 
         for wl in w.winlinks() {
             // Bells are allowed even if there is an existing bell (so do
             // not check WINLINK_BELL).
-            let s = session_from_id(wl.session).unwrap_or(null_mut());
-            if s.is_null() { continue; }
-            if (*s).curw_id() != Some(wl.id) || (*s).attached == 0 {
+            let s = Some(wl.session).filter(|&id| session_exists(id));
+            if s.is_none() { continue; }
+            if session_curw_id(s) != Some(wl.id) || !session_is_attached(s) {
                 winlink_add_flags(wl.id, WinlinkFlags::WINLINK_BELL);
-                server_status_session((*s).sid());
+                if let Some(s) = s {
+                    server_status_session(s);
+                }
             }
             if !alerts_action_applies(wl, "bell-action") {
                 continue;
             }
             events_fire_winlink("alert-bell", wl);
 
-            if (*s).flags & SESSION_ALERTED != 0 {
+            // Each session shows one message for the window.
+            let alerted = s.and_then(|s| {
+                with_session_mut(s, |s| {
+                    let alerted = s.flags & SESSION_ALERTED != 0;
+                    s.flags |= SESSION_ALERTED;
+                    alerted
+                })
+            });
+            if alerted != Some(false) {
                 continue;
             }
-            (*s).flags |= SESSION_ALERTED;
 
             alerts_set_message(wl, "Bell", "visual-bell");
         }
@@ -242,26 +254,37 @@ unsafe fn alerts_check_activity(w: &Window) -> WindowFlag {
         }
 
         for wl in w.winlinks() {
-            let s = session_from_id(wl.session).unwrap_or(null_mut());
-            if !s.is_null() { (*s).flags &= !SESSION_ALERTED; }
+            let s = Some(wl.session).filter(|&id| session_exists(id));
+            if let Some(s) = s {
+                with_session_mut(s, |s| s.flags &= !SESSION_ALERTED);
+            }
         }
 
         for wl in w.winlinks() {
-            let s = session_from_id(wl.session).unwrap_or(null_mut());
-            if s.is_null() { continue; }
-            if (*s).curw_id() != Some(wl.id) || (*s).attached == 0 {
+            let s = Some(wl.session).filter(|&id| session_exists(id));
+            if s.is_none() { continue; }
+            if session_curw_id(s) != Some(wl.id) || !session_is_attached(s) {
                 winlink_add_flags(wl.id, WinlinkFlags::WINLINK_ACTIVITY);
-                server_status_session((*s).sid());
+                if let Some(s) = s {
+                    server_status_session(s);
+                }
             }
             if !alerts_action_applies(wl, "activity-action") {
                 continue;
             }
             events_fire_winlink("alert-activity", wl);
 
-            if (*s).flags & SESSION_ALERTED != 0 {
+            // Each session shows one message for the window.
+            let alerted = s.and_then(|s| {
+                with_session_mut(s, |s| {
+                    let alerted = s.flags & SESSION_ALERTED != 0;
+                    s.flags |= SESSION_ALERTED;
+                    alerted
+                })
+            });
+            if alerted != Some(false) {
                 continue;
             }
-            (*s).flags |= SESSION_ALERTED;
 
             alerts_set_message(wl, "Activity", "visual-activity");
         }
@@ -279,29 +302,40 @@ unsafe fn alerts_check_silence(w: &Window) -> WindowFlag {
         }
 
         for wl in w.winlinks() {
-            let s = session_from_id(wl.session).unwrap_or(null_mut());
-            if !s.is_null() { (*s).flags &= !SESSION_ALERTED; }
+            let s = Some(wl.session).filter(|&id| session_exists(id));
+            if let Some(s) = s {
+                with_session_mut(s, |s| s.flags &= !SESSION_ALERTED);
+            }
         }
 
         for wl in w.winlinks() {
             if wl.flags.intersects(WinlinkFlags::WINLINK_SILENCE) {
                 continue;
             }
-            let s = session_from_id(wl.session).unwrap_or(null_mut());
-            if s.is_null() { continue; }
-            if (*s).curw_id() != Some(wl.id) || (*s).attached == 0 {
+            let s = Some(wl.session).filter(|&id| session_exists(id));
+            if s.is_none() { continue; }
+            if session_curw_id(s) != Some(wl.id) || !session_is_attached(s) {
                 winlink_add_flags(wl.id, WinlinkFlags::WINLINK_SILENCE);
-                server_status_session((*s).sid());
+                if let Some(s) = s {
+                    server_status_session(s);
+                }
             }
             if !alerts_action_applies(wl, "silence-action") {
                 continue;
             }
             events_fire_winlink("alert-silence", wl);
 
-            if (*s).flags & SESSION_ALERTED != 0 {
+            // Each session shows one message for the window.
+            let alerted = s.and_then(|s| {
+                with_session_mut(s, |s| {
+                    let alerted = s.flags & SESSION_ALERTED != 0;
+                    s.flags |= SESSION_ALERTED;
+                    alerted
+                })
+            });
+            if alerted != Some(false) {
                 continue;
             }
-            (*s).flags |= SESSION_ALERTED;
 
             alerts_set_message(wl, "Silence", "visual-silence");
         }
@@ -312,13 +346,13 @@ unsafe fn alerts_check_silence(w: &Window) -> WindowFlag {
 
 unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
     unsafe {
-        let s = session_from_id(wl.session).unwrap_or(null_mut());
-        if s.is_null() { return; }
+        let s = Some(wl.session).filter(|&id| session_exists(id));
+        if s.is_none() { return; }
         let visual =
-            VisualOption::try_from(options_get_number_as::<i32>(&*(*s).options, option));
+            VisualOption::try_from(options_get_number_as::<i32>(&*session_options(s).unwrap_or(GLOBAL_S_OPTIONS), option));
 
         each_client_mut(|c| {
-            if client_get_session(c) != s || c.flags.intersects(ClientFlag::CONTROL) {
+            if client_session(c) != s || c.flags.intersects(ClientFlag::CONTROL) {
                 return;
             }
 
@@ -328,7 +362,7 @@ unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
             if matches!(visual, Ok(VisualOption::Off)) {
                 return;
             }
-            if (*s).curw_id() == Some(wl.id) {
+            if session_curw_id(s) == Some(wl.id) {
                 status_message_set!(Some(c), -1, 1, false, false, "{type_} in current window",);
             } else {
                 status_message_set!(Some(c), -1, 1, false, false, "{type_} in window {}", wl.idx);

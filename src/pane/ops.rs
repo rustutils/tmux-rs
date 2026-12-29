@@ -1186,7 +1186,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         let before = op.before;
         if op.after || before {
             let target = op.target.or_else(|| (*dst_s).curw_id());
-            idx = winlink_shuffle_up(dst_s, target, before);
+            idx = winlink_shuffle_up((*dst_s).sid(), target, before);
             if idx == -1 {
                 return Err(QuietError.into());
             }

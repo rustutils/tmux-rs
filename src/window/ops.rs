@@ -305,7 +305,7 @@ unsafe fn link_window(link: LinkWindow) -> Result<(), Box<dyn std::error::Error>
         let mut idx = link.index;
         if link.after || link.before {
             let wl = link.target.or_else(|| (*dst).curw_id());
-            idx = winlink_shuffle_up(dst, wl, link.before);
+            idx = winlink_shuffle_up((*dst).sid(), wl, link.before);
             if idx == -1 {
                 return Err(QuietError.into());
             }
@@ -341,7 +341,7 @@ unsafe fn resize_window(resize: ResizeWindow) {
                 Fit::Largest => WindowSizeOption::Largest,
                 Fit::Smallest => WindowSizeOption::Smallest,
             };
-            let size = default_window_size(None, s, w, Some(size));
+            let size = default_window_size(None, session_ptr_id(s), w, Some(size));
             (sx, sy) = (size.sx, size.sy);
         }
 
@@ -457,7 +457,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
 
         let mut idx = new.index;
         if new.after || new.before {
-            idx = winlink_shuffle_up(s, new.target, new.before);
+            idx = winlink_shuffle_up((*s).sid(), new.target, new.before);
             if idx == -1 {
                 idx = new.index;
             }

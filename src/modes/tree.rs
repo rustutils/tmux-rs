@@ -46,7 +46,7 @@ use crate::server::fns::{
     server_renumber_all,
 };
 use crate::server::{server_clear_marked, server_set_marked};
-use crate::session::{SessionId, session_curw_id, session_destroy, session_find_by_id, session_from_id, session_group_contains, session_group_sessions, session_group_synchronize_from, session_name, session_set_current, session_windows};
+use crate::session::{SessionId, session_curw_id, session_destroy, session_find_by_id, session_group_contains, session_group_sessions, session_group_synchronize_from, session_name, session_set_current, session_windows};
 use crate::sort::get::{
     sort_get_panes_window, sort_get_sessions, sort_get_winlinks_session,
     sort_would_window_tree_swap,
@@ -56,6 +56,7 @@ use crate::style::style_apply;
 use crate::window::resize::recalculate_sizes;
 use crate::window::mode::{ModeCtx, ModeStart, WindowModeImpl};
 use crate::window::{PaneId, Window, WindowMode, WindowModeFlags, WindowPane, WindowPaneFlags, pane_id_from_ptr, pane_ptr_from_id, window_active_pane, window_count_panes, window_has_pane, window_pane_find_by_id, window_pane_index, window_pane_ptr, window_pane_reset_mode, window_pane_window, window_panes, winlink_find_by_index, winlink_get, winlink_of, winlink_swap_windows, winlink_window};
+use crate::server::state::session_exists;
 
 pub mod preview;
 mod state;
@@ -375,7 +376,7 @@ unsafe fn window_tree_build(
         let data = &*mode.data();
 
         // u_int n, i;
-        let target = data.target.session.filter(|&id| session_from_id(id).is_some());
+        let target = data.target.session.filter(|&id| session_exists(id));
         let current = session_group_contains(target);
 
         for s in sort_get_sessions(sort_crit) {

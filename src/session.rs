@@ -390,6 +390,11 @@ pub unsafe fn session_update_environ(s: SessionId, src: &Environ) {
     }
 }
 
+/// Whether session `s` has a client attached, false without a session.
+pub fn session_is_attached(s: Option<SessionId>) -> bool {
+    s.and_then(|s| with_session(s, |s| s.attached != 0)) == Some(true)
+}
+
 /// The name of session `s`, empty for one that has been freed.
 pub fn session_name(s: SessionId) -> String {
     with_session(s, |s| s.name.to_string()).unwrap_or_default()
