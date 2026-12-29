@@ -439,10 +439,7 @@ pub fn session_has(s: Option<SessionId>, w: WindowId) -> bool {
 /// Flags every pane of every window of `s` as having a new theme, so
 /// the programs that asked are told it (`session_theme_changed`). No
 /// session changes nothing.
-///
-/// # Safety
-/// The windows of the session must be valid.
-pub unsafe fn session_theme_changed(s: Option<SessionId>) {
+pub fn session_theme_changed(s: Option<SessionId>) {
     for wl in session_windows(s) {
         for wp in window_panes(winlink_window_id(wl.id)) {
             pane_set_flags(wp, WindowPaneFlags::PANE_THEMECHANGED);

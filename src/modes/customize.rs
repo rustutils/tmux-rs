@@ -147,38 +147,31 @@ fn window_customize_target_of(fs: &CmdFindState) -> Target {
 
 /// The find state the mode works on: its target while that is valid,
 /// else its pane's.
-///
-/// # Safety
-/// As `cmd_find_valid_state`.
-unsafe fn window_customize_find_state(state: &Customize) -> CmdFindState {
-    unsafe {
-        let target = state.target;
-        let saved = CmdFindState {
-            s: target.session,
-            wl: target.winlink,
-            w: target.window,
-            wp: target.pane,
-            idx: -1,
-            ..Default::default()
-        };
-        if cmd_find_valid_state(&saved) {
-            // cmd_find_copy_state into a fresh state: the same fields.
-            saved
-        } else {
-            state
-                .pane
-                .and_then(|pane| CmdFindState::from_pane(pane, CmdFindFlags::empty()))
-                .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
-        }
+fn window_customize_find_state(state: &Customize) -> CmdFindState {
+    let target = state.target;
+    let saved = CmdFindState {
+        s: target.session,
+        wl: target.winlink,
+        w: target.window,
+        wp: target.pane,
+        idx: -1,
+        ..Default::default()
+    };
+    if cmd_find_valid_state(&saved) {
+        // cmd_find_copy_state into a fresh state: the same fields.
+        saved
+    } else {
+        state
+            .pane
+            .and_then(|pane| CmdFindState::from_pane(pane, CmdFindFlags::empty()))
+            .unwrap_or_else(|| CmdFindState::cleared(CmdFindFlags::empty()))
     }
 }
 
 /// The mode's target, if `item` is still about it.
-unsafe fn window_customize_check_item(state: &Customize, item: &Item) -> Option<CmdFindState> {
-    unsafe {
-        let fs = window_customize_find_state(state);
-        window_customize_target_of(&fs).holds(item).then_some(fs)
-    }
+fn window_customize_check_item(state: &Customize, item: &Item) -> Option<CmdFindState> {
+    let fs = window_customize_find_state(state);
+    window_customize_target_of(&fs).holds(item).then_some(fs)
 }
 
 /// The table name and a copy of the binding a key item refers to, None
@@ -452,25 +445,23 @@ impl BuildHost for BuildServer {
     }
 }
 
-unsafe fn window_customize_build(
+fn window_customize_build(
     mode: &CustomizeMode,
     tree: &mut ModeTree<Option<Item>>,
     _: &SortCriteria,
     _: &mut u64,
     filter: Option<&[u8]>,
 ) {
-    unsafe {
-        let state = mode.data();
-        let fs = window_customize_find_state(&state);
-        let mut host = BuildServer { fs, ft: None };
-        build::build(
-            tree,
-            &state,
-            window_customize_target_of(&fs),
-            filter,
-            &mut host,
-        );
-    }
+    let state = mode.data();
+    let fs = window_customize_find_state(&state);
+    let mut host = BuildServer { fs, ft: None };
+    build::build(
+        tree,
+        &state,
+        window_customize_target_of(&fs),
+        filter,
+        &mut host,
+    );
 }
 
 /// Writes the paragraphs of a preview from the cursor, one after the
@@ -678,45 +669,40 @@ unsafe fn window_customize_draw_option(
 
 /// The preview of an environment variable
 /// (`window_customize_draw_environment`).
-///
-/// # Safety
-/// `w` must have the cursor at the preview.
-unsafe fn window_customize_draw_environment(
+fn window_customize_draw_environment(
     state: &Customize,
     item: &Item,
     w: &mut PenWriter<'_>,
     sx: u32,
     sy: u32,
 ) {
-    unsafe {
-        if window_customize_check_item(state, item).is_none() {
-            return;
-        }
-        let global = crate::environ::global_environ_copy();
-        let global_item = item.scope == Scope::GlobalEnvironment;
-        let session_env;
-        let env: &Environ = if global_item {
-            &global
-        } else {
-            let Some(environ) = item.environ_session.and_then(|id| with_session(id, |s| s.environ.clone())) else {
-                return;
-            };
-            session_env = environ;
-            &session_env
-        };
-        let name = item.environ_name.as_slice();
-        let Some(envent) = env.find(name) else {
-            return;
-        };
-        let lossy = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-        let facts = EnvironFacts {
-            global: global_item,
-            hidden: envent.is_hidden(),
-            value: envent.value().map(lossy),
-            global_entry: global.find(name).map(|parent| parent.value().map(lossy)),
-        };
-        window_customize_write(w, sx, sy, &preview::environ_paras(&facts));
+    if window_customize_check_item(state, item).is_none() {
+        return;
     }
+    let global = crate::environ::global_environ_copy();
+    let global_item = item.scope == Scope::GlobalEnvironment;
+    let session_env;
+    let env: &Environ = if global_item {
+        &global
+    } else {
+        let Some(environ) = item.environ_session.and_then(|id| with_session(id, |s| s.environ.clone())) else {
+            return;
+        };
+        session_env = environ;
+        &session_env
+    };
+    let name = item.environ_name.as_slice();
+    let Some(envent) = env.find(name) else {
+        return;
+    };
+    let lossy = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    let facts = EnvironFacts {
+        global: global_item,
+        hidden: envent.is_hidden(),
+        value: envent.value().map(lossy),
+        global_entry: global.find(name).map(|parent| parent.value().map(lossy)),
+    };
+    window_customize_write(w, sx, sy, &preview::environ_paras(&facts));
 }
 
 unsafe fn window_customize_draw(
@@ -792,7 +778,7 @@ unsafe fn window_customize_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<B
 
 /// Cancels an editor the mode still waits for: it no longer tells the
 /// mode.
-unsafe fn window_customize_leave(mode: &ChooseMode<Customize, Option<Item>>) {
+fn window_customize_leave(mode: &ChooseMode<Customize, Option<Item>>) {
     if let Some(editor) = mode.data_mut().editor.take() {
         spawn::spawn_cancel_editor(editor.pane);
     }
@@ -896,18 +882,13 @@ unsafe fn window_customize_prompt_for(
 }
 
 /// The server as the answers see it, for client `c` (null for none).
-///
-/// # Safety
-/// As `cmd_find_valid_state`.
-unsafe fn window_customize_host(mode: &CustomizeMode, c: Option<ClientId>) -> AnswerHost {
-    unsafe {
-        let fs = window_customize_find_state(&mode.data());
-        AnswerHost {
-            c,
-            fs,
-            target: window_customize_target_of(&fs),
-            options: ServerOptions,
-        }
+fn window_customize_host(mode: &CustomizeMode, c: Option<ClientId>) -> AnswerHost {
+    let fs = window_customize_find_state(&mode.data());
+    AnswerHost {
+        c,
+        fs,
+        target: window_customize_target_of(&fs),
+        options: ServerOptions,
     }
 }
 
@@ -1026,31 +1007,24 @@ fn window_customize_parse_commands(command: &[u8]) -> Result<CmdList, String> {
 /// Unsets or resets one item for u, d and their tagged forms, as the
 /// mode's change says (3.8's `change_each` and `change_current`). An
 /// option's changes are pushed after.
-///
-/// # Safety
-/// As `cmd_find_valid_state`.
-unsafe fn window_customize_change_item(mode: &CustomizeMode, item: &Item) {
-    unsafe {
-        let current = window_customize_is_current(mode, item);
-        let mut host = window_customize_host(mode, None);
-        let change = mode.data().change;
-        if answer::change(&mut host, item, change, current) {
-            mode_tree_up(mode, 0);
-        }
+fn window_customize_change_item(mode: &CustomizeMode, item: &Item) {
+    let current = window_customize_is_current(mode, item);
+    let mut host = window_customize_host(mode, None);
+    let change = mode.data().change;
+    if answer::change(&mut host, item, change, current) {
+        mode_tree_up(mode, 0);
     }
 }
 
-pub unsafe fn window_customize_change_each(
+pub fn window_customize_change_each(
     mode: &CustomizeMode,
     item: &Option<Item>,
     _c: Option<ClientId>,
     _key: KeyCode,
 ) {
-    unsafe {
-        // A category's line cannot be tagged.
-        if let Some(item) = item {
-            window_customize_change_item(mode, item);
-        }
+    // A category's line cannot be tagged.
+    if let Some(item) = item {
+        window_customize_change_item(mode, item);
     }
 }
 

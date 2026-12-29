@@ -123,9 +123,9 @@ impl TargetSink {
     fn window(&mut self) -> Option<&WindowGeometry> {
         if self.window.is_none() {
             let w = pane_window(self.wp?)?;
-            // SAFETY: the window is registered and so are its panes.
-            // Their geometry is not part of the screen the writer holds.
-            self.window = with_window(w, |w| unsafe { window_geometry(w) });
+            // The geometry of the panes is not part of the screen the
+            // writer holds.
+            self.window = with_window(w, window_geometry);
         }
         self.window.as_ref()
     }

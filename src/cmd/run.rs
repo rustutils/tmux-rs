@@ -468,13 +468,10 @@ impl CmdHost for ItemHost {
     }
 
     fn winlinks(&mut self, session: Option<SessionId>, criteria: &SortCriteria) -> Vec<Winlink> {
-        // SAFETY: the registry holds valid sessions while a command runs.
-        unsafe {
-            match session {
-                None => sort_get_winlinks(criteria),
-                Some(id) if session_exists(id) => sort_get_winlinks_session(id, criteria),
-                Some(_) => Vec::new(),
-            }
+        match session {
+            None => sort_get_winlinks(criteria),
+            Some(id) if session_exists(id) => sort_get_winlinks_session(id, criteria),
+            Some(_) => Vec::new(),
         }
     }
 
@@ -764,8 +761,7 @@ impl CmdHost for ItemHost {
     }
 
     fn nested(&mut self, client: ClientId) -> bool {
-        // SAFETY: the registry holds valid clients while a command runs.
-        unsafe { with_client(client, |c| server_client_check_nested(c)) == Some(true) }
+        with_client(client, server_client_check_nested) == Some(true)
     }
 
     fn glob(&mut self, pattern: &[u8]) -> Result<Vec<Vec<u8>>, GlobFailed> {

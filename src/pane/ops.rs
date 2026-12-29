@@ -767,21 +767,19 @@ fn mouse_drag_points(m: &MouseEvent) -> ((i32, i32), (i32, i32)) {
 /// The floating pane under the mouse of a drag, its window and its cell.
 /// None stops the drag: the pane is gone or no longer floats (3.8 would
 /// resize whatever cell it has then).
-unsafe fn mouse_floating_pane(c: ClientId, m: &MouseEvent) -> Option<(PaneId, WindowId, LayoutCellId)> {
-    unsafe {
-        let found = cmd_mouse_pane(m).and_then(|MousePane { wp, wl, .. }| {
-            let w = winlink_window_id(wl);
-            let pane = wp;
-            window_pane_floats(w, pane)
-                .then(|| with_window(w, |w| w.state.layout.pane_cell(pane)).flatten())
-                .flatten()
-                .map(|lc| (wp, w, lc))
-        });
-        if found.is_none() {
-            with_client_mut(c, |c| c.mouse.drag_update = None);
-        }
-        found
+fn mouse_floating_pane(c: ClientId, m: &MouseEvent) -> Option<(PaneId, WindowId, LayoutCellId)> {
+    let found = cmd_mouse_pane(m).and_then(|MousePane { wp, wl, .. }| {
+        let w = winlink_window_id(wl);
+        let pane = wp;
+        window_pane_floats(w, pane)
+            .then(|| with_window(w, |w| w.state.layout.pane_cell(pane)).flatten())
+            .flatten()
+            .map(|lc| (wp, w, lc))
+    });
+    if found.is_none() {
+        with_client_mut(c, |c| c.mouse.drag_update = None);
     }
+    found
 }
 
 /// Sets the size and place of floating cell `lc` of `w` and redraws.

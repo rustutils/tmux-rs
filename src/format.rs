@@ -200,25 +200,19 @@ pub unsafe fn format_log_debug(ft: &FormatTree, prefix: &str) {
     if log_get_level() == 0 {
         return;
     }
-    unsafe {
-        format_each(ft, |key, value| {
-            log_debug!(
-                "{}: {}={}",
-                prefix,
-                String::from_utf8_lossy(key),
-                String::from_utf8_lossy(value)
-            );
-        });
-    }
+    format_each(ft, |key, value| {
+        log_debug!(
+            "{}: {}={}",
+            prefix,
+            String::from_utf8_lossy(key),
+            String::from_utf8_lossy(value)
+        );
+    });
 }
 
 /// The value of variable function `get` for a tree. The tree's
 /// entities become references for this call only.
-///
-/// # Safety
-/// The registries must hold valid entities, and nothing may change
-/// them while the variable runs.
-pub unsafe fn format_var_value(ft: &FormatTree, get: vars::VarFn) -> format_table_type {
+pub fn format_var_value(ft: &FormatTree, get: vars::VarFn) -> format_table_type {
     // The clients, the session and the window are lent for the call.
     with_client_opt(ft.c, |client| {
         with_client_opt(ft.client, |creator| with_session_opt(ft.s, |session| with_window_opt(ft.w, |window| {
@@ -503,8 +497,7 @@ impl vars::VarsHost for ServerVars {
     }
 
     fn with_mouse_pane(&self, m: &MouseEvent, f: &mut dyn FnMut(&WindowPane)) {
-        // SAFETY: finding the pane of a mouse event follows IDs only.
-        if let Some(mp) = unsafe { cmd_mouse_pane(m) } {
+        if let Some(mp) = cmd_mouse_pane(m) {
             with_pane(mp.wp, |wp| f(wp));
         }
     }
@@ -559,30 +552,28 @@ impl vars::VarsHost for ServerVars {
 /// Calls `cb` with the name and value of every variable the tree has:
 /// the variables of the table that give a value, then the `format_add`
 /// entries. Values are bytes.
-pub unsafe fn format_each(ft: &FormatTree, mut cb: impl FnMut(&[u8], &[u8])) {
-    unsafe {
-        for var in vars::TABLE {
-            let value = format_var_value(ft, var.get);
-            match value {
-                format_table_type::None => continue,
-                format_table_type::Time(tv) => {
-                    let s = format!("{}", tv.sec);
-                    cb(var.name.as_bytes(), s.as_bytes());
-                }
-                format_table_type::Bytes(bytes) => {
-                    cb(var.name.as_bytes(), &bytes);
-                }
+pub fn format_each(ft: &FormatTree, mut cb: impl FnMut(&[u8], &[u8])) {
+    for var in vars::TABLE {
+        let value = format_var_value(ft, var.get);
+        match value {
+            format_table_type::None => continue,
+            format_table_type::Time(tv) => {
+                let s = format!("{}", tv.sec);
+                cb(var.name.as_bytes(), s.as_bytes());
+            }
+            format_table_type::Bytes(bytes) => {
+                cb(var.name.as_bytes(), &bytes);
             }
         }
+    }
 
-        for (key, fe) in &ft.tree {
-            match fe {
-                FormatEntry::Time(t) => cb(key, t.to_string().as_bytes()),
-                FormatEntry::Value(v) => cb(key, v),
-                FormatEntry::Callback(fe_cb, cached) => {
-                    let v = cached.get_or_init(|| format_var_value(ft, *fe_cb).into_bytes());
-                    cb(key, v);
-                }
+    for (key, fe) in &ft.tree {
+        match fe {
+            FormatEntry::Time(t) => cb(key, t.to_string().as_bytes()),
+            FormatEntry::Value(v) => cb(key, v),
+            FormatEntry::Callback(fe_cb, cached) => {
+                let v = cached.get_or_init(|| format_var_value(ft, *fe_cb).into_bytes());
+                cb(key, v);
             }
         }
     }
@@ -732,7 +723,7 @@ pub unsafe fn format_create_from_target(item: *mut CmdqItem) -> FormatTree {
 }
 
 /// Set defaults for any of arguments that are not NULL.
-pub unsafe fn format_defaults(
+pub fn format_defaults(
     ft: &mut FormatTree,
     c: Option<&Client>,
     s: Option<SessionId>,

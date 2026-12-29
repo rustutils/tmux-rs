@@ -160,10 +160,7 @@ pub fn sort_get_winlinks(criteria: &SortCriteria) -> Vec<Winlink> {
 }
 
 /// The winlinks of one session, by index unless sorted otherwise.
-///
-/// # Safety
-/// The windows of the session must be valid or gone.
-pub unsafe fn sort_get_winlinks_session(s: SessionId, criteria: &SortCriteria) -> Vec<Winlink> {
+pub fn sort_get_winlinks_session(s: SessionId, criteria: &SortCriteria) -> Vec<Winlink> {
     sort_winlinks(session_windows(Some(s)).into_iter(), criteria)
 }
 

@@ -729,211 +729,169 @@ impl CmdFindState {
     }
 
     /// The current window of session `s` and its active pane.
-    ///
-    /// # Safety
-    /// `s` must be a live session with a current window.
-    pub unsafe fn from_session(s: SessionId, flags: CmdFindFlags) -> Self {
-        unsafe {
-            let mut fs = Self::cleared(flags);
+    pub fn from_session(s: SessionId, flags: CmdFindFlags) -> Self {
+        let mut fs = Self::cleared(flags);
 
-            fs.s = Some(s);
-            fs.wl = session_curw_id(fs.s);
-            fs.w = Some(winlink_of(fs.wl).window);
-            fs.wp = active_pane_of(fs.w);
+        fs.s = Some(s);
+        fs.wl = session_curw_id(fs.s);
+        fs.w = Some(winlink_of(fs.wl).window);
+        fs.wp = active_pane_of(fs.w);
 
-            cmd_find_log_state("cmd_find_from_session", &fs);
-            fs
-        }
+        cmd_find_log_state("cmd_find_from_session", &fs);
+        fs
     }
 
     /// Winlink `wl` and its window's active pane.
-    ///
-    /// # Safety
-    /// The winlink's window must be valid.
-    pub unsafe fn from_winlink(wl: impl WinlinkRef, flags: CmdFindFlags) -> Self {
-        unsafe {
-            let wl = wl.winlink();
-            let mut fs = Self::cleared(flags);
+    pub fn from_winlink(wl: impl WinlinkRef, flags: CmdFindFlags) -> Self {
+        let wl = wl.winlink();
+        let mut fs = Self::cleared(flags);
 
-            fs.s = Some(wl.session);
-            fs.wl = Some(wl.id);
-            fs.w = Some(wl.window);
-            fs.wp = active_pane_of(fs.w);
+        fs.s = Some(wl.session);
+        fs.wl = Some(wl.id);
+        fs.w = Some(wl.window);
+        fs.wp = active_pane_of(fs.w);
 
-            cmd_find_log_state("cmd_find_from_winlink", &fs);
-            fs
-        }
+        cmd_find_log_state("cmd_find_from_winlink", &fs);
+        fs
     }
 
     /// Window `w` in session `s`, or none if the session does not have
     /// it.
-    ///
-    /// # Safety
-    /// `w` must be null or valid.
-    pub unsafe fn from_session_window(s: Option<SessionId>, w: Option<WindowId>, flags: CmdFindFlags) -> Option<Self> {
-        unsafe {
-            let mut fs = Self::cleared(flags);
+    pub fn from_session_window(s: Option<SessionId>, w: Option<WindowId>, flags: CmdFindFlags) -> Option<Self> {
+        let mut fs = Self::cleared(flags);
 
-            fs.s = s;
-            fs.w = w;
-            if cmd_find_best_winlink_with_window(&mut fs) != 0 {
-                return None;
-            }
-            fs.wp = active_pane_of(fs.w);
-
-            cmd_find_log_state("cmd_find_from_session_window", &fs);
-            Some(fs)
+        fs.s = s;
+        fs.w = w;
+        if cmd_find_best_winlink_with_window(&mut fs) != 0 {
+            return None;
         }
+        fs.wp = active_pane_of(fs.w);
+
+        cmd_find_log_state("cmd_find_from_session_window", &fs);
+        Some(fs)
     }
 
     /// Window `w` in the best session that has it, or none if no
     /// session has it.
-    ///
-    /// # Safety
-    /// The panes of window `w` must be valid.
-    pub unsafe fn from_window(w: WindowId, flags: CmdFindFlags) -> Option<Self> {
-        unsafe {
-            let mut fs = Self::cleared(flags);
+    pub fn from_window(w: WindowId, flags: CmdFindFlags) -> Option<Self> {
+        let mut fs = Self::cleared(flags);
 
-            fs.w = Some(w);
-            if cmd_find_best_session_with_window(&mut fs) != 0 {
-                return None;
-            }
-            if cmd_find_best_winlink_with_window(&mut fs) != 0 {
-                return None;
-            }
-            fs.wp = active_pane_of(fs.w);
-
-            cmd_find_log_state("cmd_find_from_window", &fs);
-            Some(fs)
+        fs.w = Some(w);
+        if cmd_find_best_session_with_window(&mut fs) != 0 {
+            return None;
         }
+        if cmd_find_best_winlink_with_window(&mut fs) != 0 {
+            return None;
+        }
+        fs.wp = active_pane_of(fs.w);
+
+        cmd_find_log_state("cmd_find_from_window", &fs);
+        Some(fs)
     }
 
     /// Winlink `wl` and pane `wp`.
-    ///
-    /// # Safety
-    /// `wp` must be null or valid.
-    pub unsafe fn from_winlink_pane(wl: impl WinlinkRef, wp: PaneId, flags: CmdFindFlags) -> Self {
-        unsafe {
-            let wl = wl.winlink();
-            let mut fs = Self::cleared(flags);
+    pub fn from_winlink_pane(wl: impl WinlinkRef, wp: PaneId, flags: CmdFindFlags) -> Self {
+        let wl = wl.winlink();
+        let mut fs = Self::cleared(flags);
 
-            fs.s = Some(wl.session);
-            fs.wl = Some(wl.id);
-            fs.idx = wl.idx;
-            fs.w = Some(wl.window);
-            fs.wp = Some(wp);
+        fs.s = Some(wl.session);
+        fs.wl = Some(wl.id);
+        fs.idx = wl.idx;
+        fs.w = Some(wl.window);
+        fs.wp = Some(wp);
 
-            cmd_find_log_state("cmd_find_from_winlink_pane", &fs);
-            fs
-        }
+        cmd_find_log_state("cmd_find_from_winlink_pane", &fs);
+        fs
     }
 
     /// Pane `wp` in the best session that has its window, or none if no
     /// session has it.
-    ///
-    /// # Safety
-    /// `wp` must be a valid pane.
-    pub unsafe fn from_pane(wp: PaneId, flags: CmdFindFlags) -> Option<Self> {
-        unsafe {
-            let mut fs = Self::from_window(pane_window_id(wp), flags)?;
-            fs.wp = Some(wp);
+    pub fn from_pane(wp: PaneId, flags: CmdFindFlags) -> Option<Self> {
+        let mut fs = Self::from_window(pane_window_id(wp), flags)?;
+        fs.wp = Some(wp);
 
-            cmd_find_log_state("cmd_find_from_pane", &fs);
-            Some(fs)
-        }
+        cmd_find_log_state("cmd_find_from_pane", &fs);
+        Some(fs)
     }
 
     /// The best session, its current window and active pane, or none
     /// if there is no session.
     pub fn from_nothing(flags: CmdFindFlags) -> Option<Self> {
-        // SAFETY: the best session is null or a session of the registry,
-        // and its windows and panes are in the registry too.
-        unsafe {
-            let mut fs = Self::cleared(flags);
+        let mut fs = Self::cleared(flags);
 
-            let s = cmd_find_best_session(None, flags)?;
-            fs.s = Some(s);
-            // A session is without a current window only while a winlink is
-            // replaced: move-window -k over the current window fires
-            // window-closed then. 3.8 takes the removed winlink, which is
-            // about to be freed. Take the session's first window instead, so
-            // that window hooks are still found.
-            fs.wl = session_curw_id(fs.s);
-            if fs.wl.is_none() {
-                fs.wl = Some(session_windows(fs.s).first()?.id);
-            }
-            fs.idx = winlink_of(fs.wl).idx;
-            fs.w = Some(winlink_of(fs.wl).window);
-            fs.wp = active_pane_of(fs.w);
-
-            cmd_find_log_state("cmd_find_from_nothing", &fs);
-            Some(fs)
+        let s = cmd_find_best_session(None, flags)?;
+        fs.s = Some(s);
+        // A session is without a current window only while a winlink is
+        // replaced: move-window -k over the current window fires
+        // window-closed then. 3.8 takes the removed winlink, which is
+        // about to be freed. Take the session's first window instead, so
+        // that window hooks are still found.
+        fs.wl = session_curw_id(fs.s);
+        if fs.wl.is_none() {
+            fs.wl = Some(session_windows(fs.s).first()?.id);
         }
+        fs.idx = winlink_of(fs.wl).idx;
+        fs.w = Some(winlink_of(fs.wl).window);
+        fs.wp = active_pane_of(fs.w);
+
+        cmd_find_log_state("cmd_find_from_nothing", &fs);
+        Some(fs)
     }
 
     /// The pane mouse event `m` is over, or none if it is not valid or
     /// over no pane.
     pub fn from_mouse(m: Option<&MouseEvent>, flags: CmdFindFlags) -> Option<Self> {
-        // SAFETY: cmd_mouse_pane gives a pane and session of the registry.
-        unsafe {
-            let mut fs = Self::cleared(flags);
+        let mut fs = Self::cleared(flags);
 
-            let m = m.filter(|m| m.valid)?;
+        let m = m.filter(|m| m.valid)?;
 
-            let mp = cmd_mouse_pane(m)?;
-            fs.wl = Some(mp.wl.id);
-            fs.wp = Some(mp.wp);
-            fs.s = Some(mp.s);
-            fs.w = Some(winlink_of(fs.wl).window);
+        let mp = cmd_mouse_pane(m)?;
+        fs.wl = Some(mp.wl.id);
+        fs.wp = Some(mp.wp);
+        fs.s = Some(mp.s);
+        fs.w = Some(winlink_of(fs.wl).window);
 
-            cmd_find_log_state("cmd_find_from_mouse", &fs);
-            Some(fs)
-        }
+        cmd_find_log_state("cmd_find_from_mouse", &fs);
+        Some(fs)
     }
 
     /// Where client `c` is: its session's current window and the pane
     /// it uses, or the pane it runs in, or else as
     /// [`CmdFindState::from_nothing`].
-    ///
-    /// # Safety
-    /// The server must hold valid sessions, windows and panes.
-    pub unsafe fn from_client(c: Option<&Client>, flags: CmdFindFlags) -> Option<Self> {
-        unsafe {
-            let Some(c) = c else {
-                return Self::from_nothing(flags);
-            };
+    pub fn from_client(c: Option<&Client>, flags: CmdFindFlags) -> Option<Self> {
+        let Some(c) = c else {
+            return Self::from_nothing(flags);
+        };
 
-            if let Some(s) = client_session(c) {
-                let Some(wp) = server_client_get_pane(c) else {
-                    return Some(Self::from_session(s, flags));
-                };
-                let mut fs = Self::cleared(flags);
-                fs.wp = Some(wp);
-                fs.s = Some(s);
+        if let Some(s) = client_session(c) {
+            let Some(wp) = server_client_get_pane(c) else {
+                return Some(Self::from_session(s, flags));
+            };
+            let mut fs = Self::cleared(flags);
+            fs.wp = Some(wp);
+            fs.s = Some(s);
+            fs.wl = session_curw_id(fs.s);
+            fs.w = Some(winlink_of(fs.wl).window);
+
+            cmd_find_log_state("cmd_find_from_client", &fs);
+            return Some(fs);
+        }
+
+        if let Some(wp) = cmd_find_inside_pane(Some(c)) {
+            let mut fs = Self::cleared(flags);
+            fs.w = pane_window(wp);
+            if cmd_find_best_session_with_window(&mut fs) == 0 {
                 fs.wl = session_curw_id(fs.s);
                 fs.w = Some(winlink_of(fs.wl).window);
+                fs.wp = active_pane_of(fs.w);
 
                 cmd_find_log_state("cmd_find_from_client", &fs);
                 return Some(fs);
             }
-
-            if let Some(wp) = cmd_find_inside_pane(Some(c)) {
-                let mut fs = Self::cleared(flags);
-                fs.w = pane_window(wp);
-                if cmd_find_best_session_with_window(&mut fs) == 0 {
-                    fs.wl = session_curw_id(fs.s);
-                    fs.w = Some(winlink_of(fs.wl).window);
-                    fs.wp = active_pane_of(fs.w);
-
-                    cmd_find_log_state("cmd_find_from_client", &fs);
-                    return Some(fs);
-                }
-            }
-
-            // unknown_pane
-            Self::from_nothing(flags)
         }
+
+        // unknown_pane
+        Self::from_nothing(flags)
     }
 }
 
@@ -974,7 +932,7 @@ pub fn cmd_find_copy_state(dst: &mut CmdFindState, src: &CmdFindState) {
     dst.wp = src.wp;
 }
 
-pub unsafe fn cmd_find_log_state(prefix: &str, fs: &CmdFindState) {
+pub fn cmd_find_log_state(prefix: &str, fs: &CmdFindState) {
     if let Some(s) = fs.s {
         log_debug!("{}: s=${} {}", prefix, s.0, session_name(s));
     } else {

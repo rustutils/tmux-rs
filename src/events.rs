@@ -126,83 +126,78 @@ pub unsafe fn payload_target(fs: *const CmdFindState) -> Target {
 /// the winlink, the session and window, the session, and finally the best
 /// session. Returns false if there is nothing to target. The flags of
 /// `fs` are kept.
-///
-/// # Safety
-/// As `cmd_find_valid_state`.
-pub unsafe fn payload_get_target(payload: &Payload, fs: &mut CmdFindState) -> bool {
-    unsafe {
-        let t = payload.target();
-        let flags = fs.flags;
-        let s = t.session.filter(|&id| session_exists(id));
-        let w = t.window.filter(|&id| window_exists(id));
-        let wp = t.pane.filter(|&id| pane_exists(id));
-        let s_alive = s.is_some_and(session_is_alive);
+pub fn payload_get_target(payload: &Payload, fs: &mut CmdFindState) -> bool {
+    let t = payload.target();
+    let flags = fs.flags;
+    let s = t.session.filter(|&id| session_exists(id));
+    let w = t.window.filter(|&id| window_exists(id));
+    let wp = t.pane.filter(|&id| pane_exists(id));
+    let s_alive = s.is_some_and(session_is_alive);
 
-        let mut wl: Option<Winlink> = None;
-        if let Some(idx) = t.index
-            && s_alive
-            && w.is_some()
-        {
-            wl = s.and_then(|s| winlink_find_by_index(s, idx)).filter(|wl| Some(wl.window) == t.window);
-        }
+    let mut wl: Option<Winlink> = None;
+    if let Some(idx) = t.index
+        && s_alive
+        && w.is_some()
+    {
+        wl = s.and_then(|s| winlink_find_by_index(s, idx)).filter(|wl| Some(wl.window) == t.window);
+    }
 
-        *fs = CmdFindState {
-            s,
-            w,
-            wp,
-            wl: wl.map(|wl| wl.id),
-            idx: wl.map_or(-1, |wl| wl.idx),
-            ..CmdFindState::cleared(flags)
-        };
+    *fs = CmdFindState {
+        s,
+        w,
+        wp,
+        wl: wl.map(|wl| wl.id),
+        idx: wl.map_or(-1, |wl| wl.idx),
+        ..CmdFindState::cleared(flags)
+    };
+    if cmd_find_valid_state(fs) {
+        return true;
+    }
+
+    if let Some(wl) = wl
+        && let Some(wp) = wp
+        && with_window(wl.window, |w| window_has_pane(w, Some(wp))) == Some(true)
+    {
+        *fs = CmdFindState::from_winlink_pane(wl, wp, flags);
         if cmd_find_valid_state(fs) {
             return true;
         }
-
-        if let Some(wl) = wl
-            && let Some(wp) = wp
-            && with_window(wl.window, |w| window_has_pane(w, Some(wp))) == Some(true)
-        {
-            *fs = CmdFindState::from_winlink_pane(wl, wp, flags);
-            if cmd_find_valid_state(fs) {
-                return true;
-            }
-        }
-        if let Some(wp) = wp
-            && let Some(found) = CmdFindState::from_pane(wp, flags)
-            && cmd_find_valid_state(&found)
-        {
-            *fs = found;
+    }
+    if let Some(wp) = wp
+        && let Some(found) = CmdFindState::from_pane(wp, flags)
+        && cmd_find_valid_state(&found)
+    {
+        *fs = found;
+        return true;
+    }
+    if let Some(wl) = wl {
+        *fs = CmdFindState::from_winlink(wl, flags);
+        if cmd_find_valid_state(fs) {
             return true;
         }
-        if let Some(wl) = wl {
-            *fs = CmdFindState::from_winlink(wl, flags);
-            if cmd_find_valid_state(fs) {
-                return true;
-            }
-        }
-        if s_alive
-            && w.is_some()
-            && let Some(found) = CmdFindState::from_session_window(s, w, flags)
-            && cmd_find_valid_state(&found)
-        {
-            *fs = found;
+    }
+    if s_alive
+        && w.is_some()
+        && let Some(found) = CmdFindState::from_session_window(s, w, flags)
+        && cmd_find_valid_state(&found)
+    {
+        *fs = found;
+        return true;
+    }
+    if let Some(s) = s.filter(|_| s_alive) {
+        *fs = CmdFindState::from_session(s, flags);
+        if cmd_find_valid_state(fs) {
             return true;
         }
-        if let Some(s) = s.filter(|_| s_alive) {
-            *fs = CmdFindState::from_session(s, flags);
-            if cmd_find_valid_state(fs) {
-                return true;
-            }
+    }
+    match CmdFindState::from_nothing(flags) {
+        Some(found) => {
+            *fs = found;
+            true
         }
-        match CmdFindState::from_nothing(flags) {
-            Some(found) => {
-                *fs = found;
-                true
-            }
-            None => {
-                *fs = CmdFindState::cleared(flags);
-                false
-            }
+        None => {
+            *fs = CmdFindState::cleared(flags);
+            false
         }
     }
 }

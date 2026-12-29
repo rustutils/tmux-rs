@@ -136,7 +136,7 @@ type TreeMode = ChooseMode<Tree, Line>;
 /// The session, winlink and pane of a line (`window_tree_pull_item`): all
 /// None if its session is gone, and the session and winlink None too if
 /// its winlink or pane is.
-unsafe fn window_tree_pull_item(item: Line) -> (Option<SessionId>, Option<Winlink>, Option<PaneId>) {
+fn window_tree_pull_item(item: Line) -> (Option<SessionId>, Option<Winlink>, Option<PaneId>) {
     let Some(s) = session_find_by_id(item.session as u32) else {
         return (None, None, None);
     };

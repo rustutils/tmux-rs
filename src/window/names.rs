@@ -117,7 +117,7 @@ pub unsafe fn check_window_name(w: WindowId) {
 }
 
 /// Returns the default name for a window based on the active pane's command.
-pub unsafe fn default_window_name(w: WindowId) -> String {
+pub fn default_window_name(w: WindowId) -> String {
     with_pane_opt(window_active(w), |active| {
         let Some(active) = active else { return String::new() };
         let cmd = cmd_stringify_argv(&active.argv);

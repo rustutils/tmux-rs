@@ -149,30 +149,28 @@ unsafe fn redraw_get_window_offset(c: &Client) -> (u32, u32, u32, u32) {
 
 /// When the window has exactly two tiled panes: how their parent lays
 /// them out (`redraw_check_two_pane_colours`).
-unsafe fn redraw_check_two_pane_colours(w: WindowId) -> Option<LayoutType> {
-    unsafe {
-        let mut count = 0;
-        let mut kind = None;
-        for wp in window_pane_ids(w) {
-            let Some(lc) = pane_layout_cell(wp) else {
-                continue;
-            };
-            let (floating, parent) = with_window(w, |w| {
-                let layout = &w.state.layout;
-                let parent = layout.cell(lc).and_then(|c| c.parent).and_then(|p| layout.cell(p)).map(|p| p.type_);
-                (window_pane_is_floating(w, wp), parent)
-            })?;
-            if floating {
-                continue;
-            }
-            count += 1;
-            match parent {
-                Some(parent) if count <= 2 => kind = Some(parent),
-                _ => return None,
-            }
+fn redraw_check_two_pane_colours(w: WindowId) -> Option<LayoutType> {
+    let mut count = 0;
+    let mut kind = None;
+    for wp in window_pane_ids(w) {
+        let Some(lc) = pane_layout_cell(wp) else {
+            continue;
+        };
+        let (floating, parent) = with_window(w, |w| {
+            let layout = &w.state.layout;
+            let parent = layout.cell(lc).and_then(|c| c.parent).and_then(|p| layout.cell(p)).map(|p| p.type_);
+            (window_pane_is_floating(w, wp), parent)
+        })?;
+        if floating {
+            continue;
         }
-        if count == 2 { kind } else { None }
+        count += 1;
+        match parent {
+            Some(parent) if count <= 2 => kind = Some(parent),
+            _ => return None,
+        }
     }
+    if count == 2 { kind } else { None }
 }
 
 /// Collects what a scene of window `w` for client `c` is built from.
@@ -376,7 +374,7 @@ fn redraw_get_pane_for_border_style(d: &DrawCtx, b: &Border) -> Option<PaneId> {
 
 /// Turns a border cell into an arrow that points at the active pane,
 /// where the scene has one (`redraw_draw_border_arrow`).
-unsafe fn redraw_draw_border_arrow(d: &DrawCtx, b: &Border, gc: &mut GridCell) {
+fn redraw_draw_border_arrow(d: &DrawCtx, b: &Border, gc: &mut GridCell) {
     if !b.arrow || d.active.is_none() {
         return;
     }
@@ -458,7 +456,7 @@ unsafe fn redraw_draw_border_span(d: &mut DrawCtx, c: &Client, span: &Span, x: u
 
 /// Draws `n` cells of a pane status span at column `x` of terminal row
 /// `y` (`redraw_draw_status_span`).
-unsafe fn redraw_draw_status_span(d: &DrawCtx, c: &Client, span: &Span, x: u32, y: u32, mut n: u32) {
+fn redraw_draw_status_span(d: &DrawCtx, c: &Client, span: &Span, x: u32, y: u32, mut n: u32) {
     let SpanData::Status { pane, offset, .. } = span.data else {
         return;
     };

@@ -446,7 +446,7 @@ pub unsafe fn server_client_clear_overlay(id: ClientId) {
 }
 
 /// Check if this client is inside this server.
-pub unsafe fn server_client_check_nested(c: &Client) -> bool {
+pub fn server_client_check_nested(c: &Client) -> bool {
     match c.environ.value(b"TMUX") {
         None => return false,
         Some(v) if v.is_empty() || v[0] == b'\0' => return false,
@@ -2091,93 +2091,91 @@ pub unsafe fn server_client_check_pane_resize(wp: PaneId) {
 }
 
 /// Check pane buffer size.
-pub unsafe fn server_client_check_pane_buffer(wp: PaneId) {
-    unsafe {
-        let mut minimum: usize;
-        let mut off = 1;
-        let mut attached_clients = 0;
+pub fn server_client_check_pane_buffer(wp: PaneId) {
+    let mut minimum: usize;
+    let mut off = 1;
+    let mut attached_clients = 0;
 
-        // Work out the minimum used size. This is the most that can be removed
-        // from the buffer.
-        let Some((used, base_offset)) = with_pane(wp, |wp| {
-            let piped = (wp.pipe_fd != -1).then_some(wp.pipe_offset.used);
-            (piped.map_or(wp.offset.used, |piped| piped.min(wp.offset.used)), wp.base_offset)
-        }) else {
+    // Work out the minimum used size. This is the most that can be removed
+    // from the buffer.
+    let Some((used, base_offset)) = with_pane(wp, |wp| {
+        let piped = (wp.pipe_fd != -1).then_some(wp.pipe_offset.used);
+        (piped.map_or(wp.offset.used, |piped| piped.min(wp.offset.used)), wp.base_offset)
+    }) else {
+        return;
+    };
+    minimum = used;
+    each_client(|c| {
+        if client_session(c).is_none() {
             return;
-        };
-        minimum = used;
-        each_client(|c| {
-            if client_session(c).is_none() {
-                return;
-            }
-            attached_clients += 1;
+        }
+        attached_clients += 1;
 
-            if !c.flags.intersects(ClientFlag::CONTROL) {
-                off = 0;
-                return;
-            }
-            match control_pane_offset(c, wp) {
-                ControlPaneOffset::None => off = 0,
-                ControlPaneOffset::Off => {}
-                ControlPaneOffset::Ready { offset, full } => {
-                    if !full {
-                        off = 0;
-                    }
-                    if offset.used < minimum {
-                        minimum = offset.used;
-                    }
+        if !c.flags.intersects(ClientFlag::CONTROL) {
+            off = 0;
+            return;
+        }
+        match control_pane_offset(c, wp) {
+            ControlPaneOffset::None => off = 0,
+            ControlPaneOffset::Off => {}
+            ControlPaneOffset::Ready { offset, full } => {
+                if !full {
+                    off = 0;
                 }
+                if offset.used < minimum {
+                    minimum = offset.used;
+                }
+            }
+        }
+    });
+    if attached_clients == 0 {
+        off = 0;
+    }
+    minimum -= base_offset;
+    if minimum != 0 {
+        // Drain the buffer. If the base offset would roll over, all
+        // the offsets into the buffer are adjusted.
+        let wrapped = with_pane_mut(wp, |pane| {
+            log_debug!(
+                "{}: %%{} has {} minimum (of {}) bytes used",
+                "server_client_check_pane_buffer",
+                wp.0,
+                minimum,
+                pane.event_input.len()
+            );
+            pane.event_input.drain(minimum);
+
+            let base = pane.base_offset;
+            if base > (usize::MAX - minimum) {
+                pane.offset.used -= base;
+                if pane.pipe_fd != -1 {
+                    pane.pipe_offset.used -= base;
+                }
+                pane.base_offset = minimum;
+                Some(base)
+            } else {
+                pane.base_offset += minimum;
+                None
             }
         });
-        if attached_clients == 0 {
-            off = 0;
-        }
-        minimum -= base_offset;
-        if minimum != 0 {
-            // Drain the buffer. If the base offset would roll over, all
-            // the offsets into the buffer are adjusted.
-            let wrapped = with_pane_mut(wp, |pane| {
-                log_debug!(
-                    "{}: %%{} has {} minimum (of {}) bytes used",
-                    "server_client_check_pane_buffer",
-                    wp.0,
-                    minimum,
-                    pane.event_input.len()
-                );
-                pane.event_input.drain(minimum);
-
-                let base = pane.base_offset;
-                if base > (usize::MAX - minimum) {
-                    pane.offset.used -= base;
-                    if pane.pipe_fd != -1 {
-                        pane.pipe_offset.used -= base;
-                    }
-                    pane.base_offset = minimum;
-                    Some(base)
-                } else {
-                    pane.base_offset += minimum;
-                    None
+        if let Some(base) = wrapped.flatten() {
+            each_client_mut(|c| {
+                if client_session(c).is_some() && c.flags.intersects(ClientFlag::CONTROL) {
+                    control_rebase_pane_offset(c, wp, base);
                 }
             });
-            if let Some(base) = wrapped.flatten() {
-                each_client_mut(|c| {
-                    if client_session(c).is_some() && c.flags.intersects(ClientFlag::CONTROL) {
-                        control_rebase_pane_offset(c, wp, base);
-                    }
-                });
-            }
         }
+    }
 
-        // If there is data remaining, and there are no clients able to consume
-        // it, do not read any more. This is true when there are attached
-        // clients, all of which are control clients which are not able to
-        // accept any more data.
-        // log_debug("%s: pane %%%u is %s", function_name!(), wp.0, off ? "off" : "on");
-        if off != 0 {
-            with_pane_mut(wp, |wp| wp.event_read = None);
-        } else {
-            window_pane_arm_read(wp);
-        }
+    // If there is data remaining, and there are no clients able to consume
+    // it, do not read any more. This is true when there are attached
+    // clients, all of which are control clients which are not able to
+    // accept any more data.
+    // log_debug("%s: pane %%%u is %s", function_name!(), wp.0, off ? "off" : "on");
+    if off != 0 {
+        with_pane_mut(wp, |wp| wp.event_read = None);
+    } else {
+        window_pane_arm_read(wp);
     }
 }
 
@@ -2675,7 +2673,7 @@ pub unsafe fn server_client_set_title(id: ClientId) {
 }
 
 /// Set client path.
-pub unsafe fn server_client_set_path(c: &mut Client) {
+pub fn server_client_set_path(c: &mut Client) {
     let s = client_session(c);
 
     if session_curw_id(s).is_none() {
@@ -2695,10 +2693,7 @@ pub unsafe fn server_client_set_path(c: &mut Client) {
 /// Passes the progress bar of the active pane of the client's current
 /// window on to the client's terminal, when it changed since the
 /// terminal was told (`server_client_set_progress_bar`).
-///
-/// # Safety
-/// `c` must be a valid client with a session and an open tty.
-pub unsafe fn server_client_set_progress_bar(c: &mut Client) {
+pub fn server_client_set_progress_bar(c: &mut Client) {
     let s = client_session(c);
     if session_curw_id(s).is_none() {
         return;

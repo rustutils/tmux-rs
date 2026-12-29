@@ -97,18 +97,12 @@ pub fn layout_print_cell(w: &Window, id: Option<LayoutCellId>, hdr: &str) {
 
 /// The cell of pane `wp` in its window's layout, `None` for a pane
 /// without one (one hidden by a zoomed pane, or one being closed).
-///
-/// # Safety
-/// `wp` must be a valid pane of a valid window.
-pub unsafe fn pane_layout_cell(wp: PaneId) -> Option<LayoutCellId> {
+pub fn pane_layout_cell(wp: PaneId) -> Option<LayoutCellId> {
     with_window(pane_window(wp)?, |w| w.state.layout.pane_cell(wp)).flatten()
 }
 
 /// The cell pane `wp` had before its window was zoomed.
-///
-/// # Safety
-/// `wp` must be a valid pane of a valid window.
-pub unsafe fn pane_saved_layout_cell(wp: PaneId) -> Option<LayoutCellId> {
+pub fn pane_saved_layout_cell(wp: PaneId) -> Option<LayoutCellId> {
     with_window(pane_window(wp)?, |w| w.state.layout.saved_pane_cell(wp)).flatten()
 }
 
@@ -411,10 +405,7 @@ pub unsafe fn layout_get_floating_cell(
 /// Splits the cell of pane `wp` in two and returns the new cell, which
 /// `layout_assign_pane` must fill before much else happens
 /// (`layout_split_pane`). `size` is a hint, or -1 for half.
-///
-/// # Safety
-/// `wp` must be a valid pane of a valid window.
-pub unsafe fn layout_split_pane(wp: PaneId, type_: LayoutType, size: i32, flags: SpawnFlags) -> Option<LayoutCellId> {
+pub fn layout_split_pane(wp: PaneId, type_: LayoutType, size: i32, flags: SpawnFlags) -> Option<LayoutCellId> {
     let pane = wp;
     with_window_mut(pane_window(wp)?, |w| {
         let status = window_get_pane_status(w);

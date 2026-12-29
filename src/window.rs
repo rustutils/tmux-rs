@@ -1210,7 +1210,7 @@ fn window_pane_get_palette(wp: Option<&WindowPane>, c: i32) -> i32 {
     }
 }
 
-pub unsafe fn window_redraw_active_switch(w: WindowId, mut wp: PaneId) {
+pub fn window_redraw_active_switch(w: WindowId, mut wp: PaneId) {
     if with_window(w, |w| w.state.modal).flatten().is_some_and(|m| m != wp) {
         return;
     }
@@ -1257,15 +1257,13 @@ pub unsafe fn window_redraw_active_switch(w: WindowId, mut wp: PaneId) {
 
 /// The pane at `x`, `y` of window `w` with its borders, floating panes
 /// first (`window_get_active_at`). None when there is none.
-pub unsafe fn window_get_active_at(w: &Window, x: u32, y: u32) -> Option<PaneId> {
-    unsafe {
-        let geometry = window_geometry(w);
-        let id = match w.state.modal {
-            Some(modal) => geometry.modal_at(modal.0, x, y),
-            None => geometry.active_at(x, y, window_get_pane_status(w)),
-        };
-        id.map(PaneId).filter(|&id| pane_exists(id))
-    }
+pub fn window_get_active_at(w: &Window, x: u32, y: u32) -> Option<PaneId> {
+    let geometry = window_geometry(w);
+    let id = match w.state.modal {
+        Some(modal) => geometry.modal_at(modal.0, x, y),
+        None => geometry.active_at(x, y, window_get_pane_status(w)),
+    };
+    id.map(PaneId).filter(|&id| pane_exists(id))
 }
 
 pub unsafe fn window_find_string(w: &Window, s: &str) -> Option<PaneId> {
@@ -1313,10 +1311,7 @@ pub unsafe fn window_find_string(w: &Window, s: &str) -> Option<PaneId> {
 }
 
 /// The panes of `w` that float over a zoom (`PANE_FLOATOVERZOOM`).
-///
-/// # Safety
-/// The panes of window `w` must be valid.
-pub unsafe fn window_over_zoom_panes(w: WindowId) -> Vec<PaneId> {
+pub fn window_over_zoom_panes(w: WindowId) -> Vec<PaneId> {
     window_pane_ids(w)
         .into_iter()
         .filter(|&wp| pane_has_flags(wp, WindowPaneFlags::PANE_FLOATOVERZOOM))
@@ -1325,14 +1320,9 @@ pub unsafe fn window_over_zoom_panes(w: WindowId) -> Vec<PaneId> {
 
 /// Whether the active pane of `w` floats over its zoom
 /// (`window_active_pane_is_over_zoom`).
-///
-/// # Safety
-/// The panes of window `w` must be valid.
-pub unsafe fn window_active_pane_is_over_zoom(w: WindowId) -> bool {
-    unsafe {
-        let over = window_over_zoom_panes(w);
-        with_window(w, |w| w.state.active_is_over_zoom(&over)).unwrap_or(false)
-    }
+pub fn window_active_pane_is_over_zoom(w: WindowId) -> bool {
+    let over = window_over_zoom_panes(w);
+    with_window(w, |w| w.state.active_is_over_zoom(&over)).unwrap_or(false)
 }
 
 /// Zooms `wp` (`WindowState::zoom`). Returns -1 when the window is
@@ -2182,7 +2172,7 @@ pub unsafe fn window_pane_get_bg(wp: PaneId) -> i32 {
 }
 
 /// Get a client with a background for the pane.
-pub unsafe fn window_get_bg_client(wp: PaneId) -> i32 {
+pub fn window_get_bg_client(wp: PaneId) -> i32 {
     let w = pane_window_id(wp);
 
     find_client(|c| {
@@ -2202,7 +2192,7 @@ pub fn window_pane_get_bg_control_client(wp: PaneId) -> i32 {
 
 /// Get a client with a foreground for the pane. There isn't much to choose
 /// between them so just use the first.
-pub unsafe fn window_pane_get_fg(wp: PaneId) -> i32 {
+pub fn window_pane_get_fg(wp: PaneId) -> i32 {
     let w = pane_window_id(wp);
     find_client(|c| {
         let s = client_session(c);
@@ -2308,7 +2298,7 @@ pub unsafe fn window_pane_send_theme_update(wp: PaneId) {
 /// A window's size and the rectangle of each of its panes in stacking
 /// order, the top one first, for the visible ranges and the pane at a
 /// place (`window/visible.rs`). tmux-rs has no scrollbars yet.
-pub unsafe fn window_geometry(w: &Window) -> visible::WindowGeometry {
+pub fn window_geometry(w: &Window) -> visible::WindowGeometry {
     let panes = w
         .state
         .panes
@@ -2383,7 +2373,7 @@ pub unsafe fn window_pane_search(
 /// The pane next to `wp` in `dir` (3.8's `window_pane_find_up`, down,
 /// left and right), decided by `WindowState::pane_in_direction` over
 /// the places of the window's panes.
-pub unsafe fn window_pane_find(wp: PaneId, dir: Direction) -> Option<PaneId> {
+pub fn window_pane_find(wp: PaneId, dir: Direction) -> Option<PaneId> {
     let w = pane_window(wp)?;
     let spots: Vec<PaneSpot> = window_pane_ids(w)
         .into_iter()
@@ -2406,7 +2396,7 @@ pub unsafe fn window_pane_find(wp: PaneId, dir: Direction) -> Option<PaneId> {
 /// it: 3.8's `TAILQ_REMOVE` unlinks a pane from whichever list holds it
 /// (its `PANE_VISITED` flag says it is in one), so a pane that moved away
 /// leaves its old window's stack.
-pub unsafe fn window_pane_stack_remove(w: WindowId, wp: PaneId) {
+pub fn window_pane_stack_remove(w: WindowId, wp: PaneId) {
     let id = wp;
     if with_window_mut(w, |w| w.state.panes.stack_remove(id)) != Some(true) {
         for other in live_window_ids() {

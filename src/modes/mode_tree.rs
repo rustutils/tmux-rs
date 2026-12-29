@@ -483,10 +483,7 @@ pub fn mode_tree_template(args: Option<&Args>, default: &str) -> CString {
 /// Starts a mode tree on pane `wp` with the mode's callbacks and data,
 /// reading -N, -O, -r and -f from `args`. The mode's entry takes its
 /// handle with [`mode_tree_entry`].
-///
-/// # Safety
-/// `wp` must be a valid pane and `args` valid arguments.
-pub unsafe fn mode_tree_start<D, I: Clone>(
+pub fn mode_tree_start<D, I: Clone>(
     wp: PaneId,
     args: Option<&Args>,
     cbs: ModeTreeCallbacks<D, I>,

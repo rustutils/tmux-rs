@@ -683,7 +683,7 @@ pub fn cmd_list_print(cmdlist: &CmdListInner, flags: i32) -> String {
 /// The position of a mouse event inside pane `wp`, relative to the pane, or
 /// None if it is outside the pane. With `last`, the position of the event
 /// before.
-pub unsafe fn cmd_mouse_at(wp: PaneId, m: &MouseEvent, last: bool) -> Option<(u32, u32)> {
+pub fn cmd_mouse_at(wp: PaneId, m: &MouseEvent, last: bool) -> Option<(u32, u32)> {
     let (xoff, yoff, sx, sy) = pane_geometry(wp)?;
     let (x, mut y) = if last {
         (m.report.lx + m.ox, m.report.ly + m.oy)
@@ -736,7 +736,7 @@ pub struct MousePane {
     pub wl: Winlink,
 }
 
-pub unsafe fn cmd_mouse_pane(m: &MouseEvent) -> Option<MousePane> {
+pub fn cmd_mouse_pane(m: &MouseEvent) -> Option<MousePane> {
     let (s, wl) = cmd_mouse_window(m)?;
     let wl = wl?;
     let wp = if let Some(pane) = m.wp {

@@ -811,7 +811,7 @@ pub enum InputRequestData<'a> {
 /// Sends a request of a pane's parser to the terminal of the client
 /// that showed the pane's window and was used last. When there is no
 /// such client the request is taken back.
-unsafe fn input_add_request(
+fn input_add_request(
     wp: Option<PaneId>,
     parser: &mut impl Lend<InputParser>,
     id: u64,

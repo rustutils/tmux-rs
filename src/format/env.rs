@@ -533,12 +533,8 @@ impl TreeEnv<'_> {
 
     /// Fills in a child of the `O:` and `V:` loops after its own entries.
     fn scoped_defaults(&self, nft: &mut FormatTree) {
-        // SAFETY: the tree is valid (TreeEnv's invariant), and the
-        // registries and sort_get only hand out live entities.
-        unsafe {
-            let ft = self.ft();
-            with_client_opt(ft.c, |c| format_defaults(nft, c, ft.s, ft.wl.map(|wl| wl.id), ft.wp));
-        }
+        let ft = self.ft();
+        with_client_opt(ft.c, |c| format_defaults(nft, c, ft.s, ft.wl.map(|wl| wl.id), ft.wp));
     }
 
     /// `format_loop_options`: the options of the scope the flags pick, one

@@ -208,10 +208,7 @@ const WINDOW_COPY_REFRESH_INTERVAL: Duration = Duration::from_millis(50);
 
 impl WindowCopyModeData {
     /// The options of the window the mode's pane is in.
-    ///
-    /// # Safety
-    /// The mode's pane must be registered.
-    unsafe fn window_options(&self) -> *mut Options {
+    fn window_options(&self) -> *mut Options {
         window_options(pane_window_id(self.pane))
     }
 

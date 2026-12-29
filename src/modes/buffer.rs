@@ -259,7 +259,7 @@ unsafe fn window_buffer_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<
 
 /// Cancels an editor the mode still waits for: it no longer tells the
 /// mode.
-unsafe fn window_buffer_leave(mode: &ChooseMode<Buffers, Line>) {
+fn window_buffer_leave(mode: &ChooseMode<Buffers, Line>) {
     if let Some(editor) = mode.data_mut().editor.take() {
         spawn::spawn_cancel_editor(editor.pane);
     }
