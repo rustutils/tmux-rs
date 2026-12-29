@@ -26,9 +26,10 @@ use crate::keys::codes::KeyEvent;
 use crate::popup::geometry::PopupGeometry;
 use crate::popup::{PopupData, popup_free_cb};
 use crate::screen::Screen;
-use crate::server::client::{Client, ClientId, client_from_id};
+use crate::server::client::{Client, ClientId};
 use crate::tty::cmd::Overlay;
 use crate::window::visible::VisibleRanges;
+use crate::server::state::client_overlay_ptr;
 
 pub mod ops;
 pub mod placement;
@@ -49,7 +50,7 @@ pub enum ClientOverlay {
 /// client itself may be borrowed while the popup is.
 unsafe fn overlay_of<'a>(cid: ClientId) -> Option<&'a mut PopupData> {
     unsafe {
-        match (*client_from_id(cid)?).overlay.as_mut()? {
+        match (*client_overlay_ptr(cid)?).as_mut()? {
             ClientOverlay::Popup(pd) => Some(&mut **pd),
         }
     }
@@ -63,7 +64,7 @@ unsafe fn overlay_of<'a>(cid: ClientId) -> Option<&'a mut PopupData> {
 /// across a call that may close it.
 pub(crate) unsafe fn client_popup<'a>(cid: ClientId) -> Option<&'a PopupData> {
     unsafe {
-        match (*client_from_id(cid)?).overlay.as_ref()? {
+        match (*client_overlay_ptr(cid)?).as_ref()? {
             ClientOverlay::Popup(pd) => Some(&**pd),
         }
     }

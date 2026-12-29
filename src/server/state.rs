@@ -32,7 +32,7 @@
 //!
 //! The other entities are boxed. A pointer to an entity stays valid
 //! until it is removed, and the lookups in the entity modules
-//! (`client_from_id`, `pane_from_id` and the like) still return such
+//! (`session_from_id`, `pane_from_id` and the like) still return such
 //! pointers for the code that is not converted yet.
 
 use std::cell::{RefCell, UnsafeCell};
@@ -247,6 +247,28 @@ pub fn each_client_mut(mut f: impl FnMut(&mut Client)) {
     for id in live_client_ids() {
         with_client_mut(id, &mut f);
     }
+}
+
+/// The overlay of client `id`, for the popup code alone.
+///
+/// A popup lives in its client and is reached while the client is
+/// borrowed: drawing it borrows the client to write to its terminal. So
+/// this goes round the client's borrow, until the overlays are kept
+/// outside the clients as the terminals are.
+///
+/// # Safety
+/// The overlay must not be kept across a call that may close it or
+/// free its client, and no other reference to it may be alive.
+pub(crate) unsafe fn client_overlay_ptr(id: ClientId) -> Option<*mut Option<crate::overlay::ClientOverlay>> {
+    let client = client_handle(id)?;
+    // SAFETY: the registry keeps the client alive past this call, and
+    // only the field's address is taken.
+    Some(unsafe { &raw mut (*client.as_ptr()).overlay })
+}
+
+/// The flags of client `id`, none for a client that is gone.
+pub fn client_flags(id: ClientId) -> ClientFlag {
+    with_client(id, |c| c.flags).unwrap_or(ClientFlag::empty())
 }
 
 /// Whether the client `id` is still there (a lost client is, until

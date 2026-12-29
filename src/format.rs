@@ -39,7 +39,7 @@ use crate::proc::proc_get_peer_uid;
 use crate::screen::Screen;
 use crate::server::client::{
     Client, ClientFlag, ClientId, client_get_last_session, client_get_session,
-    client_to_id, server_client_is_default_key_table,
+    server_client_is_default_key_table,
 };
 use crate::server::{MARKED_PANE, server_check_marked};
 use crate::session::{
@@ -853,7 +853,7 @@ pub unsafe fn format_defaults_client(ft: &mut FormatTree, c: &Client) {
             let s = client_get_session(c);
             ft.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
         }
-        ft.c = client_to_id(c);
+        ft.c = Some(c.id);
     }
 }
 

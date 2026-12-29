@@ -53,7 +53,7 @@ use crate::options::{
 };
 use crate::screen::redraw::redraw_invalidate_scene;
 use crate::server::client::{
-    ClientFlag, ClientId, client_from_id, client_get_session, client_to_id, server_client_remove_pane,
+    ClientFlag, ClientId, client_get_session, server_client_remove_pane,
 };
 use crate::server::fns::{
     server_kill_pane, server_kill_window, server_link_window, server_redraw_client,
@@ -61,7 +61,7 @@ use crate::server::fns::{
     server_status_session, server_status_session_group, server_status_window, server_unlink_window,
     server_unzoom_window,
 };
-use crate::server::state::{each_client_mut, with_client, with_client_mut, with_client_opt};
+use crate::server::state::{client_exists, each_client_mut, with_client, with_client_mut, with_client_opt};
 use crate::server::{
     MARKED_PANE, server_check_marked, server_clear_marked, server_is_marked,
     server_set_marked,
@@ -1164,7 +1164,7 @@ unsafe fn move_floating(item: *mut CmdqItem, op: MoveFloating) -> Result<(), Str
 unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn std::error::Error>> {
     unsafe {
         let current = cmdq_get_current(item);
-        let tc = op.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+        let tc = op.client.filter(|&id| client_exists(id));
         // Arguments come from C strings and hold no NUL.
         let name = op.name.as_deref();
         let src_wl = winlink_of(Some(op.source));
@@ -1208,7 +1208,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
             window_fire_pane_moved(wp, old_w, old_idx, w, new_wl.idx);
             // -P prints here too (3.8).
             if let Some(template) = &op.print {
-                print_created(item, template.as_deref(), client_to_id(tc), dst_s, Some(new_wl.id), wp);
+                print_created(item, template.as_deref(), tc, dst_s, Some(new_wl.id), wp);
             }
             return Ok(());
         }
@@ -1235,7 +1235,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         options_set_parent(&mut *(*wp).options, (*w).options);
         (*wp).flags |= WindowPaneFlags::PANE_STYLECHANGED | WindowPaneFlags::PANE_THEMECHANGED;
         (*w).state.first_pane(pane);
-        (*w).latest = client_to_id(tc);
+        (*w).latest = tc;
 
         match &name {
             None => {
@@ -1273,7 +1273,7 @@ unsafe fn break_pane(item: *mut CmdqItem, op: BreakPane) -> Result<(), Box<dyn s
         }
 
         if let Some(template) = &op.print {
-            print_created(item, template.as_deref(), client_to_id(tc), dst_s, Some(wl.id), wp);
+            print_created(item, template.as_deref(), tc, dst_s, Some(wl.id), wp);
         }
         Ok(())
     }
@@ -1341,7 +1341,7 @@ pub(crate) unsafe fn print_created(
 unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applied, Box<dyn std::error::Error>> {
     unsafe {
         let current = cmdq_get_current(item);
-        let tc = split.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+        let tc = split.client.filter(|&id| client_exists(id));
         let s = split.session.and_then(|id| session_from_id(id)).unwrap_or(null_mut());
         let wl = Some(split.winlink);
         let w = winlink_window(wl);
@@ -1407,7 +1407,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         // new-pane -M runs from a mouse drag, and does nothing otherwise.
         let mouse = floating && matches!(split.kind, SplitKind::NewPane { mouse: true, .. });
         let event = cmdq_get_event(item);
-        if mouse && (!event.m.valid || tc.is_null()) {
+        if mouse && (!event.m.valid || tc.is_none()) {
             return Ok(Applied::Done);
         }
 
@@ -1532,14 +1532,19 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         server_redraw_session(s);
 
         // The new pane follows the rest of the drag.
-        if mouse {
-            (*tc).mouse.last_pane = Some(PaneId((*new_wp).id));
-            (*tc).mouse.take_drag(MouseDrag::NewPane, None);
-            new_pane_mouse_update((*tc).id, &event.m);
+        if mouse
+            && let Some(tc) = tc
+        {
+            let pane = PaneId((*new_wp).id);
+            with_client_mut(tc, |tc| {
+                tc.mouse.last_pane = Some(pane);
+                tc.mouse.take_drag(MouseDrag::NewPane, None);
+            });
+            new_pane_mouse_update(tc, &event.m);
         }
 
         if let Some(template) = &split.print {
-            print_created(item, template.as_deref(), client_to_id(tc), s, wl, new_wp);
+            print_created(item, template.as_deref(), tc, s, wl, new_wp);
         }
 
         let mut fs = CmdFindState::from_winlink_pane(wl, new_wp, CmdFindFlags::empty());

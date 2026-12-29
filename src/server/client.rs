@@ -738,26 +738,23 @@ impl Client {
     }
 }
 
-/// Create a new client.
-/// Adds the client to `Server::clients` with a new `ClientId`, and
-/// returns a pointer to it, which is valid until the client is freed.
-/// valid for the lifetime of the registry entry.
-pub unsafe fn server_client_create(fd: i32) -> *mut Client {
+/// Creates a client for the connection `fd`: adds it to
+/// `Server::clients` with a new `ClientId`, which is returned.
+///
+/// # Safety
+/// `fd` must be an open socket that the client takes over.
+pub unsafe fn server_client_create(fd: i32) -> ClientId {
     unsafe {
         setblocking(fd, 0);
 
         let id = (*server_state()).new_client_id();
-        let client = Rc::new(RefCell::new(Client::new(id)));
-        let c: *mut Client = client.as_ptr();
-        (*server_state()).clients.insert(id, client);
+        let mut client = Client::new(id);
+        client.peer = proc_add_peer(fd, PeerHandler::Server(id));
+        (*server_state()).clients.insert(id, Rc::new(RefCell::new(client)));
         cmdq_client_new(id);
-        // c remains valid: the server owns the client, whose heap address
-        // is stable.
 
-        (*c).peer = proc_add_peer(fd, PeerHandler::Server(id));
-
-        log_debug!("new client {:p} ({:?})", c, (*c).id);
-        c
+        log_debug!("new client {:?}", id);
+        id
     }
 }
 
@@ -1168,27 +1165,6 @@ pub unsafe fn server_client_lost(id: ClientId) {
         recalculate_sizes();
         server_check_unattached();
         server_update_socket();
-    }
-}
-
-/// The ID of `c`, or None for a null client.
-///
-/// # Safety
-/// `c` must be null or a valid client.
-pub unsafe fn client_to_id(c: *const Client) -> Option<ClientId> {
-    if c.is_null() { None } else { unsafe { Some((*c).id) } }
-}
-
-/// Look up a client by ID in the global registry.
-///
-/// Returns a raw pointer to the client, or `None` if the client has been freed
-/// (removed from the registry). The returned pointer is valid as long as the
-/// registry entry exists.
-pub unsafe fn client_from_id(id: ClientId) -> Option<*mut Client> {
-    unsafe {
-        (*server_state()).clients
-            .get(&id)
-            .map(|c| c.as_ptr())
     }
 }
 

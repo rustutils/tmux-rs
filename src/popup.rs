@@ -41,9 +41,9 @@ use crate::options::{Options, options_get_number};
 use crate::overlay::ClientOverlay;
 use crate::screen::Screen;
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
-use crate::server::state::{with_client, with_client_mut};
+use crate::server::state::{client_overlay_ptr, with_client, with_client_mut};
 use crate::server::client::{
-    Client, ClientFlag, ClientId, client_from_id, client_get_session, server_client_clear_overlay,
+    Client, ClientFlag, ClientId, client_get_session, server_client_clear_overlay,
     server_client_set_overlay,
 };
 use crate::server::fns::server_redraw_client;
@@ -107,24 +107,10 @@ pub struct PopupData {
 }
 
 impl PopupData {
-    /// The popup's client. A popup is its client's overlay and is freed
-    /// when the overlay is taken off, which `server_client_lost` does, so
-    /// the client is always there while the popup is.
-    ///
-    /// # Safety
-    /// The clients in the registry must be valid.
-    pub unsafe fn client(&self) -> *mut Client {
-        unsafe { client_from_id(self.c).expect("a popup's client outlives the popup") }
-    }
-
-    /// Asks for the popup to be drawn again.
-    ///
-    /// # Safety
-    /// The clients in the registry must be valid.
-    pub unsafe fn redraw(&self) {
-        unsafe {
-            (*self.client()).flags |= ClientFlag::REDRAWOVERLAY;
-        }
+    /// Asks for the popup to be drawn again. The popup's client is
+    /// borrowed to change its flags, so no borrow of it may be held.
+    pub fn redraw(&self) {
+        with_client_mut(self.c, |c| c.flags |= ClientFlag::REDRAWOVERLAY);
     }
 
     /// Where the popup's screen is on the terminal of client `c`: None
@@ -146,26 +132,30 @@ impl PopupData {
     /// Looks at the popup's styles again, from the options of the client's
     /// current window expanded for the client (`popup_reapply_styles`).
     ///
+    /// The popup's client is lent to expand the styles, so it must not
+    /// be borrowed to change.
+    ///
     /// # Safety
-    /// The clients in the registry must be valid.
+    /// The client's session and its window must be valid.
     unsafe fn reapply_styles(&mut self) {
         unsafe {
-            let c = self.client();
-            let s = client_get_session(&*c);
-            if s.is_null() {
-                return;
-            }
-            let o = (*winlink_window((*s).curw_id())).options;
-            let ft = format_create_defaults(null_mut(), c.as_ref(), s, (*s).curw_id(), null_mut());
+            with_client(self.c, |c| {
+                let s = client_get_session(c);
+                if s.is_null() {
+                    return;
+                }
+                let o = (*winlink_window((*s).curw_id())).options;
+                let ft = format_create_defaults(null_mut(), Some(c), s, (*s).curw_id(), null_mut());
 
-            popup_apply_style(&mut self.defaults, o, "popup-style", &ft, self.style.as_deref());
-            popup_apply_style(
-                &mut self.border_cell,
-                o,
-                "popup-border-style",
-                &ft,
-                self.border_style.as_deref(),
-            );
+                popup_apply_style(&mut self.defaults, o, "popup-style", &ft, self.style.as_deref());
+                popup_apply_style(
+                    &mut self.border_cell,
+                    o,
+                    "popup-border-style",
+                    &ft,
+                    self.border_style.as_deref(),
+                );
+            });
         }
     }
 
@@ -402,7 +392,7 @@ unsafe fn popup_free(pd: Box<PopupData>) {
 /// kept across a call that may close it.
 unsafe fn popup_of_job<'a>(cid: ClientId, job: JobId) -> Option<&'a mut PopupData> {
     unsafe {
-        match (*client_from_id(cid)?).overlay.as_mut()? {
+        match (*client_overlay_ptr(cid)?).as_mut()? {
             ClientOverlay::Popup(pd) => (pd.job == Some(job)).then_some(&mut **pd),
         }
     }

@@ -35,7 +35,7 @@ use crate::links::WinlinkId;
 use crate::options::options_get_number_as;
 use crate::pane::ops::{filter_true, print_created, spawn_context_for};
 use crate::server::MARKED_PANE;
-use crate::server::client::{ClientId, client_from_id, client_get_session, client_to_id};
+use crate::server::client::{ClientId, client_get_session};
 use crate::server::fns::{
     server_kill_window, server_link_window, server_redraw_session, server_redraw_session_group,
     server_redraw_window, server_redraw_window_borders, server_renumber_all, server_status_session,
@@ -56,7 +56,7 @@ use crate::window::{
     winlink_count, winlink_find_by_index, winlink_of, winlink_shuffle_up, winlink_swap_windows,
     winlink_window,
 };
-use crate::server::state::with_client;
+use crate::server::state::{client_exists, with_client, with_client_opt};
 
 /// Carries out `op` for the queue item `item`. An error is the
 /// command's error, printed by the caller, or a
@@ -370,8 +370,7 @@ unsafe fn select_layout(
 
         // A control client that has not asked for new-layouts keeps the
         // layout in the old format.
-        let c = client.and_then(|c| client_from_id(c));
-        let old = layout_old_format(c.map(|c| &*c));
+        let old = with_client_opt(client, layout_old_format);
         let base = options_get_number_as::<u32>(&*(*w).options, "pane-base-index");
         let oldlayout = (*w).state.keep_old_layout(base, old);
 
@@ -416,8 +415,8 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
         let Some(s) = session_from_id(new.session) else {
             return Ok(());
         };
-        let c = new.client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
-        let tc = new.target_client.and_then(|id| client_from_id(id)).unwrap_or(null_mut());
+        let c = new.client.filter(|&id| client_exists(id));
+        let tc = new.target_client.filter(|&id| client_exists(id));
         let current = cmdq_get_current(item);
         // A clean name has no NUL.
         let wname = new.name.map(|name| CString::new(name).expect("name with a NUL"));
@@ -431,7 +430,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
         } else if new.select_existing
             && let Some(wname) = wname.as_ref()
         {
-            let expanded = format_single(item, wname.as_bytes(), c.as_ref(), s, None, null_mut());
+            let expanded = with_client_opt(c, |c| format_single(item, wname.as_bytes(), c, s, None, null_mut()));
             for wl in (*s).windows() {
                 if (*winlink_window(wl)).name.as_deref().map(str::as_bytes) != Some(expanded.as_slice()) {
                     continue;
@@ -452,8 +451,8 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
             if session_set_current(s, existing) == 0 {
                 server_redraw_session(s);
             }
-            if !c.is_null() && !client_get_session(&*c).is_null() {
-                (*winlink_window((*s).curw_id())).latest = client_to_id(c);
+            if c.is_some_and(|c| with_client(c, |c| !client_get_session(c).is_null()) == Some(true)) {
+                (*winlink_window((*s).curw_id())).latest = c;
             }
             recalculate_sizes();
             return Ok(());
@@ -499,7 +498,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
             print_created(
                 item,
                 template.as_deref(),
-                client_to_id(tc),
+                tc,
                 s,
                 Some(new_wl.id),
                 window_active_pane(winlink_window(new_wl)),

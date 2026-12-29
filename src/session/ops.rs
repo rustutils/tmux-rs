@@ -23,7 +23,7 @@ use std::sync::atomic;
 use tmux_log::fatal;
 use tmux_protocol::MsgType;
 
-use crate::server::state::{each_client_mut, server_state};
+use crate::server::state::{client_exists, client_flags, each_client_mut, server_state, with_client, with_client_mut, with_client_opt};
 use crate::cfg::{CFG_FINISHED, cfg_show_causes};
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::queue::{
@@ -47,7 +47,7 @@ use crate::options::{
 use crate::pane::ops::{filter_true, print_created, spawn_context_for};
 use crate::proc::{proc_get_peer_uid, proc_send};
 use crate::server::client::{
-    ClientFlag, client_from_id, client_get_last_session, client_get_session, client_to_id,
+    ClientFlag, client_get_last_session, client_get_session, 
     server_client_check_nested, server_client_detach, server_client_get_cwd, server_client_open,
     server_client_set_flags, server_client_set_key_table, server_client_set_session,
 };
@@ -144,10 +144,9 @@ const NEW_SESSION_TEMPLATE: &[u8] = b"#{session_name}:";
 unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteText> {
     unsafe {
         let current = cmdq_get_current(item);
-        let c = match op.client {
-            Some(id) => client_from_id(id).unwrap_or(null_mut()),
-            None => null_mut(),
-        };
+        // The client is borrowed per step: opening its terminal and
+        // giving it the session fire events.
+        let c = op.client.filter(|&id| client_exists(id));
 
         // Is this going to be part of a session group?
         let mut groupwith = null_mut();
@@ -166,22 +165,21 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // Set -d if no client.
         let mut detached = op.detached;
         let mut is_control = false;
-        if c.is_null() {
-            detached = true;
-        } else if (*c).flags.intersects(ClientFlag::CONTROL) {
-            is_control = true;
+        match c {
+            None => detached = true,
+            Some(c) => is_control = client_flags(c).intersects(ClientFlag::CONTROL),
         }
 
         // Is this client already attached?
-        let already_attached = !c.is_null() && !client_get_session(&*c).is_null();
+        let already_attached = c.is_some_and(|c| with_client(c, |c| !client_get_session(c).is_null()) == Some(true));
 
         // Get the new session working directory.
         let cwd = match &op.spawn.cwd {
             Some(template) => {
-                let expanded = format_single(item, template, c.as_ref(), null_mut(), None, null_mut());
+                let expanded = with_client_opt(c, |c| format_single(item, template, c, null_mut(), None, null_mut()));
                 path_from_bytes(expanded.as_slice())
             }
-            None => server_client_get_cwd(client_to_id(c), null_mut()),
+            None => server_client_get_cwd(c, null_mut()),
         };
 
         // If this is a new client, check for nesting and save the
@@ -193,26 +191,36 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // before opening the terminal as that calls tcsetattr() to
         // prepare for tmux taking over.
         let mut tio = None;
-        if !detached && !already_attached && (*c).has_tty_fd() && !is_control {
-            if server_client_check_nested(&*c) {
-                return Err("sessions should be nested with care, unset $TMUX to force".into());
-            }
-            match (*c).with_tty(|tty| tty.fd.as_ref().map(TtyFd::termios)) {
-                Some(Ok(modes)) => tio = Some(modes),
-                _ => fatal("tcgetattr failed"),
+        if !detached && !already_attached && !is_control
+            && let Some(c) = c
+        {
+            let saved = with_client(c, |c| {
+                c.has_tty_fd().then(|| {
+                    (server_client_check_nested(c), c.with_tty(|tty| tty.fd.as_ref().map(TtyFd::termios)))
+                })
+            });
+            if let Some(Some((nested, modes))) = saved {
+                if nested {
+                    return Err("sessions should be nested with care, unset $TMUX to force".into());
+                }
+                match modes {
+                    Some(Ok(modes)) => tio = Some(modes),
+                    _ => fatal("tcgetattr failed"),
+                }
             }
         }
 
         // Open the terminal if necessary.
         if !detached
             && !already_attached
-            && let Err(cause) = server_client_open((*c).id)
+            && let Some(c) = c
+            && let Err(cause) = server_client_open(c)
         {
             return Err(format!("open terminal failed: {cause}").into());
         }
 
         // Get the new session's size.
-        let client_size = (!c.is_null()).then(|| ((*c).tty_size().sx, (*c).tty_size().sy));
+        let client_size = c.and_then(|c| with_client(c, |c| (c.tty_size().sx, c.tty_size().sy)));
         let status = options_get_number_as::<i64>(&*GLOBAL_S_OPTIONS, "status") != 0;
         let default_size = options_get_string(GLOBAL_S_OPTIONS, "default-size").to_bytes().to_vec();
         let size = op.size(client_size, !detached && !is_control, status, &default_size)?;
@@ -223,8 +231,12 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
             options_set_string!(oo, "default-size", false, "{dsx}x{dsy}");
         }
         let mut env = Environ::new();
-        if !c.is_null() && op.update_environ {
-            environ_update(GLOBAL_S_OPTIONS, &(*c).environ, &mut env);
+        if op.update_environ {
+            with_client_opt(c, |c| {
+                if let Some(c) = c {
+                    environ_update(GLOBAL_S_OPTIONS, &c.environ, &mut env);
+                }
+            });
         }
         for var in &op.spawn.environ {
             env.put(var, EnvironFlags::empty());
@@ -244,7 +256,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         sc.environ = None;
         sc.s = Some((*s).sid());
         if !detached {
-            sc.tc = client_to_id(c);
+            sc.tc = c;
         }
         sc.name = op.window_name;
         let spawned = spawn_window(&mut sc);
@@ -268,31 +280,41 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // Set the client to the new session. If a command client exists,
         // it is taking this session and needs to get MSG_READY and stay
         // around.
-        if !detached {
+        if !detached
+            && let Some(c) = c
+        {
             if let Some(flags) = &op.flags {
-                server_client_set_flags(&mut *c, flags);
+                with_client_mut(c, |c| server_client_set_flags(c, flags));
             }
             if !already_attached {
-                if !(*c).flags.intersects(ClientFlag::CONTROL) {
-                    proc_send((*c).peer, MsgType::Ready, -1, null(), 0);
-                }
-            } else if !client_get_session(&*c).is_null() {
-                (*c).last_session = (*c).session;
+                with_client(c, |c| {
+                    if !c.flags.intersects(ClientFlag::CONTROL) {
+                        proc_send(c.peer, MsgType::Ready, -1, null(), 0);
+                    }
+                });
+            } else {
+                with_client_mut(c, |c| {
+                    if !client_get_session(c).is_null() {
+                        c.last_session = c.session;
+                    }
+                });
             }
-            server_client_set_session((*c).id, s);
+            server_client_set_session(c, s);
             if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
-                server_client_set_key_table(&mut *c, None);
+                with_client_mut(c, |c| server_client_set_key_table(c, None));
             }
         }
 
         // Print if requested.
         if let Some(template) = &op.print {
             let template = template.as_deref().unwrap_or(NEW_SESSION_TEMPLATE);
-            print_created(item, Some(template), client_to_id(c), s, (*s).curw_id(), null_mut());
+            print_created(item, Some(template), c, s, (*s).curw_id(), null_mut());
         }
 
-        if !detached {
-            (*c).flags |= ClientFlag::ATTACHED;
+        if !detached
+            && let Some(c) = c
+        {
+            with_client_mut(c, |c| c.flags |= ClientFlag::ATTACHED);
         }
         if !op.detached {
             *current = CmdFindState::from_session(s, CmdFindFlags::empty());
@@ -311,9 +333,12 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
 /// attach-session after the target was found.
 unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
     unsafe {
-        let Some(c) = client_from_id(op.client) else {
+        // The client is borrowed per step: opening its terminal and
+        // giving it the session fire events.
+        let c = op.client;
+        if !client_exists(c) {
             return Ok(());
-        };
+        }
         let Some(s) = session_from_id(op.session).filter(|&s| session_alive(s)) else {
             return Ok(());
         };
@@ -341,25 +366,29 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
             }
         }
 
-        if let Some(template) = op.cwd {
-            let cwd = format_single(item, &template, c.as_ref(), s, wl, wp);
+        if let Some(template) = op.cwd
+            && let Some(cwd) = with_client(c, |c| format_single(item, &template, Some(c), s, wl, wp))
+        {
             (*s).cwd = Some(path_from_bytes(cwd.as_slice()));
         }
         if let Some(flags) = op.flags {
-            server_client_set_flags(&mut *c, &flags);
+            with_client_mut(c, |c| server_client_set_flags(c, &flags));
         }
         if op.make_read_only {
             // A read-only client may ask for -r again only when it runs
             // as the server's user (3.8).
-            if !may_change_read_only(op.read_only, proc_get_peer_uid((*c).peer), libc::getuid()) {
+            let uid = with_client(c, |c| proc_get_peer_uid(c.peer));
+            if !uid.is_some_and(|uid| may_change_read_only(op.read_only, uid, libc::getuid())) {
                 return Err("client is read-only".to_string());
             }
-            (*c).flags |= ClientFlag::READONLY | ClientFlag::IGNORESIZE;
+            with_client_mut(c, |c| c.flags |= ClientFlag::READONLY | ClientFlag::IGNORESIZE);
         }
 
-        (*c).last_session = (*c).session;
-        let attached = !client_get_session(&*c).is_null();
-        if !attached && let Err(cause) = server_client_open((*c).id) {
+        let attached = with_client_mut(c, |c| {
+            c.last_session = c.session;
+            !client_get_session(c).is_null()
+        }) == Some(true);
+        if !attached && let Err(cause) = server_client_open(c) {
             return Err(format!("open terminal failed: {cause}"));
         }
         let msgtype = match op.detach {
@@ -368,30 +397,35 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
             Others::Kill => Some(MsgType::DetachKill),
         };
         if let Some(msgtype) = msgtype {
-            let me = (*c).id;
             each_client_mut(|other| {
-                if client_get_session(other) == s && other.id != me {
+                if client_get_session(other) == s && other.id != c {
                     server_client_detach(other, msgtype);
                 }
             });
         }
         // A read-only client leaves the session's environment alone.
-        if op.update_environ && !(*c).flags.intersects(ClientFlag::READONLY) {
-            environ_update((*s).options, &(*c).environ, Rc::make_mut(&mut (*s).environ));
+        if op.update_environ {
+            with_client(c, |c| {
+                if !c.flags.intersects(ClientFlag::READONLY) {
+                    environ_update((*s).options, &c.environ, Rc::make_mut(&mut (*s).environ));
+                }
+            });
         }
 
-        server_client_set_session((*c).id, s);
+        server_client_set_session(c, s);
         if attached {
             if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
-                server_client_set_key_table(&mut *c, None);
+                with_client_mut(c, |c| server_client_set_key_table(c, None));
             }
         } else {
-            server_client_set_key_table(&mut *c, None);
-            if !(*c).flags.intersects(ClientFlag::CONTROL) {
-                proc_send((*c).peer, MsgType::Ready, -1, null_mut(), 0);
-            }
-            events_fire_client("client-attached", (*c).id);
-            (*c).flags |= ClientFlag::ATTACHED;
+            with_client_mut(c, |c| server_client_set_key_table(c, None));
+            with_client(c, |c| {
+                if !c.flags.intersects(ClientFlag::CONTROL) {
+                    proc_send(c.peer, MsgType::Ready, -1, null_mut(), 0);
+                }
+            });
+            events_fire_client("client-attached", c);
+            with_client_mut(c, |c| c.flags |= ClientFlag::ATTACHED);
             if CFG_FINISHED.load(atomic::Ordering::Acquire) {
                 cfg_show_causes(s);
             }
@@ -403,9 +437,10 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
 /// switch-client after the target was found.
 unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), String> {
     unsafe {
-        let Some(tc) = client_from_id(op.client) else {
+        let tc = op.client;
+        if !client_exists(tc) {
             return Ok(());
-        };
+        }
         let Some(mut s) = session_from_id(op.session).filter(|&s| session_alive(s)) else {
             return Ok(());
         };
@@ -425,19 +460,15 @@ unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), Str
             // client writable (3.8). Without a client the command comes
             // from the server itself (a configuration file), where 3.8
             // would read a null client.
-            let asker = op.from.and_then(|id| client_from_id(id));
-            let uid = match asker {
-                Some(c) => proc_get_peer_uid((*c).peer),
-                None => libc::getuid(),
-            };
-            if !may_change_read_only((*tc).flags.intersects(ClientFlag::READONLY), uid, libc::getuid()) {
+            let uid = op
+                .from
+                .and_then(|id| with_client(id, |c| proc_get_peer_uid(c.peer)))
+                .unwrap_or_else(|| libc::getuid());
+            let read_only = client_flags(tc).intersects(ClientFlag::READONLY);
+            if !may_change_read_only(read_only, uid, libc::getuid()) {
                 return Err("client is read-only".to_string());
             }
-            if (*tc).flags.intersects(ClientFlag::READONLY) {
-                (*tc).flags &= !(ClientFlag::READONLY | ClientFlag::IGNORESIZE);
-            } else {
-                (*tc).flags |= ClientFlag::READONLY | ClientFlag::IGNORESIZE;
-            }
+            with_client_mut(tc, |tc| tc.flags.set(ClientFlag::READONLY | ClientFlag::IGNORESIZE, !read_only));
         }
 
         if let Some(name) = op.table {
@@ -445,26 +476,27 @@ unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), Str
                 return Err(format!("table {} doesn't exist", String::from_utf8_lossy(&name)));
             }
             // As C, the table's activity time is not touched.
-            (*tc).keys.table = KeyTableRef::get_or_create(&name);
+            with_client_mut(tc, |tc| tc.keys.table = KeyTableRef::get_or_create(&name));
             return Ok(());
         }
 
         let criteria = op.order.map_err(|e| e.to_string())?;
+        let current = with_client(tc, |tc| client_get_session(tc)).unwrap_or(null_mut());
         match op.to {
             SwitchTo::Next => {
-                s = session_next_session(client_get_session(&*tc), &criteria);
+                s = session_next_session(current, &criteria);
                 if s.is_null() {
                     return Err("can't find next session".to_string());
                 }
             }
             SwitchTo::Previous => {
-                s = session_previous_session(client_get_session(&*tc), &criteria);
+                s = session_previous_session(current, &criteria);
                 if s.is_null() {
                     return Err("can't find previous session".to_string());
                 }
             }
             SwitchTo::Last => {
-                let last = client_get_last_session(&*tc);
+                let last = with_client(tc, |tc| client_get_last_session(tc)).unwrap_or(null_mut());
                 if last.is_null() || !session_alive(last) {
                     return Err("can't find last session".to_string());
                 }
@@ -494,13 +526,17 @@ unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), Str
             }
         }
 
-        if op.update_environ && !(*tc).flags.intersects(ClientFlag::READONLY) {
-            environ_update((*s).options, &(*tc).environ, Rc::make_mut(&mut (*s).environ));
+        if op.update_environ {
+            with_client(tc, |tc| {
+                if !tc.flags.intersects(ClientFlag::READONLY) {
+                    environ_update((*s).options, &tc.environ, Rc::make_mut(&mut (*s).environ));
+                }
+            });
         }
 
-        server_client_set_session((*tc).id, s);
+        server_client_set_session(tc, s);
         if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
-            server_client_set_key_table(&mut *tc, None);
+            with_client_mut(tc, |tc| server_client_set_key_table(tc, None));
         }
     }
     Ok(())

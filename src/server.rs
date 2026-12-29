@@ -49,10 +49,7 @@ use crate::proc::{
 };
 use crate::prompt::history::prompt_history_save;
 use crate::server::acl::{server_acl_init, server_acl_join};
-use crate::server::client::{
-    Client, ClientFlag, ExitType, client_get_session, clients_moved,
-    server_client_create, server_client_loop, server_client_lost,
-};
+use crate::server::client::{ClientFlag, ClientId, ExitType, client_get_session, clients_moved, server_client_create, server_client_loop, server_client_lost};
 use crate::server::fns::server_destroy_pane;
 use crate::session::{
     Session, SessionId, session_destroy, session_from_id, sessions_iter,
@@ -193,7 +190,7 @@ pub unsafe fn server_start(
         let mut set: sigset_t = zeroed();
         let mut oldset: sigset_t = zeroed();
 
-        let mut c: *mut Client = null_mut();
+        let mut c: Option<ClientId> = None;
         let mut cause: Option<String> = None;
 
         sigfillset(&raw mut set);
@@ -294,7 +291,7 @@ pub unsafe fn server_start(
             server_update_socket();
         }
         if !flags.intersects(ClientFlag::NOFORK) {
-            c = server_client_create(fd);
+            c = Some(server_client_create(fd));
         } else {
             (*GLOBAL_OPTIONS).set_number("exit-empty", 0);
         }
@@ -307,10 +304,12 @@ pub unsafe fn server_start(
         }
 
         if let Some(cause) = cause {
-            if !c.is_null() {
-                (*c).exit_message = Some(cause);
-                (*c).retval = 1;
-                (*c).flags |= ClientFlag::EXIT;
+            if let Some(c) = c {
+                with_client_mut(c, |c| {
+                    c.exit_message = Some(cause);
+                    c.retval = 1;
+                    c.flags |= ClientFlag::EXIT;
+                });
             } else {
                 eprintln!("{cause}");
                 libc::exit(1);
@@ -466,11 +465,13 @@ unsafe fn server_accept_fire(readable: bool) {
             return;
         }
         let c = server_client_create(newfd);
-        if !server_acl_join(&mut *c) {
-            (*c).exit_message = Some("access not allowed".to_string());
-            (*c).retval = 1;
-            (*c).flags |= ClientFlag::EXIT;
-        }
+        with_client_mut(c, |c| {
+            if !server_acl_join(c) {
+                c.exit_message = Some("access not allowed".to_string());
+                c.retval = 1;
+                c.flags |= ClientFlag::EXIT;
+            }
+        });
     }
 }
 
