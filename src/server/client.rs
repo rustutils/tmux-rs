@@ -30,9 +30,7 @@ use tmux_protocol::{MsgCommand, MsgType};
 use tmux_style::{RangeType, StyleRange};
 use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
 
-use crate::server::state::{
-    client_log_name, live_client_ids, server_state, with_client, with_client_mut, with_client_opt,
-};
+use crate::server::state::{client_log_name, each_client, each_client_mut, live_client_ids, server_state, with_client, with_client_mut, with_client_opt};
 use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
@@ -110,7 +108,7 @@ use crate::server::fns::{
     server_status_window,
 };
 use crate::server::{
-    clients_iter, server_add_accept, server_update_socket,
+    server_add_accept, server_update_socket,
 };
 use crate::session::{
     Session, SessionId, session_find_by_id, session_from_id, session_theme_changed,
@@ -378,15 +376,15 @@ pub enum ExitType {
 }
 
 /// Number of attached clients.
-pub unsafe fn server_client_how_many() -> u32 {
-    unsafe {
-        clients_iter()
-            .filter(|&c| {
-                !client_get_session(&*c).is_null()
-                    && !(*c).flags.intersects(CLIENT_UNATTACHEDFLAGS)
-            })
-            .count() as u32
-    }
+pub fn server_client_how_many() -> u32 {
+    let mut n = 0;
+    // SAFETY: a client's session is one of the registry or null.
+    each_client(|c| unsafe {
+        if !client_get_session(c).is_null() && !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+            n += 1;
+        }
+    });
+    n
 }
 
 /// Puts `overlay` over the windows of client `id`, which owns it from
@@ -2149,17 +2147,17 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
         if (*wp).pipe_fd != -1 && (*wp).pipe_offset.used < minimum {
             minimum = (*wp).pipe_offset.used;
         }
-        for c in clients_iter() {
-            if client_get_session(&*c).is_null() {
-                continue;
+        each_client(|c| {
+            if client_get_session(c).is_null() {
+                return;
             }
             attached_clients += 1;
 
-            if !(*c).flags.intersects(ClientFlag::CONTROL) {
+            if !c.flags.intersects(ClientFlag::CONTROL) {
                 off = 0;
-                continue;
+                return;
             }
-            match control_pane_offset(&*c, wp) {
+            match control_pane_offset(c, wp) {
                 ControlPaneOffset::None => off = 0,
                 ControlPaneOffset::Off => {}
                 ControlPaneOffset::Ready { offset, full } => {
@@ -2171,7 +2169,7 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
                     }
                 }
             }
-        }
+        });
         if attached_clients == 0 {
             off = 0;
         }
@@ -2195,12 +2193,12 @@ pub unsafe fn server_client_check_pane_buffer(wp: *mut WindowPane) {
                 if (*wp).pipe_fd != -1 {
                     (*wp).pipe_offset.used -= (*wp).base_offset;
                 }
-                for c in clients_iter() {
-                    if client_get_session(&*c).is_null() || !(*c).flags.intersects(ClientFlag::CONTROL) {
-                        continue;
+                let base = (*wp).base_offset;
+                each_client_mut(|c| {
+                    if !client_get_session(c).is_null() && c.flags.intersects(ClientFlag::CONTROL) {
+                        control_rebase_pane_offset(c, wp, base);
                     }
-                    control_rebase_pane_offset(&mut *c, wp, (*wp).base_offset);
-                }
+                });
                 (*wp).base_offset = minimum;
             } else {
                 (*wp).base_offset += minimum;

@@ -20,7 +20,7 @@ use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
-use crate::server::state::{live_session_count, next_session_id};
+use crate::server::state::{each_client, live_session_count, next_session_id};
 use crate::cfg::CFG_FILES;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::queue::{
@@ -44,7 +44,7 @@ use crate::server::client::{
     Client, ClientFlag, ClientId, client_from_id, client_get_last_session, client_get_session,
     client_to_id, server_client_is_default_key_table,
 };
-use crate::server::{MARKED_PANE, clients_iter, server_check_marked};
+use crate::server::{MARKED_PANE, server_check_marked};
 use crate::session::{
     Session, SessionId, session_alive, session_from_id,
 };
@@ -419,15 +419,16 @@ impl vars::VarsHost for ServerVars {
     }
 
     fn clients(&self) -> Vec<vars::ClientSummary> {
-        // SAFETY: the registry holds valid clients.
-        unsafe {
-            clients_iter()
-                .map(|c| vars::ClientSummary {
-                    name: (*c).name.as_bytes().to_vec(),
-                    session: (*c).session.filter(|&id| session_from_id(id).is_some()),
-                })
-                .collect()
-        }
+        let mut clients = Vec::new();
+        each_client(|c| {
+            clients.push(vars::ClientSummary {
+                name: c.name.as_bytes().to_vec(),
+                // SAFETY: looking a session up by ID has no preconditions
+                // beyond a valid registry.
+                session: c.session.filter(|&id| unsafe { session_from_id(id) }.is_some()),
+            });
+        });
+        clients
     }
 
     fn client_session(&self, c: &Client) -> Option<SessionId> {

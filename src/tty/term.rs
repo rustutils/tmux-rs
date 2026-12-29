@@ -27,7 +27,7 @@ use crate::cmd::queue::{CmdqItem, cmdq_print};
 use crate::environ::fnmatch_bytes;
 use crate::options::global_option_array_strings;
 use crate::server::client::{Client, ClientFlag, ClientId};
-use crate::server::clients_iter;
+use crate::server::state::{live_client_ids, with_client};
 use crate::tty::{Tty, features};
 
 pub mod desc;
@@ -510,20 +510,25 @@ pub unsafe fn tty_term_print_summary(item: *mut CmdqItem, only: Option<ClientId>
         let mut n = 0u32;
         // Every open terminal belongs to a client, in the order the
         // clients came.
-        for c in clients_iter() {
-            if only.is_some_and(|id| (*c).id != id) {
-                continue;
-            }
-            if !(*c).has_tty_term() {
+        for id in live_client_ids() {
+            if only.is_some_and(|only| only != id) {
                 continue;
             }
             // The lines are made first and printed after: printing may
             // reach the client.
-            let (name, flags, lines) = (*c).with_tty_term(|term| {
-                let lines: Vec<String> = (0..NCODES).map(|i| term.describe_index(i).to_string()).collect();
-                (String::from_utf8_lossy(term.name()).into_owned(), term.flags, lines)
+            let described = with_client(id, |c| {
+                c.has_tty_term().then(|| {
+                    c.with_tty_term(|term| {
+                        let lines: Vec<String> =
+                            (0..NCODES).map(|i| term.describe_index(i).to_string()).collect();
+                        (String::from_utf8_lossy(term.name()).into_owned(), term.flags, lines, c.name.clone())
+                    })
+                })
             });
-            cmdq_print!(item, "Terminal {}: {} for {}, flags=0x{:x}:", n, name, (*c).name, flags);
+            let Some(Some((name, flags, lines, client))) = described else {
+                continue;
+            };
+            cmdq_print!(item, "Terminal {}: {} for {}, flags=0x{:x}:", n, name, client, flags);
             n += 1;
             for line in lines {
                 cmdq_print!(item, "{}", line);

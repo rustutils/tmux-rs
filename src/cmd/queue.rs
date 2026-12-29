@@ -814,7 +814,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
 
         let args = cmd_get_args(cmd);
         let entry = cmd_get_entry(cmd);
-        let tc: *mut Client;
+        let tc: Option<ClientId>;
         let mut fs: CmdFindState;
         let fsp: *mut CmdFindState;
         let mut quiet = 0;
@@ -831,7 +831,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
         }
 
         if (*item).client.is_none() {
-            (*item).client = client_to_id(cmd_find_client(item, None, 1));
+            (*item).client = cmd_find_client(item, None, 1);
         }
 
         if entry.flags.intersects(CmdFlag::CMD_CLIENT_CANFAIL) {
@@ -842,7 +842,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                 let value = args_get(args, b'c').map(CStr::to_bytes);
                 cmd_find_client(item, value, quiet)
             };
-            if tc.is_null() && quiet == 0 {
+            if tc.is_none() && quiet == 0 {
                 return finish(CmdRetval::Error);
             }
         } else if entry.flags.intersects(CmdFlag::CMD_CLIENT_TFLAG) {
@@ -850,13 +850,13 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                 let value = args_get(args, b't').map(CStr::to_bytes);
                 cmd_find_client(item, value, quiet)
             };
-            if tc.is_null() && quiet == 0 {
+            if tc.is_none() && quiet == 0 {
                 return finish(CmdRetval::Error);
             }
         } else {
             tc = cmd_find_client(item, None, 1);
         }
-        (*item).target_client = client_to_id(tc);
+        (*item).target_client = tc;
 
         if cmdq_find_flag(item, &raw mut (*item).source, &entry.source) == CmdRetval::Error {
             return finish(CmdRetval::Error);

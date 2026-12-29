@@ -49,12 +49,11 @@ use crate::job::{JobFlag, JobId, job_free, job_run, job_with_input};
 use crate::links::{Winlink, WinlinkId};
 use crate::options::store::OPTIONS_TABLE_IS_HOOK;
 use crate::options::{ArrayKey, Options, OptionsEntry, options_parse_get};
-use crate::server::state::{with_client, with_client_mut};
+use crate::server::state::{each_client, find_client, with_client, with_client_mut};
 use crate::server::client::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_from_id, client_get_session,
     server_client_get_cwd,
 };
-use crate::server::clients_iter;
 use crate::server::fns::server_status_client;
 use crate::session::{Session, SessionId, session_from_id, sessions_iter};
 use crate::sort::get::{
@@ -508,7 +507,7 @@ impl TreeEnv<'_> {
                     l.len()
                 }
                 SortedLoop::Clients => {
-                    let l: Vec<ClientId> = sort_get_clients(&crit).into_iter().map(|c| (*c).id).collect();
+                    let l: Vec<ClientId> = sort_get_clients(&crit);
                     with_loop_lists(|lists| loop_list_store(&mut lists.clients, &l));
                     l.len()
                 }
@@ -1121,12 +1120,9 @@ unsafe fn job_owner(job: JobId) -> Option<JobOwner> {
     if with_format_jobs(|jobs| jobs.has_job(job)) {
         return Some(JobOwner::Global);
     }
-    // SAFETY: clients_iter hands out live clients.
-    unsafe {
-        clients_iter()
-            .find(|&c| (*c).jobs.borrow().as_ref().is_some_and(|jobs| jobs.has_job(job)))
-            .map(|c| JobOwner::Client((*c).id))
-    }
+    find_client(|c| {
+        c.jobs.borrow().as_ref().is_some_and(|jobs| jobs.has_job(job)).then_some(JobOwner::Client(c.id))
+    })
 }
 
 /// Redraws the status line of the client that owns a job's store.
@@ -1135,12 +1131,7 @@ unsafe fn job_owner(job: JobId) -> Option<JobOwner> {
 /// A client owner must be valid.
 unsafe fn job_redraw(owner: &JobOwner) {
     if let JobOwner::Client(id) = *owner {
-        // SAFETY: client_from_id gives a live client.
-        unsafe {
-            if let Some(c) = client_from_id(id) {
-                server_status_client(&mut *c);
-            }
-        }
+        with_client_mut(id, server_status_client);
     }
 }
 
@@ -1198,14 +1189,15 @@ pub unsafe fn format_tidy_jobs() {
         for job in with_format_jobs(|jobs| jobs.tidy(now, false)) {
             job_free(job);
         }
-        for c in clients_iter() {
-            let stop = match (*c).jobs.borrow_mut().as_mut() {
-                Some(jobs) => jobs.tidy(now, false),
-                None => continue,
-            };
-            for job in stop {
-                job_free(job);
+        // The jobs are freed with no client borrowed.
+        let mut stop = Vec::new();
+        each_client(|c| {
+            if let Some(jobs) = c.jobs.borrow_mut().as_mut() {
+                stop.extend(jobs.tidy(now, false));
             }
+        });
+        for job in stop {
+            job_free(job);
         }
     }
 }

@@ -31,8 +31,7 @@ use crate::keys::codes::{KEYC_MASK_FLAGS, KeyCode, KeyEvent};
 use crate::keys::string::key_string_lookup_key;
 use crate::options::CmdList;
 use crate::server::client::{ClientFlag, ClientId, server_client_set_key_table};
-use crate::server::state::with_client_opt;
-use crate::server::clients_iter;
+use crate::server::state::{each_client_mut, with_client_opt};
 
 #[repr(i32)]
 #[derive(Copy, Clone, Eq, PartialEq, num_enum::TryFromPrimitive)]
@@ -195,11 +194,11 @@ pub unsafe fn key_bindings_remove_table(name: &[u8]) {
         let Some(id) = with_key_tables(|t| t.remove_table(name)) else {
             return;
         };
-        for c in clients_iter() {
-            if (*c).keys.table.id == id {
-                server_client_set_key_table(&mut *c, None);
+        each_client_mut(|c| {
+            if c.keys.table.id == id {
+                server_client_set_key_table(c, None);
             }
-        }
+        });
     }
 }
 

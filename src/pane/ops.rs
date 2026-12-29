@@ -61,9 +61,9 @@ use crate::server::fns::{
     server_status_session, server_status_session_group, server_status_window, server_unlink_window,
     server_unzoom_window,
 };
-use crate::server::state::{with_client, with_client_mut, with_client_opt};
+use crate::server::state::{each_client_mut, with_client, with_client_mut, with_client_opt};
 use crate::server::{
-    MARKED_PANE, clients_iter, server_check_marked, server_clear_marked, server_is_marked,
+    MARKED_PANE, server_check_marked, server_clear_marked, server_is_marked,
     server_set_marked,
 };
 use crate::session::{Session, session_attach, session_from_id, session_has, session_select};
@@ -512,23 +512,23 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
 /// whose session has `w`.
 unsafe fn select_pane_redraw(w: *mut Window) {
     unsafe {
-        for c in clients_iter() {
-            let s = client_get_session(&*c);
-            if s.is_null() || (*c).flags.intersects(ClientFlag::CONTROL) {
-                continue;
+        each_client_mut(|c| {
+            let s = client_get_session(c);
+            if s.is_null() || c.flags.intersects(ClientFlag::CONTROL) {
+                return;
             }
             let shows_w = winlink_window((*s).curw_id()) == w;
-            if shows_w && tty_window_bigger(&*c) {
-                server_redraw_client(&mut *c);
+            if shows_w && tty_window_bigger(c) {
+                server_redraw_client(c);
             } else {
                 if shows_w {
-                    (*c).flags |= ClientFlag::REDRAWBORDERS;
+                    c.flags |= ClientFlag::REDRAWBORDERS;
                 }
                 if session_has(s, &*w) {
-                    (*c).flags |= ClientFlag::REDRAWSTATUS;
+                    c.flags |= ClientFlag::REDRAWSTATUS;
                 }
             }
-        }
+        });
     }
 }
 

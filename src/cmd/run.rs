@@ -124,7 +124,6 @@ use crate::server::client::{client_to_id,
     server_client_handle_key, server_client_handle_key_after, server_client_print,
     server_client_set_flags, server_client_suspend,
 };
-use crate::server::clients_iter;
 use crate::server::fns::{
     server_lock, server_lock_client, server_lock_session, server_redraw_client,
     server_status_client,
@@ -136,7 +135,7 @@ use crate::sort::get::{
     sort_get_clients, sort_get_key_bindings, sort_get_key_bindings_table, sort_get_panes_window,
     sort_get_sessions, sort_get_winlinks, sort_get_winlinks_session,
 };
-use crate::server::state::{client_exists, with_client};
+use crate::server::state::{client_exists, each_client, find_client, with_client};
 use crate::status::{status_message_set, status_prompt_set, status_prompt_update};
 use crate::text_bytes::ByteText;
 use crate::timestamp::Timestamp;
@@ -517,25 +516,27 @@ impl CmdHost for ItemHost {
         unsafe {
             sort_get_clients(criteria)
                 .into_iter()
-                .map(|c| {
-                    let s = client_get_session(&*c);
-                    ((*c).id, (!s.is_null()).then(|| SessionId((*s).id)))
+                .filter_map(|id| {
+                    with_client(id, |c| {
+                        let s = client_get_session(c);
+                        (id, (!s.is_null()).then(|| SessionId((*s).id)))
+                    })
                 })
                 .collect()
         }
     }
 
     fn all_clients(&mut self) -> Vec<(ClientId, Option<SessionId>)> {
-        // SAFETY: clients_iter gives the live clients of the registry,
-        // valid while a command runs.
-        unsafe {
-            clients_iter()
-                .map(|c| {
-                    let s = client_get_session(&*c);
-                    ((*c).id, (!s.is_null()).then(|| SessionId((*s).id)))
-                })
-                .collect()
-        }
+        let mut clients = Vec::new();
+        each_client(|c| {
+            // SAFETY: a client's session is one of the registry or null.
+            let session = unsafe {
+                let s = client_get_session(c);
+                (!s.is_null()).then(|| SessionId((*s).id))
+            };
+            clients.push((c.id, session));
+        });
+        clients
     }
 
     fn mouse_pane(&mut self) -> Option<PaneId> {
@@ -660,8 +661,7 @@ impl CmdHost for ItemHost {
         // cmd_find_best_client returns a client of the registry or null.
         unsafe {
             let s = session_from_id(session)?;
-            let c = cmd_find_best_client(s);
-            (!c.is_null()).then(|| (*c).id)
+            cmd_find_best_client(s)
         }
     }
 
@@ -787,8 +787,7 @@ impl CmdHost for ItemHost {
     }
 
     fn client_by_name(&mut self, name: &[u8]) -> Option<ClientId> {
-        // SAFETY: the registry holds valid clients while a command runs.
-        unsafe { clients_iter().find(|&c| (*c).name.as_bytes() == name).map(|c| (*c).id) }
+        find_client(|c| (c.name.as_bytes() == name).then_some(c.id))
     }
 
     fn has_prompt(&mut self, client: ClientId, pane: Option<PaneId>) -> bool {
@@ -797,7 +796,7 @@ impl CmdHost for ItemHost {
         unsafe {
             match pane {
                 Some(id) => pane_from_id(id).is_some_and(|wp| prompt::window_pane_has_prompt(wp)),
-                None => client_from_id(client).is_some_and(|c| (*c).prompt.is_some()),
+                None => with_client(client, |c| c.prompt.is_some()) == Some(true),
             }
         }
     }
@@ -901,7 +900,7 @@ impl CmdHost for ItemHost {
         // and the cursor is a live item or gone.
         unsafe {
             let after = if self.item.is_null() { null_mut() } else { waiter_item(self.after) };
-            let list = cfg_parse_buffer(data, path, self.client.as_ref(), after, flags)?;
+            let list = cfg_parse_buffer(data, path, client_to_id(self.client), after, flags)?;
             Ok(list.map(ParsedCommands::from_list))
         }
     }

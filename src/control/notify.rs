@@ -26,8 +26,8 @@ use std::ptr::{NonNull, null_mut};
 use crate::control::control_notify_write;
 use crate::events::{Payload, Sink, events_add_sink};
 use crate::format::{FORMAT_NONE, FormatFlags, format_create, format_defaults, format_expand};
-use crate::server::client::{Client, ClientFlag, client_from_id, client_get_session};
-use crate::server::clients_iter;
+use crate::server::client::{Client, ClientFlag, ClientId, client_get_session};
+use crate::server::state::{each_client, with_client, with_client_mut};
 use crate::session::session_from_id;
 use crate::window::{
     Window, WindowId, window_active_pane, window_from_id, winlink_find_by_window,
@@ -68,28 +68,22 @@ fn control_should_notify(c: &Client) -> bool {
 
 /// The control clients to notify, attached to a session if
 /// `need_session`.
-///
-/// # Safety
-/// The client registry must hold valid clients.
-unsafe fn control_clients(need_session: bool) -> Vec<*mut Client> {
-    unsafe {
-        clients_iter()
-            .filter(|&c| control_should_notify(&*c))
-            .filter(|&c| !need_session || !client_get_session(&*c).is_null())
-            .collect()
-    }
+fn control_clients(need_session: bool) -> Vec<ClientId> {
+    let mut ids = Vec::new();
+    // SAFETY: a client's session is one of the registry or null.
+    each_client(|c| unsafe {
+        if control_should_notify(c) && (!need_session || !client_get_session(c).is_null()) {
+            ids.push(c.id);
+        }
+    });
+    ids
 }
 
 /// Writes a notification line to every control client that should see
 /// it, `attached` limiting it to clients with a session.
-///
-/// # Safety
-/// The client registry must hold valid clients.
-unsafe fn control_notify_all(line: &str, attached: bool) {
-    unsafe {
-        for c in control_clients(attached) {
-            control_notify_write!(&mut *c, "{}", line);
-        }
+fn control_notify_all(line: &str, attached: bool) {
+    for id in control_clients(attached) {
+        with_client_mut(id, |c| control_notify_write!(c, "{}", line));
     }
 }
 
@@ -127,31 +121,34 @@ pub unsafe fn control_notify_event(name: &str, payload: &Payload) {
                 }
             }
             "client-session-changed" => {
-                let Some(cc) = payload.get_client("client").and_then(|id| client_from_id(id)) else {
+                let Some(cc) = payload.get_client("client") else {
                     return;
                 };
-                let s = client_get_session(&*cc);
+                let Some((name, s)) = with_client(cc, |c| (c.name.clone(), client_get_session(c))) else {
+                    return;
+                };
                 if s.is_null() {
                     return;
                 }
-                for c in control_clients(true) {
-                    if c == cc {
-                        control_notify_write!(&mut *c, "%session-changed ${} {}", (*s).id, (*s).name);
-                    } else {
-                        control_notify_write!(
-                            &mut *c,
-                            "%client-session-changed {} ${} {}",
-                            (*cc).name,
-                            (*s).id,
-                            (*s).name
-                        );
-                    }
+                for id in control_clients(true) {
+                    with_client_mut(id, |c| {
+                        if id == cc {
+                            control_notify_write!(c, "%session-changed ${} {}", (*s).id, (*s).name);
+                        } else {
+                            control_notify_write!(
+                                c,
+                                "%client-session-changed {} ${} {}",
+                                name,
+                                (*s).id,
+                                (*s).name
+                            );
+                        }
+                    });
                 }
             }
             "client-detached" => {
-                if let Some(cc) = payload.get_client("client").and_then(|id| client_from_id(id)) {
-                    let line = format!("%client-detached {}", (*cc).name);
-                    control_notify_all(&line, false);
+                if let Some(name) = payload.get_client("client").and_then(|id| with_client(id, |c| c.name.clone())) {
+                    control_notify_all(&format!("%client-detached {name}"), false);
                 }
             }
             "session-renamed" => {
@@ -200,16 +197,20 @@ unsafe fn control_notify_layout_changed(w: *mut Window) {
         if (*w).winlinks().is_empty() || (*w).state.layout.root().is_none() {
             return;
         }
-        for c in control_clients(true) {
-            let s = client_get_session(&*c);
-            let Some(wl) = winlink_find_by_window((*s).sid(), WindowId((*w).id)) else {
-                continue;
-            };
-            // The control client made the tree, so it picks the layout format.
-            let mut ft = format_create(c.as_ref(), null_mut(), FORMAT_NONE, FormatFlags::empty());
-            format_defaults(&mut ft, c.as_ref(), NonNull::new(s), Some(wl.id), None);
-            let cp = format_expand(&ft, TEMPLATE);
-            control_notify_write!(&mut *c, "{}", String::from_utf8_lossy(&cp));
+        for id in control_clients(true) {
+            // The line is expanded before the client is borrowed to
+            // write: expanding reads the client.
+            let line = with_client(id, |c| {
+                let s = client_get_session(c);
+                let wl = winlink_find_by_window((*s).sid(), WindowId((*w).id))?;
+                // The control client made the tree, so it picks the layout format.
+                let mut ft = format_create(Some(c), null_mut(), FORMAT_NONE, FormatFlags::empty());
+                format_defaults(&mut ft, Some(c), NonNull::new(s), Some(wl.id), None);
+                Some(format_expand(&ft, TEMPLATE))
+            });
+            if let Some(Some(cp)) = line {
+                with_client_mut(id, |c| control_notify_write!(c, "{}", String::from_utf8_lossy(&cp)));
+            }
         }
     }
 }
@@ -229,13 +230,15 @@ unsafe fn control_notify_window(event: &str, w: *mut Window) {
                 format!(" {}", (*w).name.as_deref().unwrap_or("")),
             ),
         };
-        for c in control_clients(true) {
-            let cs = client_get_session(&*c);
-            if winlink_find_by_window_id((*cs).sid(), (*w).id).is_none() {
-                control_notify_write!(&mut *c, "%unlinked-{} @{}{}", kind, (*w).id, suffix);
-            } else {
-                control_notify_write!(&mut *c, "%{} @{}{}", kind, (*w).id, suffix);
-            }
+        for id in control_clients(true) {
+            with_client_mut(id, |c| {
+                let cs = client_get_session(c);
+                if winlink_find_by_window_id((*cs).sid(), (*w).id).is_none() {
+                    control_notify_write!(c, "%unlinked-{} @{}{}", kind, (*w).id, suffix);
+                } else {
+                    control_notify_write!(c, "%{} @{}{}", kind, (*w).id, suffix);
+                }
+            });
         }
     }
 }

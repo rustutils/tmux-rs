@@ -54,7 +54,7 @@ pub struct Server {
     /// Every client, owned.
     ///
     /// The lifecycle: `server_client_create` adds a client.
-    /// `server_client_lost` marks it dead (`clients_iter` skips it from
+    /// `server_client_lost` marks it dead (`live_client_ids` skips it from
     /// then on), ends its files, runs its queue a last time and calls
     /// `server_client_free_when_done`, which removes it in the event
     /// loop's deferred work once its queue and its files are empty. A

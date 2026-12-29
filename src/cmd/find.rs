@@ -16,7 +16,7 @@ use std::ptr::{null, null_mut};
 
 use tmux_log::fatalx;
 
-use crate::server::state::server_state;
+use crate::server::state::{client_exists, each_client, find_client, server_state, with_client, with_client_opt};
 use crate::cmd::queue::{CmdqItem, cmdq_error, cmdq_get_client, cmdq_get_current, cmdq_get_event};
 use crate::cmd::{cmd_mouse_pane, cmd_mouse_window};
 use crate::compat::strtonum_;
@@ -24,8 +24,8 @@ use crate::ffi::function_name;
 use crate::keys::mouse::MouseEvent;
 use crate::libc;
 use crate::links::WinlinkId;
-use crate::server::client::{Client, client_get_session, server_client_get_pane};
-use crate::server::{MARKED_PANE, clients_iter, server_check_marked};
+use crate::server::client::{Client, ClientId, client_get_session, server_client_get_pane};
+use crate::server::{MARKED_PANE, server_check_marked};
 use crate::session::{
     Session, SessionId, session_alive, session_curw_id, session_find, session_find_by_id_str,
     session_from_id, session_has, session_lastw, session_windows, sessions_iter,
@@ -158,35 +158,28 @@ pub unsafe fn cmd_find_inside_pane(c: Option<&Client>) -> *mut WindowPane {
     }
 }
 
-/// Whether client `c` was active after `than`, or `than` is null.
+/// The attached client that was active last, of session `s` when it is
+/// attached, else of any session. The first of them wins a tie.
 ///
 /// # Safety
-/// `c` must be a valid client, `than` null or valid.
-pub unsafe fn cmd_find_client_better(c: &Client, than: *const Client) -> bool {
-    // SAFETY: the caller passes valid clients.
-    than.is_null() || unsafe { c.activity_time > (*than).activity_time }
-}
-
-pub unsafe fn cmd_find_best_client(mut s: *const Session) -> *mut Client {
+/// `s` must be a valid session.
+pub unsafe fn cmd_find_best_client(mut s: *const Session) -> Option<ClientId> {
     unsafe {
         if (*s).attached == 0 {
             s = null();
         }
 
-        let mut c = null_mut();
-        for c_loop in clients_iter() {
-            if client_get_session(&*c_loop).is_null() {
-                continue;
+        let mut best: Option<(ClientId, crate::timestamp::Timestamp)> = None;
+        each_client(|c| {
+            let cs = client_get_session(c);
+            if cs.is_null() || (!s.is_null() && !std::ptr::eq(cs, s)) {
+                return;
             }
-            if !s.is_null() && !std::ptr::eq(client_get_session(&*c_loop), s) {
-                continue;
+            if best.is_none_or(|(_, latest)| c.activity_time > latest) {
+                best = Some((c.id, c.activity_time));
             }
-            if cmd_find_client_better(&*c_loop, c) {
-                c = c_loop;
-            }
-        }
-
-        c
+        });
+        best.map(|(id, _)| id)
     }
 }
 
@@ -351,8 +344,9 @@ pub unsafe fn cmd_find_get_session(fs: &mut CmdFindState, session: &str) -> i32 
         }
 
         let c = cmd_find_client(null_mut(), Some(session.as_bytes()), 1);
-        if !c.is_null() && !client_get_session(&*c).is_null() {
-            fs.s = session_id_of(client_get_session(&*c));
+        let s = c.and_then(|c| with_client(c, |c| client_get_session(c))).unwrap_or(null_mut());
+        if !s.is_null() {
+            fs.s = session_id_of(s);
             return 0;
         }
 
@@ -1469,25 +1463,20 @@ pub unsafe fn cmd_find_target(
     }
 }
 
-pub unsafe fn cmd_find_current_client(item: *mut CmdqItem, quiet: i32) -> *mut Client {
+pub unsafe fn cmd_find_current_client(item: *mut CmdqItem, quiet: i32) -> Option<ClientId> {
     unsafe {
-        let mut c: *mut Client = null_mut();
-        let wp;
-
-        if !item.is_null() {
-            c = cmdq_get_client(item);
-        }
-        if !c.is_null() && !client_get_session(&*c).is_null() {
+        let c = if item.is_null() { None } else { (*item).client.filter(|&id| client_exists(id)) };
+        // The pane the client runs in, when it has no session.
+        let wp = with_client_opt(c, |client| match client {
+            Some(client) if !client_get_session(client).is_null() => None,
+            _ => Some(cmd_find_inside_pane(client)),
+        });
+        let Some(wp) = wp else {
             return c;
-        }
+        };
 
-        let mut found: *mut Client = null_mut();
-        if !c.is_null()
-            && ({
-                wp = cmd_find_inside_pane(c.as_ref());
-                !wp.is_null()
-            })
-        {
+        let mut found = None;
+        if !wp.is_null() {
             let mut fs = CmdFindState::cleared(CmdFindFlags::CMD_FIND_QUIET);
             fs.w = (*wp).window;
             if cmd_find_best_session_with_window(&mut fs) == 0 {
@@ -1499,10 +1488,10 @@ pub unsafe fn cmd_find_current_client(item: *mut CmdqItem, quiet: i32) -> *mut C
                 found = cmd_find_best_client(s);
             }
         }
-        if found.is_null() && !item.is_null() && quiet == 0 {
+        if found.is_none() && !item.is_null() && quiet == 0 {
             cmdq_error!(item, "no current client");
         }
-        log_debug!("{}: no target, return {:p}", function_name!(), found);
+        log_debug!("{}: no target, return {:?}", function_name!(), found);
         found
     }
 }
@@ -1511,12 +1500,8 @@ pub unsafe fn cmd_find_client(
     item: *mut CmdqItem,
     target: Option<&[u8]>,
     quiet: i32,
-) -> *mut Client {
+) -> Option<ClientId> {
     unsafe {
-        // struct client *c;
-        // char *copy;
-        // size_t size;
-
         // A NULL argument means the current client.
         let Some(target) = target else {
             return cmd_find_current_client(item, quiet);
@@ -1525,44 +1510,27 @@ pub unsafe fn cmd_find_client(
         // Trim a single trailing colon if any.
         let copy = target.strip_suffix(b":").unwrap_or(target);
 
-        // Check name and path of each client. Use Iterator::find so the
-        // result is None when no client matches. A Rust for-loop would
-        // leave the iteration variable pointing at the last visited client
-        // (TAILQ_FOREACH leaves NULL at the end but a for loop does not).
-        let c = clients_iter()
-            .find(|&c| {
-                if client_get_session(&*c).is_null() {
-                    return false;
-                }
-                if (*c).name.as_bytes() == copy {
-                    return true;
-                }
-                let Some(tn) = (*c).ttyname.as_deref() else {
-                    return false;
-                };
-                if tn.is_empty() {
-                    return false;
-                }
-                if tn.as_bytes() == copy {
-                    return true;
-                }
-                // Try matching against the tty path with the leading
-                // "/dev/" stripped.
-                if let Some(stripped) = tn.strip_prefix("/dev/")
-                    && stripped.as_bytes() == copy
-                {
-                    return true;
-                }
-                false
-            })
-            .unwrap_or(null_mut());
+        // Check name and path of each client: the first that matches.
+        let c = find_client(|c| {
+            if client_get_session(c).is_null() {
+                return None;
+            }
+            if c.name.as_bytes() == copy {
+                return Some(c.id);
+            }
+            let tn = c.ttyname.as_deref().filter(|tn| !tn.is_empty())?;
+            // The tty path matches with or without its leading "/dev/".
+            let stripped = tn.strip_prefix("/dev/");
+            (tn.as_bytes() == copy || stripped.is_some_and(|stripped| stripped.as_bytes() == copy))
+                .then_some(c.id)
+        });
 
-        if c.is_null() && quiet == 0 {
+        if c.is_none() && quiet == 0 {
             cmdq_error!(item, "can't find client: {}", ByteText::from(copy));
         }
 
         log_debug!(
-            "{}: target {}, return {:p}",
+            "{}: target {}, return {:?}",
             function_name!(),
             String::from_utf8_lossy(target),
             c

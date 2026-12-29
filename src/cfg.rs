@@ -17,7 +17,7 @@ use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
 
-use crate::server::state::{with_client, with_client_mut};
+use crate::server::state::{live_client_ids, with_client, with_client_mut};
 use crate::cmd::CmdRetval;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::parse::{
@@ -33,9 +33,8 @@ use crate::modes::copy::{window_copy_add, window_copy_view_mode};
 use crate::options::CmdList;
 use crate::prompt::history::prompt_history_load;
 use crate::server::client::{
-    Client, ClientFlag, ClientId, client_get_session, client_to_id,
+    ClientFlag, ClientId, client_get_session,
 };
-use crate::server::clients_iter;
 use crate::session::{Session, sessions_iter};
 use crate::window::{window_active_pane, winlink_window};
 
@@ -95,10 +94,10 @@ pub unsafe fn start_cfg() {
     // front - we need to get in before MSG_COMMAND.
 
     unsafe {
-        let c = clients_iter().next().unwrap_or(null_mut());
-        CFG_CLIENT = client_to_id(c);
-        if !c.is_null() {
-            let item = cmdq_append(client_to_id(c), cmdq_get_closure("cfg_client_done", cfg_client_done));
+        let c = live_client_ids().into_iter().next();
+        CFG_CLIENT = c;
+        if c.is_some() {
+            let item = cmdq_append(c, cmdq_get_closure("cfg_client_done", cfg_client_done));
             CFG_ITEM.set(Some((*item).id));
         }
 
@@ -111,7 +110,7 @@ pub unsafe fn start_cfg() {
         for file in CFG_FILES.lock().unwrap().iter() {
             load_cfg(
                 OsStr::from_bytes(file.to_bytes()),
-                c.as_ref(),
+                c,
                 null_mut(),
                 null_mut(),
                 flags,
@@ -131,7 +130,7 @@ pub unsafe fn start_cfg() {
 /// is kept for later.
 pub unsafe fn load_cfg(
     file: &OsStr,
-    c: Option<&Client>,
+    c: Option<ClientId>,
     item: *mut CmdqItem,
     current: *mut CmdFindState,
     flags: CmdParseInputFlags,
@@ -159,7 +158,7 @@ pub unsafe fn load_cfg(
             file: Some(path),
             line: AtomicU32::new(1),
             item,
-            c: c.map(|c| c.id),
+            c,
             ..Default::default()
         };
 
@@ -203,7 +202,7 @@ pub unsafe fn load_cfg(
 pub unsafe fn cfg_parse_buffer(
     buf: &[u8],
     path: &str,
-    c: Option<&Client>,
+    c: Option<ClientId>,
     item: *mut CmdqItem,
     flags: CmdParseInputFlags,
 ) -> Result<Option<CmdList>, String> {
@@ -215,7 +214,7 @@ pub unsafe fn cfg_parse_buffer(
             file: Some(path),
             line: AtomicU32::new(1),
             item,
-            c: c.map(|c| c.id),
+            c,
             ..Default::default()
         };
 
@@ -355,22 +354,27 @@ pub unsafe fn cfg_print_causes(item: *mut CmdqItem) {
 
 pub unsafe fn cfg_show_causes(s: *mut Session) {
     unsafe {
-        let c = clients_iter().next().unwrap_or(null_mut());
+        let c = live_client_ids().into_iter().next();
 
         if CFG_CAUSES.lock().unwrap().is_empty() {
             return;
         }
 
-        if !c.is_null() && (*c).flags.intersects(ClientFlag::CONTROL) {
+        if let Some(c) = c
+            && with_client(c, |c| c.flags.intersects(ClientFlag::CONTROL)) == Some(true)
+        {
             let causes: Vec<_> = CFG_CAUSES.lock().unwrap().drain(..).collect();
-            for cause in causes {
-                control_notify_write!(&mut *c, "%config-error {}", cause.to_string_lossy());
-            }
+            with_client_mut(c, |c| {
+                for cause in causes {
+                    control_notify_write!(c, "%config-error {}", cause.to_string_lossy());
+                }
+            });
             return;
         }
 
         // The session given, else the first client's, else the first.
-        let client_session = if c.is_null() { null_mut() } else { client_get_session(&*c) };
+        let client_session =
+            c.and_then(|c| with_client(c, |c| client_get_session(c))).unwrap_or(null_mut());
         let s = [s, client_session]
             .into_iter()
             .find(|s| !s.is_null())

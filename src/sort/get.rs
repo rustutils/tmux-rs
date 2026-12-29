@@ -22,8 +22,8 @@ use crate::keys::bindings::{KeyBinding, key_bindings_list, key_bindings_table_na
 use crate::keys::codes::KEYC_MASK_MODIFIERS;
 use crate::links::Winlink;
 use crate::paste::PasteBuffer;
-use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag};
-use crate::server::clients_iter;
+use crate::server::client::{CLIENT_UNATTACHEDFLAGS, ClientFlag, ClientId};
+use crate::server::state::each_client;
 use crate::session::{Session, sessions_iter};
 use crate::sort::{
     BufferKey, ClientKey, KeyBindingKey, PaneKey, SessionKey, SortCriteria, WinlinkKey, sort_by,
@@ -50,30 +50,23 @@ pub fn sort_buffers(buffers: Vec<PasteBuffer>, criteria: &SortCriteria) -> Vec<P
 
 /// Attached clients, in the order they connected unless sorted otherwise.
 /// Clients that are exiting, suspended or not attached are left out.
-///
-/// # Safety
-/// The client registry must hold valid clients.
-pub unsafe fn sort_get_clients(criteria: &SortCriteria) -> Vec<*mut Client> {
-    unsafe {
-        let mut l: Vec<(ClientKey, *mut Client)> = clients_iter()
-            .filter(|&c| {
-                !(*c).flags.intersects(CLIENT_UNATTACHEDFLAGS)
-                    && (*c).flags.contains(ClientFlag::ATTACHED)
-            })
-            .map(|c| {
-                let key = ClientKey {
-                    name: (*c).name.clone(),
-                    sx: (*c).tty_size().sx,
-                    sy: (*c).tty_size().sy,
-                    creation: (*c).creation_time,
-                    activity: (*c).activity_time,
-                };
-                (key, c)
-            })
-            .collect();
-        sort_by(&mut l, criteria, |(key, _)| key);
-        l.into_iter().map(|(_, c)| c).collect()
-    }
+pub fn sort_get_clients(criteria: &SortCriteria) -> Vec<ClientId> {
+    let mut l: Vec<(ClientKey, ClientId)> = Vec::new();
+    each_client(|c| {
+        if c.flags.intersects(CLIENT_UNATTACHEDFLAGS) || !c.flags.contains(ClientFlag::ATTACHED) {
+            return;
+        }
+        let key = ClientKey {
+            name: c.name.clone(),
+            sx: c.tty_size().sx,
+            sy: c.tty_size().sy,
+            creation: c.creation_time,
+            activity: c.activity_time,
+        };
+        l.push((key, c.id));
+    });
+    sort_by(&mut l, criteria, |(key, _)| key);
+    l.into_iter().map(|(_, c)| c).collect()
 }
 
 /// The sort key of a session.

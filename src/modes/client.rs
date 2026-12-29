@@ -110,33 +110,34 @@ pub unsafe fn window_client_build(
     unsafe {
         let data = mode.data();
 
-        for c in sort_get_clients(sort_crit) {
-            if client_get_session(&*c).is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
-                continue;
-            }
-            let item = Line {
-                client: (*c).id,
-                ttyname: (*c).ttyname.clone(),
-            };
-
-            if let Some(filter) = filter {
-                let cp = format_single(null_mut(), filter, c.as_ref(), null_mut(), None, null_mut());
-                if !format_true(cp.as_slice()) {
-                    continue;
+        for id in sort_get_clients(sort_crit) {
+            // The line is made with the client lent, and added after.
+            let line = with_client(id, |c| {
+                if client_get_session(c).is_null() || c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+                    return None;
                 }
-            }
+                let item = Line {
+                    client: c.id,
+                    ttyname: c.ttyname.clone(),
+                };
 
-            let text = format_single(
-                null_mut(),
-                data.format.to_bytes(),
-                c.as_ref(),
-                null_mut(),
-                None,
-                null_mut(),
-            );
+                if let Some(filter) = filter {
+                    let cp = format_single(null_mut(), filter, Some(c), null_mut(), None, null_mut());
+                    if !format_true(cp.as_slice()) {
+                        return None;
+                    }
+                }
+
+                let text =
+                    format_single(null_mut(), data.format.to_bytes(), Some(c), null_mut(), None, null_mut());
+                Some((item, c.name.clone(), text))
+            });
+            let Some(Some((item, name, text))) = line else {
+                continue;
+            };
             // The client's ID is its tag, which keeps its tagged state
             // (3.8 uses its address).
-            mode_tree_add(tree, None, item, (*c).id.0, (*c).name.as_str(), text.as_slice(), None);
+            mode_tree_add(tree, None, item, id.0, name.as_str(), text.as_slice(), None);
         }
     }
 }

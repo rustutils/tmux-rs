@@ -23,7 +23,7 @@ use std::time::Duration;
 use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
-use crate::server::state::{live_client_ids, server_state, with_client};
+use crate::server::state::{any_client, live_client_ids, server_state, with_client, with_client_mut};
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::systemd::systemd_create_socket;
@@ -71,31 +71,9 @@ pub mod client;
 pub mod fns;
 pub mod state;
 
-/// Iterate over all live clients as `*mut Client` pointers.
-///
-/// A lost client stays in the server until nothing waits on it,
-/// but C takes it off the client list at once, so dead clients are
-/// skipped. The pointers are collected first, so the loop body may add or
-/// free clients.
-pub unsafe fn clients_iter() -> impl Iterator<Item = *mut Client> {
-    unsafe {
-        (*server_state()).clients
-            .values()
-            .map(|c| c.as_ptr())
-            .filter(|&c| !(*c).flags.intersects(ClientFlag::DEAD))
-            .collect::<Vec<_>>()
-            .into_iter()
-    }
-}
-
 /// Number of live clients, as C's client list would hold.
-pub unsafe fn clients_count() -> usize {
-    unsafe {
-        (*server_state()).clients
-            .values()
-            .filter(|c| !(*c.as_ptr()).flags.intersects(ClientFlag::DEAD))
-            .count()
-    }
+pub fn clients_count() -> usize {
+    live_client_ids().len()
 }
 pub static mut SERVER_FD: i32 = -1;
 pub static mut SERVER_CLIENT_FLAGS: ClientFlag = ClientFlag::empty();
@@ -385,10 +363,8 @@ pub unsafe fn server_loop() -> i32 {
             return 0;
         }
 
-        for c in clients_iter() {
-            if !client_get_session(&*c).is_null() {
-                return 0;
-            }
+        if any_client(|c| !client_get_session(c).is_null()) {
+            return 0;
         }
 
         // No attached clients therefore want to exit - flush any waiting
@@ -410,14 +386,17 @@ unsafe fn server_send_exit() {
     unsafe {
         crate::wait_channel::wait_for_flush();
 
-        for c in clients_iter() {
-            if (*c).flags.intersects(ClientFlag::SUSPENDED) {
-                server_client_lost((*c).id);
+        for id in live_client_ids() {
+            // Losing a client fires events, so it is not borrowed then.
+            if with_client(id, |c| c.flags.intersects(ClientFlag::SUSPENDED)) == Some(true) {
+                server_client_lost(id);
             } else {
-                (*c).flags |= ClientFlag::EXIT;
-                (*c).exit_type = ExitType::Shutdown;
+                with_client_mut(id, |c| {
+                    c.flags |= ClientFlag::EXIT;
+                    c.exit_type = ExitType::Shutdown;
+                });
             }
-            (*c).session = None;
+            with_client_mut(id, |c| c.session = None);
             clients_moved();
         }
 

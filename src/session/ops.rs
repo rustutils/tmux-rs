@@ -23,7 +23,7 @@ use std::sync::atomic;
 use tmux_log::fatal;
 use tmux_protocol::MsgType;
 
-use crate::server::state::server_state;
+use crate::server::state::{each_client_mut, server_state};
 use crate::cfg::{CFG_FINISHED, cfg_show_causes};
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::cmd::queue::{
@@ -51,7 +51,6 @@ use crate::server::client::{
     server_client_check_nested, server_client_detach, server_client_get_cwd, server_client_open,
     server_client_set_flags, server_client_set_key_table, server_client_set_session,
 };
-use crate::server::clients_iter;
 use crate::server::fns::{
     server_destroy_session, server_redraw_session, server_redraw_window, server_status_session,
 };
@@ -369,12 +368,12 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
             Others::Kill => Some(MsgType::DetachKill),
         };
         if let Some(msgtype) = msgtype {
-            for c_loop in clients_iter() {
-                if client_get_session(&*c_loop) != s || c == c_loop {
-                    continue;
+            let me = (*c).id;
+            each_client_mut(|other| {
+                if client_get_session(other) == s && other.id != me {
+                    server_client_detach(other, msgtype);
                 }
-                server_client_detach(&mut *c_loop, msgtype);
-            }
+            });
         }
         // A read-only client leaves the session's environment alone.
         if op.update_environ && !(*c).flags.intersects(ClientFlag::READONLY) {

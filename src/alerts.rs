@@ -23,8 +23,8 @@ use crate::events::events_fire_winlink;
 use crate::links::{Winlink, WinlinkFlags};
 use crate::options::options_get_number_as;
 use crate::server::client::{ClientFlag, client_get_session};
-use crate::server::clients_iter;
 use crate::server::fns::server_status_session;
+use crate::server::state::each_client_mut;
 use crate::session::{SESSION_ALERTED, Session, session_from_id};
 use crate::status::status_message_set;
 use crate::tty::term::TtyCodeCode;
@@ -317,22 +317,22 @@ unsafe fn alerts_set_message(wl: Winlink, type_: &str, option: &str) {
         let visual =
             VisualOption::try_from(options_get_number_as::<i32>(&*(*s).options, option));
 
-        for c in clients_iter() {
-            if client_get_session(&*c) != s || (*c).flags.intersects(ClientFlag::CONTROL) {
-                continue;
+        each_client_mut(|c| {
+            if client_get_session(c) != s || c.flags.intersects(ClientFlag::CONTROL) {
+                return;
             }
 
             if matches!(visual, Ok(VisualOption::Off | VisualOption::Both)) {
-                (*c).with_tty(|tty| tty_putcode(tty, TtyCodeCode::Bel));
+                c.with_tty(|tty| tty_putcode(tty, TtyCodeCode::Bel));
             }
             if matches!(visual, Ok(VisualOption::Off)) {
-                continue;
+                return;
             }
-            if (*client_get_session(&*c)).curw_id() == Some(wl.id) {
-                status_message_set!(c.as_mut(), -1, 1, false, false, "{type_} in current window",);
+            if (*s).curw_id() == Some(wl.id) {
+                status_message_set!(Some(c), -1, 1, false, false, "{type_} in current window",);
             } else {
-                status_message_set!(c.as_mut(), -1, 1, false, false, "{type_} in window {}", wl.idx);
+                status_message_set!(Some(c), -1, 1, false, false, "{type_} in window {}", wl.idx);
             }
-        }
+        });
     }
 }

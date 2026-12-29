@@ -23,8 +23,7 @@ use crate::options::{options_get_number, options_get_string};
 use crate::server::client::{
     CLIENT_UNATTACHEDFLAGS, Client, ClientId, ClientFlag, client_get_session,
 };
-use crate::server::clients_iter;
-use crate::server::state::{live_client_ids, with_client};
+use crate::server::state::{live_client_ids, with_client, with_client_mut};
 use crate::server::fns::server_redraw_window;
 use crate::session::{Session, session_has, sessions_iter};
 use crate::status::{status_line_size, status_update_cache};
@@ -245,19 +244,25 @@ pub unsafe fn recalculate_sizes_now(now: i32) {
 
         // Increment attached count and check the status line size for each
         // client.
-        for c in clients_iter() {
-            let s = client_get_session(&*c);
-            if !s.is_null() && !((*c).flags.intersects(CLIENT_UNATTACHEDFLAGS)) {
-                (*s).attached += 1;
-            }
-            if ignore_client_size((*c).id) {
+        for id in live_client_ids() {
+            with_client(id, |c| {
+                let s = client_get_session(c);
+                if !s.is_null() && !c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+                    (*s).attached += 1;
+                }
+            });
+            // Whether a client's size counts looks at the other clients.
+            if ignore_client_size(id) {
                 continue;
             }
-            if (*c).tty_size().sy <= (*s).statuslines || ((*c).flags.intersects(ClientFlag::CONTROL)) {
-                (*c).flags |= ClientFlag::STATUSOFF;
-            } else {
-                (*c).flags &= !ClientFlag::STATUSOFF;
-            }
+            with_client_mut(id, |c| {
+                let s = client_get_session(c);
+                if c.tty_size().sy <= (*s).statuslines || c.flags.intersects(ClientFlag::CONTROL) {
+                    c.flags |= ClientFlag::STATUSOFF;
+                } else {
+                    c.flags &= !ClientFlag::STATUSOFF;
+                }
+            });
         }
 
         // Walk each window and adjust the size.
