@@ -143,8 +143,13 @@ impl<S> StatusLine<S> {
         self.overlay.is_some()
     }
 
-    /// The screen the client shows: the overlay while a message or the
-    /// prompt has it, otherwise the base.
+    /// The screen the client shows, to read: the overlay while a message
+    /// or the prompt has it, otherwise the base.
+    pub fn active(&self) -> &S {
+        self.overlay.as_ref().unwrap_or(&self.base)
+    }
+
+    /// The screen the client shows, to change.
     pub fn active_mut(&mut self) -> &mut S {
         self.overlay.as_mut().unwrap_or(&mut self.base)
     }

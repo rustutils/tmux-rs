@@ -39,9 +39,10 @@ use crate::screen::redraw::scene::{
     Border, Scene, SceneInput, ScenePane, Span, SpanData, SpanType,
 };
 use crate::screen::write::screen_write_stop_sync;
-use crate::screen::{CURSOR_MODES, Screen};
-use crate::server::client::{Client, ClientFlag, client_get_session};
+use crate::screen::CURSOR_MODES;
+use crate::server::client::{Client, ClientFlag, ClientId, client_get_session};
 use crate::server::{MARKED_PANE, server_is_marked};
+use crate::server::state::{with_client, with_client_mut};
 use crate::status::{status_line_size, status_message_redraw, status_prompt_redraw, status_redraw};
 use crate::style::style_add;
 use crate::tty::draw::{TtyLine, tty_draw_line, tty_draw_line_visible, tty_style_of, tty_style_plain};
@@ -220,23 +221,24 @@ unsafe fn redraw_scene_input(c: &Client, w: *mut Window) -> SceneInput {
     }
 }
 
-/// The client's cached redraw scene, built again when it is missing or
-/// out of date: for another window, another generation of the window's
-/// layout, or another offset or size (`redraw_get_scene`).
-pub unsafe fn redraw_get_scene(c: *mut Client) -> Rc<ClientScene> {
+/// The client's cached redraw scene and whether it was built just now:
+/// it is built again when it is missing or out of date, that is for
+/// another window, another generation of the window's layout, or another
+/// offset or size (`redraw_get_scene`). The caller stores a new one.
+unsafe fn redraw_get_scene(c: &Client) -> (Rc<ClientScene>, bool) {
     unsafe {
-        let w = winlink_window((*client_get_session(&*c)).curw_id());
-        let (ox, oy, sx, sy) = redraw_get_window_offset(&*c);
-        if let Some(cs) = &(*c).redraw_scene
+        let w = winlink_window((*client_get_session(c)).curw_id());
+        let (ox, oy, sx, sy) = redraw_get_window_offset(c);
+        if let Some(cs) = &c.redraw_scene
             && cs.window == (*w).id
             && cs.generation == (*w).redraw_scene_generation.get()
             && cs.scene.fits(ox, oy, sx, sy)
         {
-            return cs.clone();
+            return (cs.clone(), false);
         }
         log_debug!(
             "{}: building @{} scene ({}x{} {},{}, generation {})",
-            (*c).name,
+            c.name,
             (*w).id,
             sx,
             sy,
@@ -245,12 +247,11 @@ pub unsafe fn redraw_get_scene(c: *mut Client) -> Rc<ClientScene> {
             (*w).redraw_scene_generation.get()
         );
         let cs = Rc::new(ClientScene {
-            scene: Scene::build(&redraw_scene_input(&*c, w)),
+            scene: Scene::build(&redraw_scene_input(c, w)),
             window: (*w).id,
             generation: (*w).redraw_scene_generation.get(),
         });
-        (*c).redraw_scene = Some(cs.clone());
-        cs
+        (cs, true)
     }
 }
 
@@ -597,24 +598,117 @@ unsafe fn redraw_pane_status_line(scene: &Scene, wp: *mut WindowPane) -> Option<
     }
 }
 
-/// Draws what `flags` asks for of the client's view: all of it, or with
-/// `wp` only that pane (`redraw_draw`).
-#[expect(clippy::too_many_lines, reason = "predates the lint; splitting it up is separate work")]
-unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlags) {
+/// Makes the pane status lines of `panes` for a redraw of client `c` and
+/// returns whether any of them changed.
+unsafe fn redraw_make_pane_statuses(c: &Client, cs: &ClientScene, panes: &[*mut WindowPane], all: bool) -> bool {
     unsafe {
-        if (*c).flags.intersects(ClientFlag::SUSPENDED) {
-            return;
+        let mut redraw = false;
+        for &loop_ in panes {
+            if all {
+                (*loop_).flags |= WindowPaneFlags::PANE_NEWSTATUS;
+            } else {
+                (*loop_).flags &= !WindowPaneFlags::PANE_NEWSTATUS;
+            }
+            let Some(y) = redraw_pane_status_line(&cs.scene, loop_) else {
+                continue;
+            };
+            let id = (*loop_).id;
+            let width = cs.scene.status_width(y, id);
+            if width == 0 {
+                continue;
+            }
+            if window_make_pane_status(loop_, c, width, |x| cs.scene.status_cell_type(y, id, x)) {
+                (*loop_).flags |= WindowPaneFlags::PANE_NEWSTATUS;
+                redraw = true;
+            }
         }
-        let all = flags == RedrawFlags::all();
-        let w = winlink_window((*client_get_session(&*c)).curw_id());
+        redraw
+    }
+}
+
+/// Draws the lines of a redraw to the terminal of client `c`: the
+/// window, the pane prompts, the window's menu and the status line.
+unsafe fn redraw_draw_client(c: &Client, d: &mut DrawCtx, panes: &[*mut WindowPane], wp: *mut WindowPane) {
+    unsafe {
+        let flags = d.flags;
+        // The synchronized update ends in server_client_reset_state.
+        c.with_tty(|tty| {
+            tty_sync_start(tty);
+            let mode = tty.state.mode & !CURSOR_MODES;
+            tty_update_mode(tty, mode, None);
+        });
+
+        if wp.is_null() {
+            redraw_draw_lines(d, c);
+        } else {
+            redraw_draw_pane_lines(d, c, wp);
+        }
+
+        if flags.intersects(RedrawFlags::PANE) {
+            let scene = &d.cs.scene;
+            let view = RedrawView {
+                ox: scene.ox,
+                oy: scene.oy,
+                sx: scene.sx,
+                sy: scene.sy,
+                status_top: d.status_top,
+                status_lines: d.status_lines,
+            };
+            for &loop_ in panes {
+                if (wp.is_null() && window_pane_visible(loop_)) || loop_ == wp {
+                    prompt::redraw_draw_pane_prompt(c, &view, loop_);
+                }
+            }
+        }
+        if (*d.w).menu.is_some() && flags.intersects(RedrawFlags::MENU) {
+            redraw_draw_menu_lines(d, c);
+        }
 
         if flags.intersects(RedrawFlags::STATUS) {
-            let redraw = if (*c).status.message().is_some() {
-                status_message_redraw((*c).id)
-            } else if (*c).prompt.is_some() {
-                status_prompt_redraw((*c).id)
+            let mut lines = d.status_lines;
+            if c.status.message().is_some() || c.prompt.is_some() {
+                lines = lines.max(1);
+            }
+            let size = c.tty_size();
+            let y = if d.status_top { 0 } else { size.sy.saturating_sub(lines) };
+            let sl = c.status.active();
+            for i in 0..lines {
+                let line = TtyLine { px: 0, py: i, nx: size.sx, atx: 0, aty: y + i };
+                tty_draw_line_visible(c, sl, line, &tty_style_plain(sl));
+            }
+        }
+    }
+}
+
+/// Draws what `flags` asks for of the view of client `id`: all of it, or
+/// with `wp` only that pane (`redraw_draw`).
+///
+/// The client is borrowed per step. The status line is redrawn, and a
+/// pane's synchronized output ended, while it is not borrowed: the first
+/// changes the client and the second writes to every client that shows
+/// the pane.
+unsafe fn redraw_draw(id: ClientId, wp: *mut WindowPane, mut flags: RedrawFlags) {
+    unsafe {
+        let Some(status) = with_client(id, |c| {
+            if c.flags.intersects(ClientFlag::SUSPENDED) {
+                return None;
+            }
+            Some((c.status.message().is_some(), c.prompt.is_some()))
+        }) else {
+            return;
+        };
+        let Some((message, prompt)) = status else {
+            return;
+        };
+        let all = flags == RedrawFlags::all();
+
+        if flags.intersects(RedrawFlags::STATUS) {
+            let redraw = if message {
+                status_message_redraw(id)
+            } else if prompt {
+                status_prompt_redraw(id)
             } else {
-                status_redraw((*c).id)
+                status_redraw(id)
             };
             if redraw == 0 && !all {
                 flags.remove(RedrawFlags::STATUS);
@@ -624,51 +718,38 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
             }
         }
 
-        let cs = redraw_get_scene(c);
-        let mut d = redraw_set_draw_context(&*c, cs.clone(), flags);
-        let panes: Vec<*mut WindowPane> = window_panes(w).collect();
-        if let Some(md) = window_menu(w) {
-            md.update();
-        }
-
-        if flags.intersects(RedrawFlags::PANE_BORDER | RedrawFlags::PANE_STATUS) {
-            for &loop_ in &panes {
-                (*loop_).border_gc_set = 0;
-                (*loop_).active_border_gc_set = 0;
+        let planned = with_client(id, |c| {
+            let w = winlink_window((*client_get_session(c)).curw_id());
+            let (cs, built) = redraw_get_scene(c);
+            let mut d = redraw_set_draw_context(c, cs.clone(), flags);
+            let panes: Vec<*mut WindowPane> = window_panes(w).collect();
+            if let Some(md) = window_menu(w) {
+                md.update();
             }
-        }
 
-        if flags.intersects(RedrawFlags::PANE_STATUS) {
-            let mut redraw = false;
-            for &loop_ in &panes {
-                if all {
-                    (*loop_).flags |= WindowPaneFlags::PANE_NEWSTATUS;
-                } else {
-                    (*loop_).flags &= !WindowPaneFlags::PANE_NEWSTATUS;
-                }
-                let Some(y) = redraw_pane_status_line(&cs.scene, loop_) else {
-                    continue;
-                };
-                let id = (*loop_).id;
-                let width = cs.scene.status_width(y, id);
-                if width == 0 {
-                    continue;
-                }
-                if window_make_pane_status(loop_, &*c, width, |x| cs.scene.status_cell_type(y, id, x)) {
-                    (*loop_).flags |= WindowPaneFlags::PANE_NEWSTATUS;
-                    redraw = true;
+            if flags.intersects(RedrawFlags::PANE_BORDER | RedrawFlags::PANE_STATUS) {
+                for &loop_ in &panes {
+                    (*loop_).border_gc_set = 0;
+                    (*loop_).active_border_gc_set = 0;
                 }
             }
-            if !redraw && !all {
+            if flags.intersects(RedrawFlags::PANE_STATUS) && !redraw_make_pane_statuses(c, &cs, &panes, all) && !all {
                 flags.remove(RedrawFlags::PANE_STATUS);
-                if flags.is_empty() {
-                    return;
-                }
             }
+            d.flags = flags;
+            (built.then_some(cs), d, panes)
+        });
+        let Some((built, mut d, panes)) = planned else {
+            return;
+        };
+        if let Some(cs) = built {
+            with_client_mut(id, |c| c.redraw_scene = Some(cs));
         }
-        d.flags = flags;
+        if d.flags.is_empty() {
+            return;
+        }
 
-        if flags.intersects(RedrawFlags::PANE) {
+        if d.flags.intersects(RedrawFlags::PANE) {
             // A pane that is drawn whole ends its synchronized output
             // and forgets the lines it held back.
             for &loop_ in &panes {
@@ -679,76 +760,35 @@ unsafe fn redraw_draw(c: *mut Client, wp: *mut WindowPane, mut flags: RedrawFlag
             }
         }
 
-        // The synchronized update ends in server_client_reset_state.
-        (*c).with_tty(|tty| {
-            tty_sync_start(tty);
-            let mode = tty.state.mode & !CURSOR_MODES;
-            tty_update_mode(tty, mode, None);
-        });
-
-        if wp.is_null() {
-            redraw_draw_lines(&mut d, &*c);
-        } else {
-            redraw_draw_pane_lines(&mut d, &*c, wp);
+        with_client(id, |c| redraw_draw_client(c, &mut d, &panes, wp));
+        if d.flags.intersects(RedrawFlags::OVERLAY) {
+            crate::overlay::overlay_draw(id);
         }
+        with_client(id, |c| {
+            c.with_tty(tty_reset);
 
-        if flags.intersects(RedrawFlags::PANE) {
-            let view = RedrawView {
-                ox: cs.scene.ox,
-                oy: cs.scene.oy,
-                sx: cs.scene.sx,
-                sy: cs.scene.sy,
-                status_top: d.status_top,
-                status_lines: d.status_lines,
-            };
+            #[cfg(feature = "sixel")]
             for &loop_ in &panes {
-                if (wp.is_null() && window_pane_visible(loop_)) || loop_ == wp {
-                    prompt::redraw_draw_pane_prompt(&*c, &view, loop_);
+                if wp.is_null() || loop_ == wp {
+                    crate::tty::tty_draw_images(c, loop_, &mut *(*loop_).active_screen_mut());
                 }
             }
-        }
-        if (*w).menu.is_some() && flags.intersects(RedrawFlags::MENU) {
-            redraw_draw_menu_lines(&mut d, &*c);
-        }
-
-        if flags.intersects(RedrawFlags::STATUS) {
-            let mut lines = d.status_lines;
-            if (*c).status.message().is_some() || (*c).prompt.is_some() {
-                lines = lines.max(1);
-            }
-            let size = (*c).tty_size();
-            let y = if d.status_top { 0 } else { size.sy.saturating_sub(lines) };
-            let sl: *mut Screen = (*c).status.active_mut();
-            for i in 0..lines {
-                let line = TtyLine { px: 0, py: i, nx: size.sx, atx: 0, aty: y + i };
-                tty_draw_line_visible(&*c, &*sl, line, &tty_style_plain(&*sl));
-            }
-        }
-        if flags.intersects(RedrawFlags::OVERLAY) {
-            crate::overlay::overlay_draw((*c).id);
-        }
-
-        (*c).with_tty(tty_reset);
-
-        #[cfg(feature = "sixel")]
-        for &loop_ in &panes {
-            if wp.is_null() || loop_ == wp {
-                crate::tty::tty_draw_images(&*c, loop_, &mut *(*loop_).active_screen_mut());
-            }
-        }
+        });
     }
 }
 
-/// Draws what the client's redraw flags ask for (`redraw_screen`).
-pub unsafe fn redraw_screen(c: *mut Client) {
+/// Draws what the redraw flags of client `id` ask for (`redraw_screen`).
+pub unsafe fn redraw_screen(id: ClientId) {
     unsafe {
-        let cf = (*c).flags;
+        let Some((cf, menu)) = with_client(id, |c| (c.flags, client_menu(c).is_some())) else {
+            return;
+        };
         if cf.intersects(ClientFlag::REDRAWWINDOW) {
             let mut flags = RedrawFlags::all();
             if !cf.intersects(ClientFlag::REDRAWOVERLAY) {
                 flags.remove(RedrawFlags::OVERLAY);
             }
-            redraw_draw(c, null_mut(), flags);
+            redraw_draw(id, null_mut(), flags);
             return;
         }
         let mut flags = RedrawFlags::empty();
@@ -761,21 +801,21 @@ pub unsafe fn redraw_screen(c: *mut Client) {
         if cf.intersects(ClientFlag::REDRAWOVERLAY) {
             flags |= RedrawFlags::OVERLAY;
         }
-        if cf.intersects(ClientFlag::REDRAWMENU) || client_menu(&*c).is_some() {
+        if cf.intersects(ClientFlag::REDRAWMENU) || menu {
             flags |= RedrawFlags::MENU;
         }
         if !flags.is_empty() {
-            redraw_draw(c, null_mut(), flags);
+            redraw_draw(id, null_mut(), flags);
         }
     }
 }
 
-/// Draws a single pane (`redraw_pane`).
-pub unsafe fn redraw_pane(c: *mut Client, wp: *mut WindowPane) {
+/// Draws a single pane for client `id` (`redraw_pane`).
+pub unsafe fn redraw_pane(id: ClientId, wp: *mut WindowPane) {
     unsafe {
-        redraw_draw(c, wp, RedrawFlags::PANE | RedrawFlags::PANE_SCROLLBAR);
-        if client_menu(&*c).is_some() {
-            redraw_draw(c, null_mut(), RedrawFlags::MENU);
+        redraw_draw(id, wp, RedrawFlags::PANE | RedrawFlags::PANE_SCROLLBAR);
+        if with_client(id, |c| client_menu(c).is_some()) == Some(true) {
+            redraw_draw(id, null_mut(), RedrawFlags::MENU);
         }
     }
 }

@@ -2554,7 +2554,7 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
         if !(*c).flags.intersects(ClientFlag::REDRAWWINDOW) {
             for wp in window_panes(w) {
                 if (*wp).flags.intersects(WindowPaneFlags::PANE_REDRAW) {
-                    redraw_pane(c, wp);
+                    redraw_pane((*c).id, wp);
                 }
             }
         }
@@ -2567,7 +2567,7 @@ pub unsafe fn server_client_check_redraw(c: *mut Client) {
                 server_client_set_path(&mut *c);
             }
             server_client_set_progress_bar(&mut *c);
-            redraw_screen(c);
+            redraw_screen((*c).id);
         }
 
         // Put the tty back how it was. The output buffer was empty, so
