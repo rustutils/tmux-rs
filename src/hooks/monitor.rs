@@ -143,7 +143,7 @@ unsafe fn hooks_monitor_tick(id: u32) {
             return;
         }
 
-        let observed = monitor_observe(&items, None, s);
+        let observed = monitor_observe(&items, None, (*s).sid());
 
         // Expanding formats ran other code, look the monitor up again.
         let changes = hooks_monitor_with(id, |hm| hm.set.check(observed, Timestamp::now().sec));

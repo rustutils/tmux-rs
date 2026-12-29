@@ -123,7 +123,7 @@ use crate::server::fns::{
     server_status_client,
 };
 use crate::session::ops::session_op_apply;
-use crate::session::{SessionId, session_alive, session_find, session_from_id};
+use crate::session::{SessionId, session_alive, session_find, session_from_id, session_ptr_id};
 use crate::sort::SortCriteria;
 use crate::sort::get::{
     sort_get_clients, sort_get_key_bindings, sort_get_key_bindings_table, sort_get_panes_window,
@@ -1141,7 +1141,7 @@ unsafe fn cmd_apply_effects(
                         let m = event.m.valid.then_some(&event.m);
                         let wl = (*target).wl;
                         let args = cmd_get_args((*item).cmd);
-                        window_pane_mode_run(wp, |mode, ctx| mode.command(ctx, tc, s, wl, Some(args), m));
+                        window_pane_mode_run(wp, |mode, ctx| mode.command(ctx, tc, session_ptr_id(s), wl, Some(args), m));
                     }
                 }
                 CmdEffect::MouseKey { client } => {
@@ -1570,7 +1570,7 @@ unsafe fn cmd_start_job(place: Place, job: JobSpec, then: JobThen) -> Result<(),
             Some(&command),
             &[],
             None,
-            s,
+            session_ptr_id(s),
             Some(&cwd),
             None,
             Some(Box::new(move |job| cmd_job_done(job, place, then))),

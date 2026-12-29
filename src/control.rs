@@ -31,13 +31,13 @@ use crate::ffi::function_name;
 use crate::libc;
 use crate::server::client::{CLIENT_UNATTACHEDFLAGS, Client, ClientFlag, ClientId, client_get_session, client_session};
 use crate::server::state::{with_client, with_client_mut};
-use crate::session::Session;
 use crate::text_bytes::ByteText;
 use crate::tmux::{get_timer, setblocking};
 use crate::window::{
     WindowId, WindowPane, WindowPaneOffset, window_pane_find_by_id, window_pane_window,
     winlink_find_by_window,
 };
+use crate::session::SessionId;
 
 pub mod notify;
 
@@ -934,7 +934,7 @@ pub fn control_stop(c: &mut Client) {
 /// exist (it was just checked).
 unsafe fn control_sub_change(
     c: &mut Client,
-    s: *mut Session,
+    s: SessionId,
     change: &crate::monitor::MonitorChange,
 ) {
     use crate::monitor::MonitorKey;
@@ -952,7 +952,7 @@ unsafe fn control_sub_change(
                     c,
                     "%subscription-changed {} ${} @{} {} %{} : {}",
                     name,
-                    (*s).id,
+                    s.0,
                     (*w).id,
                     index,
                     pane,
@@ -964,7 +964,7 @@ unsafe fn control_sub_change(
                     c,
                     "%subscription-changed {} ${} @{} {} - : {}",
                     name,
-                    (*s).id,
+                    s.0,
                     window,
                     index,
                     value,
@@ -975,7 +975,7 @@ unsafe fn control_sub_change(
                     c,
                     "%subscription-changed {} ${} - - - : {}",
                     name,
-                    (*s).id,
+                    s.0,
                     value,
                 );
             }
@@ -1002,8 +1002,7 @@ unsafe fn control_check_subs_timer_fire(cid: ClientId) {
 
             // No session, no check. The client may have lost its session
             // before it exits.
-            let s = client_get_session(c);
-            (!s.is_null()).then_some((s, items))
+            client_session(c).map(|s| (s, items))
         });
         let Some((s, items)) = armed.flatten() else {
             return;

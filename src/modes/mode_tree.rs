@@ -48,7 +48,6 @@ use crate::style::style_apply;
 use crate::text_bytes::ByteText;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::links::WinlinkId;
-use crate::session::Session;
 use crate::window::mode::{ModeCtx, WindowModeImpl, window_pane_mode_as};
 use crate::window::{
     PaneId, WindowPane, WindowPaneFlags, pane_from_id, pane_id_from_ptr,
@@ -70,6 +69,7 @@ use self::draw::{TreeHost, TreeLook, draw_help};
 pub use self::tree::{ModeTree, Preview, TreeItemId, TreeKey, contains as search_contains};
 use crate::format::draw::format_layout;
 use crate::format::env::format_engine_expand;
+use crate::session::{SessionId, session_ptr_id};
 
 /// An item of a choose mode's menu: a name, or empty for a separator,
 /// and the key it sends to the mode.
@@ -251,7 +251,7 @@ impl<D: 'static, I: Clone + 'static> WindowModeImpl for ChooseEntry<D, I> {
         &mut self,
         _ctx: &ModeCtx,
         c: Option<ClientId>,
-        _s: *mut Session,
+        _s: Option<SessionId>,
         _wl: Option<WinlinkId>,
         key: KeyCode,
         m: Option<&MouseEvent>,
@@ -823,7 +823,7 @@ pub unsafe fn mode_tree_set_prompt<D: 'static, I: Clone + 'static>(
         mode_tree_clear_prompt(mode);
         mode.prompt_top.set(options_get_number(oo, "status-position") == 0);
 
-        let setup = prompt_setup(s, null_mut(), prompt, input, ty, flags | PromptFlags::PROMPT_ISMODE);
+        let setup = prompt_setup(session_ptr_id(s), null_mut(), prompt, input, ty, flags | PromptFlags::PROMPT_ISMODE);
         *mode.prompt.borrow_mut() = Some(Box::new(OwnedPrompt::new(setup, c, null_mut(), callback)));
 
         mode_tree_draw(mode);

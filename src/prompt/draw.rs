@@ -44,9 +44,9 @@ use crate::prompt::{Align, Fire, Layout, Prompt, PromptEnv, PromptFlags, PromptL
 use crate::screen::writer::{ScreenWriter, WriterSink};
 use crate::screen::{ModeFlag, ScreenCursorStyle};
 use crate::server::client::ClientId;
-use crate::session::Session;
 use crate::style::{style_apply, style_parse};
 use crate::tmux::{GLOBAL_OPTIONS, GLOBAL_S_OPTIONS};
+use crate::session::{SessionId, session_options};
 
 /// What a prompt reads from the rest of tmux while it handles a key, see
 /// [`PromptEnv`]: the history and paste buffer through their bridges,
@@ -120,9 +120,9 @@ pub unsafe fn prompt_env(key: KeyCode) -> PromptEnvAdapter {
 /// # Safety
 /// `s` must be null or a valid session, and the global options must
 /// exist.
-pub unsafe fn prompt_look(s: *mut Session) -> PromptLook {
+pub unsafe fn prompt_look(s: Option<SessionId>) -> PromptLook {
     unsafe {
-        let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
+        let oo = session_options(s).unwrap_or(GLOBAL_S_OPTIONS);
         let bytes = |name: &str| options_get_string(oo, name).to_bytes().to_vec();
         let mut style: GridCell = GRID_DEFAULT_CELL;
         style_apply(&mut style, oo, "message-style", None);
@@ -157,7 +157,7 @@ pub unsafe fn prompt_look(s: *mut Session) -> PromptLook {
 /// # Safety
 /// `s` must be null or a valid session, `fs` null or a valid find state.
 pub unsafe fn prompt_setup(
-    s: *mut Session,
+    s: Option<SessionId>,
     fs: *mut CmdFindState,
     msg: &[u8],
     input: &[u8],
@@ -165,7 +165,7 @@ pub unsafe fn prompt_setup(
     flags: PromptFlags,
 ) -> PromptSetup {
     unsafe {
-        let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
+        let oo = session_options(s).unwrap_or(GLOBAL_S_OPTIONS);
         let message = msg.to_vec();
         let input = if input.is_empty() || flags.intersects(PromptFlags::PROMPT_NOFORMAT) {
             input.to_vec()

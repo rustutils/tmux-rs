@@ -33,7 +33,7 @@ pub use self::store::{
 use crate::format::{FormatFlags, FormatTree, format_create, format_defaults, format_expand};
 use crate::links::WinlinkId;
 use crate::server::client::Client;
-use crate::session::{Session, SessionId};
+use crate::session::{SessionId, session_opt_ptr, session_windows};
 use crate::window::{
     WindowPane, window_find_by_id, window_pane_find_by_id, window_pane_window, window_panes,
     winlink_window,
@@ -65,13 +65,13 @@ pub fn monitor_items(set: &MonitorSet) -> Vec<MonitorItem> {
 /// The session, window and pane must be null or valid.
 unsafe fn monitor_create_formats(
     c: Option<&Client>,
-    s: *mut Session,
+    s: SessionId,
     wl: Option<WinlinkId>,
     wp: *mut WindowPane,
 ) -> FormatTree {
     unsafe {
         let mut ft = format_create(None, null_mut(), 0, FormatFlags::FORMAT_NOJOBS);
-        format_defaults(&mut ft, c, NonNull::new(s), wl, NonNull::new(wp));
+        format_defaults(&mut ft, c, NonNull::new(session_opt_ptr(Some(s))), wl, NonNull::new(wp));
         ft
     }
 }
@@ -97,7 +97,7 @@ unsafe fn monitor_expand(ft: &FormatTree, format: &str) -> String {
 pub unsafe fn monitor_observe(
     items: &[MonitorItem],
     c: Option<&Client>,
-    s: *mut Session,
+    s: SessionId,
 ) -> Vec<Observation> {
     unsafe {
         let mut out = Vec::new();
@@ -108,7 +108,7 @@ pub unsafe fn monitor_observe(
                 value: monitor_expand(ft, &item.format),
             });
         };
-        let session_id = Some(SessionId((*s).id));
+        let session_id = Some(s);
 
         if items.iter().any(|i| i.target == MonitorTarget::Session) {
             let ft = monitor_create_formats(c, s, None, null_mut());
@@ -158,7 +158,7 @@ pub unsafe fn monitor_observe(
             }
         }
 
-        let winlinks = (*s).windows();
+        let winlinks = session_windows(Some(s));
         if items.iter().any(|i| i.target == MonitorTarget::AllPanes) {
             for &wl in &winlinks {
                 let w = winlink_window(wl);

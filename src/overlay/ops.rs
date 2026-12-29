@@ -32,7 +32,7 @@ use crate::popup::{PopupDisplay, PopupDone, popup_display, popup_modify};
 use crate::server::client::{
     Client, client_get_session, server_client_clear_overlay, server_client_get_cwd,
 };
-use crate::session::session_from_id;
+use crate::session::{session_from_id, session_ptr_id};
 use crate::status::{status_at_line, status_line_size};
 use crate::tmux::shell_or_default;
 use crate::tty::ClientView;
@@ -166,7 +166,7 @@ pub unsafe fn popup_open(spec: PopupSpec, done: PopupDone) -> bool {
             env: env.as_ref(),
             cwd: Some(&cwd),
         };
-        popup_display(spec.client, s, popup, Some(done)) == 0
+        popup_display(spec.client, session_ptr_id(s), popup, Some(done)) == 0
     }
 }
 

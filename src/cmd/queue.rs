@@ -49,7 +49,7 @@ use crate::message_log::server_add_message;
 use crate::proc::proc_get_peer_uid;
 use crate::server::client::{ClientFlag, ClientId, client_session, server_client_key_callback, server_client_print};
 use crate::server::state::{client_exists, client_log_name, with_client, with_client_mut, with_client_opt};
-use crate::session::{Session, session_from_id};
+use crate::session::{SessionId};
 use crate::status::status_message_set_for;
 use crate::text_bytes::ByteText;
 use crate::tmux::user_name;
@@ -528,7 +528,7 @@ pub(crate) use cmdq_insert_hook;
 /// with its arguments and flags in the payload, unless its state says
 /// no hooks.
 pub unsafe fn cmdq_insert_hook_fmt(
-    _s: *mut Session,
+    _s: Option<SessionId>,
     item: *mut CmdqItem,
     current: *mut CmdFindState,
     format_args: std::fmt::Arguments,
@@ -793,7 +793,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
                     fsp = &raw mut fs;
                 }
                 cmdq_insert_hook!(
-                    if !fsp.is_null() { (*fsp).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()) } else { null_mut() },
+                    if fsp.is_null() { None } else { (*fsp).s },
                     item,
                     fsp,
                     "command-error"
@@ -875,7 +875,7 @@ pub unsafe fn cmdq_fire_command(item: *mut CmdqItem) -> CmdRetval {
             } else {
                 return finish(retval);
             };
-            cmdq_insert_hook!((*fsp).s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()), item, fsp, "after-{}", entry.name);
+            cmdq_insert_hook!((*fsp).s, item, fsp, "after-{}", entry.name);
         }
         finish(retval)
     }

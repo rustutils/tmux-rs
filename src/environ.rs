@@ -24,8 +24,10 @@ pub use self::store::{Environ, EnvironEntry, EnvironFlags, ProcessVars};
 use crate::global::with_global_environ;
 use crate::libc;
 use crate::options::{Options, options_get, options_get_string};
-use crate::session::Session;
 use crate::tmux::{GLOBAL_OPTIONS, getversion, socket_path};
+use crate::server::state::with_session;
+use crate::session::SessionId;
+use std::rc::Rc;
 
 /// The value of `name` in the global environment, None when it is missing
 /// or removed.
@@ -140,12 +142,11 @@ pub fn environ_log_fmt(env: &Environ, args: std::fmt::Arguments) {
 /// then TMUX.
 ///
 /// # Safety
-/// `s` must be null or a valid session, and the global options must
-/// exist.
-pub unsafe fn environ_for_session(s: *mut Session, no_term: bool) -> Environ {
+/// The global options must exist.
+pub unsafe fn environ_for_session(s: Option<SessionId>, no_term: bool) -> Environ {
     unsafe {
         let term = (!no_term).then(|| options_get_string(GLOBAL_OPTIONS, "default-terminal"));
-        let idx = if s.is_null() { -1 } else { (*s).id as i32 };
+        let idx = s.map_or(-1, |s| s.0 as i32);
         let mut tmux = socket_path().to_bytes().to_vec();
         tmux.extend_from_slice(format!(",{},{}", std::process::id(), idx).as_bytes());
         let vars = ProcessVars {
@@ -153,7 +154,7 @@ pub unsafe fn environ_for_session(s: *mut Session, no_term: bool) -> Environ {
             version: getversion().as_bytes(),
             tmux: &tmux,
         };
-        let session = if s.is_null() { None } else { Some(&*(*s).environ) };
-        with_global_environ(|global| Environ::for_process(global, session, &vars))
+        let session = s.and_then(|s| with_session(s, |s| Rc::clone(&s.environ)));
+        with_global_environ(|global| Environ::for_process(global, session.as_deref(), &vars))
     }
 }

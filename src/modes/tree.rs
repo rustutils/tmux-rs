@@ -46,11 +46,7 @@ use crate::server::fns::{
     server_renumber_all,
 };
 use crate::server::{server_clear_marked, server_set_marked};
-use crate::session::{
-    Session, SessionId, session_destroy, session_find_by_id, session_from_id,
-    session_group_contains, session_group_sessions, session_group_synchronize_from,
-    session_set_current,
-};
+use crate::session::{Session, SessionId, session_destroy, session_find_by_id, session_from_id, session_group_contains, session_group_sessions, session_group_synchronize_from, session_ptr_id, session_set_current};
 use crate::sort::get::{
     sort_get_panes_window, sort_get_sessions, sort_get_winlinks_session,
     sort_would_window_tree_swap,
@@ -1188,7 +1184,7 @@ unsafe fn window_tree_key(
             }
             KeyAction::Mark => {
                 let (ns, nwl, nwp) = window_tree_pull_item(item);
-                server_set_marked(opt_as_ptr(ns), nwl.map(|wl: Winlink| wl.id), opt_as_ptr(nwp));
+                server_set_marked(session_ptr_id(opt_as_ptr(ns)), nwl.map(|wl: Winlink| wl.id), opt_as_ptr(nwp));
                 mode_tree_build(&mode);
             }
             KeyAction::ClearMarked => {

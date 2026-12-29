@@ -39,7 +39,6 @@ use crate::options::{
 use crate::server::fns::{server_lock_session, server_status_session};
 use crate::sort::SortCriteria;
 use crate::sort::get::sort_get_sessions;
-use crate::status::status_update_cache;
 use crate::timestamp::Timestamp;
 use crate::tmux::GLOBAL_OPTIONS;
 use crate::tty::tty_update_window_offset;
@@ -49,6 +48,7 @@ use crate::window::{
     window_remove_ref, window_update_activity, window_update_focus, winlink_add,
     winlink_find_by_index, winlink_get, winlink_remove, winlink_window,
 };
+use crate::status::status_cache;
 
 pub mod ops;
 
@@ -193,7 +193,10 @@ impl Session {
                 environ: Rc::new(env),
             });
 
-            status_update_cache(s.as_mut());
+            (s.statuslines, s.statusat) = status_cache(
+                options_get_number(s.options, "status"),
+                options_get_number(s.options, "status-position"),
+            );
 
             if let Some(name) = name {
                 s.name = name.to_string().into();
@@ -399,6 +402,18 @@ pub unsafe fn session_previous_session(s: Option<SessionId>, criteria: &SortCrit
 ///
 /// # Safety
 /// `s` must be null or a valid session.
+/// The session `s` as a pointer, null for none or a freed one. For the
+/// code that has not moved to ids yet.
+/// The pointer is valid until the session is freed.
+pub fn session_opt_ptr(s: Option<SessionId>) -> *mut Session {
+    s.and_then(session_handle).map_or(null_mut(), |s| s.as_ptr())
+}
+
+/// The options of session `s`, or none without a session.
+pub fn session_options(s: Option<SessionId>) -> Option<*mut Options> {
+    with_session(s?, |s| s.options)
+}
+
 pub unsafe fn session_ptr_id(s: *const Session) -> Option<SessionId> {
     // SAFETY: the caller passes null or a valid session.
     unsafe { s.as_ref() }.map(Session::sid)

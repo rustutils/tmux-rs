@@ -330,10 +330,10 @@ pub unsafe fn pane_op_apply(item: *mut CmdqItem, op: PaneOp) -> Result<Applied, 
                     null_mut()
                 };
 
-                if clear || server_is_marked(s, wl, wp) {
+                if clear || server_is_marked(session_ptr_id(s), wl, wp) {
                     server_clear_marked();
                 } else {
-                    server_set_marked(s, wl, wp);
+                    server_set_marked(session_ptr_id(s), wl, wp);
                 }
                 let markedwp = MARKED_PANE.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());
 
@@ -497,7 +497,7 @@ unsafe fn select_pane(item: *mut CmdqItem, select: SelectPane) -> Result<(), Str
         if window_set_active_pane(w, wp, 1) != 0 {
             *current = CmdFindState::from_winlink_pane(wl, wp, CmdFindFlags::empty());
         }
-        cmdq_insert_hook!(s, item, current, "after-select-pane");
+        cmdq_insert_hook!(session_ptr_id(s), item, current, "after-select-pane");
         select_pane_redraw(w);
         if !visible && window_pop_zoom(w) {
             server_redraw_window(w);
@@ -1548,7 +1548,7 @@ unsafe fn split_window(item: *mut CmdqItem, split: SplitWindow) -> Result<Applie
         }
 
         let mut fs = CmdFindState::from_winlink_pane(wl, new_wp, CmdFindFlags::empty());
-        cmdq_insert_hook!(s, item, &raw mut fs, "after-split-window");
+        cmdq_insert_hook!(session_ptr_id(s), item, &raw mut fs, "after-split-window");
 
         if input {
             return Ok(Applied::Wait);

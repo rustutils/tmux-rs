@@ -312,10 +312,10 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         }
 
         let mut fs = CmdFindState::from_session(s, CmdFindFlags::empty());
-        cmdq_insert_hook!(s, item, &raw mut fs, "after-new-session");
+        cmdq_insert_hook!(session_ptr_id(s), item, &raw mut fs, "after-new-session");
 
         if CFG_FINISHED.load(atomic::Ordering::Acquire) {
-            cfg_show_causes(s);
+            cfg_show_causes(session_ptr_id(s));
         }
     }
     Ok(())
@@ -418,7 +418,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
             events_fire_client("client-attached", c);
             with_client_mut(c, |c| c.flags |= ClientFlag::ATTACHED);
             if CFG_FINISHED.load(atomic::Ordering::Acquire) {
-                cfg_show_causes(s);
+                cfg_show_causes(session_ptr_id(s));
             }
         }
     }

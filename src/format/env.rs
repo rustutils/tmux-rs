@@ -1086,7 +1086,7 @@ unsafe fn format_job_get(ft: &FormatTree, cmd: &[u8], expanded: &[u8]) -> Option
                 Some(&command),
                 &[],
                 None,
-                null_mut(),
+                None,
                 Some(&cwd),
                 Some(Box::new(|job| format_job_update(job))),
                 Some(Box::new(|job| format_job_complete(job))),

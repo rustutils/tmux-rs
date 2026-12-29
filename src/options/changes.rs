@@ -146,7 +146,7 @@ pub unsafe fn options_push_changes(name: &str) {
         }
 
         for s in sessions_iter() {
-            status_update_cache(s);
+            status_update_cache((*s).sid());
         }
 
         recalculate_sizes();

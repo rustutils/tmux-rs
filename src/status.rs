@@ -44,8 +44,8 @@ use crate::server::client::{
     CLIENT_ALLREDRAWFLAGS, Client, ClientFlag, ClientId, client_get_session,
     server_client_clear_overlay,
 };
-use crate::server::state::{live_client_ids, with_client, with_client_mut};
-use crate::session::Session;
+use crate::server::state::{live_client_ids, with_client, with_client_mut, with_session, with_session_mut};
+use crate::session::{Session, SessionId, session_ptr_id};
 use crate::style::style_apply;
 use crate::tmux::GLOBAL_S_OPTIONS;
 use crate::tty::TtyFlags;
@@ -107,16 +107,28 @@ pub fn status_timer_start_all() {
 }
 
 /// Update status cache.
-pub unsafe fn status_update_cache(s: *mut Session) {
+///
+/// # Safety
+/// The session's options must be valid.
+pub unsafe fn status_update_cache(s: SessionId) {
     unsafe {
-        (*s).statuslines = options_get_number((*s).options, "status") as u32;
-        // -1 off, 0 at the top, 1 at the bottom.
-        (*s).statusat = if (*s).statuslines == 0 {
-            -1
-        } else {
-            i32::from(options_get_number((*s).options, "status-position") != 0)
-        };
+        let Some(options) = with_session(s, |s| s.options) else { return };
+        let (statuslines, statusat) =
+            status_cache(options_get_number(options, "status"), options_get_number(options, "status-position"));
+        with_session_mut(s, |s| {
+            s.statuslines = statuslines;
+            s.statusat = statusat;
+        });
     }
+}
+
+/// The lines of the status line and where it is, from the values of
+/// the status and status-position options: -1 off, 0 at the top, 1 at
+/// the bottom.
+pub fn status_cache(status: i64, position: i64) -> (u32, i32) {
+    let statuslines = status as u32;
+    let statusat = if statuslines == 0 { -1 } else { i32::from(position != 0) };
+    (statuslines, statusat)
 }
 
 /// Get screen line of status line. -1 means off.
@@ -503,7 +515,7 @@ pub unsafe fn status_prompt_set(
         let Some(s) = with_client(id, |c| client_get_session(c)) else {
             return;
         };
-        let setup = prompt_setup(s, fs, msg, input, prompt_type, flags);
+        let setup = prompt_setup(session_ptr_id(s), fs, msg, input, prompt_type, flags);
         let state = if fs.is_null() { CmdFindState::default() } else { *fs };
 
         let start = with_client_mut(id, |c| {
@@ -556,7 +568,7 @@ pub unsafe fn status_prompt_update(id: ClientId, msg: &[u8], input: &[u8]) {
         else {
             return;
         };
-        let setup = prompt_setup(s, &raw mut state, msg, input, PromptType::Command, PromptFlags::empty());
+        let setup = prompt_setup(session_ptr_id(s), &raw mut state, msg, input, PromptType::Command, PromptFlags::empty());
         with_client_mut(id, |c| {
             if let Some(prompt) = c.prompt.as_mut() {
                 prompt.update(setup.message, &setup.input);

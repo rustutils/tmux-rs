@@ -59,10 +59,7 @@ use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{ClientId, client_get_session, client_session, server_client_get_cwd};
 use crate::server::state::{client_exists, with_client, with_client_opt};
-use crate::session::{
-    SessionId, session_from_id, session_group_synchronize_from, session_select,
-    session_set_curw_only,
-};
+use crate::session::{SessionId, session_from_id, session_group_synchronize_from, session_ptr_id, session_select, session_set_curw_only};
 use crate::tmux::{GLOBAL_OPTIONS, find_home, ptm_fd, shell_argv0, shell_or_default};
 #[cfg(feature = "utempter")]
 use crate::utempter::utempter_add_record;
@@ -462,7 +459,7 @@ pub unsafe fn spawn_pane(sc: &mut SpawnContext) -> Result<NonNull<WindowPane>, S
         }
 
         // Create an environment for this pane.
-        child = environ_for_session(s, false);
+        child = environ_for_session(session_ptr_id(s), false);
         if let Some(extra) = &sc.environ {
             child.copy_from(extra);
         }

@@ -22,8 +22,8 @@ use crate::links::WinlinkId;
 use crate::screen::Screen;
 use crate::server::client::ClientId;
 use crate::server::fns::server_kill_pane;
-use crate::session::Session;
 use crate::window::{PaneId, WindowPane, pane_from_id};
+use crate::session::SessionId;
 
 bitflags::bitflags! {
     /// What a mode asks of the pane and window it is in (3.8's
@@ -167,7 +167,7 @@ pub trait WindowModeImpl: AsAny {
         &mut self,
         _ctx: &ModeCtx,
         _c: Option<ClientId>,
-        _s: *mut Session,
+        _s: Option<SessionId>,
         _wl: Option<WinlinkId>,
         _key: KeyCode,
         _m: Option<&MouseEvent>,
@@ -192,7 +192,7 @@ pub trait WindowModeImpl: AsAny {
         &mut self,
         _ctx: &ModeCtx,
         _c: Option<ClientId>,
-        _s: *mut Session,
+        _s: Option<SessionId>,
         _wl: Option<WinlinkId>,
         _args: Option<&Args>,
         _m: Option<&MouseEvent>,

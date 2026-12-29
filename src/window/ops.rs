@@ -41,10 +41,7 @@ use crate::server::fns::{
     server_redraw_window, server_redraw_window_borders, server_renumber_all, server_status_session,
     server_status_session_group, server_status_window, server_unlink_window, server_unzoom_window,
 };
-use crate::session::{
-    Session, SessionId, session_from_id, session_group_synchronize_from, session_is_linked,
-    session_renumber_windows, session_select, session_set_current, session_step,
-};
+use crate::session::{Session, SessionId, session_from_id, session_group_synchronize_from, session_is_linked, session_ptr_id, session_renumber_windows, session_select, session_set_current, session_step};
 use crate::spawn::{
     SPAWN_DETACHED, SPAWN_EMPTY, SPAWN_KILL, SPAWN_RESPAWN, SpawnFlags, spawn_window,
 };
@@ -232,7 +229,7 @@ unsafe fn select_window(
             }
             *current = CmdFindState::from_session(s, CmdFindFlags::empty());
             server_redraw_session((*s).sid());
-            cmdq_insert_hook!(s, item, current, "after-select-window");
+            cmdq_insert_hook!(session_ptr_id(s), item, current, "after-select-window");
         } else if let Some((wl, toggle)) = target {
             // With -T on the current window, go to the last window.
             if toggle && Some(wl) == (*s).curw_id() {
@@ -247,7 +244,7 @@ unsafe fn select_window(
                 *current = CmdFindState::from_session(s, CmdFindFlags::empty());
                 server_redraw_session((*s).sid());
             }
-            cmdq_insert_hook!(s, item, current, "after-select-window");
+            cmdq_insert_hook!(session_ptr_id(s), item, current, "after-select-window");
         }
         if c.is_some_and(|c| with_client(c, |c| client_session(c).is_some()) == Some(true)) {
             (*winlink_window((*s).curw_id())).latest = c;
@@ -506,7 +503,7 @@ unsafe fn new_window(item: *mut CmdqItem, new: NewWindow) -> Result<(), Box<dyn 
         }
 
         let mut fs = CmdFindState::from_winlink(new_wl, CmdFindFlags::empty());
-        cmdq_insert_hook!(s, item, &raw mut fs, "after-new-window");
+        cmdq_insert_hook!(session_ptr_id(s), item, &raw mut fs, "after-new-window");
         Ok(())
     }
 }

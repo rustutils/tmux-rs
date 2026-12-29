@@ -237,7 +237,7 @@ pub unsafe fn recalculate_sizes_now(now: i32) {
         // each session.
         for s in sessions_iter() {
             (*s).attached = 0;
-            status_update_cache(s);
+            status_update_cache((*s).sid());
         }
 
         // Increment attached count and check the status line size for each

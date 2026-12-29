@@ -490,7 +490,7 @@ impl WindowModeImpl for PanesData {
         &mut self,
         ctx: &ModeCtx,
         c: Option<ClientId>,
-        _s: *mut Session,
+        _s: Option<SessionId>,
         _wl: Option<WinlinkId>,
         key: KeyCode,
         m: Option<&MouseEvent>,

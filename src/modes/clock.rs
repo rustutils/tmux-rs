@@ -28,13 +28,13 @@ use crate::options::options_get_number;
 use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::ClientId;
-use crate::session::Session;
 use crate::style::style_apply;
 use crate::window::mode::{ModeCtx, ModeId, ModeStart, WindowModeImpl, window_mode_as};
 use crate::window::{
     PaneId, WindowMode, WindowModeFlags, WindowPaneFlags, pane_from_id, window_pane_reset_mode,
     window_pane_window,
 };
+use crate::session::SessionId;
 
 pub static WINDOW_CLOCK_MODE: WindowMode = WindowMode {
     name: "clock-mode",
@@ -227,7 +227,7 @@ impl WindowModeImpl for ClockMode {
         &mut self,
         ctx: &ModeCtx,
         _c: Option<ClientId>,
-        _s: *mut Session,
+        _s: Option<SessionId>,
         _wl: Option<WinlinkId>,
         _key: KeyCode,
         _m: Option<&MouseEvent>,

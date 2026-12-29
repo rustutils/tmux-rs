@@ -23,7 +23,7 @@ use std::time::Duration;
 use tmux_event::{EV_READ, IoHandle, TimerHandle, event_reinit, io_register, timer_add};
 use tmux_log::{fatal, fatalx, log_close, log_get_level};
 
-use crate::server::state::{any_client, live_client_ids, server_state, with_client, with_client_mut};
+use crate::server::state::{any_client, live_client_ids, server_state, session_handle, with_client, with_client_mut};
 use crate::cmd::find::{CmdFindFlags, CmdFindState, cmd_find_valid_state};
 use crate::cmd::queue::cmdq_next;
 use crate::compat::systemd::systemd_create_socket;
@@ -52,7 +52,7 @@ use crate::server::acl::{server_acl_init, server_acl_join};
 use crate::server::client::{ClientFlag, ClientId, ExitType, client_session, clients_moved, server_client_create, server_client_loop, server_client_lost};
 use crate::server::fns::server_destroy_pane;
 use crate::session::{
-    Session, SessionId, session_destroy, session_from_id, sessions_iter,
+    Session, SessionId, session_destroy, sessions_iter,
 };
 use crate::timestamp::Timestamp;
 use crate::tmux::{GLOBAL_OPTIONS, START_TIME, get_timer, socket_addr, socket_path};
@@ -83,10 +83,10 @@ pub static mut SERVER_EV_TIDY: Option<TimerHandle> = None;
 pub static mut MARKED_PANE: CmdFindState = CmdFindState::EMPTY;
 pub static mut CURRENT_TIME: time_t = 0;
 
-pub unsafe fn server_set_marked(s: *mut Session, wl: Option<WinlinkId>, wp: *mut WindowPane) {
+pub unsafe fn server_set_marked(s: Option<SessionId>, wl: Option<WinlinkId>, wp: *mut WindowPane) {
     unsafe {
         MARKED_PANE = CmdFindState::cleared(CmdFindFlags::empty());
-        MARKED_PANE.s = if s.is_null() { None } else { Some(SessionId((*s).id)) };
+        MARKED_PANE.s = s;
         MARKED_PANE.wl = wl;
         MARKED_PANE.w = wl.and_then(winlink_get).map(|wl| wl.window);
         MARKED_PANE.wp = if wp.is_null() { None } else { Some(PaneId((*wp).id)) };
@@ -99,13 +99,13 @@ pub unsafe fn server_clear_marked() {
     }
 }
 
-pub unsafe fn server_is_marked(s: *mut Session, wl: Option<WinlinkId>, wp: *mut WindowPane) -> bool {
-    if s.is_null() || wl.is_none() || wp.is_null() {
+pub unsafe fn server_is_marked(s: Option<SessionId>, wl: Option<WinlinkId>, wp: *mut WindowPane) -> bool {
+    if s.is_none() || wl.is_none() || wp.is_null() {
         return false;
     }
 
     unsafe {
-        if MARKED_PANE.s.and_then(|id| session_from_id(id)).unwrap_or(null_mut()) != s || MARKED_PANE.wl != wl {
+        if MARKED_PANE.s.filter(|&id| session_handle(id).is_some()) != s || MARKED_PANE.wl != wl {
             return false;
         }
         let mp_wp = MARKED_PANE.wp.and_then(|id| pane_from_id(id)).unwrap_or(null_mut());

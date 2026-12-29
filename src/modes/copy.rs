@@ -31,7 +31,6 @@ use crate::paste::{paste_add, paste_get_top, paste_set};
 use crate::screen::Screen;
 use crate::screen::write::{TargetSink, WriteTarget};
 use crate::server::client::{ClientFlag, ClientId};
-use crate::session::Session;
 use crate::server::state::{with_client_mut, with_client_opt};
 use crate::status::status_message_set_for;
 use crate::style::style_apply;
@@ -71,6 +70,7 @@ use crate::events::events_fire_pane;
 use crate::format::env::format_engine_expand;
 use crate::links::WinlinkId;
 use crate::options::{Options, options_get_number, options_get_string};
+use crate::session::{SessionId, session_opt_ptr, session_options};
 
 pub static WINDOW_COPY_MODE: WindowMode = WindowMode {
     name: "copy-mode",
@@ -193,7 +193,7 @@ impl WindowModeImpl for WindowCopyModeData {
         &mut self,
         _ctx: &ModeCtx,
         c: Option<ClientId>,
-        s: *mut Session,
+        s: Option<SessionId>,
         wl: Option<WinlinkId>,
         args: Option<&Args>,
         m: Option<&MouseEvent>,
@@ -375,7 +375,7 @@ impl WindowCopyModeData {
     unsafe fn do_command(
         &mut self,
         c: Option<ClientId>,
-        s: *mut Session,
+        s: Option<SessionId>,
         wl: Option<WinlinkId>,
         args: Option<&Args>,
         m: Option<&MouseEvent>,
@@ -461,14 +461,14 @@ impl WindowCopyModeData {
     unsafe fn run_core(
         &mut self,
         c: Option<ClientId>,
-        s: *mut Session,
+        s: Option<SessionId>,
         wl: Option<WinlinkId>,
         args: &Args,
         wargs: &Args,
         cmd: command::CoreCommand,
     ) -> Action {
         unsafe {
-            let oo = if s.is_null() { GLOBAL_S_OPTIONS } else { (*s).options };
+            let oo = session_options(s).unwrap_or(GLOBAL_S_OPTIONS);
             let separators = options_get_string(oo, "word-separators");
             let arg = args_string(wargs, 0).map(CStr::to_bytes);
             use command::CoreCommand as C;
@@ -486,7 +486,7 @@ impl WindowCopyModeData {
             let expand = |i: u32| {
                 let a = args_string(wargs, i)?;
                 let expanded =
-                    self.lend(|| with_client_opt(c, |c| format_single(null_mut(), a.to_bytes(), c, s, wl, wp)));
+                    self.lend(|| with_client_opt(c, |c| format_single(null_mut(), a.to_bytes(), c, session_opt_ptr(s), wl, wp)));
                 Some(expanded)
             };
             let (copy_prefix, pipe_command) = match cmd {
@@ -500,7 +500,7 @@ impl WindowCopyModeData {
                 | C::PipeNoClear
                 | C::Pipe
                 | C::PipeAndCancel => {
-                    let command = if !s.is_null() && arg.is_some_and(|a| !a.is_empty()) {
+                    let command = if s.is_some() && arg.is_some_and(|a| !a.is_empty()) {
                         expand(0)
                     } else {
                         None
@@ -531,7 +531,7 @@ impl WindowCopyModeData {
                 pipe_command: pipe_command.as_deref(),
                 paste: !args_has(wargs, 'P'),
                 clipboard: !args_has(wargs, 'C'),
-                has_session: !s.is_null(),
+                has_session: s.is_some(),
                 // The pane the mode shows is another object than the mode.
                 // View mode shows none.
                 source: self
@@ -619,7 +619,7 @@ impl WindowCopyModeData {
     /// # Safety
     /// The mode's pane must be registered and show the mode.
     unsafe fn draw<R>(&mut self, f: impl FnOnce(&mut CopyMode, &mut TargetSink, &CopyLook, &CopyServerHost) -> R) -> R {
-        unsafe { self.draw_to(WriteTarget::Pane(self.pane), null_mut(), f) }
+        unsafe { self.draw_to(WriteTarget::Pane(self.pane), None, f) }
     }
 
     /// As `draw`, to `target` and with the session a pipe's job starts
@@ -632,7 +632,7 @@ impl WindowCopyModeData {
     unsafe fn draw_to<R>(
         &mut self,
         target: WriteTarget,
-        s: *mut Session,
+        s: Option<SessionId>,
         f: impl FnOnce(&mut CopyMode, &mut TargetSink, &CopyLook, &CopyServerHost) -> R,
     ) -> R {
         unsafe {
@@ -886,7 +886,7 @@ unsafe fn window_copy_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<dy
         m.showmark = false;
 
         // The pane does not show the mode's screen yet.
-        data.draw_to(WriteTarget::None, null_mut(), CopyMode::redraw_screen);
+        data.draw_to(WriteTarget::None, None, CopyMode::redraw_screen);
 
         Some(data)
     }
@@ -1075,7 +1075,7 @@ struct CopyServerHost {
     /// set may be read and changed while the core holds the mode.
     hyperlinks: Option<HyperlinksRef>,
     /// The session a pipe's job starts in, null for none.
-    session: *mut Session,
+    session: Option<SessionId>,
     /// What the core left to do, carried out when it is done.
     effects: RefCell<Vec<CopyEffect>>,
 }

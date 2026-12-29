@@ -39,10 +39,8 @@ use crate::libc::{
 };
 use crate::options::{Options, options_get_string};
 use crate::proc::{proc_clear_signals, proc_unblock_signals};
-use crate::session::Session;
-use crate::tmux::{
-    GLOBAL_S_OPTIONS, find_home, ptm_fd, setblocking, shell_argv0, shell_or_default,
-};
+use crate::tmux::{GLOBAL_S_OPTIONS, find_home, ptm_fd, setblocking, shell_argv0, shell_or_default};
+use crate::session::{SessionId, session_options};
 
 mod info;
 pub use self::info::{JobId, JobInfo, JobStep};
@@ -111,7 +109,7 @@ pub unsafe fn job_run(
     cmd: Option<&CStr>,
     argv: &[CString],
     e: Option<&Environ>,
-    s: *mut Session,
+    s: Option<SessionId>,
     cwd: Option<&CStr>,
     updatecb: Option<JobUpdateCb>,
     completecb: Option<JobCompleteCb>,
@@ -139,11 +137,7 @@ pub unsafe fn job_run(
         let shell = if !flags.intersects(JobFlag::JOB_DEFAULTSHELL) {
             c"/bin/sh"
         } else {
-            if !s.is_null() {
-                oo = (*s).options;
-            } else {
-                oo = GLOBAL_S_OPTIONS;
-            }
+            oo = session_options(s).unwrap_or(GLOBAL_S_OPTIONS);
             shell_or_default(options_get_string(oo, "default-shell"))
         };
         let argv0 = shell_argv0(shell.to_bytes(), false);

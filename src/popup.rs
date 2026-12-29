@@ -42,17 +42,14 @@ use crate::overlay::ClientOverlay;
 use crate::screen::Screen;
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::server::state::{client_overlay_ptr, with_client, with_client_mut};
-use crate::server::client::{
-    Client, ClientFlag, ClientId, client_get_session, server_client_clear_overlay,
-    server_client_set_overlay,
-};
+use crate::server::client::{Client, ClientFlag, ClientId, client_get_session, client_session, server_client_clear_overlay, server_client_set_overlay};
 use crate::server::fns::server_redraw_client;
-use crate::session::Session;
 use crate::style::{style_apply, style_take_colours};
 use crate::tmux::GLOBAL_W_OPTIONS;
 use crate::tty::draw::{TtyLine, tty_draw_line_cut, tty_style_of};
 use crate::tty::tty_resize;
 use crate::window::{screen_set_default_cursor, winlink_window};
+use crate::session::{SessionId, session_curw_id};
 
 pub mod geometry;
 use geometry::{Border, DragOutcome, Dragging, PopupGeometry};
@@ -543,9 +540,9 @@ pub struct PopupDisplay<'a> {
 /// Opens `popup` on client `cid` for session `s`, with `done` to run when
 /// it closes. Returns 0, or -1 when the client has gone, the popup does
 /// not fit or its program does not start.
-pub unsafe fn popup_display(cid: ClientId, s: *mut Session, popup: PopupDisplay<'_>, done: Option<PopupDone>) -> i32 {
+pub unsafe fn popup_display(cid: ClientId, s: Option<SessionId>, popup: PopupDisplay<'_>, done: Option<PopupDone>) -> i32 {
     unsafe {
-        let Some((client_session, size)) = with_client(cid, |c| (client_get_session(c), c.tty_size())) else {
+        let Some((client_session, size)) = with_client(cid, |c| (client_session(c), c.tty_size())) else {
             return -1;
         };
         let PopupDisplay {
@@ -561,8 +558,8 @@ pub unsafe fn popup_display(cid: ClientId, s: *mut Session, popup: PopupDisplay<
             env,
             cwd,
         } = popup;
-        let style_session = if s.is_null() { client_session } else { s };
-        let o = (*winlink_window((*style_session).curw_id())).options;
+        let style_session = s.or(client_session);
+        let o = (*winlink_window(session_curw_id(style_session))).options;
 
         lines = if lines == BoxLines::Default {
             (options_get_number(o, "popup-border-lines") as i32)

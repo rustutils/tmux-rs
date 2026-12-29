@@ -49,7 +49,7 @@ use crate::screen::write::{ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::ClientId;
 use crate::server::fns::{server_redraw_window, server_unzoom_window};
-use crate::session::{Session, session_from_id};
+use crate::session::{Session, SessionId, session_from_id, session_ptr_id};
 use crate::sort::get::{sort_get_sessions, sort_get_winlinks};
 use crate::sort::{SortCriteria, SortOrder};
 use crate::style::{style_apply, style_parse};
@@ -275,7 +275,7 @@ unsafe fn window_switch_init(ctx: &ModeCtx, start: ModeStart<'_>) -> Option<Box<
             | PromptFlags::PROMPT_NOFORMAT
             | PromptFlags::PROMPT_ISMODE
             | PromptFlags::PROMPT_EDITARROWS;
-        let setup = prompt_setup(s, fs, b"(search) ", b"", PromptType::Search, flags);
+        let setup = prompt_setup(session_ptr_id(s), fs, b"(search) ", b"", PromptType::Search, flags);
         let mut prompt = Prompt::new(setup);
         prompt.update(b"(search) ".to_vec(), b"");
 
@@ -345,7 +345,7 @@ impl WindowModeImpl for SwitchData {
         &mut self,
         ctx: &ModeCtx,
         c: Option<ClientId>,
-        _s: *mut Session,
+        _s: Option<SessionId>,
         _wl: Option<WinlinkId>,
         key: KeyCode,
         m: Option<&MouseEvent>,

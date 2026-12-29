@@ -62,7 +62,7 @@ use crate::window::{
     window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_is_floating,
     window_pane_ptr, window_pane_visible, window_panes, windows_iter, winlink_window,
 };
-use crate::session::session_curw_id;
+use crate::session::{session_curw_id, session_ptr_id};
 
 pub mod scene;
 
@@ -300,7 +300,7 @@ unsafe fn redraw_set_draw_context(c: &Client, cs: Rc<ClientScene>, flags: Redraw
             w,
             cs,
             active: window_active_pane(w),
-            marked: if server_is_marked(s, (*s).curw_id(), marked_wp) {
+            marked: if server_is_marked(session_ptr_id(s), (*s).curw_id(), marked_wp) {
                 marked_wp
             } else {
                 null_mut()

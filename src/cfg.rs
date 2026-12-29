@@ -17,7 +17,7 @@ use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Mutex, atomic};
 
-use crate::server::state::{live_client_ids, with_client, with_client_mut};
+use crate::server::state::{live_client_ids, live_session_ids, with_client, with_client_mut, with_session};
 use crate::cmd::CmdRetval;
 use crate::cmd::find::CmdFindState;
 use crate::cmd::parse::{
@@ -32,10 +32,8 @@ use crate::control::control_notify_write;
 use crate::modes::copy::{window_copy_add, window_copy_view_mode};
 use crate::options::CmdList;
 use crate::prompt::history::prompt_history_load;
-use crate::server::client::{
-    ClientFlag, ClientId, client_get_session,
-};
-use crate::session::{Session, sessions_iter};
+use crate::server::client::{ClientFlag, ClientId, client_session};
+use crate::session::{SessionId, session_curw_id};
 use crate::window::{window_active_pane, winlink_window};
 
 /// The client that started the server, whose commands wait until the
@@ -71,7 +69,7 @@ unsafe fn cfg_done(_item: *mut CmdqItem) -> CmdRetval {
         }
         CFG_FINISHED.store(true, atomic::Ordering::Release);
 
-        cfg_show_causes(null_mut());
+        cfg_show_causes(None);
 
         if let Some(id) = CFG_ITEM.get() {
             cmdq_continue(id);
@@ -353,7 +351,7 @@ pub unsafe fn cfg_print_causes(item: *mut CmdqItem) {
     }
 }
 
-pub unsafe fn cfg_show_causes(s: *mut Session) {
+pub unsafe fn cfg_show_causes(s: Option<SessionId>) {
     unsafe {
         let c = live_client_ids().into_iter().next();
 
@@ -374,17 +372,15 @@ pub unsafe fn cfg_show_causes(s: *mut Session) {
         }
 
         // The session given, else the first client's, else the first.
-        let client_session =
-            c.and_then(|c| with_client(c, |c| client_get_session(c))).unwrap_or(null_mut());
-        let s = [s, client_session]
-            .into_iter()
-            .find(|s| !s.is_null())
-            .or_else(|| sessions_iter().next())
-            .unwrap_or(null_mut());
-        if s.is_null() || (*s).attached == 0 {
+        let client_session = c.and_then(|c| with_client(c, client_session)).flatten();
+        let Some(s) = s.or(client_session).or_else(|| live_session_ids().first().copied()) else {
+            return;
+        };
+        if with_session(s, |s| s.attached != 0) != Some(true) {
             return;
         }
-        let cfg_w = winlink_window((*s).curw_id());
+        let Some(curw) = session_curw_id(Some(s)) else { return };
+        let cfg_w = winlink_window(curw);
         if cfg_w.is_null() {
             return;
         }
