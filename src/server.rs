@@ -412,7 +412,7 @@ unsafe fn server_send_exit() {
 
         for c in clients_iter() {
             if (*c).flags.intersects(ClientFlag::SUSPENDED) {
-                server_client_lost(c);
+                server_client_lost((*c).id);
             } else {
                 (*c).flags |= ClientFlag::EXIT;
                 (*c).exit_type = ExitType::Shutdown;

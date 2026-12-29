@@ -387,7 +387,7 @@ unsafe fn tty_keys_answer(c: *mut Client, answer: Answer) {
                     });
                     // The background may make another theme.
                     if changed {
-                        server_client_update_theme_colours(c);
+                        server_client_update_theme_colours(c.as_ref());
                     }
                 }
                 // Programs that asked are told the theme again now that

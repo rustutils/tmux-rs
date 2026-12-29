@@ -311,9 +311,9 @@ pub unsafe fn window_client_do_detach(
             return;
         }
         match Away::of(key) {
-            Some(Away::Detach) => server_client_detach(c, MsgType::Detach),
-            Some(Away::Kill) => server_client_detach(c, MsgType::DetachKill),
-            Some(Away::Suspend) => server_client_suspend(c),
+            Some(Away::Detach) => server_client_detach(&mut *c, MsgType::Detach),
+            Some(Away::Kill) => server_client_detach(&mut *c, MsgType::DetachKill),
+            Some(Away::Suspend) => server_client_suspend(&mut *c),
             None => (),
         }
     }

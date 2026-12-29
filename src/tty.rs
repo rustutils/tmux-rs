@@ -370,7 +370,7 @@ fn tty_read_callback_fire(cid: ClientId) {
     unsafe {
         let Some(c) = client_from_id(cid) else { return };
         if !read {
-            server_client_lost(c);
+            server_client_lost(cid);
             return;
         }
         while tty_keys_next(c) != 0 {}

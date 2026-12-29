@@ -517,7 +517,7 @@ pub unsafe fn server_destroy_session(s: *mut Session) {
             (*c).session = None;
             clients_moved();
             (*c).last_session = None;
-            server_client_set_session(c, s_new);
+            server_client_set_session((*c).id, s_new);
             if s_new.is_null() {
                 (*c).flags |= ClientFlag::EXIT;
             }

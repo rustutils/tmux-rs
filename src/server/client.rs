@@ -30,7 +30,7 @@ use tmux_protocol::{MsgCommand, MsgType};
 use tmux_style::{RangeType, StyleRange};
 use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
 
-use crate::server::state::{server_state, with_client, with_client_mut};
+use crate::server::state::{live_client_ids, server_state, with_client, with_client_mut};
 use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
 use crate::cfg::{CFG_CLIENT, CFG_FINISHED, start_cfg};
@@ -762,16 +762,19 @@ pub unsafe fn server_client_create(fd: i32) -> *mut Client {
     }
 }
 
-/// Open client terminal if needed.
-pub unsafe fn server_client_open(c: *mut Client) -> Result<(), String> {
-    unsafe {
-        if (*c).flags.intersects(ClientFlag::CONTROL) {
-            return Ok(());
+/// Opens the terminal of client `id` if needed.
+///
+/// # Safety
+/// The global options must exist.
+pub unsafe fn server_client_open(id: ClientId) -> Result<(), String> {
+    let opened = with_client_mut(id, |c| {
+        if c.flags.intersects(ClientFlag::CONTROL) {
+            return Ok(false);
         }
 
         // Compare client ttyname against /dev/tty and the names of stdin, stdout and stderr,
         // and refuse to reuse the server's own tty as a client tty.
-        let tn_bytes: &[u8] = match (*c).ttyname.as_deref() {
+        let tn_bytes: &[u8] = match c.ttyname.as_deref() {
             Some(s) => s.as_bytes(),
             None => return Err("can't use ".to_string()),
         };
@@ -784,34 +787,39 @@ pub unsafe fn server_client_open(c: *mut Client) -> Result<(), String> {
             || is_tty_of(std::io::stdout().as_fd())
             || is_tty_of(std::io::stderr().as_fd());
         if conflict {
-            return Err(format!("can't use {}", (*c).ttyname.as_deref().unwrap_or("")));
+            return Err(format!("can't use {}", c.ttyname.as_deref().unwrap_or("")));
         }
 
-        if !(*c).flags.intersects(ClientFlag::TERMINAL) {
+        if !c.flags.intersects(ClientFlag::TERMINAL) {
             return Err("not a terminal".to_string());
         }
 
-        match tty_term_create(&mut *c) {
+        match tty_term_create(c) {
             Ok(term) => {
                 // The utf8 feature makes the client one with UTF-8.
                 if term.features().has_utf8() {
-                    (*c).flags |= ClientFlag::UTF8;
+                    c.flags |= ClientFlag::UTF8;
                 }
-                let utf8 = (*c).flags.intersects(ClientFlag::UTF8);
-                (*c).with_tty(|tty| tty_open(tty, term, utf8));
-                (*c).mouse.reset_drag();
+                let utf8 = c.flags.intersects(ClientFlag::UTF8);
+                c.with_tty(|tty| tty_open(tty, term, utf8));
+                c.mouse.reset_drag();
             }
             Err(cause) => {
-                (*c).with_tty(|tty| {
+                c.with_tty(|tty| {
                     tty.term = None;
                     tty_close(tty);
                 });
                 return Err(cause);
             }
         }
-        server_client_update_theme_colours(c);
-        Ok(())
+        Ok(true)
+    });
+    // The theme colours expand formats, which read the client.
+    if opened.transpose()? == Some(true) {
+        // SAFETY: the caller's.
+        with_client(id, |c| unsafe { server_client_update_theme_colours(Some(c)) });
     }
+    Ok(())
 }
 
 /// Works out the colours `c` draws theme colours in
@@ -823,29 +831,29 @@ pub unsafe fn server_client_open(c: *mut Client) -> Result<(), String> {
 /// terminal's own theme reports are not read yet (ENG-147).
 ///
 /// # Safety
-/// `c` must be null or a valid client.
-pub unsafe fn server_client_update_theme_colours(c: *mut Client) {
+/// The global options must exist.
+pub unsafe fn server_client_update_theme_colours(c: Option<&Client>) {
     unsafe {
-        if c.is_null() {
+        let Some(c) = c else {
             return;
-        }
+        };
 
         let option = options_get_number(GLOBAL_OPTIONS, "theme");
         if option == 1 {
-            (*c).set_theme_colours(ThemeColours::terminal());
+            c.set_theme_colours(ThemeColours::terminal());
             return;
         }
 
-        let mut ft = format_create(c.as_ref(), null_mut(), FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
-        format_defaults(&mut ft, c.as_ref(), None, None, None);
+        let mut ft = format_create(Some(c), null_mut(), FORMAT_NONE, FormatFlags::FORMAT_NOJOBS);
+        format_defaults(&mut ft, Some(c), None, None, None);
 
         // The theme the terminal reported, else the one its background
         // suggests.
         let light = match option {
             2 => true,
             3 => false,
-            _ => match (*c).theme {
-                colour::ClientTheme::Unknown => colour::colour_totheme(Colour::from_raw((*c).tty_bg())) == colour::ClientTheme::Light,
+            _ => match c.theme {
+                colour::ClientTheme::Unknown => colour::colour_totheme(Colour::from_raw(c.tty_bg())) == colour::ClientTheme::Light,
                 theme => theme == colour::ClientTheme::Light,
             },
         };
@@ -861,8 +869,7 @@ pub unsafe fn server_client_update_theme_colours(c: *mut Client) {
                 *colour = parsed.raw();
             }
         }
-        (*c).set_theme_colours(colours);
-
+        c.set_theme_colours(colours);
     }
 }
 
@@ -873,59 +880,68 @@ pub unsafe fn server_client_update_theme_colours(c: *mut Client) {
 /// until they come (`server_client_report_theme`).
 ///
 /// # Safety
-/// `c` must be a valid client.
-unsafe fn server_client_report_theme(c: *mut Client, theme: colour::ClientTheme) {
+/// The global options must exist.
+unsafe fn server_client_report_theme(id: ClientId, theme: colour::ClientTheme) {
     unsafe {
-        let old = (*c).theme;
-        (*c).theme = theme;
-        (*c).with_tty(|tty| tty.theme = theme);
+        let Some(old) = with_client_mut(id, |c| {
+            c.with_tty(|tty| tty.theme = theme);
+            mem::replace(&mut c.theme, theme)
+        }) else {
+            return;
+        };
         if theme == colour::ClientTheme::Light {
-            events_fire_client("client-light-theme", (*c).id);
+            events_fire_client("client-light-theme", id);
         } else {
-            events_fire_client("client-dark-theme", (*c).id);
+            events_fire_client("client-dark-theme", id);
         }
 
-        if (*c).theme != old {
-            server_client_update_theme_colours(c);
-            (*c).with_tty(|tty| {
-                if tty.flags.intersects(TtyFlags::TTY_OPENED) {
-                    tty_invalidate(tty);
-                }
+        if theme != old {
+            with_client(id, |c| server_client_update_theme_colours(Some(c)));
+            with_client_mut(id, |c| {
+                c.with_tty(|tty| {
+                    if tty.flags.intersects(TtyFlags::TTY_OPENED) {
+                        tty_invalidate(tty);
+                    }
+                });
+                server_redraw_client(c);
             });
-            server_redraw_client(&mut *c);
         }
 
-        (*c).with_tty(|tty| tty_repeat_requests(tty, true));
+        with_client(id, |c| c.with_tty(|tty| tty_repeat_requests(tty, true)));
     }
 }
 
-/// Lost an attached client.
-pub unsafe fn server_client_attached_lost(c: *mut Client) {
+/// Lost the attached client `id`: a window it was the latest client of
+/// gets the most recently active of the clients that still show it.
+pub unsafe fn server_client_attached_lost(id: ClientId) {
     unsafe {
-        log_debug!("lost attached client {:p}", c);
+        log_debug!("lost attached client {:?}", id);
 
         // By this point the session in the client has been cleared so walk all
         // windows to find any with this client as the latest.
         for w in windows_iter() {
-            if (*w).latest != Some((*c).id) {
+            if (*w).latest != Some(id) {
                 continue;
             }
 
-            let mut found: *mut Client = null_mut();
-            for loop_ in clients_iter() {
-                let s = client_get_session(&*loop_);
-                if loop_ == c || s.is_null() || winlink_window((*s).curw_id()) != w {
+            let mut found: Option<(ClientId, Timestamp)> = None;
+            for loop_ in live_client_ids() {
+                if loop_ == id {
                     continue;
                 }
-                if found.is_null()
-                    || (*loop_).activity_time
-                        > (*found).activity_time
-                {
-                    found = loop_;
+                let shown = with_client(loop_, |c| {
+                    let s = client_get_session(c);
+                    (!s.is_null() && winlink_window((*s).curw_id()) == w).then_some(c.activity_time)
+                });
+                let Some(Some(time)) = shown else {
+                    continue;
+                };
+                if found.is_none_or(|(_, latest)| time > latest) {
+                    found = Some((loop_, time));
                 }
             }
-            if !found.is_null() {
-                server_client_update_latest((*found).id);
+            if let Some((found, _)) = found {
+                server_client_update_latest(found);
             }
         }
     }
@@ -971,20 +987,29 @@ pub unsafe fn client_get_last_session(c: &Client) -> *mut Session {
     }
 }
 
-/// Set client session.
-pub unsafe fn server_client_set_session(c: *mut Client, s: *mut Session) {
+/// Sets the session of client `id` to `s`, or to none when it is null.
+/// The client is borrowed only while its own fields change: the focus,
+/// size and activity updates reach other clients.
+///
+/// # Safety
+/// `s` must be null or a valid session with a current window.
+pub unsafe fn server_client_set_session(id: ClientId, s: *mut Session) {
     unsafe {
         let new_id = if s.is_null() { None } else { Some(SessionId((*s).id)) };
-        let old = client_get_session(&*c);
-
-        if !s.is_null() && (*c).session.is_some() && (*c).session != new_id {
-            (*c).last_session = (*c).session;
-        } else if s.is_null() {
-            (*c).last_session = None;
-        }
-        (*c).session = new_id;
+        let Some(old) = with_client_mut(id, |c| {
+            let old = client_get_session(c);
+            if !s.is_null() && c.session.is_some() && c.session != new_id {
+                c.last_session = c.session;
+            } else if s.is_null() {
+                c.last_session = None;
+            }
+            c.session = new_id;
+            c.flags |= ClientFlag::FOCUSED;
+            old
+        }) else {
+            return;
+        };
         clients_moved();
-        (*c).flags |= ClientFlag::FOCUSED;
 
         if !old.is_null() && !(*old).curw().is_none() {
             window_update_focus(winlink_window((*old).curw_id()));
@@ -992,7 +1017,7 @@ pub unsafe fn server_client_set_session(c: *mut Client, s: *mut Session) {
         if !s.is_null() {
             // The latest client first, so window-size latest sizes the
             // window for it (also when only the session of a group changes).
-            (*winlink_window((*s).curw_id())).latest = client_to_id(c);
+            (*winlink_window((*s).curw_id())).latest = Some(id);
             recalculate_sizes();
             window_update_focus(winlink_window((*s).curw_id()));
             session_update_activity(s, None);
@@ -1000,10 +1025,10 @@ pub unsafe fn server_client_set_session(c: *mut Client, s: *mut Session) {
             (*s).last_attached_time = Timestamp::now();
             winlink_remove_flags((*s).curw_id().expect("current window"), WINLINK_ALERTFLAGS);
             alerts_check_session(&*s);
-            tty_update_client_offset(&mut *c);
-            status_timer_start((*c).id);
-            server_client_fire_session_changed((*c).id, old);
-            server_redraw_client(&mut *c);
+            with_client_mut(id, |c| tty_update_client_offset(c));
+            status_timer_start(id);
+            server_client_fire_session_changed(id, old);
+            with_client_mut(id, server_redraw_client);
         }
 
         server_check_unattached();
@@ -1052,86 +1077,94 @@ unsafe fn server_client_fire_resized(id: ClientId, old_sx: u32, old_sy: u32) {
     }
 }
 
-/// Lost a client.
-pub unsafe fn server_client_lost(c: *mut Client) {
+/// Lost the client `id`: it is marked dead, what it held is let go and it
+/// is freed once nothing waits on it. The client is borrowed per step,
+/// as its overlay, files, queue and events run code that reaches clients.
+pub unsafe fn server_client_lost(id: ClientId) {
     unsafe {
         // New sessions no longer take a lost client's directory while the
         // configuration loads (3.8).
-        if CFG_CLIENT == Some((*c).id) {
+        if CFG_CLIENT == Some(id) {
             CFG_CLIENT = None;
         }
-        (*c).flags |= ClientFlag::DEAD;
+        if with_client_mut(id, |c| c.flags |= ClientFlag::DEAD).is_none() {
+            return;
+        }
 
-        server_client_clear_overlay((*c).id);
-        status_prompt_clear(&mut *c);
-        status_message_clear(&mut *c);
+        server_client_clear_overlay(id);
+        with_client_mut(id, |c| {
+            status_prompt_clear(c);
+            status_message_clear(c);
+        });
 
-        file_client_lost((*c).id);
-        (*c).windows.clear();
+        file_client_lost(id);
+        with_client_mut(id, |c| c.windows.clear());
 
-        log_debug!("lost client {:p} ({:?})", c, (*c).id);
+        log_debug!("lost client {:?}", id);
 
         // Let commands waiting in wait-for go, so they and the client are
         // freed instead of waiting forever.
-        crate::wait_channel::wait_for_client_lost((*c).id);
-        cmdq_next(c);
-
-        if (*c).flags.intersects(ClientFlag::ATTACHED) {
-            server_client_attached_lost(c);
-            events_fire_client("client-detached", (*c).id);
-        }
-        let name: &str = &(*c).name;
-        if !name.is_empty() && (*c).flags.intersects(ClientFlag::CONTROL | ClientFlag::TERMINAL) {
-            events_fire_client("client-closed", (*c).id);
+        crate::wait_channel::wait_for_client_lost(id);
+        if let Some(c) = client_from_id(id) {
+            cmdq_next(c);
         }
 
-        if (*c).flags.intersects(ClientFlag::CONTROL) {
-            control_stop(&mut *c);
+        let Some((attached, closed)) = with_client(id, |c| {
+            let closed = !c.name.is_empty() && c.flags.intersects(ClientFlag::CONTROL | ClientFlag::TERMINAL);
+            (c.flags.intersects(ClientFlag::ATTACHED), closed)
+        }) else {
+            return;
+        };
+        if attached {
+            server_client_attached_lost(id);
+            events_fire_client("client-detached", id);
         }
-        if (*c).flags.intersects(ClientFlag::TERMINAL) {
-            (*c).with_tty(tty_free);
+        if closed {
+            events_fire_client("client-closed", id);
         }
-        // Note: ttyname, term_name, title and path are Option<String> and are
-        // dropped automatically when the client is dropped in
-        // server_client_free. Calling drop_in_place here would double-free.
 
-        // term_type is Option<String>, dropped automatically by Box drop.
-        (*c).term_caps = Vec::new();
+        let peer = with_client_mut(id, |c| {
+            if c.flags.intersects(ClientFlag::CONTROL) {
+                control_stop(c);
+            }
+            if c.flags.intersects(ClientFlag::TERMINAL) {
+                c.with_tty(tty_free);
+            }
+            c.term_caps = Vec::new();
 
-        status_free(&mut *c);
-        input_cancel_requests(&mut *c);
+            status_free(c);
+            input_cancel_requests(c);
 
-        // `cwd` is `Option<PathBuf>`, dropped automatically by Box drop.
+            c.repeat_timer = None;
+            c.click_timer = None;
+            c.exit_timer = None;
 
-        (*c).repeat_timer = None;
-        (*c).click_timer = None;
-        (*c).exit_timer = None;
+            // The message stays in client.status until the client is dropped.
+            c.message_timer = None;
 
-        // The message stays in client.status until the client is dropped.
-        (*c).message_timer = None;
+            // As prompt_free in 3.8: the prompt goes, and the command that
+            // waits for its answers.
+            c.prompt = None;
+            c.prompt_wait = None;
 
-        // As prompt_free in 3.8: the prompt goes, and the command that
-        // waits for its answers.
-        (*c).prompt = None;
-        (*c).prompt_wait = None;
+            format_lost_client(c);
 
-        format_lost_client(&mut *c);
-        // environ: Box<Environ> dropped automatically by registry removal
-
-        proc_remove_peer((*c).peer);
-        (*c).peer = PeerId::default();
-
-        if (*c).out_fd != -1 {
-            libc::close((*c).out_fd);
+            if c.out_fd != -1 {
+                libc::close(c.out_fd);
+            }
+            // A control client's fd is the client's; a terminal client's is
+            // its tty's, closed as it lets it go.
+            if c.fd != -1 {
+                libc::close(c.fd);
+                c.fd = -1;
+            }
+            c.with_tty(|tty| tty.fd = None);
+            mem::take(&mut c.peer)
+        });
+        if let Some(peer) = peer {
+            proc_remove_peer(peer);
         }
-        // A control client's fd is the client's; a terminal client's is
-        // its tty's, closed as it lets it go.
-        if (*c).fd != -1 {
-            libc::close((*c).fd);
-            (*c).fd = -1;
-        }
-        (*c).with_tty(|tty| tty.fd = None);
-        server_client_free_when_done(&*c);
+        with_client(id, |c| server_client_free_when_done(c));
 
         server_add_accept(0); /* may be more file descriptors now */
 
@@ -1214,34 +1247,34 @@ unsafe fn server_client_free_deferred(cid: ClientId) {
 }
 
 /// Suspend a client.
-pub unsafe fn server_client_suspend(c: *mut Client) {
+pub unsafe fn server_client_suspend(c: &mut Client) {
     unsafe {
-        let s: *mut Session = client_get_session(&*c);
+        let s: *mut Session = client_get_session(c);
 
-        if s.is_null() || (*c).flags.intersects(CLIENT_UNATTACHEDFLAGS) {
+        if s.is_null() || c.flags.intersects(CLIENT_UNATTACHEDFLAGS) {
             return;
         }
 
-        (*c).with_tty(tty_stop_tty);
-        (*c).flags |= ClientFlag::SUSPENDED;
-        proc_send((*c).peer, MsgType::Suspend, -1, null_mut(), 0);
+        c.with_tty(tty_stop_tty);
+        c.flags |= ClientFlag::SUSPENDED;
+        proc_send(c.peer, MsgType::Suspend, -1, null_mut(), 0);
     }
 }
 
 /// Detach a client.
-pub unsafe fn server_client_detach(c: *mut Client, msgtype: MsgType) {
+pub unsafe fn server_client_detach(c: &mut Client, msgtype: MsgType) {
     unsafe {
-        let s = client_get_session(&*c);
+        let s = client_get_session(c);
 
-        if s.is_null() || (*c).flags.intersects(CLIENT_NODETACHFLAGS) {
+        if s.is_null() || c.flags.intersects(CLIENT_NODETACHFLAGS) {
             return;
         }
 
-        (*c).flags |= ClientFlag::EXIT;
+        c.flags |= ClientFlag::EXIT;
 
-        (*c).exit_type = ExitType::Detach;
-        (*c).exit_msgtype = msgtype;
-        (*c).exit_session = Some((*s).name.to_string());
+        c.exit_type = ExitType::Detach;
+        c.exit_msgtype = msgtype;
+        c.exit_session = Some((*s).name.to_string());
     }
 }
 
@@ -1800,11 +1833,11 @@ unsafe fn server_client_handle_key0(
         // Theme reports are handled before overlays, so they work also
         // when a popup is open.
         if event.key == Keyc::ReportLightTheme as KeyCode {
-            server_client_report_theme(c, colour::ClientTheme::Light);
+            server_client_report_theme((*c).id, colour::ClientTheme::Light);
             return None;
         }
         if event.key == Keyc::ReportDarkTheme as KeyCode {
-            server_client_report_theme(c, colour::ClientTheme::Dark);
+            server_client_report_theme((*c).id, colour::ClientTheme::Dark);
             return None;
         }
 
@@ -2383,7 +2416,7 @@ unsafe fn server_client_exit_timer_fire(cid: ClientId) {
         }
         if (*c).flags.intersects(ClientFlag::EXITED) {
             log_debug!("client {:?} took too long to exit", cid);
-            server_client_lost(c);
+            server_client_lost((*c).id);
         } else if (*c).flags.intersects(ClientFlag::EXIT) {
             log_debug!("client {:?} took too long to flush", cid);
             server_client_check_exit(c, true);
@@ -2670,7 +2703,7 @@ pub unsafe fn server_client_dispatch(msg: Option<&mut Message<'_>>, c: *mut Clie
         }
 
         let Some(msg) = msg else {
-            server_client_lost(c);
+            server_client_lost((*c).id);
             return;
         };
 
@@ -2734,7 +2767,7 @@ unsafe fn server_client_dispatch_message(c: *mut Client, msg: &mut Message<'_>) 
                 if datalen != 0 {
                     return -1;
                 }
-                server_client_set_session(c, null_mut());
+                server_client_set_session((*c).id, null_mut());
                 recalculate_sizes();
                 (*c).with_tty(tty_close);
                 proc_send((*c).peer, MsgType::Exited, -1, null_mut(), 0);

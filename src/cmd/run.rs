@@ -1104,7 +1104,7 @@ unsafe fn cmd_apply_effects(
                 CmdEffect::DetachClient { client, kill } => {
                     if let Some(c) = client_from_id(client) {
                         let msgtype = if kill { MsgType::DetachKill } else { MsgType::Detach };
-                        server_client_detach(c, msgtype);
+                        server_client_detach(&mut *c, msgtype);
                     }
                 }
                 CmdEffect::ExecClient { client, command } => {
@@ -1227,7 +1227,7 @@ unsafe fn cmd_apply_effects(
                 }
                 CmdEffect::SuspendClient(client) => {
                     if let Some(c) = client_from_id(client) {
-                        server_client_suspend(c);
+                        server_client_suspend(&mut *c);
                     }
                 }
             }

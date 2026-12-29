@@ -53,7 +53,7 @@ pub unsafe fn options_push_changes(name: &str) {
 
         if name == "theme" || name.starts_with("dark-theme-") || name.starts_with("light-theme-") {
             for c in clients_iter() {
-                server_client_update_theme_colours(c);
+                server_client_update_theme_colours(c.as_ref());
                 if (*c).tty_flags().intersects(TtyFlags::TTY_OPENED) {
                     (*c).with_tty(tty_invalidate);
                 }

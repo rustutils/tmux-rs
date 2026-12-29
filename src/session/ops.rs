@@ -207,7 +207,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
         // Open the terminal if necessary.
         if !detached
             && !already_attached
-            && let Err(cause) = server_client_open(c)
+            && let Err(cause) = server_client_open((*c).id)
         {
             return Err(format!("open terminal failed: {cause}").into());
         }
@@ -280,7 +280,7 @@ unsafe fn new_session(item: *mut CmdqItem, op: NewSession) -> Result<(), ByteTex
             } else if !client_get_session(&*c).is_null() {
                 (*c).last_session = (*c).session;
             }
-            server_client_set_session(c, s);
+            server_client_set_session((*c).id, s);
             if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
                 server_client_set_key_table(&mut *c, None);
             }
@@ -360,7 +360,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
 
         (*c).last_session = (*c).session;
         let attached = !client_get_session(&*c).is_null();
-        if !attached && let Err(cause) = server_client_open(c) {
+        if !attached && let Err(cause) = server_client_open((*c).id) {
             return Err(format!("open terminal failed: {cause}"));
         }
         let msgtype = match op.detach {
@@ -373,7 +373,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
                 if client_get_session(&*c_loop) != s || c == c_loop {
                     continue;
                 }
-                server_client_detach(c_loop, msgtype);
+                server_client_detach(&mut *c_loop, msgtype);
             }
         }
         // A read-only client leaves the session's environment alone.
@@ -381,7 +381,7 @@ unsafe fn attach_client(item: *mut CmdqItem, op: Attach) -> Result<(), String> {
             environ_update((*s).options, &(*c).environ, Rc::make_mut(&mut (*s).environ));
         }
 
-        server_client_set_session(c, s);
+        server_client_set_session((*c).id, s);
         if attached {
             if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
                 server_client_set_key_table(&mut *c, None);
@@ -499,7 +499,7 @@ unsafe fn switch_client(item: *mut CmdqItem, op: SwitchClient) -> Result<(), Str
             environ_update((*s).options, &(*tc).environ, Rc::make_mut(&mut (*s).environ));
         }
 
-        server_client_set_session(tc, s);
+        server_client_set_session((*tc).id, s);
         if !cmdq_get_flags(item).intersects(CmdqStateFlags::CMDQ_STATE_REPEAT) {
             server_client_set_key_table(&mut *tc, None);
         }
