@@ -151,7 +151,7 @@ impl TargetSink {
             // move the cursor); for other panes, always use it, since the
             // cursor will have to move.
             let shown = self.wp.and_then(|id| {
-                with_pane(id, |wp| (wp.window, std::ptr::eq(wp.active_screen(), wp.term.base.as_ptr())))
+                with_pane(id, |wp| (wp.window, wp.shows_base()))
             });
             let (overlay, sync) = match (self.wp, shown) {
                 (Some(id), Some((w, base))) => (false, sync || w.and_then(window_active) != Some(id) || !base),

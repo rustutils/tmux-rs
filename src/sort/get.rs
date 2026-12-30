@@ -106,9 +106,10 @@ pub unsafe fn sort_get_panes_window(w: WindowId, criteria: &SortCriteria) -> Vec
                 size: u64::from(wp.sx) * u64::from(wp.sy),
                 index,
                 z,
-                // SAFETY: the screen a pane shows is valid while the
-                // pane is borrowed.
-                title: unsafe { (*wp.active_screen()).title.to_string_lossy().into_owned() },
+                // The title of the screen the pane shows, as in 3.8. A
+                // mode's screen has none, so a mode that is busy (tree
+                // mode sorts its own pane) gives the same.
+                title: wp.active_screen().map(|s| s.title.to_string_lossy().into_owned()).unwrap_or_default(),
             })?;
             Some((key, id))
         })

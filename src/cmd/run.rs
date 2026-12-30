@@ -100,7 +100,7 @@ use crate::libc::{
     getpwnam, getuid, glob_paths, strerror,
 };
 use crate::links::{Winlink, WinlinkId};
-use crate::modes::copy::{window_copy_add, window_copy_get_screen, window_copy_view_mode};
+use crate::modes::copy::{window_copy_add, window_copy_with_screen, window_copy_view_mode};
 use crate::modes::ops::mode_op_apply;
 use crate::options::access::ServerOptions;
 use crate::options::{option_id, options_get_number_id, options_push_changes};
@@ -296,7 +296,7 @@ unsafe fn cmd_ctx_parts(item: *mut CmdqItem) -> CmdCtxParts {
                 id,
                 exited,
                 input_off: wp.flags.intersects(WindowPaneFlags::PANE_INPUTOFF),
-                bracket_paste: (*wp.active_screen()).mode.intersects(ModeFlag::MODE_BRACKETPASTE),
+                bracket_paste: wp.active_screen().is_some_and(|s| s.mode.intersects(ModeFlag::MODE_BRACKETPASTE)),
                 mode: wp.mode().map(|wme| PaneMode {
                     name: wme.mode.name,
                     has_command: wme.mode.commands,
@@ -559,17 +559,19 @@ impl CmdHost for ItemHost {
             };
             Some(capture(grid, sx, request, links))
         };
+        let mut from = Some(from);
         let mode = match request.screen {
-            // SAFETY: the mode is taken out of its entry only to ask
-            // for its screen.
-            CaptureScreen::Mode => unsafe { window_copy_get_screen(pane) },
+            // SAFETY: the mode is taken out of its entry only to read
+            // its screen.
+            CaptureScreen::Mode => unsafe {
+                window_copy_with_screen(pane, |s| (from.take().expect("first call"))(s))
+            },
             CaptureScreen::Base | CaptureScreen::Alternate => None,
         };
-        match mode {
-            // SAFETY: a copy mode's screen lives as long as the mode,
-            // and nothing else runs while it is borrowed.
-            Some(s) => from(unsafe { &mut *s }),
-            None => from(&mut base.borrow_mut()),
+        match (mode, from) {
+            (Some(captured), _) => captured,
+            (None, Some(from)) => from(&mut base.borrow_mut()),
+            (None, None) => None,
         }
     }
 

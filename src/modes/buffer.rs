@@ -279,7 +279,7 @@ unsafe fn window_buffer_update(mode: &ChooseMode<Buffers, Line>) {
 
 /// The editor's waiting box over the mode (`window_buffer_draw_waiting`).
 unsafe fn window_buffer_draw_waiting(mode: &BufferMode) {
-    unsafe { spawn::spawn_draw_editor_waiting(&mut *mode.screen(), mode.data().editor) }
+    spawn::spawn_draw_editor_waiting(&mut mode.screen_mut(), mode.data().editor);
 }
 
 unsafe fn window_buffer_do_delete(

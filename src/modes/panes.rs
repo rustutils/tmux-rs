@@ -33,6 +33,7 @@ use tmux_event::{TimerHandle, timer_add};
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_utf8::utf8_set;
 
+use crate::window::mode::{ScreenMut, ScreenRef};
 use crate::cmd::cmd_mouse_at;
 use crate::cmd::mode_op::PanesStart;
 use crate::cmd::queue::{cmdq_append, cmdq_get_command, cmdq_get_error};
@@ -477,8 +478,12 @@ unsafe fn panes_target(data: &PanesData, key: KeyCode, m: Option<&MouseEvent>) -
 }
 
 impl WindowModeImpl for PanesData {
-    fn screen(&mut self) -> *mut Screen {
-        &raw mut self.screen
+    fn screen(&self) -> Option<ScreenRef<'_>> {
+        Some(ScreenRef::Plain(&self.screen))
+    }
+
+    fn screen_mut(&mut self) -> Option<ScreenMut<'_>> {
+        Some(ScreenMut::Plain(&mut self.screen))
     }
 
     /// The pane's size changed: the map is drawn again

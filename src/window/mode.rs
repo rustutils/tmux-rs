@@ -9,7 +9,8 @@
 //! reaches for that same mode finds it busy and skips it.
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell, RefMut};
+use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::arguments::Args;
@@ -108,12 +109,59 @@ impl<T: Any> AsAny for T {
     }
 }
 
+/// A screen lent to read: one its owner holds directly, or one borrowed
+/// from a cell for as long as this lives.
+pub enum ScreenRef<'a> {
+    Plain(&'a Screen),
+    Cell(Ref<'a, Screen>),
+}
+
+impl Deref for ScreenRef<'_> {
+    type Target = Screen;
+
+    fn deref(&self) -> &Screen {
+        match self {
+            Self::Plain(s) => s,
+            Self::Cell(s) => s,
+        }
+    }
+}
+
+/// A screen lent to change, as [`ScreenRef`] is to read.
+pub enum ScreenMut<'a> {
+    Plain(&'a mut Screen),
+    Cell(RefMut<'a, Screen>),
+}
+
+impl Deref for ScreenMut<'_> {
+    type Target = Screen;
+
+    fn deref(&self) -> &Screen {
+        match self {
+            Self::Plain(s) => s,
+            Self::Cell(s) => s,
+        }
+    }
+}
+
+impl DerefMut for ScreenMut<'_> {
+    fn deref_mut(&mut self) -> &mut Screen {
+        match self {
+            Self::Plain(s) => s,
+            Self::Cell(s) => s,
+        }
+    }
+}
+
 /// A mode a pane is in. Each method is called with the mode taken out
 /// of its entry (see the module), and the mode is dropped when it ends.
 pub trait WindowModeImpl: AsAny {
-    /// The screen the pane shows while it is in the mode. It must stay
-    /// where it is for as long as the mode lives.
-    fn screen(&mut self) -> *mut Screen;
+    /// The screen the pane shows while it is in the mode. None while
+    /// the mode holds it to change it.
+    fn screen(&self) -> Option<ScreenRef<'_>>;
+
+    /// The mode's screen, to change it. None while the mode holds it.
+    fn screen_mut(&mut self) -> Option<ScreenMut<'_>>;
 
     /// The pane changed size.
     ///
@@ -198,12 +246,11 @@ pub struct WindowModeEntry {
     /// started.
     pub imp: Option<Box<dyn WindowModeImpl>>,
 
-    /// The screen of the mode, which the pane shows while the mode is
-    /// first (`WindowPane::active_screen`); null until it started. It
-    /// points into the mode's Box, so it stays valid while the mode is
-    /// out of the entry running one of its methods, which is why the
-    /// entry keeps it rather than asking the mode.
-    pub screen: *mut Screen,
+    /// Whether the mode has started: the pane shows the screen of its
+    /// first mode that has (`WindowPane::active_screen`). The screen is
+    /// the mode's, so it cannot be read while the mode is out of the
+    /// entry running one of its methods.
+    pub started: bool,
     pub prefix: u32,
     /// -k: the pane is killed when the mode exits (3.8).
     pub kill: bool,
@@ -223,22 +270,20 @@ impl WindowModeEntry {
     }
 }
 
-/// Puts a mode back in its entry after it ran, with the screen it shows
-/// when it has just started. Gives the mode back when its entry is gone
+/// Puts a mode back in its entry after it ran, and marks the entry as
+/// `started` when it has just started. Gives the mode back when its entry is gone
 /// or holds a mode again, so the caller drops it with nothing borrowed.
 fn window_mode_put_back(
     ctx: &ModeCtx,
     imp: Box<dyn WindowModeImpl>,
-    screen: Option<*mut Screen>,
+    started: bool,
 ) -> Option<Box<dyn WindowModeImpl>> {
     let mut imp = Some(imp);
     with_pane_mut(ctx.wp, |wp| {
         if let Some(wme) = wp.mode_by_id(ctx.id)
             && wme.imp.is_none()
         {
-            if let Some(screen) = screen {
-                wme.screen = screen;
-            }
+            wme.started |= started;
             wme.imp = imp.take();
         }
     });
@@ -260,10 +305,9 @@ pub unsafe fn window_mode_start(
     unsafe {
         let entry = with_pane_mut(wp, |wp| wp.mode_by_id(id).map(|wme| (wme.ctx(), wme.mode, wme.start.take())));
         let Some((ctx, mode, start)) = entry.flatten() else { return false };
-        let Some(mut imp) = (mode.init)(&ctx, ModeStart { fs, args, start }) else { return false };
+        let Some(imp) = (mode.init)(&ctx, ModeStart { fs, args, start }) else { return false };
         // Starting may have changed the pane's modes.
-        let screen = imp.screen();
-        if window_mode_put_back(&ctx, imp, Some(screen)).is_some() {
+        if window_mode_put_back(&ctx, imp, true).is_some() {
             return false;
         }
         // A zoom in the init resized the pane before the mode was in its
@@ -335,7 +379,7 @@ pub unsafe fn window_mode_run<R>(
         let result = f(&mut *imp, &ctx);
         // The mode may have ended, and its pane gone, while it ran: then
         // the mode is dropped here.
-        match window_mode_put_back(&ctx, imp, None) {
+        match window_mode_put_back(&ctx, imp, false) {
             None => window_mode_resize_pending(ctx),
             Some(imp) => {
                 drop(imp);

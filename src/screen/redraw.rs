@@ -329,7 +329,10 @@ unsafe fn redraw_draw_pane_span(d: &DrawCtx, c: &Client, span: &Span, x: u32, y:
         // The pane is read while its line is drawn. Drawing reaches the
         // client's terminal and no pane.
         with_pane(wp, |wp| {
-            let s = &*wp.active_screen();
+            let Some(shown) = wp.active_screen() else {
+                return;
+            };
+            let s = &*shown;
             let style = out::OutStyle {
                 dim,
                 ..tty_style_of(s, &defaults, Some(&wp.term.palette))

@@ -24,6 +24,7 @@ use tmux_event::Evbuffer;
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
 use tmux_types::Colour;
 
+use crate::tty::ScreenState;
 use crate::colour::{ColourPalette, colour_palette_from_option, colour_palette_init};
 use crate::environ::Environ;
 use crate::format::{FormatTree, format_create_defaults};
@@ -126,13 +127,13 @@ impl PopupData {
         Some(self.geo.origin())
     }
 
-    /// The screen whose mode the terminal takes while the popup is open,
-    /// with the cursor's place on the terminal (`popup_mode_cb`). The
-    /// screen is valid while the popup is open.
-    pub fn mode_screen(&self) -> (*const Screen, u32, u32) {
+    /// What the terminal takes from the popup's screen while the popup
+    /// is open, with the cursor's place on the terminal
+    /// (`popup_mode_cb`).
+    pub fn mode_screen(&self) -> (ScreenState, u32, u32) {
         let (x, y) = self.geo.origin();
-        let s = self.s.borrow();
-        (self.s.as_ptr().cast_const(), x + s.cx, y + s.cy)
+        let s = ScreenState::of(&self.s.borrow());
+        (s, x + s.cx, y + s.cy)
     }
 
     /// Looks at the popup's styles again, from the options of the client's

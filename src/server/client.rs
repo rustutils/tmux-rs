@@ -30,6 +30,7 @@ use tmux_protocol::{MsgCommand, MsgType};
 use tmux_style::{RangeType, StyleRange};
 use tmux_types::{COLOUR_THEME_TABLE, Colour, ThemeColours};
 
+use crate::tty::ScreenState;
 use crate::server::state::{client_log_name, each_client, each_client_mut, live_client_ids, live_pane_ids, live_window_ids, pane_exists, server_state, session_exists, with_client, with_client_mut, with_client_opt, with_pane, with_pane_mut, with_session, with_session_mut, with_window, with_window_mut};
 use crate::alerts::alerts_check_session;
 use crate::arguments::args_from_vector;
@@ -131,7 +132,7 @@ use crate::window::names::check_window_name;
 use crate::window::resize::{recalculate_size, recalculate_sizes, resize_window};
 use crate::window::size::WindowSizeOption;
 use crate::window::mode::window_pane_mode_run;
-use crate::window::{PaneId, WindowId, WindowPane, WindowPaneFlags, pane_clear_flags, pane_fd, pane_flags, pane_geometry, pane_has_flags, pane_options, pane_screen, pane_window_id, window_active, window_get_pane_status, window_options, window_pane_arm_read, window_pane_find_by_id, window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_ids, window_pane_is_floating, window_pane_key, window_pane_paste, window_pane_send_resize, window_pane_send_theme_update, window_pane_visible, window_panes, window_redraw_active_switch, window_set_active_pane, window_update_focus, window_winlinks, winlink_find_by_index, winlink_remove_flags, winlink_window_id};
+use crate::window::{PaneId, WindowId, WindowPaneFlags, pane_clear_flags, pane_fd, pane_flags, pane_geometry, pane_has_flags, pane_options, pane_screen, pane_window_id, window_active, window_get_pane_status, window_options, window_pane_arm_read, window_pane_find_by_id, window_pane_get_pane_lines, window_pane_get_pane_status, window_pane_ids, window_pane_is_floating, window_pane_key, window_pane_paste, window_pane_send_resize, window_pane_send_theme_update, window_pane_visible, window_panes, window_redraw_active_switch, window_set_active_pane, window_update_focus, window_winlinks, winlink_find_by_index, winlink_remove_flags, winlink_window_id};
 use crate::{colour, libc, tty};
 
 pub mod keys;
@@ -2194,7 +2195,7 @@ pub unsafe fn server_client_reset_state(c: &Client) {
     unsafe {
         let w = winlink_window_id(session_curw_id(client_session(c)));
         let wp = server_client_get_pane(c);
-        let mut s: *const Screen = null();
+        let mut s: Option<ScreenState> = None;
         let oo = session_options(client_session(c)).unwrap_or(GLOBAL_S_OPTIONS);
         let mut mode = ModeFlag::empty();
         let mut pane_mode = ModeFlag::empty();
@@ -2215,23 +2216,21 @@ pub unsafe fn server_client_reset_state(c: &Client) {
         let menu = window_menu(w);
         if c.overlay.is_some() {
             if let Some((os, ox_, oy_)) = crate::overlay::overlay_mode(c) {
-                (s, cx, cy) = (os, ox_, oy_);
+                (s, cx, cy) = (Some(os), ox_, oy_);
             }
         } else if let Some(md) = &menu {
-            (cx, cy) = md.borrow().state.cursor();
-            // The menu's screen, which `menu` keeps for the rest of
-            // this function.
-            s = &raw const (*md.as_ptr()).s;
+            let md = md.borrow();
+            (cx, cy) = md.state.cursor();
+            s = Some(ScreenState::of(&md.s));
         } else if c.prompt.is_none() {
-            // The screen the pane shows: the pane keeps it while the
-            // client is drawn.
-            s = wp.and_then(|wp| with_pane(wp, WindowPane::active_screen)).unwrap_or(null());
+            // The screen the pane shows.
+            s = wp.and_then(|wp| with_pane(wp, |wp| wp.active_screen().map(|s| ScreenState::of(&s)))).flatten();
         } else {
             // The prompt's screen, whose cursor style the prompt set.
-            s = c.status.active();
+            s = Some(ScreenState::of(c.status.active()));
         }
-        if !s.is_null() {
-            mode = (*s).mode;
+        if let Some(s) = &s {
+            mode = s.mode;
         }
         if log_get_level() != 0 {
             // log_debug( "%s: client %s mode %s", function_name!(), c.name, screen_mode_to_string(mode),);
@@ -2264,14 +2263,16 @@ pub unsafe fn server_client_reset_state(c: &Client) {
             if shown {
                 mode |= ModeFlag::MODE_CURSOR;
             }
-        } else if c.overlay.is_none() {
+        } else if c.overlay.is_none()
+            && let Some(s) = &s
+        {
             cursor = 0;
-            pane_mode = (*s).mode;
+            pane_mode = s.mode;
             let ClientView { ox, oy, sx, sy, .. } = c.view;
             // Signed as in C.
             let (xoff, yoff, ..) = wp.and_then(pane_geometry).unwrap_or_default();
-            let x = xoff.wrapping_add((*s).cx as i32);
-            let y = yoff.wrapping_add((*s).cy as i32);
+            let x = xoff.wrapping_add(s.cx as i32);
+            let y = yoff.wrapping_add(s.cy as i32);
             if x >= ox as i32 && x <= ox as i32 + sx as i32 && y >= oy as i32 && y <= oy as i32 + sy as i32 {
                 cursor = 1;
 
@@ -2290,7 +2291,7 @@ pub unsafe fn server_client_reset_state(c: &Client) {
         // the cursor where and how the terminal has it.
         let sync = pane_mode.intersects(ModeFlag::MODE_SYNC);
         if sync {
-            s = null();
+            s = None;
         }
 
         // Set mouse mode if requested. To support dragging, always use button
@@ -2299,7 +2300,7 @@ pub unsafe fn server_client_reset_state(c: &Client) {
             if c.overlay.is_none() && menu.is_none() {
                 mode &= !ALL_MOUSE_MODES;
                 for loop_ in window_panes(w) {
-                    if with_pane(loop_, |wp| (*wp.active_screen()).mode.intersects(ModeFlag::MODE_MOUSE_ALL)) == Some(true) {
+                    if with_pane(loop_, |wp| wp.active_screen().is_some_and(|s| s.mode.intersects(ModeFlag::MODE_MOUSE_ALL))) == Some(true) {
                         mode |= ModeFlag::MODE_MOUSE_ALL;
                     }
                 }
@@ -2319,7 +2320,7 @@ pub unsafe fn server_client_reset_state(c: &Client) {
         // Everything is worked out: now the terminal. The cursor modes
         // that synchronized output keeps are apart from the mouse and
         // paste modes set above.
-        let look = s.as_ref();
+        let look = s.map(|s| s.look);
         c.with_tty(|tty| {
             // Disable the block flag.
             let flags = tty.flags & TtyFlags::TTY_BLOCK;

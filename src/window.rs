@@ -26,6 +26,7 @@ use tmux_regsub::Regex;
 use tmux_style::StyleRange;
 use tmux_types::Colour;
 
+use crate::window::mode::{ScreenMut, ScreenRef};
 use crate::server::state::{any_client, each_client, each_client_mut, find_client, live_window_ids, live_window_insert, live_window_remove, pane_exists, pane_insert, pane_remove, server_state, window_exists, window_is_alive, with_client, with_client_mut, with_client_opt, with_pane, with_pane_mut, with_window, with_window_mut, with_window_opt};
 use crate::alerts::alerts_queue;
 use crate::arguments::{Args, args_has};
@@ -1938,7 +1939,7 @@ pub unsafe fn window_pane_set_mode_with(
                 wp: Some(wp),
                 swp,
                 mode,
-                screen: null_mut(),
+                started: false,
                 prefix: 1,
                 kill: false,
                 start,
@@ -2093,7 +2094,7 @@ pub unsafe fn window_pane_paste(wp: PaneId, key: KeyCode, buf: &[u8]) {
             if !wp.modes.is_empty() || wp.fd == -1 || wp.flags.intersects(WindowPaneFlags::PANE_INPUTOFF) {
                 return false;
             }
-            if marker && !(*wp.active_screen()).mode.intersects(ModeFlag::MODE_BRACKETPASTE) {
+            if marker && !wp.active_screen().is_some_and(|s| s.mode.intersects(ModeFlag::MODE_BRACKETPASTE)) {
                 return false;
             }
             wp.event_output.add(buf);
@@ -2256,7 +2257,7 @@ pub unsafe fn window_pane_send_theme_update(wp: PaneId) {
         if window_pane_exited(wp) || !pane_has_flags(wp, WindowPaneFlags::PANE_THEMECHANGED) {
             return;
         }
-        let asked = with_pane(wp, |wp| (*wp.active_screen()).mode.intersects(ModeFlag::MODE_THEME_UPDATES));
+        let asked = with_pane(wp, |wp| wp.active_screen().is_some_and(|s| s.mode.intersects(ModeFlag::MODE_THEME_UPDATES)));
         if asked != Some(true) {
             return;
         }
@@ -2487,6 +2488,16 @@ pub unsafe fn window_pane_start_input(
     }
 }
 
+/// The screen that a pane with `modes` and `term` shows, see
+/// [`WindowPane::active_screen`]. Apart from the pane, so the rest of
+/// the pane can be changed while the screen is read.
+pub fn active_screen_of<'a>(modes: &'a [WindowModeEntry], term: &'a PaneTerminal) -> Option<ScreenRef<'a>> {
+    match modes.iter().find(|wme| wme.started) {
+        Some(wme) => wme.imp.as_deref()?.screen(),
+        None => term.base.try_borrow().ok().map(ScreenRef::Cell),
+    }
+}
+
 impl WindowPane {
     /// The mode the pane shows, None when it is in none.
     pub fn mode(&self) -> Option<&WindowModeEntry> {
@@ -2498,13 +2509,25 @@ impl WindowPane {
         self.modes.iter_mut().find(|wme| wme.id == id)
     }
 
-    /// The screen the pane shows (3.8's `wp->screen`): that of its first
-    /// mode that has started, or its own. While a new mode's init runs,
-    /// its entry is first but has no screen yet, so the pane goes on
-    /// showing the screen it showed before.
-    pub fn active_screen(&self) -> *const Screen {
-        let mode = self.modes.iter().map(|wme| wme.screen.cast_const()).find(|s| !s.is_null());
-        mode.unwrap_or(self.term.base.as_ptr().cast_const())
+    /// The mode whose screen the pane shows: its first mode that has
+    /// started. While a new mode's init runs, its entry is first but
+    /// has not started, so the pane goes on showing what it showed
+    /// before.
+    pub fn shown_mode(&self) -> Option<&WindowModeEntry> {
+        self.modes.iter().find(|wme| wme.started)
+    }
+
+    /// Whether the pane shows its own screen and not a mode's.
+    pub fn shows_base(&self) -> bool {
+        self.shown_mode().is_none()
+    }
+
+    /// The screen the pane shows (3.8's `wp->screen`): that of the mode
+    /// it shows, or its own. None while the screen cannot be lent: the
+    /// mode is out of its entry running one of its methods, or a writer
+    /// holds the screen.
+    pub fn active_screen(&self) -> Option<ScreenRef<'_>> {
+        active_screen_of(&self.modes, &self.term)
     }
 
     /// The pane's own screen, for a reader that may run while a writer
@@ -2517,9 +2540,11 @@ impl WindowPane {
     }
 
     /// As `active_screen`, for writing to the screen.
-    pub fn active_screen_mut(&mut self) -> *mut Screen {
-        let mode = self.modes.iter().map(|wme| wme.screen).find(|s| !s.is_null());
-        mode.unwrap_or(self.term.base.as_ptr())
+    pub fn active_screen_mut(&mut self) -> Option<ScreenMut<'_>> {
+        match self.modes.iter_mut().find(|wme| wme.started) {
+            Some(wme) => wme.imp.as_deref_mut()?.screen_mut(),
+            None => self.term.base.try_borrow_mut().ok().map(ScreenMut::Cell),
+        }
     }
 
     /// The name of the pane's terminal, empty before it has one.
@@ -2545,7 +2570,12 @@ impl WindowPane {
 /// options.
 pub unsafe fn window_pane_default_cursor(wp: PaneId) {
     unsafe {
-        with_pane_mut(wp, |wp| screen_set_default_cursor(&mut *wp.active_screen_mut(), wp.options));
+        with_pane_mut(wp, |wp| {
+            let options = wp.options;
+            if let Some(mut s) = wp.active_screen_mut() {
+                screen_set_default_cursor(&mut s, options);
+            }
+        });
     }
 }
 

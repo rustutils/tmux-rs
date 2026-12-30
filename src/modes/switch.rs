@@ -29,6 +29,7 @@ use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_style::Style;
 
 use self::state::{Action, Kind, Switch, action, filter_from_answer};
+use crate::window::mode::{ScreenMut, ScreenRef};
 use crate::arguments::args_has;
 use crate::cmd::cmd_mouse_at;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
@@ -321,8 +322,12 @@ impl Drop for SwitchData {
 }
 
 impl WindowModeImpl for SwitchData {
-    fn screen(&mut self) -> *mut Screen {
-        &raw mut self.screen
+    fn screen(&self) -> Option<ScreenRef<'_>> {
+        Some(ScreenRef::Plain(&self.screen))
+    }
+
+    fn screen_mut(&mut self) -> Option<ScreenMut<'_>> {
+        Some(ScreenMut::Plain(&mut self.screen))
     }
 
     /// The pane's size changed: the list is built and drawn again

@@ -36,7 +36,7 @@ use crate::modes::switch::WINDOW_SWITCH_MODE;
 use crate::modes::tree::WINDOW_TREE_MODE;
 use crate::server::client::server_client_how_many;
 use crate::server::fns::server_redraw_window;
-use crate::window::{WindowPane, pane_screen, pane_window_id, window_pane_reset_mode_all, window_pane_set_mode, window_pane_set_mode_with};
+use crate::window::{pane_screen, pane_window_id, window_pane_reset_mode_all, window_pane_set_mode, window_pane_set_mode_with};
 use crate::server::state::{pane_exists, with_pane_mut};
 
 /// Carries out `op` for the command of `item`, whose arguments the
@@ -79,12 +79,12 @@ pub unsafe fn mode_op_apply(item: *mut CmdqItem, op: ModeOp) {
                 if let Some(base) = pane_screen(wp) {
                     base.borrow_mut().grid.clear_history();
                 }
-                if hyperlinks
-                    && let Some(shown) = with_pane_mut(wp, WindowPane::active_screen_mut)
-                {
-                    // The screen the pane shows is valid while the pane
-                    // is, and nothing else holds it here.
-                    (*shown).reset_hyperlinks();
+                if hyperlinks {
+                    with_pane_mut(wp, |wp| {
+                        if let Some(mut shown) = wp.active_screen_mut() {
+                            shown.reset_hyperlinks();
+                        }
+                    });
                 }
                 // 3.8 redraws the window, for a client in copy mode
                 // before.

@@ -22,10 +22,10 @@
 //! each callback did. A popup cuts what is under it, has its own cursor,
 //! takes keys and follows a resize.
 
+use crate::tty::ScreenState;
 use crate::keys::codes::KeyEvent;
 use crate::popup::geometry::PopupGeometry;
 use crate::popup::{PopupData, popup_draw, popup_free_cb};
-use crate::screen::Screen;
 use crate::server::client::{Client, ClientId};
 use crate::tty::cmd::Overlay;
 use crate::window::visible::VisibleRanges;
@@ -102,7 +102,7 @@ pub fn overlay_visible(c: &Client, px: u32, py: u32, nx: u32, r: &mut VisibleRan
 /// is open, with the cursor's place on the terminal (`overlay_mode`).
 /// None without an overlay or for one without a cursor. The screen is
 /// the overlay's, valid while the client keeps it.
-pub fn overlay_mode(c: &Client) -> Option<(*const Screen, u32, u32)> {
+pub fn overlay_mode(c: &Client) -> Option<(ScreenState, u32, u32)> {
     match c.overlay.as_ref()? {
         ClientOverlay::Popup(pd) => Some(pd.borrow().mode_screen()),
     }

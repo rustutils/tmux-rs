@@ -18,6 +18,7 @@ use tmux_event::Evbuffer;
 use tmux_log::log_get_level;
 use tmux_utf8::Utf8Data;
 
+use crate::window::active_screen_of;
 use crate::cmd::cmd_mouse_at;
 use crate::ffi::function_name;
 use crate::keys::codes::{
@@ -30,7 +31,7 @@ use crate::keys::string::key_string_lookup_key;
 use crate::options::{option_id, options_get_number_id};
 use crate::screen::{ALL_MOUSE_MODES, EXTENDED_KEY_MODES, MOTION_MOUSE_MODES, ModeFlag, Screen};
 use crate::tmux::GLOBAL_OPTIONS;
-use crate::window::{PaneId, WindowPane, window_pane_arm_write, window_pane_visible};
+use crate::window::{PaneId, window_pane_arm_write, window_pane_visible};
 use crate::server::state::{with_pane, with_pane_mut};
 
 // Mouse protocol constants.
@@ -233,9 +234,13 @@ pub unsafe fn input_key_pane(wp: PaneId, key: KeyCode, m: Option<&MouseEvent>) -
             }
             0
         } else {
-            // SAFETY: the screen a pane shows is valid while the pane
-            // is borrowed.
-            with_pane_mut(wp, |wp| input_key(&*wp.active_screen(), &mut wp.event_output, key)).unwrap_or(0)
+            // The screen is read while the pane's output is changed.
+            with_pane_mut(wp, |wp| {
+                let s = active_screen_of(&wp.modes, &wp.term)?;
+                Some(input_key(&s, &mut wp.event_output, key))
+            })
+            .flatten()
+            .unwrap_or(0)
         };
         // Arm the write IoHandle to flush output to the PTY fd.
         if with_pane(wp, |wp| !wp.event_output.is_empty()) == Some(true) {
@@ -647,24 +652,23 @@ pub fn input_key_get_mouse(s: &Screen, m: &MouseEvent, x: u32, y: u32) -> Option
 
 /// Translate mouse and output.
 pub unsafe fn input_key_mouse(wp: PaneId, m: &MouseEvent) {
-    unsafe {
-        let Some(s) = with_pane(wp, WindowPane::active_screen) else { return };
-        // Ignore events if no mouse mode or the pane is not visible.
-        if m.ignore || !(*s).mode.intersects(ALL_MOUSE_MODES) {
-            return;
-        }
-        let Some((x, y)) = cmd_mouse_at(wp, m, false) else {
-            return;
-        };
-        if !window_pane_visible(wp) {
-            return;
-        }
-        let Some(buf) = input_key_get_mouse(&*s, m, x, y) else {
-            return;
-        };
-        log_debug!("writing mouse {} to %{}", String::from_utf8_lossy(&buf), wp.0);
-        with_pane_mut(wp, |wp| input_key_write(function_name!(), &mut wp.event_output, &buf));
+    // Ignore events if no mouse mode or the pane is not visible.
+    let mouse = with_pane(wp, |wp| wp.active_screen().is_some_and(|s| s.mode.intersects(ALL_MOUSE_MODES)));
+    if m.ignore || mouse != Some(true) {
+        return;
     }
+    let Some((x, y)) = cmd_mouse_at(wp, m, false) else {
+        return;
+    };
+    if !window_pane_visible(wp) {
+        return;
+    }
+    let buf = with_pane(wp, |wp| input_key_get_mouse(&*wp.active_screen()?, m, x, y));
+    let Some(buf) = buf.flatten() else {
+        return;
+    };
+    log_debug!("writing mouse {} to %{}", String::from_utf8_lossy(&buf), wp.0);
+    with_pane_mut(wp, |wp| input_key_write(function_name!(), &mut wp.event_output, &buf));
 }
 
 #[cfg(test)]

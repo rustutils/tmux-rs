@@ -53,7 +53,7 @@ use crate::tty::term::{
     tty_term_string_i, tty_term_string_ii,
 };
 use crate::window::visible::VisibleRanges;
-use crate::window::{PaneId, WindowId, WindowPane, WindowPaneFlags, pane_clear_flags, pane_geometry, pane_has_flags, pane_set_flags, pane_window, pane_window_id, window_active, window_size, winlink_get, winlink_window_id};
+use crate::window::{PaneId, WindowId, WindowPaneFlags, pane_clear_flags, pane_geometry, pane_has_flags, pane_set_flags, pane_window, pane_window_id, window_active, window_size, winlink_get, winlink_window_id};
 
 pub mod acs;
 pub mod cmd;
@@ -1330,30 +1330,32 @@ pub unsafe fn tty_draw_images(c: &Client, wp: PaneId) {
         let Some((xoff, yoff, sx, sy)) = pane_geometry(wp) else {
             return;
         };
-        let Some(shown) = with_pane_mut(wp, WindowPane::active_screen_mut) else {
-            return;
-        };
-        // The screen the pane shows, which nothing else holds while a
-        // client is drawn.
-        let s = &mut *shown;
         if winlink_window_id(session_curw_id(client_session(c))) != pane_window_id(wp) {
             return;
         }
         if pane_layout_cell(wp).is_none() {
             return;
         }
-        let (rlower, rupper) = (s.rlower, s.rupper);
-        for im in crate::image::image_list(s) {
-            let mut ctx = TtyCtx {
-                pos: TtyPos { ocx: im.px, ocy: im.py, orupper: rupper, orlower: rlower, sx, sy },
-                place: DrawPlace { xoff, yoff, rxoff: xoff, ryoff: yoff },
-                view: c.view,
+        // The pane is held to read the screen it shows: drawing an
+        // image reaches the client's terminal and no pane.
+        with_pane_mut(wp, |wp| {
+            let Some(mut shown) = wp.active_screen_mut() else {
+                return;
             };
-            if status_at_line(c) == 0 {
-                ctx.place.yoff += status_line_size(c) as i32;
+            let s = &mut *shown;
+            let (rlower, rupper) = (s.rlower, s.rupper);
+            for im in crate::image::image_list(s) {
+                let mut ctx = TtyCtx {
+                    pos: TtyPos { ocx: im.px, ocy: im.py, orupper: rupper, orlower: rlower, sx, sy },
+                    place: DrawPlace { xoff, yoff, rxoff: xoff, ryoff: yoff },
+                    view: c.view,
+                };
+                if status_at_line(c) == 0 {
+                    ctx.place.yoff += status_line_size(c) as i32;
+                }
+                c.with_tty(|tty| tty_sixelimage(tty, &ctx, im));
             }
-            c.with_tty(|tty| tty_sixelimage(tty, &ctx, im));
-        }
+        });
     }
 }
 
@@ -1460,15 +1462,37 @@ pub fn tty_set_path(tty: &mut Tty, path: &[u8]) {
 
 /// Sets the terminal's modes to `mode`, with the cursor as screen `s`
 /// asks when there is one (`tty_update_mode`).
-pub fn tty_update_mode(tty: &mut Tty, mode: ModeFlag, s: Option<&Screen>) {
-    let look = s.map(|s| CursorLook {
-        ccolour: s.ccolour,
-        default_ccolour: s.default_ccolour,
-        cstyle: s.cstyle,
-        default_cstyle: s.default_cstyle,
-        default_mode: s.default_mode,
-    });
+pub fn tty_update_mode(tty: &mut Tty, mode: ModeFlag, look: Option<CursorLook>) {
     tty_out(tty, |o| o.update_mode(mode, look.as_ref()));
+}
+
+/// What a terminal takes from the screen it shows the cursor of: the
+/// screen's modes, its cursor and how the cursor looks. A copy, so the
+/// screen is not held while the terminal is written.
+#[derive(Clone, Copy)]
+pub struct ScreenState {
+    pub mode: ModeFlag,
+    pub cx: u32,
+    pub cy: u32,
+    pub look: CursorLook,
+}
+
+impl ScreenState {
+    /// The state of screen `s` now.
+    pub fn of(s: &Screen) -> Self {
+        Self {
+            mode: s.mode,
+            cx: s.cx,
+            cy: s.cy,
+            look: CursorLook {
+                ccolour: s.ccolour,
+                default_ccolour: s.default_ccolour,
+                cstyle: s.cstyle,
+                default_cstyle: s.default_cstyle,
+                default_mode: s.default_mode,
+            },
+        }
+    }
 }
 
 /// Is this window bigger than the terminal?
@@ -1521,7 +1545,7 @@ pub unsafe fn tty_window_offset1(c: &mut Client) -> ClientView {
         let (mut ox, mut oy) = (0, 0);
         let cursor = wp.and_then(|wp| {
             with_pane(wp, |wp| {
-                let s = &*wp.active_screen();
+                let s = wp.active_screen()?;
                 // Unsigned as in C.
                 s.mode
                     .intersects(ModeFlag::MODE_CURSOR)

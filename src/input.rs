@@ -50,6 +50,7 @@ use std::time::Duration;
 use tmux_event::{Evbuffer, timer_add};
 use tmux_types::Colour;
 
+use crate::window::mode::window_mode_run;
 use crate::alerts::alerts_queue;
 use crate::cmd::find::{CmdFindFlags, CmdFindState};
 use crate::colour::{
@@ -498,22 +499,27 @@ unsafe fn input_effect(
                 };
                 // On the screen the pane shows: its own, which `s` lends,
                 // or its mode's.
-                let Some((active, own)) =
-                    with_pane_mut(wp, |wp| (wp.active_screen_mut(), wp.term.base.as_ptr()))
-                else {
+                let Some(shown) = with_pane(wp, |wp| wp.shown_mode().map(|wme| wme.id)) else {
                     return;
                 };
                 let mut pen = ScreenPen::pane(wp);
-                if std::ptr::eq(active, own) {
-                    s.lend(|s| {
+                match shown {
+                    None => s.lend(|s| {
                         let mut w = pen.writer(s);
                         w.set_selection(&clip, &data);
                         w.finish();
-                    });
-                } else {
-                    let mut w = pen.writer(&mut *active);
-                    w.set_selection(&clip, &data);
-                    w.finish();
+                    }),
+                    // The mode is out of its entry while its screen is
+                    // written, as drawing reads the pane.
+                    Some(id) => {
+                        window_mode_run(wp, id, |mode, _| {
+                            if let Some(mut shown) = mode.screen_mut() {
+                                let mut w = pen.writer(&mut shown);
+                                w.set_selection(&clip, &data);
+                                w.finish();
+                            }
+                        });
+                    }
                 }
                 events_fire_pane("pane-set-clipboard", wp);
 

@@ -786,9 +786,7 @@ fn window_customize_leave(mode: &ChooseMode<Customize, Option<Item>>) {
 
 /// Draws the editor's waiting box again (`window_customize_update`).
 unsafe fn window_customize_update(mode: &ChooseMode<Customize, Option<Item>>) {
-    unsafe {
-        spawn::spawn_draw_editor_waiting(&mut *mode.screen(), mode.data().editor);
-    }
+    spawn::spawn_draw_editor_waiting(&mut mode.screen_mut(), mode.data().editor);
 }
 
 /// The editor of `edit` started from the mode in `pane` is done: the

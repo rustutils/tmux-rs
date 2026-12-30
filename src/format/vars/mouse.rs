@@ -128,7 +128,7 @@ pub fn hyperlink(v: &Vars<'_>) -> VarValue {
         }
         v.host
             .pane_screen(wp)
-            .and_then(|s| v.host.hyperlink(s, gc.link))
+            .and_then(|s| v.host.hyperlink(&s, gc.link))
             .map_or(VarValue::None, Into::into)
     })
     .unwrap_or(VarValue::None)

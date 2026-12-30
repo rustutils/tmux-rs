@@ -17,6 +17,7 @@ use std::time::Duration;
 use tmux_event::{TimerHandle, timer_add};
 use tmux_grid::{GRID_DEFAULT_CELL, GridFlag};
 
+use crate::window::mode::{ScreenMut, ScreenRef};
 use crate::ffi::c;
 use crate::format::format_create_defaults;
 use crate::keys::codes::KeyCode;
@@ -216,8 +217,12 @@ unsafe fn window_clock_init(ctx: &ModeCtx, _start: ModeStart<'_>) -> Option<Box<
 }
 
 impl WindowModeImpl for ClockMode {
-    fn screen(&mut self) -> *mut Screen {
-        &raw mut self.screen
+    fn screen(&self) -> Option<ScreenRef<'_>> {
+        Some(ScreenRef::Plain(&self.screen))
+    }
+
+    fn screen_mut(&mut self) -> Option<ScreenMut<'_>> {
+        Some(ScreenMut::Plain(&mut self.screen))
     }
 
     unsafe fn resize(&mut self, ctx: &ModeCtx, sx: u32, sy: u32) {

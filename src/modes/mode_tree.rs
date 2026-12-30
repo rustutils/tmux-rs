@@ -16,6 +16,7 @@ use std::ptr::null_mut;
 
 use tmux_grid::GridCell;
 
+use crate::window::mode::{ScreenMut, ScreenRef};
 use crate::arguments::{Args, args_count, args_get, args_has, args_string};
 use crate::cmd::find::CmdFindState;
 use crate::cmd::parse::cmd_parse_and_append;
@@ -56,7 +57,7 @@ mod tree;
 #[cfg(test)]
 mod tests;
 
-use std::cell::{Cell, Ref, RefCell, RefMut, UnsafeCell};
+use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::rc::Rc;
 
 use tmux_format::draw::Drawn;
@@ -153,9 +154,9 @@ pub struct ChooseMode<D, I> {
     /// The items with the mode's values, the lines and the place in them.
     tree: RefCell<ModeTree<I>>,
 
-    /// The screen the mode draws on. The pane reaches it through the
-    /// pointer of the mode's entry, and so it is never borrowed.
-    screen: UnsafeCell<Screen>,
+    /// The screen the mode draws on, borrowed for each use like the
+    /// tree and the data.
+    screen: RefCell<Screen>,
 
     /// A prompt open inside the mode, drawn on its last line, or its
     /// first with the status line at the top.
@@ -192,9 +193,14 @@ impl<D, I> ChooseMode<D, I> {
         self.wp
     }
 
-    /// The mode's screen.
-    pub fn screen(&self) -> *mut Screen {
-        self.screen.get()
+    /// The mode's screen, borrowed.
+    pub fn screen(&self) -> Ref<'_, Screen> {
+        self.screen.borrow()
+    }
+
+    /// The mode's screen, borrowed to change it.
+    pub fn screen_mut(&self) -> RefMut<'_, Screen> {
+        self.screen.borrow_mut()
     }
 
 }
@@ -232,8 +238,12 @@ pub fn mode_tree_entry<D, I: Clone>(
 }
 
 impl<D: 'static, I: Clone + 'static> WindowModeImpl for ChooseEntry<D, I> {
-    fn screen(&mut self) -> *mut Screen {
-        self.mode.screen()
+    fn screen(&self) -> Option<ScreenRef<'_>> {
+        self.mode.screen.try_borrow().ok().map(ScreenRef::Cell)
+    }
+
+    fn screen_mut(&mut self) -> Option<ScreenMut<'_>> {
+        self.mode.screen.try_borrow_mut().ok().map(ScreenMut::Cell)
     }
 
     unsafe fn resize(&mut self, _ctx: &ModeCtx, sx: u32, sy: u32) {
@@ -522,7 +532,7 @@ pub fn mode_tree_start<D, I: Clone>(
             filter,
             sort_crit,
         )),
-        screen: UnsafeCell::new(screen),
+        screen: RefCell::new(screen),
         prompt: RefCell::new(None),
         prompt_cx: Cell::new(0),
         prompt_top: Cell::new(false),
@@ -558,7 +568,10 @@ pub unsafe fn mode_tree_zoom<D, I>(mode: &ChooseMode<D, I>, args: Option<&Args>)
 /// The mode's callbacks must be able to run.
 pub unsafe fn mode_tree_build<D, I: Clone>(mode: &ChooseMode<D, I>) {
     unsafe {
-        let s = mode.screen();
+        let (sx, sy) = {
+            let s = mode.screen();
+            (s.size_x(), s.size_y())
+        };
         let mut tree = mode.tree.borrow_mut();
 
         let mut tag = tree.current_tag().unwrap_or(u64::MAX);
@@ -594,13 +607,12 @@ pub unsafe fn mode_tree_build<D, I: Clone>(mode: &ChooseMode<D, I>) {
             tag = current;
         }
 
-        tree.width = (*s).size_x();
+        tree.width = sx;
         if tree.preview != Preview::Off {
-            let sy = (*s).size_y();
             let asked = mode.cbs.height.map(|height| height(mode, sy));
             tree.set_height(sy, asked);
         } else {
-            tree.height = (*s).size_y();
+            tree.height = sy;
         }
         tree.set_current(tag);
         tree.check_selected();
@@ -637,7 +649,7 @@ unsafe fn mode_tree_free<D, I>(mode: &ChooseMode<D, I>) {
 /// The mode's pane must be live.
 pub unsafe fn mode_tree_resize<D, I: Clone>(mode: &ChooseMode<D, I>, sx: u32, sy: u32) {
     unsafe {
-        (*mode.screen()).resize(sx, sy, false);
+        mode.screen_mut().resize(sx, sy, false);
 
         mode_tree_build(mode);
         mode_tree_draw(mode);
@@ -712,7 +724,6 @@ impl TreeHost for DrawFormats {
 pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
     unsafe {
         let Some(wp) = mode.wp.filter(|&id| pane_exists(id)) else { return };
-        let s = mode.screen();
         let oo = window_options(pane_window_id(wp));
 
         let mut look = TreeLook {
@@ -728,8 +739,11 @@ pub unsafe fn mode_tree_draw<D, I: Clone>(mode: &ChooseMode<D, I>) {
         style_apply(&mut look.selection, oo, "tree-mode-selection-style", None);
         style_apply(&mut look.border, oo, "tree-mode-border-style", None);
 
-        // The screen is in the mode, which the callbacks get shared: they
-        // reach it only through the writer they are given.
+        // The screen is held for the whole draw. The callbacks get the
+        // mode shared and reach the screen only through the writer they
+        // are given.
+        let mut held = mode.screen_mut();
+        let s = &mut *held;
         let mut pen = ScreenPen::new(WriteTarget::None);
         let (preview, help, cursor_y) = {
             let mut host = DrawFormats::new(wp, &*s);
@@ -790,8 +804,7 @@ pub fn mode_tree_clear_prompt<D, I>(mode: &ChooseMode<D, I>) {
     let Some(op) = mode.prompt.borrow_mut().take() else {
         return;
     };
-    // SAFETY: the screen is only reached through the mode.
-    unsafe { (*mode.screen()).mode &= !ModeFlag::MODE_CURSOR };
+    mode.screen_mut().mode &= !ModeFlag::MODE_CURSOR;
     drop(op);
 }
 
@@ -895,9 +908,11 @@ unsafe fn mode_tree_prompt_key<D: 'static, I: Clone + 'static>(
 
         let out = if KEYC_IS_MOUSE(key) {
             let wp = mode.wp;
-            let s = mode.screen();
-            let sx = (*s).size_x();
-            let py = if mode.prompt_top.get() { 0 } else { (*s).size_y().saturating_sub(1) };
+            let (sx, sy) = {
+                let s = mode.screen();
+                (s.size_x(), s.size_y())
+            };
+            let py = if mode.prompt_top.get() { 0 } else { sy.saturating_sub(1) };
             let at = m
                 .filter(|m| {
                     MOUSE_BUTTONS(m.report.b) == MOUSE_BUTTON_1

@@ -6,6 +6,7 @@ use tmux_grid::GRID_DEFAULT_CELL;
 use tmux_types::Colour;
 
 use super::*;
+use crate::window::mode::ScreenRef;
 use crate::environ::Environ;
 use crate::format::FormatType;
 use crate::input::parser::InputParser;
@@ -125,8 +126,8 @@ impl VarsHost for TestHost {
             f(w);
         }
     }
-    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a Screen> {
-        Some(wp.base_screen())
+    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<ScreenRef<'a>> {
+        Some(ScreenRef::Plain(wp.base_screen()))
     }
     fn pane_mode(&self, _wp: &WindowPane) -> Option<&'static WindowMode> {
         self.pane_mode

@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use tmux_event::{TimerHandle, timer_add};
 
+use crate::window::mode::{ScreenMut, ScreenRef};
 use crate::arguments::{Args, args_count, args_has, args_parse, args_string, args_values};
 use crate::cmd::{MousePane, cmd_mouse_at, cmd_mouse_pane};
 use crate::format::draw::format_drawer;
@@ -93,14 +94,14 @@ unsafe fn window_copy_with_data<R>(wp: PaneId, f: impl FnOnce(&mut WindowCopyMod
     unsafe { window_pane_mode_as::<WindowCopyModeData, R>(wp, |data, _| f(data)) }
 }
 
-/// The screen copy or view mode shows a part of (3.8's `get_screen` of
-/// the two modes): the clone of the pane's screen it was started on.
-/// None when the pane shows neither.
+/// Lends the screen copy or view mode shows a part of (3.8's
+/// `get_screen` of the two modes): the clone of the pane's screen it
+/// was started on. None when the pane shows neither.
 ///
 /// # Safety
 /// As `window_mode_run`.
-pub unsafe fn window_copy_get_screen(wp: PaneId) -> Option<*mut Screen> {
-    unsafe { window_copy_with_data(wp, |data| &raw mut *data.mode.backing) }
+pub unsafe fn window_copy_with_screen<R>(wp: PaneId, f: impl FnOnce(&mut Screen) -> R) -> Option<R> {
+    unsafe { window_copy_with_data(wp, |data| f(&mut data.mode.backing)) }
 }
 
 pub static WINDOW_VIEW_MODE: WindowMode = WindowMode {
@@ -162,8 +163,12 @@ pub struct WindowCopyModeData {
 }
 
 impl WindowModeImpl for WindowCopyModeData {
-    fn screen(&mut self) -> *mut Screen {
-        &raw mut self.mode.screen
+    fn screen(&self) -> Option<ScreenRef<'_>> {
+        Some(ScreenRef::Plain(&self.mode.screen))
+    }
+
+    fn screen_mut(&mut self) -> Option<ScreenMut<'_>> {
+        Some(ScreenMut::Plain(&mut self.mode.screen))
     }
 
     unsafe fn resize(&mut self, _ctx: &ModeCtx, sx: u32, sy: u32) {
@@ -619,7 +624,7 @@ impl WindowCopyModeData {
             // The pane shows the mode's screen: C wrote to the pane's screen.
             debug_assert!(
                 matches!(target, WriteTarget::None)
-                    || with_pane(wp, WindowPane::active_screen) == Some(&raw const self.mode.screen)
+                    || with_pane(wp, |wp| wp.shown_mode().map(|wme| wme.id)) == Some(Some(self.id))
             );
             let look = self.look();
             let mut sink = TargetSink::new(target, None);

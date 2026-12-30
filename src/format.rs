@@ -20,6 +20,7 @@ use tmux_grid::GridCell;
 use tmux_log::log_get_level;
 use tmux_style::StyleRange;
 
+use crate::window::mode::ScreenRef;
 use crate::server::state::{each_client, live_session_count, next_session_id, pane_exists, session_exists, session_is_alive, window_exists, with_client, with_client_opt, with_pane, with_pane_opt, with_session, with_session_opt, with_window, with_window_opt};
 use crate::cfg::CFG_FILES;
 use crate::cmd::find::CmdFindState;
@@ -421,10 +422,8 @@ impl vars::VarsHost for ServerVars {
         }
     }
 
-    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a Screen> {
-        // SAFETY: a pane's screen is its own or its mode's, both valid
-        // while the pane lives.
-        unsafe { wp.active_screen().as_ref() }
+    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<ScreenRef<'a>> {
+        wp.active_screen()
     }
 
     fn pane_mode(&self, wp: &WindowPane) -> Option<&'static WindowMode> {

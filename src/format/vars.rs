@@ -36,6 +36,7 @@ pub use table::TABLE;
 use tmux_grid::GridCell;
 use tmux_style::StyleRange;
 
+use crate::window::mode::ScreenRef;
 use crate::format::FormatType;
 use crate::keys::mouse::MouseEvent;
 use crate::links::{Winlink, WinlinkId};
@@ -219,7 +220,7 @@ pub trait VarsHost {
     fn with_pane_window(&self, wp: &WindowPane, f: &mut dyn FnMut(&Window));
     /// The screen a pane shows now: its mode's while it is in one, its
     /// own otherwise (C's `wp->screen`).
-    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<&'a Screen>;
+    fn pane_screen<'a>(&self, wp: &'a WindowPane) -> Option<ScreenRef<'a>>;
     /// The mode a pane is in, the newest when there are several.
     fn pane_mode(&self, wp: &WindowPane) -> Option<&'static WindowMode>;
     /// A number option of a pane, from its options or those it inherits.

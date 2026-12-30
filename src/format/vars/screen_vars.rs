@@ -15,7 +15,7 @@ use crate::window::WindowPane;
 /// A value of the screen the lookup's pane shows now.
 fn of_shown(v: &Vars<'_>, f: impl FnOnce(&Screen) -> VarValue) -> VarValue {
     match v.pane {
-        Some(wp) => v.host.pane_screen(wp).map_or(VarValue::None, f),
+        Some(wp) => v.host.pane_screen(wp).map_or(VarValue::None, |s| f(&s)),
         None => VarValue::None,
     }
 }
