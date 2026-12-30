@@ -651,7 +651,7 @@ pub fn input_key_get_mouse(s: &Screen, m: &MouseEvent, x: u32, y: u32) -> Option
 }
 
 /// Translate mouse and output.
-pub unsafe fn input_key_mouse(wp: PaneId, m: &MouseEvent) {
+pub fn input_key_mouse(wp: PaneId, m: &MouseEvent) {
     // Ignore events if no mouse mode or the pane is not visible.
     let mouse = with_pane(wp, |wp| wp.active_screen().is_some_and(|s| s.mode.intersects(ALL_MOUSE_MODES)));
     if m.ignore || mouse != Some(true) {

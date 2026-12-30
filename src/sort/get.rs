@@ -90,10 +90,7 @@ pub fn sort_get_sessions(criteria: &SortCriteria) -> Vec<SessionId> {
 }
 
 /// The panes of a window, in layout order unless sorted otherwise.
-///
-/// # Safety
-/// `w` must be a valid window whose panes are valid.
-pub unsafe fn sort_get_panes_window(w: WindowId, criteria: &SortCriteria) -> Vec<PaneId> {
+pub fn sort_get_panes_window(w: WindowId, criteria: &SortCriteria) -> Vec<PaneId> {
     let mut l: Vec<(PaneKey, PaneId)> = window_panes(w)
         .zip(0u32..)
         .filter_map(|(id, index)| {

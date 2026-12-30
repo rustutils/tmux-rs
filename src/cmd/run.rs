@@ -476,14 +476,10 @@ impl CmdHost for ItemHost {
     }
 
     fn panes(&mut self, winlink: WinlinkId, criteria: &SortCriteria) -> Vec<PaneId> {
-        // SAFETY: a winlink's window and its panes are valid while a
-        // command runs.
-        unsafe {
-            let Some(w) = winlink_get(winlink).map(|wl| wl.window).filter(|&w| window_exists(w)) else {
-                return Vec::new();
-            };
-            sort_get_panes_window(w, criteria)
-        }
+        let Some(w) = winlink_get(winlink).map(|wl| wl.window).filter(|&w| window_exists(w)) else {
+            return Vec::new();
+        };
+        sort_get_panes_window(w, criteria)
     }
 
     fn clients(&mut self, criteria: &SortCriteria) -> Vec<(ClientId, Option<SessionId>)> {

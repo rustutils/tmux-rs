@@ -34,7 +34,6 @@ pub use crate::timestamp::Timestamp;
 
 use thiserror::Error;
 
-#[expect(unsafe_code, reason = "collecting what to sort reads the server's state through pointers")]
 pub mod get;
 
 /// Which property a list is sorted by.

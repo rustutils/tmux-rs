@@ -278,7 +278,7 @@ unsafe fn window_buffer_update(mode: &ChooseMode<Buffers, Line>) {
 }
 
 /// The editor's waiting box over the mode (`window_buffer_draw_waiting`).
-unsafe fn window_buffer_draw_waiting(mode: &BufferMode) {
+fn window_buffer_draw_waiting(mode: &BufferMode) {
     spawn::spawn_draw_editor_waiting(&mut mode.screen_mut(), mode.data().editor);
 }
 

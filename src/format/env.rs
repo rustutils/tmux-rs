@@ -475,9 +475,7 @@ impl TreeEnv<'_> {
     /// `W:` without a session and `P:` without a window.
     fn loop_sorted(&self, kind: SortedLoop, sort: LoopSort) -> Option<Vec<LoopChild<'_>>> {
         let crit = criteria(sort);
-        // SAFETY: the tree is valid (TreeEnv's invariant), and the
-        // registries and sort_get only hand out live entities.
-        let count = unsafe {
+        let count = {
             let ft = self.ft();
             match kind {
                 SortedLoop::Sessions => {
