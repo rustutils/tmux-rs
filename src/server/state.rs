@@ -40,11 +40,11 @@
 //! a window (`window/state.rs` and the layout tree) reaches nothing
 //! else, so it runs under [`with_window_mut`] and gives back what is
 //! left to do, which is done once the borrow has ended. A window's menu
-//! is the one thing still reached round the borrow (`window_menu`).
+//! and a client's popup are in cells of their own: the code takes a
+//! handle and lets the window or the client go before it uses it.
 //!
-//! The panes are boxed. A pointer to a pane stays valid until it is
-//! removed, and `pane_from_id` still returns such a pointer for the code
-//! that is not converted yet.
+//! A pane is kept the same way, with [`with_pane`] and
+//! [`with_pane_mut`]: the code keeps a `PaneId`.
 
 use std::cell::{RefCell, UnsafeCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -260,23 +260,6 @@ pub fn each_client_mut(mut f: impl FnMut(&mut Client)) {
     for id in live_client_ids() {
         with_client_mut(id, &mut f);
     }
-}
-
-/// The overlay of client `id`, for the popup code alone.
-///
-/// A popup lives in its client and is reached while the client is
-/// borrowed: drawing it borrows the client to write to its terminal. So
-/// this goes round the client's borrow, until the overlays are kept
-/// outside the clients as the terminals are.
-///
-/// # Safety
-/// The overlay must not be kept across a call that may close it or
-/// free its client, and no other reference to it may be alive.
-pub(crate) unsafe fn client_overlay_ptr(id: ClientId) -> Option<*mut Option<crate::overlay::ClientOverlay>> {
-    let client = client_handle(id)?;
-    // SAFETY: the registry keeps the client alive past this call, and
-    // only the field's address is taken.
-    Some(unsafe { &raw mut (*client.as_ptr()).overlay })
 }
 
 /// A handle on the session `id` of this thread's server, if there is

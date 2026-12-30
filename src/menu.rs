@@ -16,8 +16,10 @@
 //! keeps what is drawn with (the styles, a screen) and runs the chosen
 //! item.
 
+use std::cell::RefCell;
 use std::ffi::{CStr, CString};
 use std::ptr::null_mut;
+use std::rc::Rc;
 
 use tmux_grid::{GRID_DEFAULT_CELL, GridCell};
 
@@ -37,7 +39,7 @@ use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
 use crate::screen::{ModeFlag, Screen};
 use crate::server::client::{Client, ClientId, client_session};
 use crate::server::fns::server_redraw_window;
-use crate::server::state::{pane_exists, session_exists, window_exists, window_handle, with_client, with_window, with_window_mut};
+use crate::server::state::{pane_exists, session_exists, window_exists, with_client, with_window, with_window_mut};
 use crate::session::{session_curw_id};
 use crate::style::{style_apply, style_take_colours};
 use crate::window::{Window, WindowId, window_options, window_update_focus, winlink_get};
@@ -157,28 +159,20 @@ pub fn menu_create(title: &str) -> Menu {
     Menu::new(title.to_string(), format_width(title))
 }
 
-/// The menu of window `w`, if it has one.
+/// A handle on the menu of window `w`, if it has one. The menu is in a
+/// cell of its own, so the window is borrowed only to find it: the menu
+/// may be closed or replaced while the handle is held.
 ///
-/// The menu is reached round the window's borrow, as it runs commands
-/// and draws while the window is read.
-///
-/// # Safety
-/// The caller must not keep the menu across a call that could close it,
-/// and must hold no other reference to it.
-pub unsafe fn window_menu<'a>(w: WindowId) -> Option<&'a mut MenuData> {
-    let w = window_handle(w)?.as_ptr();
-    unsafe { (*w).menu.as_deref_mut() }
+/// # Panics
+/// If the window is borrowed to change.
+pub fn window_menu(w: WindowId) -> Option<Rc<RefCell<MenuData>>> {
+    with_window(w, |w| w.menu.clone()).flatten()
 }
 
 /// The menu of the current window of client `c`, if it has one.
-///
-/// # Safety
-/// `c` must be a valid client with a session.
-pub unsafe fn client_menu<'a>(c: &Client) -> Option<&'a mut MenuData> {
-    unsafe {
-        let curw = session_curw_id(client_session(c))?;
-        window_menu(winlink_get(curw)?.window)
-    }
+pub fn client_menu(c: &Client) -> Option<Rc<RefCell<MenuData>>> {
+    let curw = session_curw_id(client_session(c))?;
+    window_menu(winlink_get(curw)?.window)
 }
 
 /// Applies one style: the option `option` of window options `o`
@@ -297,11 +291,14 @@ impl MenuData {
 /// Frees a menu, after telling its owner that nothing was chosen if it
 /// was not told yet (`menu_free_data`).
 ///
+/// The menu is not borrowed while its owner is told.
+///
 /// # Safety
 /// `md` must have been taken out of its window.
-unsafe fn menu_free_data(mut md: Box<MenuData>) {
+unsafe fn menu_free_data(md: &RefCell<MenuData>) {
     unsafe {
-        if let Some(MenuOwner::Tree(menu)) = md.owner.take() {
+        let owner = md.borrow_mut().owner.take();
+        if let Some(MenuOwner::Tree(menu)) = owner {
             mode_tree_menu_done(menu, MenuOutcome::Closed);
         }
     }
@@ -315,7 +312,7 @@ unsafe fn menu_free_data(mut md: Box<MenuData>) {
 pub unsafe fn menu_close(w: WindowId) {
     unsafe {
         if let Some(md) = with_window_mut(w, |w| w.menu.take()).flatten() {
-            menu_free_data(md);
+            menu_free_data(&md);
             menu_closed(w);
         }
     }
@@ -340,17 +337,17 @@ pub unsafe fn menu_closed(w: WindowId) {
 pub unsafe fn menu_destroy(w: WindowId) {
     unsafe {
         if let Some(md) = with_window_mut(w, |w| w.menu.take()).flatten() {
-            menu_free_data(md);
+            menu_free_data(&md);
         }
     }
 }
 
 /// Moves the menu of window `w` in after the window changed its size
 /// (`menu_resize`).
-pub fn menu_resize(w: &mut Window) {
+pub fn menu_resize(w: &Window) {
     let (sx, sy) = (w.state.sx, w.state.sy);
-    if let Some(md) = w.menu.as_deref_mut() {
-        md.state.resize(sx, sy);
+    if let Some(md) = &w.menu {
+        md.borrow_mut().state.resize(sx, sy);
     }
 }
 
@@ -360,22 +357,23 @@ pub fn menu_resize(w: &mut Window) {
 ///
 /// # Safety
 /// The menu's target must be valid.
-pub unsafe fn menu_choose(cid: ClientId, mut md: Box<MenuData>, n: usize) {
+pub unsafe fn menu_choose(cid: ClientId, md: &RefCell<MenuData>, n: usize) {
     unsafe {
-        let item = md.state.menu.items[n].clone();
-        if let Some(MenuOwner::Tree(menu)) = md.owner.take() {
+        // What is needed is taken out, so the menu is not borrowed while
+        // its owner is told or the command is queued.
+        let (item, owner, key, m, mut fs) = {
+            let mut md = md.borrow_mut();
+            (md.state.menu.items[n].clone(), md.owner.take(), md.key, md.m, md.fs)
+        };
+        if let Some(MenuOwner::Tree(menu)) = owner {
             mode_tree_menu_done(menu, MenuOutcome::Chosen { index: n, key: item.key });
             return;
         }
 
         // The command runs with the event that opened the menu.
-        let saved = KeyEvent {
-            client: None,
-            key: md.key,
-            m: md.m,
-        };
-        let event = (md.key != KEYC_NONE).then_some(&saved);
-        let state = cmdq_new_state(&raw mut md.fs, event, CmdqStateFlags::empty());
+        let saved = KeyEvent { client: None, key, m };
+        let event = (key != KEYC_NONE).then_some(&saved);
+        let state = cmdq_new_state(&raw mut fs, event, CmdqStateFlags::empty());
 
         let command = item.command.as_deref().unwrap_or_default();
         if let Err(error) = cmd_parse_and_append(command, None, Some(cid), Some(&state)) {
@@ -448,7 +446,7 @@ pub unsafe fn menu_display(
         };
 
         let (sx, sy) = state.size();
-        let mut md = Box::new(MenuData {
+        let mut md = MenuData {
             w,
             state,
             style: style.map(CStr::to_owned),
@@ -463,7 +461,7 @@ pub unsafe fn menu_display(
             m,
             s: Screen::new(sx, sy, 0),
             owner,
-        });
+        };
         if !fs.is_null() {
             cmd_find_copy_state(&mut md.fs, &*fs);
         } else {
@@ -476,7 +474,7 @@ pub unsafe fn menu_display(
         md.s.mode &= !ModeFlag::MODE_CURSOR;
 
         menu_close(w);
-        with_window_mut(w, |w| w.menu = Some(md));
+        with_window_mut(w, |w| w.menu = Some(Rc::new(RefCell::new(md))));
 
         with_window(w, redraw_invalidate_scene);
         window_update_focus(w);

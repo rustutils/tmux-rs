@@ -44,7 +44,7 @@
 //! screen. A pane's parser lives in its `PaneTerminal`. A popup or copy
 //! mode has an `InputCtx` of its own.
 use std::ffi::CString;
-use std::ptr::{null_mut};
+use std::ptr::{null, null_mut};
 use std::time::Duration;
 
 use tmux_event::{Evbuffer, timer_add};
@@ -102,8 +102,9 @@ struct Target {
     wp: Option<PaneId>,
     /// Where answers go without a pane, or null.
     event: *mut Evbuffer,
-    /// The palette without a pane, or null.
-    palette: *mut ColourPalette,
+    /// The palette without a pane, or null. It is borrowed for each
+    /// read and change, so what draws in between may read it.
+    palette: *const RefCell<ColourPalette>,
     /// The client of a popup.
     client: Option<ClientId>,
 }
@@ -126,12 +127,12 @@ impl Target {
     /// Lends the palette to read it, none when there is none.
     ///
     /// # Safety
-    /// `palette` must be valid or null, and not borrowed elsewhere.
+    /// `palette` must be valid or null.
     unsafe fn with_palette<R>(&self, f: impl FnOnce(Option<&ColourPalette>) -> R) -> R {
         match self.wp {
             Some(wp) => with_pane_opt(Some(wp), |wp| f(wp.map(|wp| &*wp.term.palette))),
             // SAFETY: as the caller promises.
-            None => f(unsafe { self.palette.as_ref() }),
+            None => f(unsafe { self.palette.as_ref() }.map(RefCell::borrow).as_deref()),
         }
     }
 
@@ -149,7 +150,7 @@ impl Target {
                 done.unwrap_or_else(|| (f.take().expect("the pane is gone"))(None))
             }
             // SAFETY: as the caller promises.
-            None => f(unsafe { self.palette.as_mut() }),
+            None => f(unsafe { self.palette.as_ref() }.map(RefCell::borrow_mut).as_deref_mut()),
         }
     }
 }
@@ -315,7 +316,7 @@ impl InputCtx {
         s: &mut Screen,
         write_target: WriteTarget,
         answers: Option<&mut Evbuffer>,
-        palette: Option<&mut ColourPalette>,
+        palette: Option<&RefCell<ColourPalette>>,
         buf: &[u8],
     ) {
         if buf.is_empty() {
@@ -325,7 +326,7 @@ impl InputCtx {
         let target = Target {
             wp: None,
             event: answers.map_or(null_mut(), std::ptr::from_mut),
-            palette: palette.map_or(null_mut(), std::ptr::from_mut),
+            palette: palette.map_or(null(), std::ptr::from_ref),
             client: self.client,
         };
         // SAFETY: the pen writes to `s`, and the target's answers and
@@ -734,7 +735,7 @@ pub unsafe fn input_parse_buffer(wp: PaneId, buf: &[u8]) {
             ScreenPen::with_geometry(WriteTarget::Pane(wp), Some(geo))
         };
 
-        let target = Target { wp: Some(wp), event: null_mut(), palette: null_mut(), client: None };
+        let target = Target { wp: Some(wp), event: null_mut(), palette: null(), client: None };
         input_run(&mut parser, &mut pen, &mut base, target, buf);
         pen.writer(&mut base.borrow_mut()).finish();
         input_apply_timer(wp);
@@ -1015,7 +1016,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
     // allocation overhead per call. The parser is reset between calls.
     static mut ICTX: Option<InputCtx> = None;
     static mut SCREEN: *mut Screen = null_mut();
-    static mut PALETTE: *mut ColourPalette = null_mut();
+    static mut PALETTE: *const RefCell<ColourPalette> = null();
 
     INIT.call_once(|| unsafe {
         // Input parser needs global options for some escape sequence handling.
@@ -1041,7 +1042,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
             }
         }
 
-        PALETTE = Box::into_raw(Box::new(colour::colour_palette_init()));
+        PALETTE = Box::into_raw(Box::new(RefCell::new(colour::colour_palette_init())));
         ICTX = Some(InputCtx::new(None));
 
         SCREEN = Box::into_raw(Box::new(Screen::new(80, 24, 1000)));
@@ -1056,7 +1057,7 @@ pub fn fuzz_input_parse(data: &[u8]) {
         let ictx = (*(&raw mut ICTX)).as_mut().unwrap();
         ictx.parser.reset();
 
-        ictx.parse_screen(&mut *SCREEN, WriteTarget::None, None, PALETTE.as_mut(), data);
+        ictx.parse_screen(&mut *SCREEN, WriteTarget::None, None, PALETTE.as_ref(), data);
     }
 }
 
@@ -1110,7 +1111,7 @@ mod tests {
     struct Popup {
         ictx: InputCtx,
         screen: Screen,
-        palette: ColourPalette,
+        palette: RefCell<ColourPalette>,
         answers: Evbuffer,
         _guard: std::sync::MutexGuard<'static, ()>,
     }
@@ -1124,7 +1125,7 @@ mod tests {
             Popup {
                 ictx: InputCtx::new(None),
                 screen: Screen::new(cols, rows, 0),
-                palette: colour_palette_init(),
+                palette: RefCell::new(colour_palette_init()),
                 answers: Evbuffer::new(),
                 _guard: guard,
             }
@@ -1135,7 +1136,7 @@ mod tests {
                 &mut self.screen,
                 WriteTarget::None,
                 Some(&mut self.answers),
-                Some(&mut self.palette),
+                Some(&self.palette),
                 bytes,
             );
         }
@@ -1150,8 +1151,8 @@ mod tests {
         let mut p = Popup::new(20, 5);
         p.feed(b"\x1b]10;rgb:ff/00/00\x07\x1b]11;rgb:00/00/ff\x07\x1b]4;1;#102030\x07");
         p.feed(b"\x1b]4;1;?\x07");
-        assert_eq!(p.palette.fg, Colour::rgb(0xff, 0, 0));
-        assert_eq!(p.palette.bg, Colour::rgb(0, 0, 0xff));
+        assert_eq!(p.palette.borrow().fg, Colour::rgb(0xff, 0, 0));
+        assert_eq!(p.palette.borrow().bg, Colour::rgb(0, 0, 0xff));
         assert_eq!(p.answers(), b"\x1b]4;1;rgb:1010/2020/3030\x07");
         // A full reset forgets them.
         p.feed(b"\x1bc\x1b]4;1;?\x07");

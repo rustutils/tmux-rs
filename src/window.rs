@@ -319,7 +319,7 @@ pub struct Window {
     pub redraw_scene_generation: Cell<u64>,
     /// The window's open menu (3.8): every client that shows the window
     /// sees it.
-    pub menu: Option<Box<MenuData>>,
+    pub menu: Option<Rc<RefCell<MenuData>>>,
     /// Where the last menu was placed, for display-menu -x L and -y L.
     pub menu_last_px: u32,
     pub menu_last_py: u32,

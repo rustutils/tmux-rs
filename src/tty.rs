@@ -11,6 +11,7 @@
 // WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
 // IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+use std::cell::RefCell;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::rc::Rc;
 use std::time::Duration;
@@ -173,7 +174,7 @@ pub struct Tty {
 
 thread_local! {
     /// The file all terminal output is copied to, with -vv.
-    static TTY_LOG: std::cell::RefCell<Option<std::fs::File>> = const { std::cell::RefCell::new(None) };
+    static TTY_LOG: RefCell<Option<std::fs::File>> = const { RefCell::new(None) };
 }
 
 /// Whether the terminal has left and right margins.
@@ -965,16 +966,18 @@ enum Shown {
 enum TargetPalette {
     /// A pane's, shared with the pane.
     Pane(Rc<ColourPalette>),
-    /// A popup's, which its client holds.
-    Popup(*const ColourPalette),
+    /// A popup's, shared with the popup.
+    Popup(Rc<RefCell<ColourPalette>>),
 }
 
 impl TargetPalette {
-    /// The palette as a pointer, valid while `self` is.
+    /// The palette as a pointer, valid while `self` is. A popup's is
+    /// read while its program changes nothing: the parser borrows it
+    /// only for the length of one change.
     fn as_ptr(&self) -> *const ColourPalette {
         match self {
             Self::Pane(palette) => Rc::as_ptr(palette),
-            Self::Popup(palette) => *palette,
+            Self::Popup(palette) => palette.as_ptr().cast_const(),
         }
     }
 }
@@ -995,14 +998,8 @@ unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, TargetPalet
             }
             WriteTarget::Popup(cid) => {
                 let pd = crate::overlay::client_popup(cid)?;
-                let mut defaults = pd.defaults;
-                if defaults.fg == Colour::DEFAULT {
-                    defaults.fg = pd.palette.fg;
-                }
-                if defaults.bg == Colour::DEFAULT {
-                    defaults.bg = pd.palette.bg;
-                }
-                Some((defaults, TargetPalette::Popup(&raw const pd.palette), 0))
+                let pd = pd.borrow();
+                Some((pd.shown_defaults(), TargetPalette::Popup(Rc::clone(&pd.palette)), 0))
             }
         }
     }
@@ -1014,14 +1011,12 @@ unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, TargetPalet
 /// # Safety
 /// The panes and clients in the registries must be valid.
 pub(crate) unsafe fn tty_target_redraw(target: WriteTarget) {
-    unsafe {
-        match target {
-            WriteTarget::None => {}
-            WriteTarget::Pane(id) => pane_set_flags(id, WindowPaneFlags::PANE_REDRAW),
-            WriteTarget::Popup(cid) => {
-                if let Some(pd) = crate::overlay::client_popup(cid) {
-                    pd.redraw();
-                }
+    match target {
+        WriteTarget::None => {}
+        WriteTarget::Pane(id) => pane_set_flags(id, WindowPaneFlags::PANE_REDRAW),
+        WriteTarget::Popup(cid) => {
+            if let Some(pd) = crate::overlay::client_popup(cid) {
+                pd.borrow().redraw();
             }
         }
     }
@@ -1092,10 +1087,10 @@ unsafe fn tty_target_shown(
                 if c.id != cid {
                     return Shown::Skip;
                 }
-                let Some(pd) = crate::overlay::client_popup(cid) else {
+                let Some(pd) = crate::overlay::popup_on(c) else {
                     return Shown::Stop;
                 };
-                let Some((x, y)) = pd.place(c) else {
+                let Some((x, y)) = pd.borrow().place(c) else {
                     return Shown::Skip;
                 };
                 let size = c.tty_size();
@@ -1136,7 +1131,7 @@ pub fn tty_client_ready(c: &Client, invisible: bool) -> bool {
 
 thread_local! {
     /// The clients that show each window, see `src/tty/shown.rs`.
-    static SHOWN: std::cell::RefCell<ShownClients> = std::cell::RefCell::new(ShownClients::default());
+    static SHOWN: RefCell<ShownClients> = RefCell::new(ShownClients::default());
 }
 
 /// The window client `c`'s session shows, None without a session.

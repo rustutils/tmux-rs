@@ -1791,7 +1791,10 @@ unsafe fn server_client_handle_menu_key(id: ClientId, event: &KeyEvent) -> bool 
             return false;
         };
 
-        match md.key(&new_event) {
+        // The menu is let go before the key is acted on: closing it
+        // tells its owner.
+        let action = md.borrow_mut().key(&new_event);
+        match action {
             MenuKey::Stay => {}
             MenuKey::Redraw => server_redraw_window_menu(w),
             MenuKey::Close => menu_close(w),
@@ -1799,7 +1802,7 @@ unsafe fn server_client_handle_menu_key(id: ClientId, event: &KeyEvent) -> bool 
                 // Taken out first: the owner and the command may change
                 // the window's menu.
                 if let Some(md) = with_window_mut(w, |w| w.menu.take()).flatten() {
-                    menu_choose(id, md, n);
+                    menu_choose(id, &md, n);
                     menu_closed(w);
                 }
             }
@@ -2209,14 +2212,16 @@ pub unsafe fn server_client_reset_state(c: &Client) {
 
         // Get mode from overlay if any, then the window's menu, else from
         // screen.
-        let mut menu = window_menu(w);
+        let menu = window_menu(w);
         if c.overlay.is_some() {
             if let Some((os, ox_, oy_)) = crate::overlay::overlay_mode(c) {
                 (s, cx, cy) = (os, ox_, oy_);
             }
-        } else if let Some(md) = &mut menu {
-            (cx, cy) = md.state.cursor();
-            s = &raw mut md.s;
+        } else if let Some(md) = &menu {
+            (cx, cy) = md.borrow().state.cursor();
+            // The menu's screen, which `menu` keeps for the rest of
+            // this function.
+            s = &raw const (*md.as_ptr()).s;
         } else if c.prompt.is_none() {
             // The screen the pane shows: the pane keeps it while the
             // client is drawn.

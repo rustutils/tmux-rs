@@ -15,8 +15,10 @@
 //! size and what the mouse does to them. This file runs the program,
 //! keeps its screen, draws it and passes keys on.
 
+use std::cell::RefCell;
 use std::ffi::{CStr, CString};
 use std::ptr::null_mut;
+use std::rc::Rc;
 
 use tmux_event::Evbuffer;
 use tmux_grid::{GRID_DEFAULT_CELL, GridAttr, GridCell};
@@ -41,7 +43,7 @@ use crate::options::{Options, options_get_number};
 use crate::overlay::ClientOverlay;
 use crate::screen::Screen;
 use crate::screen::write::{BoxLines, ScreenPen, WriteTarget};
-use crate::server::state::{client_overlay_ptr, with_client, with_client_mut};
+use crate::server::state::{with_client, with_client_mut};
 use crate::server::client::{Client, ClientFlag, ClientId, client_session, server_client_clear_overlay, server_client_set_overlay};
 use crate::server::fns::server_redraw_client;
 use crate::style::{style_apply, style_take_colours};
@@ -85,12 +87,17 @@ pub struct PopupData {
     pub border_cell: GridCell,
     pub border_lines: BoxLines,
 
-    pub s: Screen,
+    /// The program's screen, in a cell of its own: the parser holds it
+    /// while what it draws reads the popup.
+    pub s: Rc<RefCell<Screen>>,
     pub defaults: GridCell,
-    pub palette: ColourPalette,
+    /// The colours the program set, in a cell of their own as the
+    /// screen is.
+    pub palette: Rc<RefCell<ColourPalette>>,
 
     pub job: Option<JobId>,
-    /// The parser of the program's output, once the program runs.
+    /// The parser of the program's output, once the program runs. It is
+    /// taken out while it parses.
     pub ictx: Option<InputCtx>,
     pub status: i32,
 
@@ -120,10 +127,12 @@ impl PopupData {
     }
 
     /// The screen whose mode the terminal takes while the popup is open,
-    /// with the cursor's place on the terminal (`popup_mode_cb`).
-    pub fn mode_screen(&self) -> (&Screen, u32, u32) {
+    /// with the cursor's place on the terminal (`popup_mode_cb`). The
+    /// screen is valid while the popup is open.
+    pub fn mode_screen(&self) -> (*const Screen, u32, u32) {
         let (x, y) = self.geo.origin();
-        (&self.s, x + self.s.cx, y + self.s.cy)
+        let s = self.s.borrow();
+        (self.s.as_ptr().cast_const(), x + s.cx, y + s.cy)
     }
 
     /// Looks at the popup's styles again, from the options of the client's
@@ -156,19 +165,21 @@ impl PopupData {
         }
     }
 
-    /// Draws the popup on client `c` (`popup_draw_cb`). Nothing lies over
-    /// it, so it is drawn whole.
+    /// Makes what is drawn of the popup (`popup_draw_cb`): a screen with
+    /// the border and the program's screen in it, where it goes on the
+    /// terminal, and the defaults and the palette it is drawn with.
     ///
     /// # Safety
-    /// `c` must be a valid client with the popup on it.
-    pub unsafe fn draw(&mut self, c: ClientId) {
+    /// The client's session and its window must be valid.
+    unsafe fn render(&mut self) -> (Screen, (u32, u32), GridCell, Rc<RefCell<ColourPalette>>) {
         unsafe {
             let (px, py, sx, sy) = self.geo.rect();
 
             self.reapply_styles();
+            let s = self.s.borrow();
             let mut drawn = Screen::new(sx, sy, 0);
             // The links the program printed, so the cells drawn keep them.
-            if let Some(hl) = &self.s.hyperlinks {
+            if let Some(hl) = &s.hyperlinks {
                 drawn.hyperlinks = Some(hl.clone());
             }
             let mut pen = ScreenPen::new(WriteTarget::None);
@@ -177,7 +188,7 @@ impl PopupData {
 
             if self.border_lines == BoxLines::None {
                 w.cursor_to(0, 0);
-                w.fast_copy(&self.s, 0, 0, sx, sy);
+                w.fast_copy(&s, 0, 0, sx, sy);
             } else if sx > 2 && sy > 2 {
                 w.format_box(
                     sx,
@@ -187,23 +198,26 @@ impl PopupData {
                     self.title.as_deref().and_then(|t| t.to_str().ok()),
                 );
                 w.cursor_to(1, 1);
-                w.fast_copy(&self.s, 0, 0, sx - 2, sy - 2);
+                w.fast_copy(&s, 0, 0, sx - 2, sy - 2);
             }
             w.finish();
 
-            let mut defaults = self.defaults;
-            if defaults.fg == Colour::DEFAULT {
-                defaults.fg = self.palette.fg;
-            }
-            if defaults.bg == Colour::DEFAULT {
-                defaults.bg = self.palette.bg;
-            }
-
-            for i in 0..sy {
-                let line = TtyLine { px: 0, py: i, nx: sx, atx: px, aty: py + i };
-                tty_draw_line_cut(c, None, &drawn, line, &tty_style_of(&drawn, &defaults, Some(&self.palette)));
-            }
+            (drawn, (px, py), self.shown_defaults(), Rc::clone(&self.palette))
         }
+    }
+
+    /// The popup's defaults, with the colours the program set where
+    /// the style leaves the default.
+    pub fn shown_defaults(&self) -> GridCell {
+        let palette = self.palette.borrow();
+        let mut defaults = self.defaults;
+        if defaults.fg == Colour::DEFAULT {
+            defaults.fg = palette.fg;
+        }
+        if defaults.bg == Colour::DEFAULT {
+            defaults.bg = palette.bg;
+        }
+        defaults
     }
 
     /// Fits the popup to its client's new size (`popup_resize_cb`): it
@@ -219,9 +233,9 @@ impl PopupData {
 
     /// Gives the popup's screen and program the size inside the border,
     /// unless the border leaves no room.
-    fn resize_screen(&mut self) {
+    fn resize_screen(&self) {
         if let Some((sx, sy)) = self.geo.inside() {
-            self.s.resize(sx, sy, false);
+            self.s.borrow_mut().resize(sx, sy, false);
             if let Some(job) = self.job {
                 // SAFETY: the popup's job runs until the popup frees it.
                 unsafe { job_resize(job, sx, sy) };
@@ -319,14 +333,14 @@ impl PopupData {
                     // it does any place off the screen.
                     let (ox, oy) = self.geo.origin();
                     let (px, py) = (m.report.x.wrapping_sub(ox), m.report.y.wrapping_sub(oy));
-                    let Some(buf) = input_key_get_mouse(&self.s, m, px, py) else {
+                    let Some(buf) = input_key_get_mouse(&self.s.borrow(), m, px, py) else {
                         return 0;
                     };
                     job_write(job, &buf);
                     return 0;
                 }
-                let s = &self.s;
-                job_with_output(job, |out| input_key(s, out, event.key));
+                let s = self.s.borrow();
+                job_with_output(job, |out| input_key(&s, out, event.key));
                 job_arm_write(job);
             }
             0
@@ -356,25 +370,41 @@ unsafe fn popup_apply_style(
 }
 
 
-/// Closes the popup: its owner is told the status and a waiting command
-/// continued (`popup_free_cb`).
+/// Draws the popup `pd` on client `c` (`popup_draw_cb`). Nothing lies
+/// over it, so it is drawn whole. The popup is borrowed only to make
+/// what is drawn, not while the terminal is written.
 ///
 /// # Safety
-/// `pd` must be a valid popup, which is gone afterwards.
-pub unsafe fn popup_free_cb(mut pd: Box<PopupData>) {
+/// `c` must be a valid client with the popup on it.
+pub unsafe fn popup_draw(pd: &RefCell<PopupData>, c: ClientId) {
     unsafe {
-        if let Some(done) = pd.done.take() {
-            done(pd.status);
+        let (drawn, (px, py), defaults, palette) = pd.borrow_mut().render();
+        let palette = palette.borrow();
+        let (sx, sy) = (drawn.size_x(), drawn.size_y());
+        for i in 0..sy {
+            let line = TtyLine { px: 0, py: i, nx: sx, atx: px, aty: py + i };
+            tty_draw_line_cut(c, None, &drawn, line, &tty_style_of(&drawn, &defaults, Some(&palette)));
         }
-        popup_free(pd);
     }
 }
 
-/// Frees a popup: its program is stopped. Also used when creating the
-/// popup fails, before its program runs.
-unsafe fn popup_free(pd: Box<PopupData>) {
+/// Closes the popup, which its client no longer has: its owner is told
+/// the status and a waiting command continued, and its program is
+/// stopped (`popup_free_cb`). The popup is not borrowed while the owner
+/// is told.
+///
+/// # Safety
+/// The popup's program must be valid.
+pub unsafe fn popup_free_cb(pd: &RefCell<PopupData>) {
     unsafe {
-        if let Some(job) = pd.job {
+        let (done, status) = {
+            let mut pd = pd.borrow_mut();
+            (pd.done.take(), pd.status)
+        };
+        if let Some(done) = done {
+            done(status);
+        }
+        if let Some(job) = pd.borrow_mut().job.take() {
             job_free(job);
         }
     }
@@ -383,45 +413,42 @@ unsafe fn popup_free(pd: Box<PopupData>) {
 /// The popup that runs `job`, found again from the overlay of its client
 /// `cid`. None once the client or its popup has gone, or when the
 /// client's popup runs another job.
-///
-/// # Safety
-/// The clients in the registry must be valid. The popup is not to be
-/// kept across a call that may close it.
-unsafe fn popup_of_job<'a>(cid: ClientId, job: JobId) -> Option<&'a mut PopupData> {
-    unsafe {
-        match (*client_overlay_ptr(cid)?).as_mut()? {
-            ClientOverlay::Popup(pd) => (pd.job == Some(job)).then_some(&mut **pd),
-        }
-    }
+fn popup_of_job(cid: ClientId, job: JobId) -> Option<Rc<RefCell<PopupData>>> {
+    crate::overlay::client_popup(cid).filter(|pd| pd.borrow().job == Some(job))
 }
 
 pub unsafe fn popup_job_update_cb(cid: ClientId, job: JobId) {
-    unsafe {
-        let Some(pd) = popup_of_job(cid, job) else {
-            return;
-        };
-        if job_with_input(job, |evb| evb.is_empty()).unwrap_or(true) {
-            return;
-        }
-
-        let PopupData { c, s, ictx, palette, .. } = pd;
-        let Some(ictx) = ictx.as_mut() else {
-            return;
-        };
-        // Taken out of the job first, as parsing may reach the jobs.
-        let data = job_with_input(job, |evb| {
-            let data = evb.as_slice().to_vec();
-            evb.drain(data.len());
-            data
-        })
-        .unwrap_or_default();
-        // The program's answers go to the job's output.
-        let mut answers = Evbuffer::new();
-        ictx.parse_screen(s, WriteTarget::Popup(*c), Some(&mut answers), Some(palette), &data);
-        job_with_output(job, |out| out.add(answers.as_slice()));
-        // The program's queries are answered into the job's output.
-        job_arm_write(job);
+    let Some(pd) = popup_of_job(cid, job) else {
+        return;
+    };
+    if job_with_input(job, |evb| evb.is_empty()).unwrap_or(true) {
+        return;
     }
+
+    // The screen and the palette are held, the popup is not: what
+    // the parser draws reads the popup. The parser is out of the
+    // popup while it runs.
+    let (s, palette, ictx) = {
+        let mut pd = pd.borrow_mut();
+        (Rc::clone(&pd.s), Rc::clone(&pd.palette), pd.ictx.take())
+    };
+    let Some(mut ictx) = ictx else {
+        return;
+    };
+    // Taken out of the job first, as parsing may reach the jobs.
+    let data = job_with_input(job, |evb| {
+        let data = evb.as_slice().to_vec();
+        evb.drain(data.len());
+        data
+    })
+    .unwrap_or_default();
+    // The program's answers go to the job's output.
+    let mut answers = Evbuffer::new();
+    ictx.parse_screen(&mut s.borrow_mut(), WriteTarget::Popup(cid), Some(&mut answers), Some(&palette), &data);
+    pd.borrow_mut().ictx = Some(ictx);
+    job_with_output(job, |out| out.add(answers.as_slice()));
+    // The program's queries are answered into the job's output.
+    job_arm_write(job);
 }
 
 pub unsafe fn popup_job_complete_cb(cid: ClientId, job: JobId) {
@@ -431,18 +458,22 @@ pub unsafe fn popup_job_complete_cb(cid: ClientId, job: JobId) {
         };
         let status = job_get_status(job);
 
-        pd.status = if WIFEXITED(status) {
-            WEXITSTATUS(status)
-        } else if WIFSIGNALED(status) {
-            WTERMSIG(status)
-        } else {
-            0
-        };
-        pd.job = None;
+        let close = {
+            let mut pd = pd.borrow_mut();
+            pd.status = if WIFEXITED(status) {
+                WEXITSTATUS(status)
+            } else if WIFSIGNALED(status) {
+                WTERMSIG(status)
+            } else {
+                0
+            };
+            pd.job = None;
 
-        if pd.flags.intersects(PopupFlag::POPUP_CLOSEEXIT)
-            || (pd.flags.intersects(PopupFlag::POPUP_CLOSEEXITZERO) && pd.status == 0)
-        {
+            pd.flags.intersects(PopupFlag::POPUP_CLOSEEXIT)
+                || (pd.flags.intersects(PopupFlag::POPUP_CLOSEEXITZERO) && pd.status == 0)
+        };
+        // Closed with the popup let go: its owner is told then.
+        if close {
             server_client_clear_overlay(cid);
         }
     }
@@ -464,10 +495,12 @@ pub unsafe fn popup_modify(
     flags: Option<PopupFlag>,
 ) {
     unsafe {
-        let Some(ClientOverlay::Popup(pd)) = c.overlay.as_mut() else {
+        let Some(ClientOverlay::Popup(pd)) = c.overlay.as_ref() else {
             debug_assert!(false, "popup_modify without a popup");
             return;
         };
+        let pd = Rc::clone(pd);
+        let mut pd = pd.borrow_mut();
 
         if let Some(title) = title {
             pd.title = Some(title.to_owned());
@@ -497,7 +530,7 @@ pub unsafe fn popup_modify(
                 None
             };
             if let Some((jx, jy)) = inside {
-                pd.s.resize(jx, jy, true);
+                pd.s.borrow_mut().resize(jx, jy, true);
                 if let Some(job) = pd.job {
                     job_resize(job, jx, jy);
                 }
@@ -508,6 +541,7 @@ pub unsafe fn popup_modify(
         if let Some(flags) = flags {
             pd.flags = flags;
         }
+        drop(pd);
         // The terminal is resized once the popup is done with, as the
         // resize may reach it again.
         if lines != BoxLines::Default {
@@ -602,7 +636,9 @@ pub unsafe fn popup_display(cid: ClientId, s: Option<SessionId>, popup: PopupDis
         let mut palette = colour_palette_init();
         colour_palette_from_option(Some(&mut palette), GLOBAL_W_OPTIONS);
 
-        let mut pd = Box::new(PopupData {
+        let mut screen = Screen::new(jx, jy, 0);
+        screen_set_default_cursor(&mut screen, GLOBAL_W_OPTIONS);
+        let mut pd = PopupData {
             c: cid,
             done,
             flags,
@@ -611,9 +647,9 @@ pub unsafe fn popup_display(cid: ClientId, s: Option<SessionId>, popup: PopupDis
             border_style: border_style.map(CStr::to_owned),
             border_cell,
             border_lines: lines,
-            s: Screen::new(jx, jy, 0),
+            s: Rc::new(RefCell::new(screen)),
             defaults,
-            palette,
+            palette: Rc::new(RefCell::new(palette)),
             job: None,
             ictx: None,
             status: 128 + SIGHUP,
@@ -621,8 +657,7 @@ pub unsafe fn popup_display(cid: ClientId, s: Option<SessionId>, popup: PopupDis
             lx: 0,
             ly: 0,
             lb: 0,
-        });
-        screen_set_default_cursor(&mut pd.s, GLOBAL_W_OPTIONS);
+        };
         // The job's callbacks find the popup again from its client's
         // overlay, by the client's ID.
 
@@ -644,12 +679,11 @@ pub unsafe fn popup_display(cid: ClientId, s: Option<SessionId>, popup: PopupDis
         // job_run fails if fork, forkpty or socketpair do (upstream
         // 67e6f824 and 65e81157).
         if pd.job.is_none() {
-            popup_free(pd);
             return -1;
         }
         pd.ictx = Some(InputCtx::new(Some(cid)));
 
-        server_client_set_overlay(cid, 0, ClientOverlay::Popup(pd));
+        server_client_set_overlay(cid, 0, ClientOverlay::Popup(Rc::new(RefCell::new(pd))));
         0
     }
 }

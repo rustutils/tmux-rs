@@ -218,7 +218,7 @@ unsafe fn redraw_scene_input(c: &Client, w: WindowId) -> SceneInput {
                 .collect(),
             two_panes: redraw_check_two_pane_colours(w),
             menu: window_menu(w).map(|md| {
-                let st = &md.state;
+                let st = &md.borrow().state;
                 let (sx, sy) = st.size();
                 (st.px as i32, st.py as i32, sx, sy)
             }),
@@ -478,17 +478,16 @@ fn redraw_draw_status_span(d: &DrawCtx, c: &Client, span: &Span, x: u32, y: u32,
 /// Draws the cells of a menu span from column `x` on terminal row `y`
 /// (`redraw_draw_menu_span`).
 unsafe fn redraw_draw_menu_span(d: &DrawCtx, c: &Client, span: &Span, x: u32, y: u32, n: u32) {
-    unsafe {
-        let SpanData::Menu { px, py } = span.data else {
-            return;
-        };
-        let Some(md) = window_menu(d.w) else {
-            return;
-        };
-        let s = &md.s;
-        let line = TtyLine { px: px + (x - span.x), py, nx: n, atx: x, aty: y };
-        tty_draw_line(c, s, line, &tty_style_plain(s));
-    }
+    let SpanData::Menu { px, py } = span.data else {
+        return;
+    };
+    let Some(md) = window_menu(d.w) else {
+        return;
+    };
+    let md = md.borrow();
+    let s = &md.s;
+    let line = TtyLine { px: px + (x - span.x), py, nx: n, atx: x, aty: y };
+    tty_draw_line(c, s, line, &tty_style_plain(s));
 }
 
 /// Draws the menu spans of the scene (`redraw_draw_menu_lines`).
@@ -729,7 +728,7 @@ unsafe fn redraw_draw(id: ClientId, wp: Option<PaneId>, mut flags: RedrawFlags) 
             let mut d = redraw_set_draw_context(c, cs.clone(), flags);
             let panes = window_pane_ids(w);
             if let Some(md) = window_menu(w) {
-                md.update();
+                md.borrow_mut().update();
             }
 
             if flags.intersects(RedrawFlags::PANE_BORDER | RedrawFlags::PANE_STATUS) {
