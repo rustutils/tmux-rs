@@ -1007,10 +1007,7 @@ unsafe fn tty_target_style(target: WriteTarget) -> Option<(GridCell, TargetPalet
 
 /// Asks for the target to be drawn again in full: a pane is marked for
 /// a redraw, a popup's client redraws its overlay.
-///
-/// # Safety
-/// The panes and clients in the registries must be valid.
-pub(crate) unsafe fn tty_target_redraw(target: WriteTarget) {
+pub(crate) fn tty_target_redraw(target: WriteTarget) {
     match target {
         WriteTarget::None => {}
         WriteTarget::Pane(id) => pane_set_flags(id, WindowPaneFlags::PANE_REDRAW),

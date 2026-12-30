@@ -477,7 +477,7 @@ fn redraw_draw_status_span(d: &DrawCtx, c: &Client, span: &Span, x: u32, y: u32,
 
 /// Draws the cells of a menu span from column `x` on terminal row `y`
 /// (`redraw_draw_menu_span`).
-unsafe fn redraw_draw_menu_span(d: &DrawCtx, c: &Client, span: &Span, x: u32, y: u32, n: u32) {
+fn redraw_draw_menu_span(d: &DrawCtx, c: &Client, span: &Span, x: u32, y: u32, n: u32) {
     let SpanData::Menu { px, py } = span.data else {
         return;
     };

@@ -146,10 +146,7 @@ pub unsafe fn overlay_free(overlay: ClientOverlay) {
 /// Tells the overlay of client `cid` that the client changed its size
 /// (`overlay_resize`). Returns false when the overlay does not follow a
 /// resize and is to be cleared.
-///
-/// # Safety
-/// The popup's program must be valid.
-pub unsafe fn overlay_resize(cid: ClientId) -> bool {
+pub fn overlay_resize(cid: ClientId) -> bool {
     match client_popup(cid) {
         Some(pd) => {
             pd.borrow_mut().resize();

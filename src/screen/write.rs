@@ -248,9 +248,7 @@ impl WriterSink for TargetSink {
     }
 
     fn full_redraw(&mut self, _pos: &TtyPos, _s: &Screen) {
-        // SAFETY: the target is looked up in the registries, whose panes
-        // and clients are valid while the server runs.
-        unsafe { tty_target_redraw(self.target) }
+        tty_target_redraw(self.target);
     }
 
     fn alternate_screen(&mut self) -> bool {

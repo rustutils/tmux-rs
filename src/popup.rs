@@ -417,7 +417,7 @@ fn popup_of_job(cid: ClientId, job: JobId) -> Option<Rc<RefCell<PopupData>>> {
     crate::overlay::client_popup(cid).filter(|pd| pd.borrow().job == Some(job))
 }
 
-pub unsafe fn popup_job_update_cb(cid: ClientId, job: JobId) {
+pub fn popup_job_update_cb(cid: ClientId, job: JobId) {
     let Some(pd) = popup_of_job(cid, job) else {
         return;
     };

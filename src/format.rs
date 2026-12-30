@@ -196,7 +196,7 @@ pub unsafe fn format_create(
 
 /// Logs every variable of a format tree. Does nothing when logging is
 /// off, because walking the tree runs every format callback.
-pub unsafe fn format_log_debug(ft: &FormatTree, prefix: &str) {
+pub fn format_log_debug(ft: &FormatTree, prefix: &str) {
     if log_get_level() == 0 {
         return;
     }
